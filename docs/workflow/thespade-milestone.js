@@ -1,7 +1,7 @@
 export const meta = {
   name: 'thespade-milestone',
   description: 'TheSpade Adventures: run one milestone (plan, implement, review, fix, integrate, evidence, judge, repair)',
-  whenToUse: 'Once per milestone of videogame_plan.md, with args { milestone: "M3" }',
+  whenToUse: 'Once per milestone of videogame_plan.md, with args { milestone: "M3", note: "what every agent of this run has to know" }',
   phases: [
     { title: 'Plan', detail: 'decompose the milestone into file-disjoint work items' },
     { title: 'Implement', detail: 'one owner per work item, tests first' },
@@ -14,7 +14,7 @@ export const meta = {
   ],
 }
 
-const cfg = Object.assign({ maxParallel: 4, maxFixRounds: 2, maxVerifyRounds: 3, lenses: null }, args || {})
+const cfg = Object.assign({ maxParallel: 4, maxFixRounds: 2, maxVerifyRounds: 3, lenses: null, note: '' }, args || {})
 const M = cfg.milestone
 if (!M) throw new Error('args.milestone is required, e.g. { milestone: "M1" }')
 
@@ -22,7 +22,8 @@ const MAX = { effort: 'max' } // the model is inherited from the session, which 
 const PLAN = 'videogame_plan.md'
 const RULES = 'Read CLAUDE.md in the repository root first and obey it. Write only inside the paths you own. Never run git ' +
   'commands that change state, cargo clean, cargo update, or anything that deletes target/. The engine APIs changed a lot ' +
-  'recently: read the pinned crate sources and docs before writing engine code. Report only what you actually ran, with real results.'
+  'recently: read the pinned crate sources and docs before writing engine code. Report only what you actually ran, with real results.' +
+  (cfg.note ? '\n' + cfg.note + '\n' : '')
 
 const ITEMS = { type: 'object', required: ['items'], properties: { items: { type: 'array', items: {
   type: 'object', required: ['id', 'title', 'owns', 'brief', 'acceptance'], properties: {
@@ -213,7 +214,7 @@ while (round < cfg.maxVerifyRounds) {
 
   phase('Judge')
   const verdicts = await parallel(lenses.map(lens => () => ask(
-    'You are the ' + lens + ' judge for milestone ' + M + '. Read CLAUDE.md in the repository root first. ' + LENS[lens] +
+    'You are the ' + lens + ' judge for milestone ' + M + '. Read CLAUDE.md in the repository root first. ' + cfg.note + ' ' + LENS[lens] +
     ' Evidence is in ' + dir + '/ (start with INDEX.md). Requirements are in videogame_specs.md and ' + PLAN +
     ' (exit criteria of ' + M + ' in section 9). Do not start the game, the server or benchmarks yourself: missing evidence is a finding. ' +
     'Default to fail when a requirement is not proven. Name the owning crate or path in each finding. ' +

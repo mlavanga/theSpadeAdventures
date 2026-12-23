@@ -35,6 +35,8 @@ use ts_contracts::{
 };
 use ts_core::{Progress, Settings};
 
+use crate::clock::{self, Spent};
+
 /// Frames between two looks at the game.
 const LOOK_EVERY: u32 = 3;
 /// Only the vines around the hero are listed.
@@ -132,7 +134,7 @@ pub struct TextState {
     pub size: [f32; 2],
 }
 
-/// Times between frames, in milliseconds.
+/// Times between frames, in milliseconds, and where they were spent.
 #[derive(Serialize, Clone, Copy, Debug)]
 pub struct Measured {
     pub frames: usize,
@@ -140,6 +142,7 @@ pub struct Measured {
     pub p95: f32,
     pub p99: f32,
     pub longest: f32,
+    pub spent: Spent,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -241,6 +244,7 @@ struct Measurement {
 
 impl Plugin for HooksPlugin {
     fn build(&self, app: &mut App) {
+        clock::build(app);
         app.init_resource::<Measurement>()
             .add_systems(First, (measure, obey).chain())
             .add_systems(Last, look);
@@ -256,12 +260,12 @@ fn measure(time: Res<Time<Real>>, mut measurement: ResMut<Measurement>) {
     if measurement.seconds_left <= 0.0 {
         let mut times = std::mem::take(&mut measurement.times);
         times.sort_unstable_by(f32::total_cmp);
-        measurement.result = summary(&times);
+        measurement.result = summary(&times, clock::result());
     }
 }
 
 /// `times` are sorted.
-fn summary(times: &[f32]) -> Option<Measured> {
+fn summary(times: &[f32], spent: Spent) -> Option<Measured> {
     let share = |share: f32| times[((times.len() - 1) as f32 * share).round() as usize];
     Some(Measured {
         frames: times.len(),
@@ -269,6 +273,7 @@ fn summary(times: &[f32]) -> Option<Measured> {
         p95: share(0.95),
         p99: share(0.99),
         longest: *times.last()?,
+        spent,
     })
 }
 
@@ -299,6 +304,7 @@ fn obey(world: &mut World) {
                 strike(world, hero, damage);
             }
             Command::Measure(seconds) => {
+                clock::restart();
                 world.insert_resource(Measurement {
                     seconds_left: seconds,
                     times: Vec::with_capacity(20_000),
@@ -681,7 +687,7 @@ mod tests {
     #[test]
     fn a_measurement_is_summed_up() {
         let times: Vec<f32> = (1..=101).map(|time| time as f32).collect();
-        let summary = summary(&times).expect("there are frames");
+        let summary = summary(&times, Spent::default()).expect("there are frames");
         assert_eq!(
             (summary.frames, summary.mean, summary.p95, summary.longest),
             (101, 51.0, 96.0, 101.0)

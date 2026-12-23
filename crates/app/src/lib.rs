@@ -17,6 +17,8 @@ mod platform;
 mod platform;
 
 #[cfg(feature = "testhooks")]
+mod clock;
+#[cfg(feature = "testhooks")]
 mod hooks;
 mod ready;
 
