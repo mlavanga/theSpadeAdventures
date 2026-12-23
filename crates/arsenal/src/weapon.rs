@@ -1,0 +1,233 @@
+//! The weapons. The numbers are in `assets/data/weapons.ron`, which also explains them.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use glam::Vec3;
+use serde::Deserialize;
+use ts_core::WeaponId;
+
+use crate::{Matter, Push};
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Weapon {
+    pub matter: Matter,
+    /// One after the other as long as the player goes on, then again from the first.
+    pub blows: Vec<Blow>,
+    /// Seconds after a blow within which the next one belongs to the same combination.
+    pub grace: f32,
+    /// How far the hero steps towards the enemy with a blow.
+    pub lunge: f32,
+    #[serde(default)]
+    pub charge: Option<Charge>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blow {
+    /// From the press to the next possible blow.
+    pub seconds: f32,
+    pub damage: f32,
+    pub push: Push,
+    pub stun: f32,
+    pub form: Form,
+    #[serde(default)]
+    pub slash: Option<Slash>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Form {
+    /// Strikes everybody within reach. `reach` is the free space between the hero's middle and the skin of the enemy.
+    Swing { reach: f32, arc: f32 },
+    /// Strikes one enemy and jumps on to the next one within `jump` with a `share` of the damage.
+    Chain {
+        reach: f32,
+        arc: f32,
+        jump: f32,
+        share: f32,
+    },
+    /// Flies to the target.
+    Shot {
+        speed: f32,
+        range: f32,
+        /// Radians a second by which it can turn after its target.
+        steer: f32,
+        splash: Option<Splash>,
+        /// Speed at which it draws light enemies closer.
+        pull: f32,
+        look: Look,
+    },
+}
+
+/// What a shot looks like on its way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    Arrow,
+    /// Pulls a rope behind it.
+    Bolt,
+    /// A ball of water.
+    Orb,
+}
+
+/// Hurts others near the place where a shot bursts.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Splash {
+    pub radius: f32,
+    pub share: f32,
+}
+
+/// How the light of a swung blade is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Slash {
+    /// Degrees by which its plane leans to the right.
+    pub tilt: f32,
+    pub from_left: bool,
+    /// Red, green and blue. Above 1 it shines.
+    pub light: Vec3,
+}
+
+/// A shot that grows while the key is held.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Charge {
+    pub seconds: f32,
+    /// Factors at full charge.
+    pub damage: f32,
+    pub push: f32,
+}
+
+impl Charge {
+    /// From this share on it counts and shines as fully charged. Nobody can tell the last few hundredths of a second.
+    pub const FULL: f32 = 0.95;
+
+    /// How far it is charged after so many seconds, from 0 to 1.
+    pub fn share(&self, seconds: f32) -> f32 {
+        let share = (seconds / self.seconds).max(0.0);
+        if share >= Self::FULL { 1.0 } else { share }
+    }
+
+    pub fn damage_at(&self, share: f32) -> f32 {
+        1.0 + (self.damage - 1.0) * share
+    }
+
+    pub fn push_at(&self, share: f32) -> f32 {
+        1.0 + (self.push - 1.0) * share
+    }
+}
+
+impl Weapon {
+    /// The blow with this number of the combination.
+    pub fn blow(&self, number: u8) -> &Blow {
+        &self.blows[usize::from(number) % self.blows.len()]
+    }
+
+    /// Farthest enemy that it makes sense to aim at, from the hero's middle to the skin of the enemy.
+    pub fn sight(&self) -> f32 {
+        let reaches = self.blows.iter().map(|blow| match blow.form {
+            Form::Swing { reach, .. } | Form::Chain { reach, .. } => reach + self.lunge,
+            Form::Shot { range, .. } => range,
+        });
+        reaches.fold(0.0, f32::max)
+    }
+
+    pub fn is_ranged(&self) -> bool {
+        self.blows.iter().any(|blow| matches!(blow.form, Form::Shot { .. }))
+    }
+
+    /// Damage per second against a single enemy when every blow lands, without critical hits.
+    pub fn pace(&self) -> f32 {
+        let sum = |value: fn(&Blow) -> f32| self.blows.iter().map(value).sum::<f32>();
+        sum(|blow| blow.damage) / sum(|blow| blow.seconds)
+    }
+}
+
+static WEAPONS: LazyLock<BTreeMap<WeaponId, Weapon>> = LazyLock::new(|| {
+    let text = include_str!("../../../assets/data/weapons.ron");
+    ron::from_str(text).unwrap_or_else(|error| panic!("assets/data/weapons.ron: {error}"))
+});
+
+pub fn weapon(id: WeaponId) -> &'static Weapon {
+    WEAPONS
+        .get(&id)
+        .unwrap_or_else(|| panic!("assets/data/weapons.ron has no {}", id.key()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_weapon_has_sensible_numbers() {
+        assert_eq!(WEAPONS.len(), WeaponId::ALL.len());
+        for id in WeaponId::ALL {
+            let weapon = weapon(*id);
+            let name = id.key();
+            assert!(!weapon.blows.is_empty(), "{name}");
+            for blow in &weapon.blows {
+                assert!((0.2..=1.5).contains(&blow.seconds), "{name} takes {} s", blow.seconds);
+                assert!(blow.damage > 0.0 && blow.stun >= 0.0, "{name}");
+                match blow.form {
+                    Form::Swing { reach, arc } | Form::Chain { reach, arc, .. } => {
+                        assert!((1.0..=5.0).contains(&reach) && (60.0..=360.0).contains(&arc), "{name}");
+                    }
+                    Form::Shot {
+                        speed, range, steer, ..
+                    } => {
+                        assert!(speed > 15.0 && range > 20.0 && steer > 0.0, "{name}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_average_enemy_falls_within_three_to_eight_seconds() {
+        for id in WeaponId::ALL {
+            let seconds = ts_rules::average_enemy() / weapon(*id).pace();
+            assert!((3.5..=6.5).contains(&seconds), "{}: {seconds} s", id.key());
+        }
+    }
+
+    #[test]
+    fn a_charged_shot_is_worth_the_wait() {
+        for weapon in WEAPONS.values() {
+            let Some(charge) = weapon.charge else { continue };
+            assert_eq!((charge.share(0.0), charge.share(9.0)), (0.0, 1.0));
+            assert_eq!((charge.damage_at(0.0), charge.damage_at(1.0)), (1.0, charge.damage));
+            let blow = weapon.blow(0);
+            let charged = blow.damage * charge.damage / (blow.seconds + charge.seconds);
+            let quick = weapon.pace();
+            assert!(
+                charged > quick && charged < 1.4 * quick,
+                "{charged} against {quick} a second"
+            );
+        }
+    }
+
+    #[test]
+    fn weapons_differ_as_the_plan_says() {
+        let [bow, blades, hammer, axe, staff, scythe, glove, crossbow] =
+            [0, 1, 2, 3, 4, 5, 6, 7].map(|index| weapon(WeaponId::ALL[index]));
+        assert!([bow, staff, crossbow].iter().all(|weapon| weapon.is_ranged()));
+        assert!(
+            [blades, hammer, axe, scythe, glove]
+                .iter()
+                .all(|weapon| !weapon.is_ranged())
+        );
+        assert!(bow.charge.is_some(), "charged shots");
+        assert_eq!(blades.blows.len(), 3, "combinations of three quick blows");
+        assert!(hammer.blow(0).seconds > axe.blow(0).seconds && axe.blow(0).seconds > blades.blow(0).seconds);
+        assert!(hammer.blow(0).stun > 0.0 && hammer.blow(0).push.0 > 5.0, "staggering");
+        assert!(scythe.sight() > axe.sight() - 0.1, "mid-range");
+        assert!(
+            matches!(glove.blow(0).form, Form::Chain { .. }),
+            "chains between enemies"
+        );
+        assert!(
+            matches!(crossbow.blow(0).form, Form::Shot { pull, .. } if pull > 0.0),
+            "pulls light enemies"
+        );
+    }
+}

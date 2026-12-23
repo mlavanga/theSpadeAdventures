@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+libm.workspace = true
 ts_collision.workspace = true
 ts_arsenal.workspace = true
 ts_contracts.workspace = true

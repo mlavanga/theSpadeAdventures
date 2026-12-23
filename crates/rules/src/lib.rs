@@ -1,9 +1,16 @@
 //! `ts_rules` (pure): numbers and formulas of the game that several parts share. The numbers are in `assets/data/rules.ron`.
 
+mod damage;
+
 use std::sync::LazyLock;
 
 use serde::Deserialize;
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
+
+pub use damage::{
+    Aim, Blow, Origin, aim, average_enemy, critical_chance, hit_stop, is_heavy, lost_life, peace_after, shakes_off,
+    steady_after_stagger,
+};
 
 pub const MAX_LEVEL: u32 = 20;
 
@@ -52,6 +59,7 @@ struct Numbers {
     drone_segatore: u32,
     troll_di_fango: u32,
     seed: u32,
+    fight: damage::Fight,
 }
 
 static NUMBERS: LazyLock<Numbers> = LazyLock::new(|| {

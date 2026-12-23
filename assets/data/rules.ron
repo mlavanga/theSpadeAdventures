@@ -33,4 +33,29 @@
     drone_segatore: 25,
     troll_di_fango: 40,
     seed: 60,
+    // Damage. The numbers of weapons, powers and enemies are those of level 1 on Medio.
+    fight: (
+        // Life of an average enemy on Medio. Weapons and powers are balanced against it.
+        average_enemy: 100.0,
+        // How often a blow of the hero is critical, and what it does then.
+        critical_chance: 0.08,
+        critical_damage: 1.75,
+        // Factors for whoever is exposed or guarded.
+        exposed: 2.0,
+        guarded: 0.4,
+        // Seconds after the last blow until the life of the hero comes back.
+        peace_after: 6.0,
+        // A single blow that takes this share of the full life makes the hero stagger, but not again within so many seconds: nobody is
+        // to be defeated without a chance to do something.
+        stagger_share: 0.15,
+        steady_after_stagger: 1.5,
+        // The world holds its breath when a blow of the hero is at least this strong: for so many seconds, and at most for so many.
+        strong_blow: 10.0,
+        hit_stop: (0.04, 0.08),
+        // Whoever is at least this tall in metres is too heavy to be pulled by a hook.
+        heavy: 2.2,
+        // The enemy that the hero aims at: a clicked one up to `keep` metres away, or else the nearest one within `ahead` degrees or `close`
+        // metres. Close fighters look out for it as far as `watch` metres. Another one has to be nearer by the factor `stick` to take over.
+        aim: (keep: 45.0, watch: 14.0, ahead: 150.0, close: 4.0, stick: 1.3),
+    ),
 )

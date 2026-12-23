@@ -1,0 +1,44 @@
+#![enable(implicit_some)]
+// The superpowers (plan 5.4). Read by crates/arsenal, cast by crates/powers, drawn by crates/combat. Damage counts at level 1 on Medio, where an
+// average enemy has a life of 100 (rules.ron). Lengths in metres, speeds in metres per second.
+//
+// energy: what it costs. recharge: seconds until it can be cast again. seconds: length of the cast; the power breaks loose after 35 % of them.
+// light: colour of the magic that gathers around the hero. form: what it does. Forms that exist are listed in crates/arsenal/src/power.rs.
+(
+    // Energy that comes back every second.
+    energy_per_second: 3.5,
+    powers: {
+        pioggia_di_spine: (
+            energy: 30.0, recharge: 12.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
+            form: rain(radius: 6.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 6.0, slowed: 4.0),
+        ),
+        balzo_del_giaguaro: (
+            energy: 20.0, recharge: 8.0, seconds: 0.30, matter: blade, light: (2.6, 1.5, 0.35),
+            form: leap(length: 12.0, seconds: 0.42),
+        ),
+        scossa_tellurica: (
+            energy: 35.0, recharge: 14.0, seconds: 0.85, matter: blunt, light: (3.0, 1.35, 0.35),
+            form: wave(radius: 7.0, height: 3.0, speed: 20.0, damage: 34.0, push: (3.0, 3.5), stun: 1.5),
+        ),
+        corteccia_di_ferro: (
+            energy: 30.0, recharge: 20.0, seconds: 0.60, matter: blunt, light: (0.75, 1.9, 0.3),
+            form: armour(seconds: 8.0, radius: 10.0, every: 1.6, pull: 6.0),
+        ),
+        marea_curativa: (
+            energy: 40.0, recharge: 18.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
+            form: tide(share: 0.35, seconds: 5.0),
+        ),
+        spirito_dell_anaconda: (
+            energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
+            form: surge(length: 15.0, width: 1.5, speed: 21.0, damage: 42.0, push: (9.0, 3.0)),
+        ),
+        impulso_emp: (
+            energy: 35.0, recharge: 15.0, seconds: 0.65, matter: spark, light: (0.55, 1.25, 3.0),
+            form: pulse(radius: 8.0, speed: 28.0, damage: 24.0, stun: 0.6, robot_stun: 3.0, robot_exposed: 3.0),
+        ),
+        sciame_di_lucciole: (
+            energy: 30.0, recharge: 20.0, seconds: 0.60, matter: spark, light: (1.9, 2.1, 0.45),
+            form: swarm(seconds: 10.0, radius: 14.0, groups: 3, speed: 9.0, every: 0.5, damage: 2.5),
+        ),
+    },
+)

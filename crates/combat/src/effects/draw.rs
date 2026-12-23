@@ -1,0 +1,241 @@
+//! Draws every sprite with a single call. There is no mesh and no material behind it, only one buffer that is written anew in
+//! each frame. This works on WebGL2 as well.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use bevy::asset::{embedded_asset, load_embedded_asset};
+use bevy::core_pipeline::core_3d::{CORE_3D_DEPTH_FORMAT, Transparent3d, TransparentSortingInfo3d};
+use bevy::ecs::query::ROQueryItem;
+use bevy::ecs::system::SystemParamItem;
+use bevy::ecs::system::lifetimeless::{Read, SRes};
+use bevy::mesh::VertexBufferLayout;
+use bevy::pbr::{MeshPipelineKey, ViewKeyCache};
+use bevy::prelude::*;
+use bevy::render::render_phase::{
+    AddRenderCommand, DrawFunctions, PhaseItem, PhaseItemExtraIndex, RenderCommand, RenderCommandResult,
+    SetItemPipeline, TrackedRenderPass, ViewSortedRenderPhases,
+};
+use bevy::render::render_resource::binding_types::uniform_buffer;
+use bevy::render::render_resource::*;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bevy::render::sync_world::MainEntity;
+use bevy::render::view::{ExtractedView, ViewUniform, ViewUniformOffset, ViewUniforms};
+use bevy::render::{Extract, ExtractSchedule, GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSystems};
+
+use super::sprite::{Canvas, Sprite};
+
+/// Whether sprites have been drawn at least once. Written while rendering.
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct Drawn(Arc<AtomicBool>);
+
+impl Drawn {
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// Says whether there is a graphics card to draw with.
+pub(crate) fn build(app: &mut App) -> bool {
+    let drawn = Drawn::default();
+    let painter = app.world_mut().spawn_empty().id();
+    let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+        app.world_mut().despawn(painter);
+        return false;
+    };
+    render_app
+        .insert_resource(Painter(painter.into()))
+        .insert_resource(drawn.clone())
+        .init_gpu_resource::<Sprites>()
+        .init_gpu_resource::<SpecializedRenderPipelines<Brush>>()
+        .add_render_command::<Transparent3d, DrawSprites>()
+        .add_systems(RenderStartup, prepare_brush)
+        .add_systems(ExtractSchedule, extract)
+        .add_systems(
+            Render,
+            (
+                queue.in_set(RenderSystems::Queue),
+                upload.in_set(RenderSystems::PrepareResources),
+                bind.in_set(RenderSystems::PrepareBindGroups),
+            ),
+        );
+    app.insert_resource(drawn);
+    embedded_asset!(app, "sprites.wesl");
+    true
+}
+
+/// The sprites are nobody's mesh, but the engine wants to know to whom they belong.
+#[derive(Resource, Clone, Copy)]
+struct Painter(MainEntity);
+
+#[derive(Resource)]
+struct Sprites {
+    buffer: RawBufferVec<Sprite>,
+    view: Option<BindGroup>,
+}
+
+impl Default for Sprites {
+    fn default() -> Self {
+        Self {
+            buffer: RawBufferVec::new(BufferUsages::VERTEX),
+            view: None,
+        }
+    }
+}
+
+#[derive(Resource)]
+struct Brush {
+    shader: Handle<Shader>,
+    view: BindGroupLayoutDescriptor,
+}
+
+/// Whatever makes a different pipeline. The key of the engine would change with settings that do not matter here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct BrushKey {
+    format: TextureFormat,
+    samples: u32,
+    /// The picture gets its final colours at once, so light must not go beyond white.
+    is_final: bool,
+}
+
+fn prepare_brush(mut commands: Commands, assets: Res<AssetServer>) {
+    let entries = BindGroupLayoutEntries::single(ShaderStages::VERTEX, uniform_buffer::<ViewUniform>(true));
+    commands.insert_resource(Brush {
+        shader: load_embedded_asset!(assets.as_ref(), "sprites.wesl"),
+        view: BindGroupLayoutDescriptor::new("effects_view", &entries),
+    });
+}
+
+impl SpecializedRenderPipeline for Brush {
+    type Key = BrushKey;
+
+    fn specialize(&self, key: BrushKey) -> RenderPipelineDescriptor {
+        let formats = [VertexFormat::Float32x4; 4];
+        let sprite = VertexBufferLayout::from_vertex_formats(VertexStepMode::Instance, formats);
+        let shader_defs = if key.is_final { vec!["FINAL".into()] } else { Vec::new() };
+        RenderPipelineDescriptor {
+            label: Some("effects".into()),
+            layout: vec![self.view.clone()],
+            vertex: VertexState {
+                shader: self.shader.clone(),
+                buffers: vec![sprite],
+                ..default()
+            },
+            fragment: Some(FragmentState {
+                shader: self.shader.clone(),
+                shader_defs,
+                targets: vec![Some(ColorTargetState {
+                    format: key.format,
+                    blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: ColorWrites::ALL,
+                })],
+                ..default()
+            }),
+            primitive: PrimitiveState {
+                topology: PrimitiveTopology::TriangleStrip,
+                ..default()
+            },
+            depth_stencil: Some(DepthStencilState {
+                format: CORE_3D_DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::GreaterEqual),
+                stencil: StencilState::default(),
+                bias: DepthBiasState::default(),
+            }),
+            multisample: MultisampleState {
+                count: key.samples,
+                ..default()
+            },
+            ..default()
+        }
+    }
+}
+
+fn extract(canvas: Extract<Res<Canvas>>, mut sprites: ResMut<Sprites>) {
+    sprites.buffer.clear();
+    sprites.buffer.extend(canvas.sprites.iter().copied());
+}
+
+fn queue(
+    painter: Res<Painter>,
+    sprites: Res<Sprites>,
+    brush: Res<Brush>,
+    mut brushes: ResMut<SpecializedRenderPipelines<Brush>>,
+    cache: Res<PipelineCache>,
+    functions: Res<DrawFunctions<Transparent3d>>,
+    keys: Res<ViewKeyCache>,
+    views: Query<&ExtractedView>,
+    mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
+) {
+    let draw_function = functions.read().id::<DrawSprites>();
+    for view in &views {
+        let id = &view.retained_view_entity;
+        let (Some(phase), Some(key)) = (phases.get_mut(id), keys.get(id)) else {
+            continue;
+        };
+        let key = BrushKey {
+            format: key.target_format(),
+            samples: key.msaa_samples(),
+            is_final: key.contains(MeshPipelineKey::TONEMAP_IN_SHADER),
+        };
+        // Prepared even while there is nothing to draw: after a change of the quality no fight has to wait for it.
+        let pipeline = brushes.specialize(&cache, &brush, key);
+        if sprites.buffer.is_empty() {
+            continue;
+        }
+        phase.add_transient(Transparent3d {
+            sorting_info: TransparentSortingInfo3d::AlwaysOnTop,
+            distance: 0.0,
+            pipeline,
+            entity: (Entity::PLACEHOLDER, painter.0),
+            draw_function,
+            batch_range: 0..1,
+            extra_index: PhaseItemExtraIndex::None,
+            indexed: false,
+        });
+    }
+}
+
+fn upload(device: Res<RenderDevice>, queue: Res<RenderQueue>, mut sprites: ResMut<Sprites>) {
+    sprites.buffer.write_buffer(&device, &queue);
+}
+
+fn bind(
+    device: Res<RenderDevice>,
+    cache: Res<PipelineCache>,
+    brush: Res<Brush>,
+    uniforms: Res<ViewUniforms>,
+    mut sprites: ResMut<Sprites>,
+) {
+    let layout = cache.get_bind_group_layout(&brush.view);
+    let view = uniforms.uniforms.binding();
+    sprites.view = view.map(|view| device.create_bind_group("effects_view", &layout, &BindGroupEntries::single(view)));
+}
+
+type DrawSprites = (SetItemPipeline, DrawBuffer);
+
+struct DrawBuffer;
+
+impl<P: PhaseItem> RenderCommand<P> for DrawBuffer {
+    type Param = (SRes<Sprites>, SRes<Drawn>);
+    type ViewQuery = Read<ViewUniformOffset>;
+    type ItemQuery = ();
+
+    fn render<'w>(
+        _: &P,
+        view: ROQueryItem<'w, '_, Self::ViewQuery>,
+        _: Option<()>,
+        (sprites, drawn): SystemParamItem<'w, '_, Self::Param>,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        let sprites = sprites.into_inner();
+        let (Some(group), Some(buffer)) = (&sprites.view, sprites.buffer.buffer()) else {
+            return RenderCommandResult::Skip;
+        };
+        pass.set_bind_group(0, group, &[view.offset]);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..4, 0..sprites.buffer.len() as u32);
+        drawn.0.store(true, Ordering::Relaxed);
+        RenderCommandResult::Success
+    }
+}

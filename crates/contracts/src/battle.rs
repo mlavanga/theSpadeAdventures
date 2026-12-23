@@ -60,7 +60,7 @@ impl Conditions {
 }
 
 /// A blow that has landed. Weapons, powers, enemies and falls write it in [`SimSet::Attack`](crate::SimSet) or before;
-/// `ts_combat` alone turns it into lost life.
+/// `ts_combat` alone turns it into lost life. Without damage it only pushes, pulls or stuns.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Strike {
     pub to: Entity,
@@ -90,7 +90,8 @@ pub enum Harm {
     Fall,
 }
 
-/// Somebody lost life. Written by `ts_combat`.
+/// Somebody lost life, or was only pushed, pulled or stunned: then `lost` is 0, and nobody shows or sounds pain. Written by
+/// `ts_combat`.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Wound {
     pub strike: Strike,

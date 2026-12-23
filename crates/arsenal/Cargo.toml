@@ -12,9 +12,9 @@ workspace = true
 
 [dependencies]
 glam.workspace = true
+libm.workspace = true
 ron.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 ts_core.workspace = true
 ts_rules.workspace = true
 

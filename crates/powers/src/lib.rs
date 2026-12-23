@@ -1,11 +1,28 @@
-//! `ts_powers` (engine): the 8 powers: effects, energy, cooldowns.
+//! `ts_powers` (engine): energy, recharge and the superpowers.
+//!
+//! The next power is an entry in `assets/data/powers.ron`, and in `ts_core` one more `PowerId` at its hero. If it does something
+//! new, that is one more `ts_arsenal::Spell` with its arm in `spells.rs`, and one `ts_contracts::Effect` that `ts_combat` draws.
+
+mod cast;
+mod spells;
 
 use bevy::prelude::*;
+use ts_contracts::{Hero, SimSet};
 
 /// Registers everything this crate contributes to the game.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PowersPlugin;
 
 impl Plugin for PowersPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<spells::Spells>()
+            .register_required_components::<Hero, cast::Caster>()
+            .add_systems(
+                FixedUpdate,
+                (
+                    (cast::refill, cast::cast).chain().in_set(SimSet::Intent),
+                    (cast::release, spells::go_on).chain().in_set(SimSet::Attack),
+                ),
+            );
+    }
 }

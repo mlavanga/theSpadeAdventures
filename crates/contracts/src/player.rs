@@ -125,7 +125,9 @@ pub enum MainAction {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Target(pub Option<Entity>);
 
-/// Asks `ts_player` to rush the hero along a horizontal way. Enemies do not stop it. Written by `ts_powers`.
+/// Asks `ts_player` to rush the hero along a horizontal way. Enemies do not stop it. Written by `ts_powers`, and by `ts_combat`
+/// for a step of up to 2 m towards the enemy during a blow. The deed that goes with it belongs to the writer: `ts_player` moves
+/// the body, with its real speed in `Mover::velocity`, and touches neither `Act` nor the sounds.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Dash {
     /// Direction and length in metres.

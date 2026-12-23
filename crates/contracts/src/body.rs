@@ -121,7 +121,8 @@ pub struct Act {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
-    /// Gets ready to strike. This is the warning that the player sees.
+    /// Gets ready to strike. An enemy warns the player with it. The hero draws the bow: [`Act::share`] is the charge, and it
+    /// stays just short of its end while Enter is held.
     Windup,
     /// Strikes with what is in hand. The number counts the blows of a combination from 0.
     Attack(u8),
