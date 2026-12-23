@@ -1,0 +1,6 @@
+# At least the engine's minimum (Bevy 0.20.1 needs 1.97.1). rustup installs this automatically on every OS.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

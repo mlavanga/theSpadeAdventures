@@ -1,0 +1,13 @@
+{
+  "name": "thespade-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests of TheSpade Adventures. They use the installed Chrome; no browser is downloaded.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "puppeteer-core": "26.3.0"
+  }
+}

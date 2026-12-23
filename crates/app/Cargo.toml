@@ -1,0 +1,31 @@
+[package]
+name = "ts_app"
+description = "engine app shell, states, loading, test hooks, URL parameters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
+ts_i18n.workspace = true
+ts_quality.workspace = true
+ts_save.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys.workspace = true
+
+[features]
+# Test hooks of plan section 6.8: on for dev and E2E builds, off in dist.
+testhooks = []

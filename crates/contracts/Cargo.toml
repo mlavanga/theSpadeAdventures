@@ -1,0 +1,18 @@
+[package]
+name = "ts_contracts"
+description = "shared components, events, states and system sets (wraps ts_core types)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+parry3d.workspace = true
+serde.workspace = true
+ts_core.workspace = true
+ts_unify.workspace = true

@@ -1,0 +1,24 @@
+# Protected names that must never appear in game content, code or player documentation (plan section 5.1).
+# One term per line, matched case-insensitively as a whole word. Lines starting with # are comments.
+avatar
+pandora
+na'vi
+toruk
+ikran
+omaticaya
+metkayina
+eywa
+neytiri
+jake sully
+james cameron
+world of warcraft
+warcraft
+azeroth
+kalimdor
+stormwind
+orgrimmar
+draenor
+illidan
+arthas
+playstation
+xbox

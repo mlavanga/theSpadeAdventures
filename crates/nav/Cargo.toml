@@ -1,0 +1,19 @@
+[package]
+name = "ts_nav"
+description = "walkability grid, A*, path smoothing, steering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+ts_core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

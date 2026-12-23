@@ -1,0 +1,17 @@
+[package]
+name = "ts_render"
+description = "sun, sky, fog, shadows, post, render scale, tier switching, micro-benchmark"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
+ts_quality.workspace = true

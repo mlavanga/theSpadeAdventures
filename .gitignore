@@ -1,0 +1,15 @@
+/target/
+/dist/
+/data/
+/config/thespade.toml
+/assets/baked/
+/assets/vendor/
+/assets/user/
+node_modules/
+/e2e/test-results/
+/e2e/playwright-report/
+# Evidence is kept locally; only its index is versioned.
+/artifacts/**
+!/artifacts/**/
+!/artifacts/**/INDEX.md
+.claude/settings.local.json

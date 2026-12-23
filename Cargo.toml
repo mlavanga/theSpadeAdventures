@@ -1,0 +1,154 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "bins/*", "xtask", "spikes/*"]
+default-members = ["bins/thespade"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license-file = "LICENSE-NOTICE.md"
+
+# Third-party crates are declared only here (plan section 6.2, rule 5). The integrator owns this file.
+[workspace.dependencies]
+# Engine: pinned exactly. glam and parry3d must stay on the glam version the engine uses.
+bevy = { version = "=0.20.1", default-features = false, features = [
+    # application and platform
+    # "debug" keeps system and component names in error messages
+    "std", "async_executor", "multi_threaded", "debug", "bevy_log", "bevy_state", "bevy_winit", "x11", "wayland", "custom_cursor",
+    "keyboard", "mouse", "touch", "gestures",
+    # rendering: webgl2 is the baseline; the webgpu feature of the binaries overrides it
+    "3d_bevy_render", "webgl2", "jpeg",
+    # interface
+    "ui_bevy_render", "bevy_ui_widgets", "bevy_picking", "ui_picking", "default_font",
+    # sound
+    "bevy_audio", "vorbis",
+] }
+glam = { version = "0.33.12", features = ["serde"] }
+parry3d = "0.31.1"
+
+# Data and errors
+anyhow = "1.0.105"
+libm = "0.2.16"
+ron = "0.12.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.23"
+toml = "0.9.8"
+
+# Localisation
+fluent-bundle = "0.16.0"
+fluent-syntax = "0.12.0"
+unic-langid = "0.9.6"
+
+# Storage and server
+axum = "0.8.9"
+axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1.55.0", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["fs", "limit", "set-header", "trace"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+# Browser
+console_error_panic_hook = "0.1.7"
+js-sys = "0.3.107"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4.80"
+# Broad on purpose: the engine depends on web-sys, so one more feature here means one more engine build.
+web-sys = { version = "0.3.107", features = [
+    "AbortController", "AbortSignal", "AddEventListenerOptions", "AudioBuffer", "AudioBufferSourceNode",
+    "AudioContext", "AudioContextState", "AudioDestinationNode", "AudioListener", "AudioNode", "AudioParam",
+    "AudioScheduledSourceNode", "BaseAudioContext", "BeforeUnloadEvent", "BiquadFilterNode", "BiquadFilterType",
+    "Blob", "CustomEvent", "Document", "DomException", "DynamicsCompressorNode", "Element", "Event", "EventTarget",
+    "FocusEvent", "GainNode", "Headers", "HtmlCanvasElement", "HtmlElement", "KeyboardEvent", "Location",
+    "MouseEvent", "Navigator", "OscillatorNode", "OscillatorType", "PageTransitionEvent", "PannerNode", "Performance",
+    "PointerEvent", "Request", "RequestCache", "RequestInit", "RequestMode", "Response", "Screen", "StereoPannerNode",
+    "Storage", "TouchEvent", "Url", "UrlSearchParams", "VisibilityState", "WebGl2RenderingContext",
+    "WebGlContextEvent", "WheelEvent", "Window", "console",
+] }
+
+# Tooling (xtask) and tests
+cargo_metadata = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+proptest = "1.12.0"
+tempfile = "3.27.0"
+walkdir = "3.1.1"
+wasm-bindgen-cli-support = "=0.2.130"
+
+# Own crates
+ts_ai = { path = "crates/ai" }
+ts_animation = { path = "crates/animation" }
+ts_app = { path = "crates/app" }
+ts_arsenal = { path = "crates/arsenal" }
+ts_audio = { path = "crates/audio" }
+ts_camera = { path = "crates/camera" }
+ts_combat = { path = "crates/combat" }
+ts_contracts = { path = "crates/contracts" }
+ts_core = { path = "crates/core" }
+ts_enemies = { path = "crates/enemies" }
+ts_flora = { path = "crates/flora" }
+ts_hud = { path = "crates/hud" }
+ts_i18n = { path = "crates/i18n" }
+ts_input = { path = "crates/input" }
+ts_materials = { path = "crates/materials" }
+ts_nav = { path = "crates/nav" }
+ts_net = { path = "crates/net" }
+ts_player = { path = "crates/player" }
+ts_powers = { path = "crates/powers" }
+ts_quality = { path = "crates/quality" }
+ts_render = { path = "crates/render" }
+ts_routes = { path = "crates/routes" }
+ts_rules = { path = "crates/rules" }
+ts_save = { path = "crates/save" }
+ts_story = { path = "crates/story" }
+ts_traversal = { path = "crates/traversal" }
+ts_ui = { path = "crates/ui" }
+ts_unify = { path = "crates/unify" }
+ts_world = { path = "crates/world" }
+ts_worldgen = { path = "crates/worldgen" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.cargo]
+# The crates are still shells. Set back to "warn" at the end of M1.
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.clippy]
+# Justify an unavoidable unwrap with #[expect(clippy::unwrap_used, reason = "...")]. Tests are exempt (clippy.toml).
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+# Normal shapes for engine systems.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# ---- Profiles ----
+# Own code stays quick to rebuild; dependencies are optimised once so debug builds and tests run at a usable speed.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# Native shipping build. Thin LTO only: fat LTO needs more memory than this laptop has.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+strip = "debuginfo"
+
+# Every WebAssembly build. No LTO here so iteration stays fast; xtask runs wasm-opt for shipping.
+[profile.web]
+inherits = "release"
+lto = "off"
+debug = false
+strip = "none"

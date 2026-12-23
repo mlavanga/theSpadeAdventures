@@ -1,0 +1,19 @@
+[package]
+name = "ts_enemies"
+description = "enemy entities, AI adapters, encounter spawning"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+ts_ai.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
+ts_nav.workspace = true
+ts_rules.workspace = true

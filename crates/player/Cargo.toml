@@ -1,0 +1,19 @@
+[package]
+name = "ts_player"
+description = "kinematic controller: ground, air, swing, climb"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+parry3d.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
+ts_nav.workspace = true
+ts_traversal.workspace = true

@@ -1,0 +1,20 @@
+[package]
+name = "ts_rules"
+description = "stats, damage, status effects, difficulty, XP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ron.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+ts_core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

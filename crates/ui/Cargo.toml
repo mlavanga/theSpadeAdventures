@@ -1,0 +1,17 @@
+[package]
+name = "ts_ui"
+description = "menus, options, codex, focus navigation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
+ts_i18n.workspace = true

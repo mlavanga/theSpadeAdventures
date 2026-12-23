@@ -1,0 +1,18 @@
+[package]
+name = "ts_story"
+description = "quests, dialogue, checkpoints, tutorial"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
+ts_i18n.workspace = true
+ts_rules.workspace = true

@@ -1,0 +1,10 @@
+# Portable settings only: no OS-specific linker, so a fresh clone builds anywhere. Rust links with its bundled lld on Linux.
+[alias]
+xtask = "run --quiet --package xtask --"
+
+[build]
+target-dir = "target"
+
+# Fixed-width SIMD is supported by every browser that can run the game and speeds up glam.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

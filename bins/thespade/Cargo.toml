@@ -1,0 +1,39 @@
+[package]
+name = "thespade"
+description = "TheSpade Adventures: composition root, native and WebAssembly entry points"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Overrides the WebGL2 backend: the resulting bundle runs only with WebGPU.
+webgpu = ["bevy/webgpu"]
+testhooks = ["ts_app/testhooks"]
+
+[dependencies]
+bevy.workspace = true
+ts_animation.workspace = true
+ts_app.workspace = true
+ts_audio.workspace = true
+ts_camera.workspace = true
+ts_combat.workspace = true
+ts_contracts.workspace = true
+ts_enemies.workspace = true
+ts_hud.workspace = true
+ts_input.workspace = true
+ts_materials.workspace = true
+ts_net.workspace = true
+ts_player.workspace = true
+ts_powers.workspace = true
+ts_render.workspace = true
+ts_story.workspace = true
+ts_ui.workspace = true
+ts_world.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook.workspace = true

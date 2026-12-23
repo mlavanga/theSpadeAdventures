@@ -1,0 +1,23 @@
+[package]
+name = "ts_ai"
+description = "enemy state machines, perception, encounter director"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glam.workspace = true
+ron.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+ts_core.workspace = true
+ts_nav.workspace = true
+ts_rules.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

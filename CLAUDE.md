@@ -1,0 +1,93 @@
+# TheSpade Adventures: rules for every agent
+
+A browser and native third-person adventure in Rust and Bevy, in Italian, set in a giant forest crossed on vines.
+
+| Read | For |
+|---|---|
+| `videogame_specs.md` | The owner's requirements. Never edit it |
+| `videogame_plan.md` | Design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
+| `docs/STATUS.md` | Where the project stands, decisions, known issues, next action |
+| `docs/adr/` | Accepted decisions. An ADR overrides a plan number or tool choice marked *(initial)* or *(default)* |
+
+## Rules (plan §8.3)
+
+1. **Ownership.** Write only inside the paths you were given. Never work in a crate someone else owns. The shared paths
+   `crates/core`, `crates/contracts`, `bins/thespade`, the root `Cargo.toml`, `Cargo.lock` policy, `.cargo/`,
+   `rust-toolchain.toml` and this file belong to the integrator. Need a change there? Describe it in `contractRequests` and
+   keep a local stand-in.
+2. **Git.** Read-only git is fine. Never run a git command that changes state (`add`, `commit`, `stash`, `checkout`,
+   `restore`, `reset`, `clean`, `tag`). The orchestrator commits. Never push or publish anything.
+3. **Cargo.** One shared `target/`. Never `cargo clean`, `cargo update`, or delete `target/`. Always select packages with
+   `-p`. Never use `--workspace`, `RUSTFLAGS`, another target directory, other `bevy` features or ad-hoc profiles: each of
+   these compiles the engine again (10 minutes and more). "Blocking waiting for file lock" is normal: wait.
+4. **Docs first.** Engine knowledge from memory is stale. Read the pinned sources before writing engine code (below).
+5. **Italian.** Player-facing text goes through `ts_i18n` keys in correct Italian (plan §5.13), never in code.
+6. **Originality and licences.** Plan §5.1. Every third-party file gets an entry in `assets/LICENSES.md` before it is used.
+   Only CC0 (assets) and OFL (fonts) are acceptable. If the licence cannot be verified at the source, do not use the file.
+7. **Evidence.** Report only what you ran, with the real result. Failing is acceptable; hiding it is not. Say what you
+   skipped and what you could not verify.
+8. **Measurements.** Only the evidence runner produces valid benchmarks; anything measured while others work is indicative
+   and must be labelled so. Ports 8080 and 8443 are for the evidence runner and the player: use other ports or port 0.
+9. **Root causes.** Fix the cause, not the symptom. Never weaken a test or a budget to pass a gate. Budgets change only by
+   ADR with measurements.
+10. **Scope.** Stay inside your brief. Put other ideas in `openIssues`.
+11. **Machine.** No `sudo`, no system packages, no global installs, nothing written outside this repository except the
+    scratch or temp folder and cargo's and npm's caches. Network only for crates.io, rustup, npm and the CC0 sources your
+    item names. Stop every process you start (server, browser, game) and touch no process you did not start.
+
+## Shell on this laptop
+
+- `cargo` is not on the PATH: begin a command with `. ~/.cargo/env;`.
+- Never write `cd dir && command`: a shell hook breaks the chain and the command is silently skipped. Run from the repository
+  root with absolute paths, `--manifest-path`, `npm --prefix`, `git -C`.
+- 4 cores, 8 threads, 15 GB of memory, shared with up to three other agents. Limit heavy builds to `-j 4`.
+- Do not waste wall-clock time. Run independent commands side by side in one call (`a & b & wait`), and write measuring or
+  checking scripts so that they finish in about a minute unless a longer run is needed for a reliable answer. Never save time
+  by skipping a check, by overloading the machine, or by making a result less reliable.
+- Long builds: use a long timeout or a background run, never a sleep loop.
+
+## Commands
+
+| Goal | Command |
+|---|---|
+| Lint one crate (also type-checks) | `cargo clippy -p ts_x --all-targets -- -D warnings` |
+| Test one crate | `cargo test -p ts_x` |
+| Check browser-only code | `cargo clippy --target wasm32-unknown-unknown --profile web -p ts_x -- -D warnings` |
+| Format your crate | `cargo fmt -p ts_x` |
+| Web bundle | `cargo xtask build-web -p <package> --backend gl` (output in `dist/web/gl/`) |
+| Gates G1 to G4 | `cargo xtask ci --quick` |
+| Gates G1 to G5 | `cargo xtask ci` |
+| Open a page in real Chrome on the GPU | `node e2e/tools/run-page.mjs --help` |
+
+Profiles: `dev` (native work and tests), `release` (native shipping and native benchmarks, thin LTO), `web` (every
+WebAssembly build). Third-party crates are declared once in the root `Cargo.toml`; members write `name.workspace = true`.
+In spikes you may use any crate that is already declared there.
+
+`crates/unify` keeps the engine cached: it lists every third-party crate of the game so that all `-p` selections resolve the
+same features. A crate missing there is a gate failure. Engine crates have no dev-dependencies: property tests and temporary
+folders belong to the pure crates. The integrator owns `crates/unify`.
+
+## Engine: Bevy 0.20.1, pinned
+
+Everything you need is on disk; `S=$(echo ~/.cargo/registry/src/index.crates.io-*)`:
+
+- Sources: `$S/bevy_*-0.20.1/src`. Examples for the exact version: `$S/bevy-0.20.1/examples`.
+- What changed: `$S/bevy-0.20.1/_release-content/migration-guides` and `release-notes`. Read what touches your area first.
+- `glam` is 0.33 and `parry3d` 0.31 because the engine uses that glam. Do not raise either on its own.
+- Never use a feature list of your own for `bevy`: it would compile the engine again. Ask for features in `contractRequests`.
+- The `webgpu` feature overrides `webgl2`, so there are two bundles. WebGL2 is the baseline and must always work.
+
+Verified in the pinned sources for **WebGL2**: one directional light, one shadow cascade
+(`bevy_pbr/src/render/light.rs`); no compute shaders, hence no SSAO, no atmosphere, no GPU-driven batching; limits are
+`downlevel_webgl2_defaults`; the browser build is single-threaded.
+
+## Definition of done (plan §7.3)
+
+- Acceptance criteria met, with the commands and their real results in your report.
+- Tests written first and passing. Your crates pass `clippy` with warnings denied, `cargo test` and `cargo fmt --check`.
+- Only owned paths changed. No new third-party dependency without the integrator.
+- Player-facing text only through i18n keys. Tunable values in `assets/data/`, not constants.
+- No per-frame heap allocation in hot systems. No `unwrap()` outside tests unless marked
+  `#[expect(clippy::unwrap_used, reason = "...")]`. No `unsafe`.
+- Simulation code is deterministic: seeded streams from `ts_core`, fixed 60 Hz steps, no wall clock, no hash-map iteration
+  order, `libm` instead of the platform's maths library wherever results are baked or hashed.

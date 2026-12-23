@@ -1,0 +1,21 @@
+[package]
+name = "ts_routes"
+description = "vines, walkways, anchor graph, reachability validation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glam.workspace = true
+libm.workspace = true
+serde.workspace = true
+ts_core.workspace = true
+ts_traversal.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
