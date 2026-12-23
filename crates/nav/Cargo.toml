@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 glam.workspace = true
 serde.workspace = true
+ts_collision.workspace = true
 ts_core.workspace = true
 
 [dev-dependencies]

@@ -23,6 +23,7 @@ ts_audio.workspace = true
 ts_camera.workspace = true
 ts_combat.workspace = true
 ts_contracts.workspace = true
+ts_core.workspace = true
 ts_enemies.workspace = true
 ts_hud.workspace = true
 ts_input.workspace = true
@@ -34,6 +35,3 @@ ts_render.workspace = true
 ts_story.workspace = true
 ts_ui.workspace = true
 ts_world.workspace = true
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-console_error_panic_hook.workspace = true

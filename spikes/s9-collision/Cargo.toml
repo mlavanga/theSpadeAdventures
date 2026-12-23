@@ -1,0 +1,25 @@
+[package]
+name = "spike-s9-collision"
+description = "S9 collision: cost of a parry3d capsule moving over a heightfield with 500 trunk and branch capsules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Neither the engine nor ts_unify on purpose: this measures the collision library alone. parry3d resolves the same
+# features here as in the game.
+[dependencies]
+glam.workspace = true
+parry3d.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook.workspace = true
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true

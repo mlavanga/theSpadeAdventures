@@ -1,0 +1,105 @@
+{
+  "archives": [
+    {
+      "name": "Universal Base Characters[Standard].zip",
+      "page": "https://quaternius.itch.io/universal-base-characters",
+      "licence": "Creative Commons Zero v1.0 Universal",
+      "sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "files": [
+        {
+          "file": "source/universal-base-characters/License_Standard.txt",
+          "entry": "Universal Base Characters[Standard]/License_Standard.txt",
+          "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+        },
+        {
+          "file": "source/universal-base-characters/Superhero_Male_FullBody.gltf",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+          "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+        },
+        {
+          "file": "source/universal-base-characters/Superhero_Male_FullBody.bin",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+          "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+        },
+        {
+          "file": "source/universal-base-characters/T_Superhero_Male_Dark.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Superhero_Male_Dark.png",
+          "sha256": "df680cbc1967a61e85998bfafb8f7bc0a36dd604bb3266486c4b06b1a184bb45"
+        },
+        {
+          "file": "source/universal-base-characters/T_Superhero_Male_Normal.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Superhero_Male_Normal.png",
+          "sha256": "9b25cf9200216eb754b79cf4c63b5380c419780788322f3c57cdd2b3e02679a6"
+        },
+        {
+          "file": "source/universal-base-characters/T_Superhero_Male_Roughness.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Superhero_Male_Roughness.png",
+          "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+        },
+        {
+          "file": "source/universal-base-characters/T_Hair_1_BaseColor.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Hair_1_BaseColor.png",
+          "sha256": "bc7aa863bd22ab0a995cd838cceb4d3a5186ee54ee2fb0108fad85d20c057e6e"
+        },
+        {
+          "file": "source/universal-base-characters/T_Hair_1_Normal_png.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Hair_1_Normal.png",
+          "sha256": "57fd0ad8c96a4d01b38769637e066cecaa285b456f6e48ce00863754a457affb"
+        },
+        {
+          "file": "source/universal-base-characters/T_Eye_Brown.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Eye_Brown.png",
+          "sha256": "d08e3356a83211bc6ca21fe3a8e39f4b5c1a3b8f85457fc2c0fb57be09935025"
+        },
+        {
+          "file": "source/universal-base-characters/T_Eye_Normal_png.png",
+          "entry": "Universal Base Characters[Standard]/Base Characters/Godot - UE/T_Eye_Normal.png",
+          "sha256": "9ed61f7726a54fe346a78b9e5a18905d8e2b88f86235d97f53cd207a26f3f8c7"
+        },
+        {
+          "file": "source/universal-base-characters/Hair_SimpleParted.gltf",
+          "entry": "Universal Base Characters[Standard]/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+          "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+        },
+        {
+          "file": "source/universal-base-characters/Hair_SimpleParted.bin",
+          "entry": "Universal Base Characters[Standard]/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.bin",
+          "sha256": "ecd7c81959f3985d6254458a440daaaa18a8bfbb1dbe111c68a04a72374d54db"
+        }
+      ]
+    },
+    {
+      "name": "Universal Animation Library[Standard].zip",
+      "page": "https://quaternius.itch.io/universal-animation-library",
+      "licence": "Creative Commons Zero v1.0 Universal",
+      "sha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+      "files": [
+        {
+          "file": "source/universal-animation-library/License.txt",
+          "entry": "Universal Animation Library[Standard]/License.txt",
+          "sha256": "6d01f55c6e4c49a2c9963e147e561945ae2c83958c8ca667d90a6bffdbfac061"
+        },
+        {
+          "file": "source/universal-animation-library/UAL1_Standard.glb",
+          "entry": "Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb",
+          "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997"
+        }
+      ]
+    }
+  ],
+  "prepared": {
+    "body": {
+      "file": "body.glb",
+      "sha256": "7e383686f93f90b62163e88c204213d88e880efd3365c693c33698af71b325e2",
+      "source": "source/universal-base-characters/Superhero_Male_FullBody.gltf",
+      "pieces": [
+        "source/universal-base-characters/Hair_SimpleParted.gltf"
+      ]
+    },
+    "clips": {
+      "file": "clips.glb",
+      "sha256": "48df44dc611d1a54ce6cc59bced8eec3759ab00d9443158da95e0400c7b5b0fd",
+      "source": "source/universal-animation-library/UAL1_Standard.glb"
+    }
+  }
+}

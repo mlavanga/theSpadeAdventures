@@ -1,0 +1,7 @@
+{
+  "name": "spike-s1-web",
+  "private": true,
+  "type": "module",
+  "description": "Page, checks and effect matrix of spike S1. No dependencies: browsers are driven by e2e/tools/run-page.mjs.",
+  "main": "tests/all.js"
+}

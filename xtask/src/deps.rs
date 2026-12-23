@@ -1,15 +1,17 @@
 //! Dependency rules of plan section 6.2, checked against `cargo metadata` and the manifests, and the build groups.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
 
 use crate::proc;
 
-const PURE: [&str; 12] = [
+const PURE: [&str; 13] = [
     "ts_ai",
     "ts_arsenal",
+    "ts_collision",
     "ts_core",
     "ts_flora",
     "ts_i18n",
@@ -68,7 +70,7 @@ fn group_of(package: &str) -> Group {
 
 /// `-p` arguments that select one group.
 pub fn selection(group: Group) -> Result<Vec<String>> {
-    let metadata = metadata()?;
+    let metadata = metadata(&proc::root())?;
     let names = metadata.packages.iter().map(|package| package.name.to_string());
     Ok(names
         .filter(|name| group_of(name) == group)
@@ -86,7 +88,11 @@ struct Package {
 }
 
 pub fn check() -> Result<String> {
-    let metadata = metadata()?;
+    check_workspace(&proc::root())
+}
+
+fn check_workspace(root: &Path) -> Result<String> {
+    let metadata = metadata(root)?;
     let packages = packages(&metadata);
     let mut problems = rule_violations(&packages);
     for package in &metadata.packages {
@@ -99,9 +105,9 @@ pub fn check() -> Result<String> {
     Ok(format!("{} packages", packages.len()))
 }
 
-fn metadata() -> Result<Metadata> {
+fn metadata(root: &Path) -> Result<Metadata> {
     MetadataCommand::new()
-        .manifest_path(proc::root().join("Cargo.toml"))
+        .manifest_path(root.join("Cargo.toml"))
         .no_deps()
         .exec()
         .context("cargo metadata")
@@ -121,13 +127,21 @@ fn packages(metadata: &Metadata) -> Vec<Package> {
             built: package
                 .dependencies
                 .iter()
-                .filter(|dependency| {
-                    dependency.kind == DependencyKind::Normal || group_of(package.name.as_ref()) == Group::Engine
-                })
+                .filter(|dependency| takes_part(dependency.kind, group_of(package.name.as_ref())))
                 .map(|dependency| dependency.name.clone())
                 .collect(),
         })
         .collect()
+}
+
+/// Whether a dependency of this kind can change the features the engine is compiled with. The tests of engine crates are
+/// built together with the engine, those of pure crates are not, and cargo resolves build scripts on their own.
+fn takes_part(kind: DependencyKind, group: Group) -> bool {
+    match kind {
+        DependencyKind::Normal => true,
+        DependencyKind::Development => group == Group::Engine,
+        _ => false,
+    }
 }
 
 fn rule_violations(packages: &[Package]) -> Vec<String> {
@@ -223,9 +237,69 @@ mod tests {
         }
     }
 
+    /// A workspace on disk with the given members (name, dependency sections), so that cargo itself reports the kinds.
+    fn workspace(members: &[(&str, &str)]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        let shared = "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\
+                      [workspace.dependencies]\nproptest = \"1\"\nserde = \"1\"\ntoml = \"0.9\"\n";
+        std::fs::write(root.path().join("Cargo.toml"), shared).unwrap();
+        for (name, dependencies) in members {
+            let folder = root.path().join("crates").join(name);
+            std::fs::create_dir_all(folder.join("src")).unwrap();
+            std::fs::write(folder.join("src/lib.rs"), "").unwrap();
+            let manifest = format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n{dependencies}");
+            std::fs::write(folder.join("Cargo.toml"), manifest).unwrap();
+        }
+        root
+    }
+
     #[test]
     fn the_workspace_obeys_the_rules() {
         check().unwrap();
+    }
+
+    #[test]
+    fn dev_dependencies_count_only_where_tests_are_built_with_the_engine() {
+        let sections = "[dependencies]\nserde.workspace = true\n[dev-dependencies]\nproptest.workspace = true\n\
+                        [build-dependencies]\ntoml.workspace = true\n";
+        let root = workspace(&[
+            ("ts_hud", sections),
+            ("ts_rules", sections),
+            ("ts_unify", "[dependencies]\nserde.workspace = true\n"),
+        ]);
+        let error = check_workspace(root.path()).unwrap_err().to_string();
+        let problems: Vec<_> = error.lines().skip(1).collect();
+        assert_eq!(
+            problems,
+            ["- ts_hud uses proptest, which crates/unify does not list (keeps the engine cached)"]
+        );
+    }
+
+    #[test]
+    fn every_package_belongs_to_exactly_one_group() {
+        let metadata = metadata(&proc::root()).unwrap();
+        let mut packages: Vec<_> = metadata
+            .packages
+            .iter()
+            .map(|package| package.name.to_string())
+            .collect();
+        let mut selected: Vec<_> = GROUPS.iter().flat_map(|group| selection(*group).unwrap()).collect();
+        selected.retain(|argument| argument != "-p");
+        packages.sort();
+        selected.sort();
+        assert_eq!(selected, packages);
+        let listed = [&PURE[..], &ENGINE, &HOST, &[UNIFY]].concat();
+        assert_eq!(
+            BTreeSet::from_iter(&listed).len(),
+            listed.len(),
+            "a name is in two lists"
+        );
+        for name in listed {
+            assert!(
+                packages.iter().any(|package| package == name),
+                "{name} is listed but does not exist"
+            );
+        }
     }
 
     #[test]

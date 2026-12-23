@@ -14,9 +14,18 @@ pub fn root() -> PathBuf {
 }
 
 /// `cargo` as chosen by the toolchain that started xtask, run from the workspace root.
+///
+/// `cargo run` describes xtask in environment variables, and the build script of `ring` watches some of them. They are
+/// removed here: otherwise every change between a gate and a direct cargo call compiles `ring` and both servers again.
 pub fn cargo() -> Command {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command.current_dir(root());
+    for (name, _) in std::env::vars_os() {
+        let text = name.to_string_lossy();
+        if text.starts_with("CARGO_PKG_") || text.starts_with("CARGO_MANIFEST_") {
+            command.env_remove(&name);
+        }
+    }
     command
 }
 
@@ -96,6 +105,20 @@ fn report(name: &str, took: Duration, result: &Result<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_cargo_calls_do_not_inherit_the_description_of_xtask() {
+        let cargo = cargo();
+        let removed: Vec<_> = cargo.get_envs().filter(|(_, value)| value.is_none()).collect();
+        // Cargo describes a package to its tests in the same way as to a program started with `cargo run`.
+        for name in ["CARGO_MANIFEST_DIR", "CARGO_PKG_NAME", "CARGO_PKG_VERSION_MAJOR"] {
+            assert!(std::env::var_os(name).is_some(), "{name} is not set for tests");
+            assert!(
+                removed.contains(&(name.as_ref(), None)),
+                "{name} reaches the nested cargo"
+            );
+        }
+    }
 
     #[test]
     fn every_step_runs_and_failures_are_named() {

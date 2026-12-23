@@ -1,0 +1,53 @@
+//! The running game, the settings and the single saved game.
+
+use bevy::prelude::*;
+use ts_core::{Progress, Settings};
+
+/// The game that is being played. `ts_ui` creates it when the player starts or continues a game. Afterwards everybody keeps
+/// its own part up to date: `ts_story` seeds, level and experience, `ts_combat` weapon and defeated enemies, and `ts_player`
+/// place, life, energy and time when it reads a [`Keep`].
+#[derive(Resource, Clone, Debug)]
+pub struct Game(pub Progress);
+
+/// Written by `ts_ui`, stored by `ts_net`.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Options(pub Settings);
+
+/// What *Continua* would load. Written by `ts_net`: read at the start, replaced after every successful save.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct SavedGame(pub Option<Progress>);
+
+/// How the last save went, for the indicator on the screen. Written by `ts_net`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Saving {
+    #[default]
+    Idle,
+    Busy,
+    Failed,
+    /// Another device has stored a game since this one was loaded, and [`SavedGame`] holds that game now. `ts_ui` asks the
+    /// player: [`Overwrite`] it, or go back to the menu, where it can be continued.
+    Conflict,
+}
+
+/// The player's answer to [`Saving::Conflict`]: replace the game of the other device. Written by `ts_ui`, read by `ts_net`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Overwrite;
+
+/// The hero has reached an altar or the player wants to save: bring [`Game`] up to date. Written by `ts_story` and `ts_ui`,
+/// read by `ts_player` in `PostUpdate`, because it also counts during a pause and in the frame in which the player leaves.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Keep;
+
+/// [`Game`] is up to date and has to be stored. Written by `ts_player` after a [`Keep`], read by `ts_net`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SaveNow;
+
+/// The player goes on after a defeat: the hero stands where it was at the last [`Keep`], with full life and energy. It keeps
+/// its level, its experience and its seeds. Written by `ts_ui`, which also sets the phase to `Running`. `ts_player` creates the
+/// hero anew and `ts_enemies` removes every enemy, both in `PostUpdate`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Respawn;
+
+/// The hero took an ancient seed. Written by `ts_story`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SeedFound(pub u8);

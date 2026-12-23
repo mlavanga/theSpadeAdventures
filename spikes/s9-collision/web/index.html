@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Spike S9: collision</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; color: #1c2a22; background: #f4f6f1; }
+  table { border-collapse: collapse; }
+  th, td { padding: .2rem .9rem; text-align: right; border-bottom: 1px solid #cfd8cd; }
+  th:first-child, td:first-child { text-align: left; }
+</style>
+<h1>Spike S9: collision</h1>
+<p id="phase">Loading</p>
+<table>
+  <thead><tr><th>Microseconds per step<th>Average<th>p50<th>p99<th>Longest</tr></thead>
+  <tbody id="runs"></tbody>
+</table>
+<script type="module">
+import init, { hashes, job_count, memory_use, run_job, state_hash } from './gl/spike-s9-collision.js'
+
+const seen = { phase: 'loading', runs: [] }
+const commands = {
+  // { "type": "bench" }: everything that ?bench does. The result appears in benchResult.
+  bench: () => { bench() },
+  // { "type": "hash", "case": "run_among_trunks", "seed": 1, "steps": 600 }: state hash after a scripted run.
+  hash: ({ case: name, seed, steps }) => state_hash(name, seed, steps),
+}
+const hooks = {
+  ready: false,
+  benchResult: null,
+  state: () => structuredClone(seen),
+  command: json => {
+    const { type, ...rest } = JSON.parse(json)
+    if (!commands[type]) throw new Error(`unknown command ${type}`)
+    return commands[type](rest)
+  },
+}
+window.__thespade = hooks
+
+const enter = phase => { document.querySelector('#phase').textContent = seen.phase = phase }
+// Lets the page draw, and keeps one job from running into the next one's garbage collection.
+const breathe = () => new Promise(done => setTimeout(done, 30))
+
+async function bench() {
+  hooks.benchResult = null
+  seen.runs = []
+  document.querySelector('#runs').replaceChildren()
+  for (let job = 0; job < job_count(); job++) {
+    enter(`Timing ${job + 1} of ${job_count()}`)
+    await breathe()
+    const run = JSON.parse(run_job(job))
+    seen.runs.push(run)
+    const row = document.querySelector('#runs').insertRow()
+    for (const cell of [run.name, run.avg_us, run.p50_us, run.p99_us, run.max_us]) {
+      row.insertCell().textContent = typeof cell === 'number' ? cell.toFixed(2) : cell
+    }
+  }
+  enter('Comparing states')
+  await breathe()
+  const result = {
+    clock_us: clockStep(), isolated: crossOriginIsolated, runs: seen.runs, memory_bytes: JSON.parse(memory_use()),
+    hashes: JSON.parse(hashes()), hashes_again: JSON.parse(hashes()),
+  }
+  enter('Done')
+  hooks.benchResult = result
+}
+
+// Smallest step of performance.now() in microseconds.
+function clockStep() {
+  let smallest = Infinity
+  for (let changes = 0, last = performance.now(); changes < 200;) {
+    const now = performance.now()
+    if (now === last) continue
+    smallest = Math.min(smallest, now - last)
+    last = now
+    changes++
+  }
+  return Number((smallest * 1000).toFixed(1))
+}
+
+try {
+  await init({ module_or_path: new URL('gl/spike-s9-collision_bg.wasm', import.meta.url) })
+  hooks.ready = true
+  enter('Ready')
+  if (new URLSearchParams(location.search).has('bench')) await bench()
+} catch (error) {
+  // Whoever waits for the result hears of it at once.
+  hooks.benchResult = { failure: String(error) }
+  enter(`Failed: ${error}`)
+  throw error
+}
+</script>

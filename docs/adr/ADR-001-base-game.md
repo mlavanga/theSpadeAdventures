@@ -1,0 +1,25 @@
+# ADR-001: technical decisions for the base game
+
+- **Date:** 2026-12-23. **Status:** accepted. It replaces ADR-001 to ADR-007 of plan §9 (plan §0.6).
+- **Evidence:** the reports of the experiments in `spikes/*/REPORT.md`, measured on the development laptop (Core i7-10610U, Intel UHD
+  graphics) while other programs ran, so all timings are indicative. The exit criteria of the base game measure again.
+
+| # | Decision | Why | Evidence |
+|---|---|---|---|
+| 1 | Bevy 0.20.1, pinned. *Go* | Starts and draws in Chrome, Brave and Firefox on WebGL2 and natively | S1 |
+| 2 | One web bundle for WebGL2 in the base game. The page can already choose a WebGPU bundle; it comes with M2 | No browser on this laptop has a WebGPU adapter, and WebGL2 runs everywhere | S1 |
+| 3 | The forest uses lean shaders of our own. Only heroes and enemies use the engine's standard material | Lean holds 60 fps at every resolution in Chrome, standard reaches 21 to 36 fps | S2 |
+| 4 | On WebGL2 only: one shadow cascade, FXAA or SMAA, bloom, distance fog. Never request TAA, volumetric fog, contact shadows or the atmosphere there | They stop the renderer; SSAO is ignored | S1 |
+| 5 | Render scale by `MainPassResolutionOverride` and a stretch pass of our own. FXAA before the stretch, bloom after it, no effect that reads the depth buffer below 100 % | 0.5 to 1.7 ms less on the main thread than drawing into a smaller image; a new scale is one number | S2 |
+| 6 | At most 250 draw calls with the shadow pass (was 400) and 3 ms of simulation (was 4) in the browser | The engine alone takes 5 to 6 ms of the main thread, each draw call 6 to 9 µs more | S2 |
+| 7 | Meshes of the forest keep their copy in main memory (`RenderAssetUsages::default()`) | Without it WebGL2 needs twice the time on the main thread | S2 |
+| 8 | Collision: shapes of `parry3d`, sweep and controller of our own in `ts_collision`, no physics engine. `enhanced-determinism` stays off, native builds never enable `fma` | 0.04 ms per step for a hero, ten enemies and the camera; the same result bit for bit in the browser and natively | S9 |
+| 9 | Input: listeners of our own on the page. A press waits in a queue and reaches exactly one step of the simulation | The engine's own path loses or doubles presses and lets Tab, wheel and pinch act on the page | S3 |
+| 10 | Interface drawn by the engine, always at full resolution, in Cantarell (OFL) | Same pixels at every render scale, all Italian letters | S2 |
+| 11 | Characters: rigged bodies, hair and 43 animations by Quaternius (CC0). Clothes are made from the body by a tool | Licence verified at the source | `assets/LICENSES.md` |
+| 12 | Sound is synthesised by our own code | Nothing to license, nothing to download | – |
+| 13 | WebAssembly with SIMD | Every browser since 2023 has it; it sets the oldest Safari to 16.4 | `.cargo/config.toml` |
+| 14 | Windows programs are cross-built with mingw, macOS is type-checked. Both use the build folder `target/cross` | In the shared folder a build for another system blocks every other build | tried on 2026-12-23 |
+
+**Not verified:** a real trackpad (`node spikes/s3-input/manual.mjs`, two minutes), Safari, Windows and macOS themselves, other graphics
+chips, battery power, more than 15 seconds of heat.

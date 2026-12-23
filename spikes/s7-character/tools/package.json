@@ -1,0 +1,13 @@
+{
+  "name": "s7-character-tools",
+  "private": true,
+  "type": "module",
+  "description": "Fetches, checks, prepares and inspects the CC0 characters. Node built-ins only.",
+  "main": "tests/index.mjs",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.2"
+  }
+}

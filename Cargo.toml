@@ -86,6 +86,7 @@ ts_app = { path = "crates/app" }
 ts_arsenal = { path = "crates/arsenal" }
 ts_audio = { path = "crates/audio" }
 ts_camera = { path = "crates/camera" }
+ts_collision = { path = "crates/collision" }
 ts_combat = { path = "crates/combat" }
 ts_contracts = { path = "crates/contracts" }
 ts_core = { path = "crates/core" }
@@ -138,6 +139,16 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
+
+# Own crates that calculate a lot: collision runs in every step, the forest is made while loading.
+[profile.dev.package.ts_collision]
+opt-level = 3
+[profile.dev.package.ts_flora]
+opt-level = 3
+[profile.dev.package.ts_routes]
+opt-level = 3
+[profile.dev.package.ts_worldgen]
+opt-level = 3
 
 # Native shipping build. Thin LTO only: fat LTO needs more memory than this laptop has.
 [profile.release]

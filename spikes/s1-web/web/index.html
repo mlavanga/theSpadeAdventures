@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TheSpade Adventures</title>
+  <link rel="icon" href="data:,">
+  <!-- Data for boot.js. The build writes the final file names here, so the script never changes with them. -->
+  <script type="application/json" id="boot-config">
+    {
+      "bundles": {
+        "gl": { "module": "gl/spike-s1-web.js", "wasm": "gl/spike-s1-web_bg.wasm" },
+        "gpu": { "module": "gpu/spike-s1-web.js", "wasm": "gpu/spike-s1-web_bg.wasm" }
+      },
+      "adapterLimitMs": 3000,
+      "gpuStartLimitMs": 30000,
+      "httpsPort": 8443
+    }
+  </script>
+  <style>
+    :root { color-scheme: dark; font: 1.05rem/1.55 system-ui, sans-serif; }
+    body { margin: 0; background: #0c1710; color: #eaf3e6; }
+    [hidden] { display: none !important; }
+    /* The stage keeps its size whatever the canvas does, because the engine fits the canvas to it. */
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #game { display: block; width: 100%; height: 100%; outline: none; }
+    #loading { position: fixed; inset: auto 0 12vh; margin: 0; text-align: center; letter-spacing: .04em; }
+    /* All messages stand in one column, so that two of them never cover each other. The mouse reaches the game around them. */
+    #messages { position: fixed; inset: 0; box-sizing: border-box; padding: 1rem; overflow: auto; pointer-events: none;
+      display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+    .panel { flex: none; box-sizing: border-box; background: #16281c; border: 1px solid #4d7a55; border-radius: .6rem; pointer-events: auto; }
+    .dialog { margin: auto 0; width: min(44rem, 100%); padding: 1.6rem 2rem; }
+    .hint { order: -1; width: min(52rem, 100%); padding: .9rem 1.3rem; }
+    .panel h1 { margin: 0 0 .6rem; font-size: 1.5rem; line-height: 1.25; }
+    .panel p, .panel ul { margin: 0 0 .8rem; }
+    .panel ul { padding-left: 1.3rem; }
+    .panel a { color: #a7e08a; overflow-wrap: anywhere; }
+    .panel code { overflow-wrap: anywhere; }
+    .panel button { font: inherit; padding: .5rem 1.3rem; color: #0c1710; background: #a7e08a; border: 0; border-radius: .4rem; cursor: pointer; }
+    .panel button:focus-visible, .panel a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  </style>
+  <script type="module" src="boot.js"></script>
+</head>
+<body>
+  <main id="stage"><canvas id="game" tabindex="0"></canvas></main>
+  <p id="loading" role="status">Caricamento della foresta…</p>
+
+  <div id="messages">
+    <section id="message-webgl" class="panel dialog" role="alertdialog" aria-labelledby="title-webgl" hidden>
+      <h1 id="title-webgl">Questo browser non può mostrare il gioco</h1>
+      <p>Per giocare serve WebGL 2, che qui non è disponibile. Quasi sempre basta attivare l’accelerazione grafica:</p>
+      <ul>
+        <li><strong>Chrome e Brave:</strong> apri <em>Impostazioni → Sistema</em>, attiva <em>Usa l’accelerazione grafica quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
+      </ul>
+      <p>Se è già attiva, aggiorna il browser e il driver della scheda grafica, poi riavvia il computer.</p>
+      <p><button type="button" data-action="reload">Riprova</button></p>
+    </section>
+
+    <section id="message-software" class="panel dialog" role="alertdialog" aria-labelledby="title-software" hidden>
+      <h1 id="title-software">L’accelerazione grafica è disattivata</h1>
+      <p>In questo momento il browser disegna con il processore invece che con la scheda grafica, e il gioco sarebbe lentissimo. Per attivare l’accelerazione grafica:</p>
+      <ul>
+        <li><strong>Chrome e Brave:</strong> apri <em>Impostazioni → Sistema</em>, attiva <em>Usa l’accelerazione grafica quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
+      </ul>
+      <p>Se è già attiva, aggiorna il driver della scheda grafica.</p>
+      <p><button type="button" data-action="continue">Gioca comunque</button></p>
+    </section>
+
+    <section id="message-failure" class="panel dialog" role="alertdialog" aria-labelledby="title-failure" hidden>
+      <h1 id="title-failure">Il gioco non è partito</h1>
+      <p>Qualcosa è andato storto durante l’avvio. Riprova; se succede ancora, riavvia il browser.</p>
+      <p>Dettaglio tecnico: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Riprova</button></p>
+    </section>
+
+    <aside id="message-https" class="panel hint" role="note" hidden>
+      <p>Per la grafica migliore apri il gioco dall’indirizzo sicuro: <a data-https></a></p>
+      <p>La prima volta il browser avvisa che la connessione non è privata, perché il certificato è stato creato dal computer che ospita il gioco. Scegli <em>Avanzate</em> e poi <em>Procedi</em> (in Firefox <em>Accetta il rischio e continua</em>).</p>
+      <p><button type="button" data-action="close">Ho capito</button></p>
+    </aside>
+
+    <noscript><p class="panel dialog">Per giocare devi attivare JavaScript nel browser.</p></noscript>
+  </div>
+</body>
+</html>

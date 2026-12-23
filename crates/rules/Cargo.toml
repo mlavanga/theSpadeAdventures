@@ -1,6 +1,6 @@
 [package]
 name = "ts_rules"
-description = "stats, damage, status effects, difficulty, XP"
+description = "numbers and formulas of the game that several parts share: difficulty, levels, damage"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,4 @@ workspace = true
 [dependencies]
 ron.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 ts_core.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true

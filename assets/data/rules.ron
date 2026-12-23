@@ -1,0 +1,36 @@
+// Numbers that several parts of the game share (plan 5.6 and 5.10). Read by crates/rules.
+(
+    // What the difficulty changes.
+    facile: (
+        enemy_life: 0.75, enemy_damage: 0.6, fall_damage: 0.0,
+        calm: 90.0, group: (1, 2), warning: 1.3, cooldown: 1.3,
+        recovery: 0.04, catch_radius: 2.0,
+    ),
+    medio: (
+        enemy_life: 1.0, enemy_damage: 1.0, fall_damage: 0.5,
+        calm: 60.0, group: (2, 3), warning: 1.0, cooldown: 1.0,
+        recovery: 0.015, catch_radius: 1.4,
+    ),
+    difficile: (
+        enemy_life: 1.4, enemy_damage: 1.5, fall_damage: 1.0,
+        calm: 40.0, group: (3, 5), warning: 0.8, cooldown: 0.75,
+        recovery: 0.0, catch_radius: 1.0,
+    ),
+    // Life and energy of the heroes at level 1.
+    ambra: (life: 100, energy: 100),
+    toro: (life: 150, energy: 80),
+    iara: (life: 90, energy: 130),
+    zeno: (life: 110, energy: 110),
+    // What each further level adds, as a share of the value at level 1.
+    life_per_level: 0.08,
+    energy_per_level: 0.05,
+    damage_per_level: 0.07,
+    // Experience from level 1 to 2, and how much more every further level asks for.
+    first_level: 50,
+    more_per_level: 25,
+    // What a defeated enemy and an ancient seed are worth.
+    ragno_tessitore: 25,
+    drone_segatore: 25,
+    troll_di_fango: 40,
+    seed: 60,
+)

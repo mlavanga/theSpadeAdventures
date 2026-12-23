@@ -1,0 +1,18 @@
+[package]
+name = "ts_collision"
+description = "solid world and the bodies that move in it, 60 steps a second"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glam.workspace = true
+parry3d.workspace = true
+
+[dev-dependencies]
+ts_core.workspace = true

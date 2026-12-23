@@ -5,21 +5,22 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 | Read | For |
 |---|---|
 | `videogame_specs.md` | The owner's requirements. Never edit it |
-| `videogame_plan.md` | Design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
+| `videogame_plan.md` | **The base game (§0), which is being built now**, design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
 | `docs/STATUS.md` | Where the project stands, decisions, known issues, next action |
 | `docs/adr/` | Accepted decisions. An ADR overrides a plan number or tool choice marked *(initial)* or *(default)* |
 
 ## Rules (plan §8.3)
 
 1. **Ownership.** Write only inside the paths you were given. Never work in a crate someone else owns. The shared paths
-   `crates/core`, `crates/contracts`, `bins/thespade`, the root `Cargo.toml`, `Cargo.lock` policy, `.cargo/`,
+   `crates/core`, `crates/collision`, `crates/contracts`, `bins/thespade`, the root `Cargo.toml`, `Cargo.lock` policy, `.cargo/`,
    `rust-toolchain.toml` and this file belong to the integrator. Need a change there? Describe it in `contractRequests` and
    keep a local stand-in.
 2. **Git.** Read-only git is fine. Never run a git command that changes state (`add`, `commit`, `stash`, `checkout`,
    `restore`, `reset`, `clean`, `tag`). The orchestrator commits. Never push or publish anything.
 3. **Cargo.** One shared `target/`. Never `cargo clean`, `cargo update`, or delete `target/`. Always select packages with
    `-p`. Never use `--workspace`, `RUSTFLAGS`, another target directory, other `bevy` features or ad-hoc profiles: each of
-   these compiles the engine again (10 minutes and more). "Blocking waiting for file lock" is normal: wait.
+   these compiles the engine again (10 minutes and more). "Blocking waiting for file lock" is normal: wait. Only checks and builds
+   for Windows and macOS use `CARGO_TARGET_DIR=target/cross`, because another `--target` in `target/` blocks everybody.
 4. **Docs first.** Engine knowledge from memory is stale. Read the pinned sources before writing engine code (below).
 5. **Italian.** Player-facing text goes through `ts_i18n` keys in correct Italian (plan §5.13), never in code.
 6. **Originality and licences.** Plan §5.1. Every third-party file gets an entry in `assets/LICENSES.md` before it is used.
@@ -41,10 +42,16 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 - Never write `cd dir && command`: a shell hook breaks the chain and the command is silently skipped. Run from the repository
   root with absolute paths, `--manifest-path`, `npm --prefix`, `git -C`.
 - 4 cores, 8 threads, 15 GB of memory, shared with up to three other agents. Limit heavy builds to `-j 4`.
+- `/tmp` lies in the memory of this laptop. Large files, build folders and pictures go to `artifacts/` (ignored by git).
 - Do not waste wall-clock time. Run independent commands side by side in one call (`a & b & wait`), and write measuring or
   checking scripts so that they finish in about a minute unless a longer run is needed for a reliable answer. Never save time
   by skipping a check, by overloading the machine, or by making a result less reliable.
 - Long builds: use a long timeout or a background run, never a sleep loop.
+- One screen for everybody: from the repository root, start every headed browser, game window and timing run as
+  `flock target/browser.lock <command>`, for about two minutes at most.
+- Close the page before the browser: `await page.close()`, then `await browser.close()`, as `e2e/tools/run-page.mjs` does.
+  Chrome 155 dumps core when it is closed while the game still runs, and every dump sets off a chain of KDE crash reports
+  that costs processor time and disk space.
 
 ## Commands
 

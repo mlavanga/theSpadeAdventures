@@ -17,6 +17,7 @@ webgpu = ["bevy/webgpu"]
 bevy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 ts_unify.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

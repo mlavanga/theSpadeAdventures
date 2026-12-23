@@ -3,6 +3,7 @@
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use cargo_metadata::Message;
@@ -13,6 +14,10 @@ use crate::{denylist, deps, web};
 
 /// Test programs running at the same time. Each one is multi-threaded, so a few already fill the machine.
 const TEST_PROGRAMS: usize = 3;
+
+/// Packages of the native release, one cargo call each. In a common call the features of the server reach `serde_core` and
+/// `tracing` below the engine, and then no other release build, such as the benchmark of a spike, can reuse that engine.
+const SHIPPED: [&str; 2] = ["thespade", "thespade-server"];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -27,48 +32,32 @@ pub fn run(args: &Args) -> Result<()> {
         Step::new("G1 dependency rules", deps::check),
         Step::new("G1 name denylist", denylist::check),
     ];
-    steps.extend(GROUPS.map(|group| Step::new(format!("G1 clippy {group:?}"), move || clippy(group))));
+    steps.extend(GROUPS.map(|group| Step::new(format!("G1 clippy {group:?}"), move || quiet(&mut clippy(group)?))));
     let limit = steps.len();
     let mut failed = proc::run_parallel(steps, limit);
-    let programs: Result<Vec<_>> = GROUPS.into_iter().map(test_programs).collect();
-    match programs {
-        Ok(programs) => {
-            let steps = programs.into_iter().flatten().map(|program| {
-                Step::new(format!("G2-G4 {}", program.name), move || {
-                    quiet(
-                        Command::new(&program.executable)
-                            .current_dir(&program.directory)
-                            .env("CARGO_MANIFEST_DIR", &program.directory)
-                            .arg("--quiet"),
-                    )
-                })
-            });
-            failed.extend(proc::run_parallel(steps.collect(), TEST_PROGRAMS));
-        }
-        Err(error) => {
-            println!("FAIL  test build\n{error:#}\n");
-            failed.push("test build".into());
-        }
-    }
+    let (programs, not_built) = build_tests(test_programs);
+    failed.extend(not_built);
+    let tests = programs.into_iter().map(|program| {
+        Step::new(format!("G2-G4 {}", program.name), move || {
+            quiet(
+                Command::new(&program.executable)
+                    .current_dir(&program.directory)
+                    .env("CARGO_MANIFEST_DIR", &program.directory)
+                    .arg("--quiet"),
+            )
+        })
+    });
+    failed.extend(proc::run_parallel(tests.collect(), TEST_PROGRAMS));
     if !args.quick {
-        // Separate profile directories, so these two do not wait for each other's build lock.
-        failed.extend(proc::run_parallel(
-            vec![
-                Step::new("G5 native release", || {
-                    quiet(proc::cargo().args([
-                        "build",
-                        "--release",
-                        "--quiet",
-                        "-p",
-                        "thespade",
-                        "-p",
-                        "thespade-server",
-                    ]))
-                }),
-                Step::new("G5 web bundles", web_bundles),
-            ],
-            2,
-        ));
+        // Native and web builds have separate profile directories, so they do not wait for each other's build lock.
+        let mut steps = vec![Step::new("G5 web bundles", web_bundles)];
+        steps.extend(SHIPPED.map(|package| {
+            Step::new(format!("G5 native release {package}"), move || {
+                quiet(&mut release(package))
+            })
+        }));
+        let limit = steps.len();
+        failed.extend(proc::run_parallel(steps, limit));
     }
     if failed.is_empty() {
         println!("all gates passed");
@@ -77,10 +66,24 @@ pub fn run(args: &Args) -> Result<()> {
     bail!("{} step(s) failed: {}", failed.len(), failed.join(", "))
 }
 
-fn clippy(group: Group) -> Result<String> {
+fn clippy(group: Group) -> Result<Command> {
     let mut cargo = proc::cargo();
     cargo.arg("clippy").args(deps::selection(group)?);
-    quiet(cargo.args(["--all-targets", "--quiet", "--", "-D", "warnings"]))
+    cargo.args(["--all-targets", "--quiet", "--", "-D", "warnings"]);
+    Ok(cargo)
+}
+
+fn test_build(group: Group) -> Result<Command> {
+    let mut cargo = proc::cargo();
+    cargo.arg("test").args(deps::selection(group)?);
+    cargo.args(["--no-run", "--quiet", "--message-format=json-render-diagnostics"]);
+    Ok(cargo)
+}
+
+fn release(package: &str) -> Command {
+    let mut cargo = proc::cargo();
+    cargo.args(["build", "--release", "--quiet", "-p", package]);
+    cargo
 }
 
 fn quiet(command: &mut Command) -> Result<String> {
@@ -107,12 +110,26 @@ struct TestProgram {
     directory: PathBuf,
 }
 
+/// Compiles the tests group by group. Returns the programs and the names of the groups that failed: a group that does not
+/// compile never hides the results of the others.
+fn build_tests(build: impl Fn(Group) -> Result<Vec<TestProgram>> + Sync) -> (Vec<TestProgram>, Vec<String>) {
+    let programs = Mutex::new(Vec::new());
+    let steps = GROUPS.map(|group| {
+        let (build, programs) = (&build, &programs);
+        Step::new(format!("G2-G4 test build {group:?}"), move || {
+            let built = build(group)?;
+            let note = format!("{} programs", built.len());
+            programs.lock().unwrap_or_else(PoisonError::into_inner).extend(built);
+            Ok(note)
+        })
+    });
+    let failed = proc::run_parallel(steps.into(), 1);
+    (programs.into_inner().unwrap_or_else(PoisonError::into_inner), failed)
+}
+
 /// Compiles the tests of one group and lists the resulting programs.
 fn test_programs(group: Group) -> Result<Vec<TestProgram>> {
-    let mut child = proc::cargo()
-        .arg("test")
-        .args(deps::selection(group)?)
-        .args(["--no-run", "--quiet", "--message-format=json-render-diagnostics"])
+    let mut child = test_build(group)?
         .stdout(Stdio::piped())
         .spawn()
         .context("cargo test --no-run")?;
@@ -138,4 +155,54 @@ fn test_programs(group: Group) -> Result<Vec<TestProgram>> {
         bail!("cargo test --no-run failed with {status}");
     }
     Ok(programs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Packages that a cargo call selects, after checking that it selects them one by one.
+    fn selected(call: &Command) -> Vec<String> {
+        let arguments: Vec<_> = call.get_args().map(|argument| argument.to_string_lossy()).collect();
+        let everything = |argument: &str| argument.contains("workspace") || argument == "--all";
+        assert!(!arguments.iter().any(|argument| everything(argument)), "{arguments:?}");
+        let pairs = arguments.iter().zip(arguments.iter().skip(1));
+        pairs
+            .filter(|(flag, _)| *flag == "-p")
+            .map(|(_, package)| package.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn lint_and_test_builds_are_one_call_per_group() {
+        for call in [clippy as fn(Group) -> Result<Command>, test_build] {
+            for group in GROUPS {
+                let mut expected = deps::selection(group).unwrap();
+                expected.retain(|argument| argument != "-p");
+                assert!(!expected.is_empty(), "{group:?} has no packages");
+                assert_eq!(selected(&call(group).unwrap()), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn the_game_and_the_server_are_released_by_separate_calls() {
+        let calls = SHIPPED.map(|package| selected(&release(package)));
+        assert_eq!(calls, [["thespade"], ["thespade-server"]]);
+    }
+
+    #[test]
+    fn a_group_that_does_not_compile_is_named_and_the_others_still_run() {
+        let (programs, failed) = build_tests(|group| match group {
+            Group::Pure => bail!("expected"),
+            Group::Engine | Group::Host => Ok(vec![TestProgram {
+                name: format!("{group:?}"),
+                executable: PathBuf::new(),
+                directory: PathBuf::new(),
+            }]),
+        });
+        assert_eq!(failed, ["G2-G4 test build Pure"]);
+        let names: Vec<_> = programs.into_iter().map(|program| program.name).collect();
+        assert_eq!(names, ["Engine", "Host"]);
+    }
 }

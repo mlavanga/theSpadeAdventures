@@ -14,6 +14,7 @@ workspace = true
 glam.workspace = true
 libm.workspace = true
 serde.workspace = true
+ts_collision.workspace = true
 ts_core.workspace = true
 
 [dev-dependencies]

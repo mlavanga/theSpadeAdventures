@@ -1,11 +1,67 @@
-//! `ts_app` (engine): engine app shell, states, loading, test hooks, URL parameters.
+//! `ts_app` (engine): the frame around the parts of the game. It opens the window or takes the canvas of the page, finds the assets, tells
+//! the page when the game is there or has failed, and offers the test hooks of plan 6.8.
+//!
+//! Everything that differs between the browser and a desktop program is in `browser.rs` and `native.rs`, with the same functions.
 
+use bevy::asset::AssetMetaCheck;
+use bevy::log::{Level, LogPlugin};
 use bevy::prelude::*;
+use bevy::render::error_handler::{RenderError, RenderErrorHandler, RenderErrorPolicy};
+use ts_contracts::ContractsPlugin;
 
-/// Registers everything this crate contributes to the game.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct AppPlugin;
+#[cfg(target_arch = "wasm32")]
+#[path = "browser.rs"]
+mod platform;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native.rs"]
+mod platform;
 
-impl Plugin for AppPlugin {
-    fn build(&self, _app: &mut App) {}
+#[cfg(feature = "testhooks")]
+mod hooks;
+mod ready;
+
+pub const TITLE: &str = "TheSpade Adventures";
+
+/// Plays the game until the player closes it. `parts` is every part of the game (`thespade::Parts`).
+pub fn run(parts: impl PluginGroup) -> AppExit {
+    let mut app = App::new();
+    app.add_plugins(engine())
+        // Before all parts, because they report to `Loading` while they are built.
+        .add_plugins(ContractsPlugin)
+        .add_plugins(parts)
+        .add_plugins(ready::ReadyPlugin)
+        .insert_resource(RenderErrorHandler(stop_and_tell));
+    #[cfg(feature = "testhooks")]
+    app.add_plugins(hooks::HooksPlugin);
+    platform::prepare(&mut app);
+    app.run()
+}
+
+fn engine() -> impl PluginGroup {
+    let log = LogPlugin {
+        level: if cfg!(debug_assertions) {
+            Level::INFO
+        } else {
+            Level::WARN
+        },
+        filter: "wgpu=error,naga=warn,calloop=error".into(),
+        ..default()
+    };
+    let assets = AssetPlugin {
+        file_path: platform::assets(),
+        // There are no such files, and in the browser every question for one costs a request.
+        meta_check: AssetMetaCheck::Never,
+        ..default()
+    };
+    let window = WindowPlugin {
+        primary_window: Some(platform::window()),
+        ..default()
+    };
+    DefaultPlugins.set(log).set(assets).set(window)
+}
+
+/// The engine would quit at once. Stopping keeps the page alive long enough to say what went wrong.
+fn stop_and_tell(error: &RenderError, _: &mut World, _: &mut World) -> RenderErrorPolicy {
+    platform::fail(&format!("{:?}: {}", error.ty, error.description));
+    RenderErrorPolicy::StopRendering
 }

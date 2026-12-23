@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prova dei comandi</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; font: 1rem/1.45 system-ui, sans-serif; }
+    /* overscroll-behavior: swiping sideways with two fingers must not leave the page. It has to be on html */
+    html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: #0c1710; color: #eaf3e6; }
+    /* touch-action: fingers on a touch screen turn the camera instead of moving the page */
+    #game { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+    #stage { position: fixed; inset: 0; }
+    /* Panels let the pointer through, so every gesture reaches the scene */
+    .panel { position: fixed; box-sizing: border-box; padding: .8rem 1.1rem; pointer-events: none; user-select: none;
+      background: #16281ce6; border: 1px solid #4d7a55; border-radius: .6rem; }
+    #counts { top: 1rem; left: 1rem; font-variant-numeric: tabular-nums; }
+    #counts td:last-child { padding-left: 1.2rem; text-align: right; }
+    /* Nobody can scroll a panel, so the text shrinks with the window: all lines with a remark each have to fit */
+    #checklist { top: 1rem; right: 1rem; width: min(35rem, 46vw); font-size: min(1rem, 2.1vh); }
+    #checklist h1 { margin: 0 0 .3em; font-size: 1.15em; }
+    #checklist p { margin: 0 0 .4em; }
+    #checklist ol { margin: 0; padding: 0; list-style: none; }
+    #checklist li { position: relative; padding: .25em 0 .25em 2em; }
+    #checklist li::before { content: ''; position: absolute; left: 0; top: .4em; width: 1.1em; height: 1.1em; box-sizing: border-box;
+      border: 2px solid #7fa886; border-radius: .25em; text-align: center; font-weight: 700; line-height: .9em; }
+    #checklist li.ok { color: #a7e08a; }
+    #checklist li.ok::before { content: '✓'; background: #a7e08a; border-color: #a7e08a; color: #0c1710; }
+    #checklist li.bad { color: #ffb3a1; }
+    #checklist li.bad::before { content: '!'; background: #ffb3a1; border-color: #ffb3a1; color: #0c1710; }
+    #checklist small { display: block; opacity: .85; }
+    #paused { bottom: 1rem; left: 1rem; margin: 0; max-width: 46vw; font-size: 1.3rem; }
+    [hidden] { display: none !important; }
+  </style>
+  <script type="module" src="page.js"></script>
+</head>
+<body>
+  <main id="stage"><canvas id="game" tabindex="0" aria-label="Scena di prova"></canvas></main>
+  <table id="counts" class="panel" hidden></table>
+  <section id="checklist" class="panel" hidden>
+    <h1>Prova dei comandi con il trackpad</h1>
+    <p>Fai questi gesti sopra la scena: ogni riga si spunta da sola o dice che cosa non ha funzionato. Per ricominciare
+      ricarica la pagina.</p>
+    <ol></ol>
+    <p id="finished" hidden>Tutto provato, grazie. Puoi chiudere la pagina.</p>
+  </section>
+  <p id="paused" class="panel" hidden>In pausa: fai clic sulla scena o premi P per continuare.</p>
+  <p id="message" class="panel" role="status">Caricamento…</p>
+</body>
+</html>

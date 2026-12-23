@@ -1,6 +1,6 @@
 [package]
 name = "ts_contracts"
-description = "shared components, events, states and system sets (wraps ts_core types)"
+description = "what the engine crates share: states, order of the systems, components, messages"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
-parry3d.workspace = true
-serde.workspace = true
+libm.workspace = true
+ts_collision.workspace = true
 ts_core.workspace = true
 ts_unify.workspace = true

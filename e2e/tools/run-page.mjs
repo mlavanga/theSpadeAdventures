@@ -76,10 +76,11 @@ const browser = isFirefox
       ...(opt.browser === 'brave' ? { executablePath: '/usr/bin/brave-browser' } : { channel: 'chrome' }),
     })
 
+let page = null
 const report = { url, browser: `${opt.browser} ${await browser.version()}`, ok: false, console: [], errors: [] }
 try {
   const context = isFirefox ? browser : await browser.newContext({ viewport: null, ignoreHTTPSErrors: true })
-  const page = await context.newPage()
+  page = await context.newPage()
   page.on('console', message => report.console.push(`${message.type()}: ${message.text()}`))
   page.on('pageerror', error => report.errors.push(String(error)))
   if (opt.fullscreen && !isFirefox) {
@@ -108,6 +109,8 @@ try {
 } catch (error) {
   report.failure = String(error).split('\n')[0]
 } finally {
+  // Chrome 155 aborts with a core dump when it is closed while a page still runs the game, so the page goes first.
+  if (!isFirefox) await page?.close().catch(() => {})
   await browser.close()
   server?.close()
 }

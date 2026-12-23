@@ -12,6 +12,6 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
-parry3d.workspace = true
+ts_collision.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true

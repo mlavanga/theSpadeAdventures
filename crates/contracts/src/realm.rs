@@ -1,0 +1,144 @@
+//! What the rules know about the forest. `ts_world` fills it in while loading.
+
+use bevy::prelude::*;
+use ts_collision::Solids;
+use ts_core::SEEDS;
+
+use crate::Phase;
+
+/// The solid world and its important places. It exists before `ts_world` reports to [`Loading`](crate::Loading) that it is done.
+#[derive(Resource)]
+pub struct Realm {
+    pub solids: Solids,
+    pub places: Places,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    /// Where a new game begins, and the yaw of the hero there.
+    pub start: Vec3,
+    pub start_yaw: f32,
+    pub seeds: [Vec3; SEEDS as usize],
+    /// Foot of the great Ceiba, where the three seeds are planted.
+    pub heart: Vec3,
+    /// They restore the hero and save the game.
+    pub altars: Vec<Vec3>,
+    pub landmarks: Vec<Landmark>,
+}
+
+/// What a mesh of the forest is made of. Whoever creates the mesh adds this, and `ts_materials` adds the material.
+///
+/// Such a mesh has positions, normals, texture coordinates and vertex colours (tint times baked shade, opaque). It is only
+/// moved, never turned or scaled: the shaders count on that.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Surface {
+    Ground,
+    Bark,
+    /// Vines that only decorate.
+    Vine,
+    /// Vines that can be grabbed. They have to stand out.
+    GrabVine,
+    /// Leaves on cards with holes, moved by the wind.
+    Leaves,
+    /// Grass and ferns, moved by the wind and by nobody's feet.
+    Plants,
+    /// Planks and ropes of the platforms.
+    Planks,
+    Stone,
+    /// Wet mud and its pools.
+    Mud,
+    /// Rusty metal of old machines.
+    Metal,
+}
+
+/// How far the forest is drawn in detail at the moment. Written by `ts_render` from the settings and the measured speed,
+/// followed by `ts_world`, and by everybody who draws many small things.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Detail {
+    /// Factor for the distances at which things become simpler: 1 on the laptop this game was made on, down to 0.5 on weaker
+    /// machines and up to 3 on stronger ones.
+    pub reach: f32,
+}
+
+impl Default for Detail {
+    fn default() -> Self {
+        Self { reach: 1.0 }
+    }
+}
+
+/// A part of the forest with a name. The game shows the name when the hero enters it for the first time.
+#[derive(Clone, Debug)]
+pub struct Landmark {
+    /// Key of its name, for example `luogo-fangaia`.
+    pub name: &'static str,
+    pub center: Vec3,
+    pub radius: f32,
+}
+
+/// Every vine that can be grabbed. `ts_world` creates and draws them, `ts_player` lets them swing.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Vines(pub Vec<Vine>);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vine {
+    pub anchor: Vec3,
+    pub length: f32,
+    /// Where the lower end is in this step. The hands of a swinging hero hold it there. At rest it hangs straight below the
+    /// anchor.
+    pub tip: Vec3,
+    /// Leads up along a trunk and is climbed instead of swung.
+    pub is_ladder: bool,
+    before: Vec3,
+    shown: Vec3,
+}
+
+impl Vine {
+    pub fn new(anchor: Vec3, length: f32) -> Self {
+        let tip = anchor - Vec3::Y * length;
+        Self {
+            anchor,
+            length,
+            tip,
+            is_ladder: false,
+            before: tip,
+            shown: tip,
+        }
+    }
+
+    pub fn ladder(anchor: Vec3, length: f32) -> Self {
+        Self {
+            is_ladder: true,
+            ..Self::new(anchor, length)
+        }
+    }
+
+    /// Where the lower end has to be drawn in this frame. It fits the `Transform` of the hero that holds it, [`Self::tip`]
+    /// does not.
+    pub fn shown(&self) -> Vec3 {
+        self.shown
+    }
+}
+
+pub(crate) fn build(app: &mut App) {
+    app.init_resource::<Vines>()
+        .init_resource::<Detail>()
+        .add_systems(FixedFirst, remember.run_if(in_state(Phase::Running)))
+        .add_systems(
+            RunFixedMainLoop,
+            show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
+        );
+}
+
+fn remember(mut vines: ResMut<Vines>) {
+    for vine in &mut vines.0 {
+        vine.before = vine.tip;
+    }
+}
+
+/// Shows every vine between its last two places, as it is done with the bodies.
+fn show(fixed: Res<Time<Fixed>>, mut vines: ResMut<Vines>) {
+    let share = fixed.overstep_fraction();
+    for vine in &mut vines.0 {
+        vine.shown = vine.before.lerp(vine.tip, share);
+    }
+}
