@@ -5,15 +5,23 @@
 //! have closed solutions, so a sweep costs a few of them, and an overlap smaller than the radius stays well defined.
 
 use glam::Vec3;
-
-use crate::solids::Floor;
 use parry3d::bounding_volume::{Aabb, BoundingVolume};
 use parry3d::query::PointQuery;
 use parry3d::query::details::closest_points_segment_segment_with_locations_nD;
 use parry3d::shape::{Capsule, Segment, Triangle};
 
-/// Two surfaces closer than this touch.
+use crate::contacts::{Contact, Contacts};
+use crate::solids::Floor;
+
+/// Two surfaces closer than this touch. A body that goes on beside one may come closer by as much before that stops it.
 pub const TOUCH: f32 = 1e-4;
+/// How much too close to something a free path may end.
+pub(crate) const TOLERANCE: f32 = 2.0 * TOUCH;
+/// Solids this near are contacts of a place. A sweep stops within `TOUCH`, so none that stops the body is missing. A larger
+/// value brings in surfaces that do not touch yet, and the body turns too early.
+const NEAR: f32 = 2.0 * TOUCH;
+/// A body whose lowest point is at most this far below a floor is on it, and further down it is on its way through from below.
+const SUNK: f32 = 5.0 * TOUCH;
 /// More than enough for a head-on contact (2 to 4) and for a grazing one, which gains two bits of time per round.
 const MAX_ROUNDS: u32 = 24;
 
@@ -28,11 +36,14 @@ pub struct Hit {
     pub capsule: Option<u32>,
 }
 
-/// A triangle of the terrain and its normal, which points up.
-#[derive(Clone, Copy, Debug)]
+/// A triangle of the terrain.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Face {
-    pub triangle: Triangle,
-    pub normal: Vec3,
+    triangle: Triangle,
+    /// Points up.
+    normal: Vec3,
+    /// Most of the triangles around a body are too far from it to matter for a sweep, and this shows it at once.
+    bounds: Aabb,
 }
 
 impl Face {
@@ -41,13 +52,26 @@ impl Face {
         Self {
             triangle,
             normal: normal * normal.y.signum(),
+            bounds: triangle.local_aabb(),
         }
+    }
+
+    /// Whether a place is within its bounds, seen from above.
+    pub fn is_around(&self, place: Vec3) -> bool {
+        let Aabb { mins, maxs } = self.bounds;
+        (mins.x..=maxs.x).contains(&place.x) && (mins.z..=maxs.z).contains(&place.z)
     }
 
     /// Height of a point above the plane of the triangle.
     fn height(&self, point: Vec3) -> f32 {
         (point - self.triangle.a).dot(self.normal)
     }
+}
+
+/// Whether a body is above the plane of a triangle, except for rounding, when its core has this height. A hit then has the
+/// normal of the plane. The way from the nearest point will not do: near a border it is not the slope that the body stands on.
+fn is_above(height: f32, reach: f32) -> bool {
+    height >= reach - TOLERANCE
 }
 
 /// Everything solid near one moving body during one step. Reused from step to step, so it allocates only while it grows.
@@ -89,12 +113,14 @@ impl Nearby {
             first.map_or(1.0, |hit| hit.time)
         };
         let mut limit = 1.0;
-        for face in &self.faces {
+        // A heightfield has no overhangs, so nothing of an upright core is nearer to it than the lower end.
+        let way = Aabb::from_points([core[0], core[0] + delta]).loosened(reach + TOUCH);
+        for face in self.faces.iter().filter(|face| face.bounds.intersects(&way)) {
             // Nothing of a triangle is nearer than its plane, so a motion that keeps clear of the plane cannot hit it. Besides
             // being fast, this rule keeps the body from catching on the border between two triangles that it slides over.
             let (height, approach) = (face.height(core[0]), -delta.dot(face.normal));
-            let above = height >= reach - TOUCH;
-            if above && (approach <= 0.0 || height - reach > approach * limit) {
+            let above = is_above(height, reach);
+            if above && (approach <= 0.0 || height - (reach - TOUCH) > approach * limit) {
                 continue;
             }
             let start = if above {
@@ -102,20 +128,18 @@ impl Nearby {
             } else {
                 0.0
             };
-            // A heightfield has no overhangs, so nothing of an upright core is nearer to it than the lower end.
             let gap = |offset| {
                 let end = core[0] + offset;
                 end - face.triangle.project_local_point(end, false).point
             };
             let found = advance(gap, reach, delta, start, limit).map(|(time, normal)| {
-                // On the plane itself, the way to the border of the triangle is not the normal of the contact.
-                let flush = face.height(core[0] + delta * time) >= reach - TOUCH;
-                (time, if flush { face.normal } else { normal })
+                let above = is_above(face.height(core[0] + delta * time), reach);
+                (time, if above { face.normal } else { normal })
             });
             limit = keep(found, None);
         }
         for floor in &self.floors {
-            limit = keep(come_down(floor, core[0], reach, delta, limit), None);
+            limit = keep(floor.stop(core[0], reach, delta, limit), None);
         }
         for (id, capsule) in &self.capsules {
             let gap = |offset| gap_between_segments(core.map(|end| end + offset), &capsule.segment);
@@ -123,17 +147,75 @@ impl Nearby {
         }
         first
     }
+
+    /// Everything that touches a body.
+    pub(crate) fn touching(&self, core: [Vec3; 2], reach: f32) -> Contacts {
+        let mut found = Contacts::default();
+        let mut keep = |gap: Vec3, reach: f32, capsule| {
+            let distance = gap.length();
+            // Cores that meet have no direction.
+            if (f32::EPSILON..=reach + NEAR).contains(&distance) {
+                found.push(Contact {
+                    normal: gap / distance,
+                    depth: reach - distance,
+                    capsule,
+                });
+            }
+        };
+        for face in &self.faces {
+            // Boxes and planes tell much faster than closest points which of them are too far away.
+            let to_box = face.bounds.distance_to_local_point(core[0], true);
+            if face.height(core[0]).max(to_box) <= reach + NEAR {
+                let nearest = face.triangle.project_local_point(core[0], false).point;
+                keep(core[0] - nearest, reach, None);
+            }
+        }
+        for (id, capsule) in &self.capsules {
+            let gap = gap_between_segments(core, &capsule.segment);
+            keep(gap, reach + capsule.radius, Some(*id));
+        }
+        for floor in &self.floors {
+            let height = floor.height(core[0], reach);
+            if (-SUNK..=NEAR).contains(&height) && floor.is_around(core[0]) {
+                found.push(Contact {
+                    normal: Vec3::Y,
+                    depth: -height,
+                    capsule: None,
+                });
+            }
+        }
+        found
+    }
+
+    /// How far a body has to rise to stand on the highest floor around its lower end, if that is at most `most`.
+    pub(crate) fn rise_onto_floor(&self, core: [Vec3; 2], reach: f32, most: f32) -> Option<f32> {
+        let around = self.floors.iter().filter(|floor| floor.is_around(core[0]));
+        let rises = around.map(|floor| -floor.height(core[0], reach));
+        rises.filter(|rise| (SUNK..=most).contains(rise)).max_by(f32::total_cmp)
+    }
 }
 
-/// When the lower end of a body comes down on a floor. Whoever is not above it from the start passes through.
-fn come_down(floor: &Floor, end: Vec3, reach: f32, delta: Vec3, limit: f32) -> Option<(f32, Vec3)> {
-    let (height, approach) = (end.y - floor.center.y - reach, -delta.y);
-    if height < -TOUCH || approach <= 0.0 || height > approach * limit {
-        return None;
+impl Floor {
+    /// Height of the lowest point of a body above the floor.
+    fn height(&self, end: Vec3, reach: f32) -> f32 {
+        end.y - self.center.y - reach
     }
-    let time = (height / approach).max(0.0);
-    let aside = end + delta * time - floor.center;
-    (aside.x * aside.x + aside.z * aside.z <= floor.radius * floor.radius).then_some((time, Vec3::Y))
+
+    /// Whether the lower end of a body is over or under its area.
+    fn is_around(&self, end: Vec3) -> bool {
+        let aside = end - self.center;
+        aside.x * aside.x + aside.z * aside.z <= self.radius * self.radius
+    }
+
+    /// When the lower end of a body comes down on it. Whoever is not above it from the start passes through.
+    fn stop(&self, end: Vec3, reach: f32, delta: Vec3, limit: f32) -> Option<(f32, Vec3)> {
+        let (height, approach) = (self.height(end, reach), -delta.y);
+        if height < -SUNK || approach <= 0.0 || height + TOUCH > approach * limit {
+            return None;
+        }
+        let time = (height / approach).max(0.0);
+        self.is_around(end + delta * time).then_some((time, Vec3::Y))
+    }
 }
 
 /// Bounds of a body and its path.
@@ -167,29 +249,40 @@ fn gap_between_segments(core: [Vec3; 2], obstacle: &Segment) -> Vec3 {
 /// fast as the motion says, and the true distance is never smaller. Going on until *it* reaches the target therefore never
 /// passes the contact, and the rounds converge like Newton's method. A body that starts too close is stopped only when it
 /// moves closer still, so it can always leave.
+///
+/// A body that slides along a surface touches it all the way, and rounding takes it a little closer. So a path is stopped only
+/// by a surface that it would enter by `TOUCH`, and then where the two began to touch.
 fn advance(gap: impl Fn(Vec3) -> Vec3, reach: f32, delta: Vec3, start: f32, limit: f32) -> Option<(f32, Vec3)> {
     let mut time = start;
-    let mut normal = Vec3::ZERO;
+    let mut contact = None;
+    let mut last = None;
     for _ in 0..MAX_ROUNDS {
         let gap = gap(delta * time);
         let distance = gap.length();
         if distance < f32::EPSILON {
             // The cores meet, which takes an overlap as deep as the radius. No direction leads out: stay.
-            return Some((time, -delta.normalize_or_zero()));
+            return contact.or(Some((time, -delta.normalize_or_zero())));
         }
-        normal = gap / distance;
+        let normal = gap / distance;
         let approach = -delta.dot(normal);
         if approach <= 0.0 {
             return None;
         }
-        if distance - reach <= TOUCH {
-            return Some((time, normal));
+        last = Some((time, normal));
+        let mut goal = reach;
+        if distance <= reach + TOUCH {
+            contact = contact.or(last);
+            if distance <= reach - TOUCH {
+                return contact;
+            }
+            // Beyond the limit, or the rounds would only creep up to it.
+            goal = reach - TOLERANCE;
         }
-        time += (distance - reach) / approach;
+        time += (distance - goal) / approach;
         if time > limit {
             return None;
         }
     }
     // Every position on the way was free, so the last one is a safe place to stop.
-    Some((time, normal))
+    contact.or(last)
 }

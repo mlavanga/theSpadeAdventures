@@ -13,10 +13,33 @@ const TRUNKS: usize = 70;
 const BRANCHES: usize = 260;
 const ROOTS: usize = 170;
 
+/// Where random numbers come from: a seed and the name of a stream.
+type Source = fn(u64, &str) -> Rng;
+
 /// Capsule 0 is a giant trunk in the middle and capsule 1 its long, free branch.
 pub fn tile(seed: u64) -> Solids {
-    let height = |x: f32, z: f32| terrain_height(seed, x, z);
-    shaped(height, forest(&mut Rng::new(seed, "tile"), &height))
+    let (height, capsules) = content(Rng::new, seed);
+    shaped(height, capsules)
+}
+
+/// The numbers of the experiment that this crate comes from. It had no named streams, and its tests know places in the worlds
+/// that it made.
+pub fn plain(seed: u64) -> Rng {
+    // Undoes what `Rng::new` does with the seed and an empty name.
+    Rng::new(seed.wrapping_sub(0x9E37_79B9_7F4A_7C15) ^ 0xCBF2_9CE4_8422_2325, "")
+}
+
+/// A tile of the experiment, with its middle at `place`.
+pub fn known_tile(seed: u64, place: Vec3) -> Solids {
+    let (height, capsules) = content(|seed, _| plain(seed), seed);
+    shaped_at(place, height, capsules)
+}
+
+/// Surface and capsules of a tile.
+fn content(source: Source, seed: u64) -> (impl Fn(f32, f32) -> f32, Vec<Capsule>) {
+    let height = move |x: f32, z: f32| terrain_height(source, seed, x, z);
+    let capsules = forest(&mut source(seed, "tile"), &height);
+    (height, capsules)
 }
 
 /// A tile with a given surface.
@@ -24,11 +47,35 @@ pub fn shaped(height: impl Fn(f32, f32) -> f32, capsules: Vec<Capsule>) -> Solid
     Solids::new(TILE, SAMPLES, height, capsules, Vec::new())
 }
 
+/// The same tile somewhere else on a map that is large enough for it. Around it the ground is deep down.
+pub fn shaped_at(place: Vec3, height: impl Fn(f32, f32) -> f32, mut capsules: Vec<Capsule>) -> Solids {
+    if place == Vec3::ZERO {
+        return shaped(height, capsules);
+    }
+    for Capsule { segment, .. } in &mut capsules {
+        segment.a += place;
+        segment.b += place;
+    }
+    let half = 0.5 * TILE;
+    let cells = 4 * (place.x.abs().max(place.z.abs()) + half).ceil() as usize;
+    let height = |x: f32, z: f32| {
+        let (x, z) = (x - place.x, z - place.z);
+        let inside = x.abs() <= half && z.abs() <= half;
+        place.y + if inside { height(x, z) } else { -50.0 }
+    };
+    Solids::new(0.5 * cells as f32, cells + 1, height, capsules, Vec::new())
+}
+
 /// A place slightly above the forest floor, clear of every capsule and of the border.
 pub fn free_place(solids: &Solids, rng: &mut Rng) -> Vec3 {
+    free_place_at(Vec3::ZERO, solids, rng)
+}
+
+/// The same in a tile with its middle at `place`.
+pub fn free_place_at(place: Vec3, solids: &Solids, rng: &mut Rng) -> Vec3 {
     loop {
         let (x, z) = (rng.range(-28.0, 28.0), rng.range(-28.0, 28.0));
-        let above = vec3(x, solids.terrain().root_aabb().maxs.y + 1.0, z);
+        let above = vec3(place.x + x, solids.terrain().root_aabb().maxs.y + 1.0, place.z + z);
         let column = Aabb::from_half_extents(above, vec3(1.0, 100.0, 1.0));
         if solids
             .capsules()
@@ -43,7 +90,8 @@ pub fn free_place(solids: &Solids, rng: &mut Rng) -> Vec3 {
 }
 
 /// Hills of three sizes, and an embankment across the tile that is steeper than the hero can climb.
-fn terrain_height(seed: u64, x: f32, z: f32) -> f32 {
+fn terrain_height(source: Source, seed: u64, x: f32, z: f32) -> f32 {
+    let noise = |seed: u64, x: f32, z: f32| noise_from(source, seed, x, z);
     let hills = 6.0 * noise(seed, x / 26.0, z / 26.0)
         + 1.6 * noise(seed + 1, x / 9.0, z / 9.0)
         + 0.25 * noise(seed + 2, x / 2.5, z / 2.5);
@@ -53,10 +101,14 @@ fn terrain_height(seed: u64, x: f32, z: f32) -> f32 {
 
 /// Random values on a unit grid, blended smoothly. From 0 to 1.
 pub fn noise(seed: u64, x: f32, z: f32) -> f32 {
+    noise_from(Rng::new, seed, x, z)
+}
+
+fn noise_from(source: Source, seed: u64, x: f32, z: f32) -> f32 {
     let (left, back) = (x.floor(), z.floor());
     let corner = |dx: f32, dz: f32| {
         let (x, z) = ((left + dx) as i64 as u64, (back + dz) as i64 as u64);
-        Rng::new(
+        source(
             seed ^ x.wrapping_mul(0xA24B_AED4_963E_E407) ^ z.wrapping_mul(0x9FB2_1C65_1E98_DF25),
             "noise",
         )

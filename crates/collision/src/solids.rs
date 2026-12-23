@@ -1,7 +1,7 @@
 //! Everything solid that stands still: a heightfield, capsules for trunks, branches and roots, and floors in the trees.
 
 use glam::{Vec3, vec3};
-use parry3d::bounding_volume::{Aabb, BoundingVolume};
+use parry3d::bounding_volume::Aabb;
 use parry3d::partitioning::{Bvh, BvhBuildStrategy};
 use parry3d::shape::{Capsule, HeightField, Triangle};
 use parry3d::utils::Array2;
@@ -12,7 +12,8 @@ use crate::sweep::{Face, Hit, Nearby, swept};
 const PIECE: f32 = 8.0;
 
 /// A level, round floor, such as a platform around a trunk. It carries whoever comes from above and lets everybody through
-/// from below, so a swing never ends against its underside.
+/// from below, so a swing never ends against its underside. Whoever walks there steps up onto it if it is at most a step higher
+/// than his feet: a walkway may reach it a little too low, and several floors make stairs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Floor {
     /// Middle of its upper side.
@@ -29,8 +30,9 @@ impl Floor {
 pub struct Solids {
     terrain: HeightField,
     capsules: Vec<Capsule>,
-    bvh: Bvh,
     floors: Vec<Floor>,
+    /// Finds the capsules by their index, and the floors by theirs behind the last capsule.
+    bvh: Bvh,
 }
 
 impl Solids {
@@ -45,12 +47,13 @@ impl Solids {
         let place = |index: usize| (index as f32 / (samples - 1) as f32 - 0.5) * size;
         // Rows run along z and columns along x.
         let heights = Array2::from_fn(samples, samples, |row, column| height(place(column), place(row)));
-        let boxes: Vec<Aabb> = capsules.iter().map(Capsule::local_aabb).collect();
+        let boxes = capsules.iter().map(Capsule::local_aabb);
+        let boxes: Vec<Aabb> = boxes.chain(floors.iter().map(Floor::bounds)).collect();
         Self {
             terrain: HeightField::new(heights, vec3(size, 1.0, size)),
             capsules,
-            bvh: Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes),
             floors,
+            bvh: Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes),
         }
     }
 
@@ -72,13 +75,25 @@ impl Solids {
         nearby.capsules.clear();
         nearby.faces.clear();
         nearby.floors.clear();
-        nearby
-            .floors
-            .extend(self.floors.iter().filter(|floor| floor.bounds().intersects(&bounds)));
-        let found = self.bvh.intersect_aabb(&bounds);
-        nearby.capsules.extend(found.map(|id| (id, self.capsules[id as usize])));
-        self.terrain
-            .map_elements_in_local_aabb(&bounds, &mut |_, triangle| nearby.faces.push(Face::new(*triangle)));
+        for id in self.bvh.intersect_aabb(&bounds) {
+            let index = id as usize;
+            match self.capsules.get(index) {
+                Some(capsule) => nearby.capsules.push((id, *capsule)),
+                None => nearby.floors.push(self.floors[index - self.capsules.len()]),
+            }
+        }
+        // The triangles under the middle come first: they are the most likely ones to stop a body, and whatever stops it early
+        // spares the search among the others.
+        let (middle, mut first) = (bounds.center(), 0);
+        self.terrain.map_elements_in_local_aabb(&bounds, &mut |_, triangle| {
+            let face = Face::new(*triangle);
+            nearby.faces.push(face);
+            if face.is_around(middle) {
+                let last = nearby.faces.len() - 1;
+                nearby.faces.swap(first, last);
+                first += 1;
+            }
+        });
     }
 
     /// The first solid that a ball meets on a straight way of any length: what the pointer shows, what the camera runs into,
@@ -129,4 +144,54 @@ fn cover(triangle: &Triangle, place: Vec3) -> f32 {
         .into_iter()
         .map(|part| part / whole)
         .fold(f32::MAX, f32::min)
+}
+
+#[cfg(test)]
+mod tests {
+    use parry3d::bounding_volume::BoundingVolume;
+    use ts_core::Rng;
+
+    use super::*;
+
+    #[test]
+    fn gathering_finds_what_a_full_search_finds() {
+        let mut rng = Rng::new(1, "test");
+        let mut place =
+            |low: f32, high: f32| vec3(rng.range(-30.0, 30.0), rng.range(low, high), rng.range(-30.0, 30.0));
+        let mut capsules = Vec::new();
+        for n in 0..300 {
+            let foot = place(0.0, 15.0);
+            capsules.push(Capsule::new(foot, foot + place(-9.0, 9.0) * 0.3, 0.1 + 0.01 * n as f32));
+        }
+        let mut floors = Vec::new();
+        for n in 0..60 {
+            floors.push(Floor {
+                center: place(0.0, 15.0),
+                radius: 1.0 + 0.1 * n as f32,
+            });
+        }
+        let height = |x: f32, z: f32| (x * 0.7 - z * 0.3).rem_euclid(5.0);
+        let solids = Solids::new(64.0, 65, height, capsules.clone(), floors.clone());
+        let mut nearby = Nearby::default();
+        let mut found = [0; 3];
+        for _ in 0..500 {
+            let bounds = Aabb::from_half_extents(place(0.0, 12.0), Vec3::splat(1.2));
+            solids.gather(bounds, &mut nearby);
+            let mut ids: Vec<u32> = nearby.capsules.iter().map(|(id, _)| *id).collect();
+            ids.sort_unstable();
+            let expected = (0..300).filter(|id| capsules[*id as usize].local_aabb().intersects(&bounds));
+            assert_eq!(ids, expected.collect::<Vec<u32>>());
+            let expected: Vec<&Floor> = floors.iter().filter(|it| it.bounds().intersects(&bounds)).collect();
+            assert_eq!(nearby.floors.len(), expected.len());
+            assert!(expected.iter().all(|floor| nearby.floors.contains(floor)));
+            let near = |triangle: &Triangle| triangle.local_aabb().intersects(&bounds);
+            for triangle in solids.terrain().triangles().filter(near) {
+                assert!(nearby.faces.contains(&Face::new(triangle)), "{triangle:?} is missing");
+                found[2] += 1;
+            }
+            found[0] += ids.len();
+            found[1] += expected.len();
+        }
+        assert!(found.iter().all(|count| *count > 100), "found only {found:?}");
+    }
 }
