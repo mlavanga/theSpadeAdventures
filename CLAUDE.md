@@ -47,6 +47,7 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
   checking scripts so that they finish in about a minute unless a longer run is needed for a reliable answer. Never save time
   by skipping a check, by overloading the machine, or by making a result less reliable.
 - Long builds: use a long timeout or a background run, never a sleep loop.
+- `wasm-opt` takes three minutes on all cores. Run it only for packages (`build-web --opt`), once, with `nice`, never while trying things out.
 - One screen for everybody: from the repository root, start every headed browser, game window and timing run as
   `flock target/browser.lock <command>`, for about two minutes at most.
 - Close the page before the browser: `await page.close()`, then `await browser.close()`, as `e2e/tools/run-page.mjs` does.
@@ -83,6 +84,10 @@ Everything you need is on disk; `S=$(echo ~/.cargo/registry/src/index.crates.io-
 - `glam` is 0.33 and `parry3d` 0.31 because the engine uses that glam. Do not raise either on its own.
 - Never use a feature list of your own for `bevy`: it would compile the engine again. Ask for features in `contractRequests`.
 - The `webgpu` feature overrides `webgl2`, so there are two bundles. WebGL2 is the baseline and must always work.
+
+**Other devices open the game over plain http** from the address of this laptop in the home network. A browser does not count that as a
+secure origin, so these do not exist there: `AudioWorklet`, `navigator.gpu`, `crypto.subtle`, clipboard, service workers, wake lock.
+`localhost` hides the mistake. Nothing in the base game may need one of them.
 
 Verified in the pinned sources for **WebGL2**: one directional light, one shadow cascade
 (`bevy_pbr/src/render/light.rs`); no compute shaders, hence no SSAO, no atmosphere, no GPU-driven batching; limits are
