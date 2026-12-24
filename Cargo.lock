@@ -6874,6 +6874,8 @@ dependencies = [
  "ts_flora",
  "ts_quality",
  "ts_worldgen",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

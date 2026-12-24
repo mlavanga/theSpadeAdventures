@@ -140,6 +140,7 @@ impl Shapes {
 pub fn plugin(app: &mut App) {
     embed(app, "air.wesl", include_str!("air.wesl"));
     app.add_plugins(MaterialPlugin::<AirMaterial>::default())
+        .init_resource::<Detail>()
         .add_systems(PreStartup, fill.after(prepare))
         .add_systems(PostUpdate, follow.run_if(resource_changed::<Detail>));
 }
@@ -173,5 +174,50 @@ fn fill(
 fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<AirMaterial>>) {
     for (_, material) in materials.iter_mut() {
         material.light.follow(detail.reach);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::shader::Shader;
+
+    use super::super::{light, surface};
+    use super::*;
+
+    /// How often materials of this kind have changed since the last time.
+    fn changes<M: Material>(app: &mut App) -> usize {
+        let mut messages = app.world_mut().resource_mut::<Messages<AssetEvent<M>>>();
+        let is_change = |event: &AssetEvent<M>| matches!(event, AssetEvent::Modified { .. });
+        messages.drain().filter(is_change).count()
+    }
+
+    /// The engine prepares every mesh again whose material has changed. If the forest had to change with the reach, the pictures in
+    /// which its view shrinks or grows would take three times as long as the others.
+    #[test]
+    fn a_new_reach_changes_the_air_but_no_material_of_the_forest() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<Shader>()
+            .add_plugins((light::plugin, surface::plugin, plugin));
+        for _ in 0..3 {
+            app.update();
+        }
+        let _ = (
+            changes::<AirMaterial>(&mut app),
+            changes::<surface::ForestMaterial>(&mut app),
+        );
+        let (mut air, mut forest) = (0, 0);
+        for step in 1..10 {
+            app.insert_resource(Detail {
+                reach: 1.0 - 0.05 * step as f32,
+            });
+            app.update();
+            air += changes::<AirMaterial>(&mut app);
+            forest += changes::<surface::ForestMaterial>(&mut app);
+        }
+        assert!(air >= 8, "the air has followed only {air} times");
+        assert_eq!(forest, 0, "materials of the forest that have changed");
     }
 }

@@ -9,7 +9,9 @@ import bevy_pbr::render::{
     shadow_sampling::sample_shadow_map_hardware,
     view_transformations::position_world_to_clip,
 };
-import ts_materials::light::{Light, air_light, footprint, glade, hang, haze, plant, sway};
+@if(DISTANCE_FOG)
+import bevy_pbr::render::mesh_view_bindings::fog;
+import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, mist, plant, sway};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
 // rgb colour, a: coverage of leaves, or else the height of the relief from 0 to 1
@@ -35,8 +37,8 @@ struct Varying {
     @location(1) world: vec4<f32>,
     // rgb tint and baked shade, a: how open the roof of leaves is
     @location(2) tint: vec4<f32>,
-    // rgb light of the haze, a: what it hides
-    @location(3) haze: vec4<f32>,
+    // rgb light of the haze, a: how much mist is in front of it
+    @location(3) mist: vec4<f32>,
     // Solid: the normal, a: how well moss grows here. Leaves: light of the sun, a: how much of it comes through
     @location(4) normal: vec4<f32>,
     @if(FOLIAGE)
@@ -59,7 +61,7 @@ fn vertex(packed: Vertex) -> Varying {
     }
     out.position = position_world_to_clip(world);
     out.world = vec4(world, out.position.w);
-    out.haze = haze(light, view.world_position, world, globals.time);
+    out.mist = mist(light, view.world_position, world, globals.time);
     out.tint = vec4(vertex.color.rgb, glade(footprint(light, world)));
     @if(FOLIAGE) {
         let to_eye = normalize(view.world_position - world);
@@ -135,6 +137,16 @@ fn slope_at(uv: vec2<f32>) -> vec2<f32> {
     return (textureSample(slope_texture, base_sampler, uv).rg * 255.0 - 128.0) * (STEEPEST / 127.0);
 }
 
+// What the air adds (rgb) and hides (a). How thick the haze is changes with the reach, so the camera knows it: if this were in the
+// material, the engine would have to prepare every mesh of the forest again. The engine shows it only to the fragment shader.
+fn air_before(in: Varying) -> vec4<f32> {
+    @if(DISTANCE_FOG)
+    let haze = fog.be.x;
+    @else
+    let haze = light.sky.a;
+    return closed(in.mist, distance(in.world.xyz, view.world_position) * haze);
+}
+
 fn finish(color: vec3<f32>, position: vec4<f32>, air: vec4<f32>) -> vec4<f32> {
     let seen = color * (1.0 - air.a) + air.rgb;
     // Without HDR there is no pass for the tone curve, so every material applies it, like the engine's own.
@@ -156,7 +168,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let color = base.rgb * in.tint.rgb;
     // What comes through is yellower than what is thrown back.
     let through = color * vec3(1.02, 1.38, 0.36) * in.normal.a;
-    return finish(color * in.ambient + (color + through) * in.normal.rgb * sun, in.position, in.haze);
+    return finish(color * in.ambient + (color + through) * in.normal.rgb * sun, in.position, air_before(in));
 }
 
 @if(!FOLIAGE)
@@ -215,10 +227,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         mirrored = air_light(light, mirror) * (fresnel * mix(0.10, 0.65, gaps));
     }
     var lit = color * (direct + ambient) + (light.sun.rgb * (spark * sun) + mirrored) * gloss;
+    let air = air_before(in);
     @if(GLOW) {
         let pulse = 0.8 + 0.2 * sin(globals.time * 2.2 - in.world.y * 1.4);
         // It reaches through the haze.
-        lit += light.glow.rgb * ((0.35 + 0.65 * base.a) * pulse * (0.6 + 0.8 * edge)) * (1.0 + 1.5 * in.haze.a);
+        lit += light.glow.rgb * ((0.35 + 0.65 * base.a) * pulse * (0.6 + 0.8 * edge)) * (1.0 + 1.5 * air.a);
     }
-    return finish(lit, in.position, in.haze);
+    return finish(lit, in.position, air);
 }

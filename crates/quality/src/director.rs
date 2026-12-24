@@ -2,7 +2,7 @@
 
 use ts_core::Quality;
 
-use crate::{Dial, Frame, Governor, Graphics, Level, Range, Step, graphics};
+use crate::{Dial, Frame, Governor, Graphics, Level, Range, Step, graphics, rhythm};
 
 /// What is drawn in this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,6 +17,10 @@ pub struct Director {
     window: (u32, u32),
     quality: Quality,
     is_smooth: bool,
+    /// Milliseconds from one refresh of the screen to the next, or 0 as long as nobody knows.
+    refresh: f32,
+    /// Milliseconds since the last excuse.
+    since: f32,
     governor: Governor,
 }
 
@@ -30,6 +34,8 @@ impl Default for Director {
             window,
             quality: Quality::Auto,
             is_smooth: true,
+            refresh: 0.0,
+            since: f32::INFINITY,
             governor: Governor::new(graphics, range, graphics.smooth, start),
         }
     }
@@ -65,19 +71,57 @@ impl Director {
             };
             self.governor = Governor::new(graphics, Range::of(window, graphics), self.goal(), start);
             self.governor.set_normal(normal);
+            // The forest is about to change all at once.
+            self.excuse();
         }
     }
 
-    /// Milliseconds that a frame should take.
+    /// Tells how many milliseconds lie between two refreshes of the screen.
+    pub fn set_refresh(&mut self, refresh: f32) {
+        self.refresh = refresh;
+        // It is measured again and again, and what the governor has learned is lost with a new goal.
+        if (self.goal() / self.governor.goal() - 1.0).abs() > 0.005 {
+            self.governor.set_goal(self.goal());
+        }
+    }
+
+    pub fn is_smooth(&self) -> bool {
+        self.is_smooth
+    }
+
+    /// For how many refreshes of the screen a picture stays.
+    pub fn stay(&self) -> u32 {
+        if self.is_smooth {
+            1
+        } else {
+            rhythm::count(graphics().sharp, self.refresh)
+        }
+    }
+
+    /// Milliseconds that a frame should take. Without "60 frames per second" every picture stays for whole refreshes of the screen.
     pub fn goal(&self) -> f32 {
         if self.is_smooth {
             graphics().smooth
         } else {
-            graphics().sharp
+            rhythm::stay(graphics().sharp, self.refresh)
         }
     }
 
-    pub fn frame(&mut self, frame: Frame) {
+    /// The next frames say nothing about the machine: the screen is a new one, the camera has jumped, or nobody looks at the window.
+    pub fn excuse(&mut self) {
+        self.since = 0.0;
+        self.governor.excuse();
+    }
+
+    /// Takes the last frame, and how much of the forest around the camera is there, from 0 to 1.
+    pub fn frame(&mut self, frame: Frame, built: f32) {
+        let change = &graphics().change;
+        if self.since < change.hurry {
+            self.since += frame.interval;
+            if built < change.built {
+                self.governor.excuse();
+            }
+        }
         if self.quality == Quality::Auto {
             self.governor.frame(frame);
         }
@@ -92,10 +136,12 @@ impl Director {
         } else {
             (even(self.window.0), even(self.window.1))
         };
-        Picture {
-            size,
-            step: graphics().steps[step],
-        }
+        let step = match self.quality {
+            // On its way from one row to another.
+            Quality::Auto => graphics().at(self.governor.reach()),
+            _ => graphics().steps[step],
+        };
+        Picture { size, step }
     }
 
     fn dial(&self) -> Dial {
@@ -159,20 +205,22 @@ mod tests {
         director.set((1920, 1080), Quality::Alto, true);
         let before = director.picture();
         for _ in 0..600 {
-            director.frame(Frame {
+            let frame = Frame {
                 interval: 50.0,
                 busy: 40.0,
-            });
+            };
+            director.frame(frame, 1.0);
         }
         assert_eq!(director.picture(), before);
         // Back to automatic it begins from there and does something about it.
         director.set((1920, 1080), Quality::Auto, true);
         assert_eq!(director.picture().size, before.size);
         for _ in 0..40 {
-            director.frame(Frame {
+            let frame = Frame {
                 interval: 50.0,
                 busy: 8.0,
-            });
+            };
+            director.frame(frame, 1.0);
         }
         assert!(director.picture().size.0 < 1700, "{:?}", director.picture());
     }
@@ -187,6 +235,79 @@ mod tests {
         assert!(director.picture().size.1 > smooth.size.1 && director.goal() > 33.0);
         director.set(window, Quality::Alto, true);
         assert_eq!((director.picture().size, director.goal()), (window, graphics().smooth));
+    }
+
+    #[test]
+    fn half_the_frames_fit_the_refreshes_of_every_screen() {
+        for (hertz, goal) in [
+            (60.0, 33.333),
+            (120.0, 33.333),
+            (144.0, 34.722),
+            (75.0, 26.667),
+            (50.0, 40.0),
+        ] {
+            let mut director = Director::default();
+            director.set((1920, 1080), Quality::Auto, false);
+            assert_eq!(director.goal(), graphics().sharp, "as long as nobody knows the screen");
+            director.set_refresh(1000.0 / hertz);
+            assert!((director.goal() - goal).abs() < 0.01, "{hertz} Hz: {}", director.goal());
+            assert!(
+                (director.governor.goal() - goal).abs() < 0.01,
+                "{hertz} Hz: {}",
+                director.governor.goal()
+            );
+            // Small errors of the measurement make no new goal.
+            let before = director.governor.goal();
+            director.set_refresh(1000.3 / hertz);
+            assert_eq!(director.governor.goal(), before);
+            director.set((1920, 1080), Quality::Auto, true);
+            assert_eq!(director.governor.goal(), graphics().smooth);
+        }
+    }
+
+    #[test]
+    fn the_haze_and_the_air_change_without_a_jump() {
+        let mut director = Director::default();
+        let (mut last, mut least) = (director.picture().step, 1.0f32);
+        for _ in 0..600 {
+            // The main thread is far too slow.
+            let frame = Frame {
+                interval: 33.333,
+                busy: 30.0,
+            };
+            director.frame(frame, 1.0);
+            let step = director.picture().step;
+            assert!((step.reach / last.reach - 1.0).abs() < 0.045, "{last:?} -> {step:?}");
+            assert!((step.air - last.air).abs() < 0.08, "{last:?} -> {step:?}");
+            (last, least) = (step, least.min(step.reach));
+        }
+        assert_eq!(least, 0.5);
+    }
+
+    #[test]
+    fn building_after_a_jump_is_not_judged_but_not_for_ever() {
+        let hurried = Frame {
+            interval: 50.0,
+            busy: 45.0,
+        };
+        // Until the reach begins to fall, in milliseconds.
+        let judged = |is_excused: bool, building: f32| {
+            let mut director = Director::default();
+            if is_excused {
+                director.excuse();
+            }
+            (1..400).map(|frames| frames as f32 * hurried.interval).find(|time| {
+                director.frame(hurried, if *time < building { 0.7 } else { 1.0 });
+                director.picture().step.reach < 1.0
+            })
+        };
+        assert!(judged(false, 0.0).is_some_and(|time| time <= 500.0));
+        assert!(judged(true, 0.0).is_some_and(|time| (1000.0..=1500.0).contains(&time)));
+        assert!(judged(true, 2500.0).is_some_and(|time| (3400.0..=4000.0).contains(&time)));
+        // A machine that never gets ready.
+        assert!(judged(true, f32::INFINITY).is_some_and(|time| (4900.0..=5600.0).contains(&time)));
+        // The forest lags behind a hero who is quick, without a jump.
+        assert!(judged(false, f32::INFINITY).is_some_and(|time| time <= 500.0));
     }
 
     #[test]

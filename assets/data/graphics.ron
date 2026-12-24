@@ -8,7 +8,16 @@
     smooth: 16.667,
     sharp: 33.333,
 
-    // What is drawn besides pixels, from weak to strong. The governor goes one row up or down at a time, so neighbours must look alike.
+    // How "Automatica" changes the view, so that nobody notices.
+    //   nearer, farther: seconds in which the reach halves and doubles at most.
+    // Some bursts of work say nothing about the machine, so they are not judged:
+    //   excused: milliseconds after a new screen, a jump of the camera, or the return to the window.
+    //   jump, built, hurry: after a jump of so many metres the forest is built in a hurry. As long as less than this share of it is there,
+    //   the excuse goes on, but for no more than so many milliseconds.
+    change: (nearer: 0.6, farther: 2.5, excused: 1000.0, jump: 15.0, built: 0.95, hurry: 4000.0),
+
+    // What is drawn besides pixels, from weak to strong. "Automatica" passes through the rows one after the other, the reach and the air
+    // also through everything between them, so neighbours must look alike.
     //   reach: ts_contracts::Detail::reach. shadow_size: edge of the shadow map, a power of two. shadow_reach: how far the sun casts
     //   shadows, in metres. air: share of the light shafts, pollen and falling leaves.
     steps: [

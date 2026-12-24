@@ -20,6 +20,8 @@ const POLLEN: f32 = 2.0;
 const SHAFTS: f32 = 62.0;
 const MOTES: f32 = 13.0;
 const LEAVES: vec3<f32> = vec3(26.0, 15.0, 26.0);
+// Change of the share in which a piece appears.
+const FADING: f32 = 0.1;
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -57,7 +59,9 @@ fn vertex(packed: Vertex) -> Varying {
     }
     // Outside of the picture.
     out.position = vec4(2.0, 2.0, 2.0, 1.0);
-    if rank > light.zenith.a {
+    // Weak machines have less in the air. When the share changes, single pieces fade in and out.
+    let present = saturate((light.zenith.a * (1.0 + FADING) - rank) / FADING);
+    if present <= 0.0 {
         return out;
     }
     if kind == SHAFT {
@@ -81,7 +85,7 @@ fn vertex(packed: Vertex) -> Varying {
         let open = glade(vec2(at.x, at.z));
         // Dust throws most of the light forwards.
         let toward = saturate(dot(normalize(-to_eye), light.to_sun.xyz) * 0.5 + 0.5);
-        let strength = near * far * open * open * (0.25 + 1.5 * toward * toward * toward) / (0.6 + 0.4 * wide);
+        let strength = present * near * far * open * open * (0.25 + 1.5 * toward * toward * toward) / (0.6 + 0.4 * wide);
         out.color = vec4(vec3(1.0, 0.82, 0.50) * (0.20 * strength), height);
         return out;
     }
@@ -96,7 +100,7 @@ fn vertex(packed: Vertex) -> Varying {
         out.position += view.clip_from_view * vec4(corner * size, 0.0, 0.0);
         let sun = glade(footprint(light, world));
         let toward = saturate(dot((world - eye) / away, light.to_sun.xyz) * 0.5 + 0.5);
-        let strength = sun * smoothstep(0.5, 1.6, away) * (1.0 - smoothstep(0.36 * MOTES, 0.5 * MOTES, away));
+        let strength = present * sun * smoothstep(0.5, 1.6, away) * (1.0 - smoothstep(0.36 * MOTES, 0.5 * MOTES, away));
         let twinkle = 0.55 + 0.45 * sin(time * (1.0 + chance) + chance * 90.0);
         out.color = vec4(light.sun.rgb * (0.05 + 0.20 * toward * toward) * strength * twinkle, 1.0);
         return out;
@@ -117,7 +121,7 @@ fn vertex(packed: Vertex) -> Varying {
     let tone = mix(vec3(0.30, 0.13, 0.03), vec3(0.34, 0.30, 0.05), fract(chance * 13.0));
     let shine = abs(dot(cross(along, across), light.to_sun.xyz));
     let lit = tone * (light.sky.rgb + light.sun.rgb * (sun * (0.25 + 0.75 * shine)));
-    let edge = 1.0 - smoothstep(0.38 * LEAVES.x, 0.49 * LEAVES.x, away);
+    let edge = present * (1.0 - smoothstep(0.38 * LEAVES.x, 0.49 * LEAVES.x, away));
     out.color = vec4(lit * (1.0 - air.a) + air.rgb, edge * smoothstep(0.7, 1.4, away));
     return out;
 }

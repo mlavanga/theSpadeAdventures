@@ -102,7 +102,7 @@ fn wake(mut commands: Commands, mut cameras: Query<(Entity, &mut Camera, &mut As
     }
 }
 
-/// The haze as heroes and enemies have it.
+/// The haze as heroes and enemies have it. The forest takes from here how thick it is.
 fn fog(reach: f32) -> DistanceFog {
     let light = &graphics().light;
     let toward: [f32; 3] = std::array::from_fn(|i| light.glare[i] / (light.sun[i] * PI * light.under_leaves));
