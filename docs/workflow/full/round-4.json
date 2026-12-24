@@ -15,7 +15,7 @@
         "assets/data/world.ron",
         "assets/data/flora.ron"
       ],
-      "brief": "Item W9 of docs/design/world.md (sections 3, 4 and 9): `Monolith` (place 17), `Stilts` (2, 4, 7), and the numbers of trees, plants and things per zone in flora.ron, so that one knows by looking in which zone one is.",
+      "brief": "Item W9 of docs/design/world.md (sections 3, 4 and 9): `Monolith` (place 17), `Stilts` (2, 4, 7), and the numbers of trees, plants and things per zone in flora.ron, so that one knows by looking in which zone one is. From K1: the only way into a closed ring has to be at least 2.4 m wide, and a floor that one can stand on lies either on the ground or more than 0.75 m above it.",
       "acceptance": [
         "One picture per place and one in the middle of each zone in artifacts/full/W9, looked at in full size; the five zones differ at a glance",
         "At most 250 draw calls and 600 000 triangles everywhere; everything can still be reached",

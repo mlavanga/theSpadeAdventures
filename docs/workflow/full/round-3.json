@@ -14,9 +14,10 @@
         "crates/traversal",
         "assets/data/hero.ron",
         "the new file bins/thespade/tests/journey.rs",
-        "two lines in assets/i18n/it/gioco.ftl"
+        "two lines in assets/i18n/it/gioco.ftl",
+        "crates/nav"
       ],
-      "brief": "Item K2 of docs/design/movement-and-shipping.md (sections 4 and 11) with line 19 of docs/design/README.md section 1: a journey keeps 5 m away from the circle of a living lord and ends as soon as `Hunted` says that an enemy is near who knows of him. crates/nav has the far map (K1). `Travel`, `Journey`, `Intent.travel` and `GoalAt` exist. Also look at the open question of docs/design/README.md section 5: is a chain of vines fast enough? Running is 6 m/s; below 4.4 m/s the waits in hero.ron get shorter, without making it look hurried.",
+      "brief": "Item K2 of docs/design/movement-and-shipping.md (sections 4 and 11) with line 19 of docs/design/README.md section 1: a journey keeps 5 m away from the circle of a living lord and ends as soon as `Hunted` says that an enemy is near who knows of him. crates/nav has the far map (K1). `Travel`, `Journey`, `Intent.travel` and `GoalAt` exist. Also look at the open question of docs/design/README.md section 5: is a chain of vines fast enough? Running is 6 m/s; below 4.4 m/s the waits in hero.ron get shorter, without making it look hurried. From A5: `Intent.travel` has no key yet (KeyG is free); K3 may have given it one. From K1 and its review (artifacts/full/K1/review): what `close` has shut stays shut for the same goal, so a new journey has to begin with everything open (add `forget()` to `Atlas` in crates/nav, which you may change for this, or ask for the hero's own place first); a goal nobody can reach is answered only after 7 to 33 s, so say at once that he is on his way and stop when `Near` comes; with `vines: 0.75` the map sends him down the ladder and over the ground where that is faster: the owner wants a hero who travels on vines, so lower it until vines are taken wherever they lead the same way; the example artifacts/full/K1/real-forest-check is a start for your test.",
       "acceptance": [
         "In the real forest without a window: from the start to each seed with one `Travel`, no wound by falling; an enemy ends the journey in the same step; the place in `Game` is at most 1 s old",
         "Any own key or click takes over at once; the average speed of a chain of vines is in the report",
@@ -78,7 +79,7 @@
         "crates/worldgen",
         "assets/data/world.ron"
       ],
-      "brief": "Item W8 of docs/design/world.md (sections 3, 4 and 9) with line 11 of docs/design/README.md section 1: `Ribs` (place 14), `Arch` (12), `Hollow` (20), `Crane` (9), each a kind of piece with shape and solids, put down in world.ron. They are what a player remembers of a place, so give each one a silhouette that one recognises from 60 m. Several people work in crates/flora at the same moment, each in his own files: save only what compiles, and wait a minute if a neighbour's file is broken. What you need in lib.rs, forest.rs or geometry is a few lines, written at once and complete.",
+      "brief": "Item W8 of docs/design/world.md (sections 3, 4 and 9) with line 11 of docs/design/README.md section 1: `Ribs` (place 14), `Arch` (12), `Hollow` (20), `Crane` (9), each a kind of piece with shape and solids, put down in world.ron. They are what a player remembers of a place, so give each one a silhouette that one recognises from 60 m. Several people work in crates/flora at the same moment, each in his own files: save only what compiles, and wait a minute if a neighbour's file is broken. What you need in lib.rs, forest.rs or geometry is a few lines, written at once and complete. From K1: the only way into a closed ring has to be at least 2.4 m wide, and a floor that one can stand on lies either on the ground or more than 0.75 m above it.",
       "acceptance": [
         "The hero walks through arch and hollow with the real Mover; at most 1 500 triangles each; the budgets of the forest hold at these places",
         "Pictures of each from 5, 20 and 60 m in artifacts/full/W8, looked at in full size",
