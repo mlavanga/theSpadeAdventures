@@ -22,6 +22,8 @@ const PAUSE = { Attack: 110, Cast: 170 }
 const PICTURES = 6
 /** Seconds after which nothing is left of the first power. Otherwise it would hide the second one. */
 const FADING = 6
+/** Frames after which a new game is seen in full light. */
+const CURTAIN = 90
 /** So many places around an enemy are tried, until one of them has a free view. */
 const SIDES = 12
 
@@ -107,7 +109,8 @@ export const GALLERY = HEROES.flatMap(hero => [
       if (player.state.screen !== 'CharacterSelect') {
         await player.choose('domanda-nuova-si', 'the choice of the hero', ({ screen }) => screen === 'CharacterSelect')
       }
-      await step('hero').play(player, { ...context, hero })
+      const { frame } = await step('hero').play(player, { ...context, hero })
+      await player.until('the curtain to open', state => state.frame > frame + CURTAIN)
     },
   },
   ...DEEDS.map(deed => ({

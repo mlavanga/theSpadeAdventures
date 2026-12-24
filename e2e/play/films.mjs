@@ -187,11 +187,11 @@ export const FILMS = [
   {
     name: 'agguato', about: 'enemies attack out of nowhere', screen: isRunning,
     async play(player, context) {
-      const { seeds, heart } = player.state.places
-      // Half way between two places, and to and fro, so that nobody stands there and waits.
-      const [a, b] = [0.35, 0.6].map(share => heart.map((value, i) => value + (seeds[2][i] - value) * share))
+      const { start, heart } = player.state.places
+      // Half way between the village and the heart, and to and fro. No seed is near, whose guards would come as well.
+      const [a, b] = [0.4, 0.65].map(share => heart.map((value, i) => value + (start[i] - value) * share))
       await stand(player, plus(a, [0, 3, 0]))
-      const isAttacked = state => state.enemies.some(({ life }) => life[0] > 0)
+      const isAttacked = state => Boolean(player.find(state, 'avviso-imboscata'))
       const end = Date.now() + AMBUSH * 1000 * player.patience
       while (!isAttacked(player.state)) {
         if (Date.now() > end) throw new Error(`nobody has attacked within ${AMBUSH} s`)
@@ -199,8 +199,7 @@ export const FILMS = [
       }
       await film(player, context, 'agguato', async () => {
         // Look round for whoever comes, let him come near, and fight.
-        const [enemy] = player.state.enemies.filter(({ life }) => life[0] > 0)
-        await player.turnTo(enemy.at)
+        await player.turnTo(nearestEnemy(player.state).at)
         const later = (state, seconds) => state.frame + (seconds * 1000) / SLOW
         const [waits, isNear] = [later(player.state, 10), state => !(nearestEnemy(state)?.distance > 7)]
         const { frame } = await player.until('somebody near', state => isNear(state) || state.frame > waits, { seconds: 120 })
