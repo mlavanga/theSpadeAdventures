@@ -125,11 +125,13 @@ export function dress(tools) {
     }
   }
   const tilt = facing([0.1, 0.06, -1], [-0.5, 1, 0.02])
-  tools.fix(set(join(quiver), [0.075, 1.085, -0.172], tilt), 'spine_03')
+  tools.fix(set(join(quiver), [0.075, 1.085, -0.203], tilt), 'spine_03')
 
-  tools.arm(0, WEAPONS.arco_di_ossidiana, [{ on: 'spine_03', at: [0.02, 1.27, -0.262], out: [0.05, -0.12, 1], up: [0.72, 1, 0] }])
+  // Her hands hang beside the hips and swing past the waist, so the blades are tied to both sides of the quiver. The bow is further
+  // out than both.
+  tools.arm(0, WEAPONS.arco_di_ossidiana, [{ on: 'spine_03', at: [-0.006, 1.252, -0.32], out: [0.211, -0.077, 0.974], up: [0.668, 0.739, -0.087] }])
   tools.arm(1, WEAPONS.lame_gemelle, [
-    { on: 'pelvis', at: [-0.175, waist - 0.0, -0.045], out: [-0.25, 0.35, 1], up: [-0.25, -1, -0.45] },
-    { on: 'pelvis', at: [0.175, waist - 0.0, -0.045], out: [0.25, 0.35, 1], up: [0.25, -1, -0.45] },
+    { on: 'spine_03', at: [-0.051, 1.13, -0.227], out: [0.85, 0.225, -0.477], up: [-0.329, 0.933, -0.146] },
+    { on: 'spine_03', at: [0.184, 1.084, -0.135], out: [-0.766, -0.498, -0.406], up: [-0.387, 0.862, -0.327] },
   ])
 }

@@ -129,7 +129,8 @@ export function dress(tools) {
     tools.fix(set(tusk, [x, y, z]), 'spine_03')
   }
 
-  const back = -0.29
-  tools.arm(0, WEAPONS.martello_sismico, [{ on: 'spine_03', at: [0.0, 0.98, back - 0.005], out: [0, 0, 1], up: [-0.42, 1, 0] }])
-  tools.arm(1, WEAPONS.ascia_bipenne, [{ on: 'spine_03', at: [0.02, 1.02, back + 0.015], out: [1, 0.42, 0], up: [-0.42, 1, 0.02] }])
+  // The two shafts cross on his back. The axe is next to it, with its head at the right shoulder. The hammer is further out, with
+  // its head at the left one, away from the arm that swings the axe.
+  tools.arm(0, WEAPONS.martello_sismico, [{ on: 'spine_03', at: [-0.237, 0.944, -0.346], out: [0.805, -0.587, -0.084], up: [0.577, 0.809, -0.113] }])
+  tools.arm(1, WEAPONS.ascia_bipenne, [{ on: 'spine_03', at: [0.234, 0.858, -0.222], out: [0.81, 0.584, 0.051], up: [-0.569, 0.804, -0.175] }])
 }

@@ -1,6 +1,6 @@
 // The eight weapons of plan 5.3. The grip lies in the origin, +Y points to the side of the thumb, where a blade is, and +Z along
-// the arm, where a shot goes. Every weapon is a list of parts: { hand, mesh, wear } with `wear` for its place while the other one
-// is in hand. A mesh may move single corners with another joint through `string`.
+// the arm, where a shot goes. Every weapon is a list of parts { hand, make }; the file of its hero says where they are worn. A mesh
+// may move single corners with another joint through `string`.
 import { add, bump, clouds, lerp, mix, mul, noise, ramp, unit } from './maths.mjs'
 import { curve, facing, set } from './gear.mjs'
 import { facet, join } from './mesh.mjs'
