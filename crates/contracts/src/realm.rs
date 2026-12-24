@@ -34,16 +34,22 @@ pub struct Places {
 pub enum Surface {
     Ground,
     Bark,
-    /// Vines that only decorate.
+    /// Vines that only decorate. The forest merges them with the bark of their cell at the moment, to save draw calls.
     Vine,
-    /// Vines that can be grabbed. They have to stand out.
+    /// Vines that can be grabbed. They have to stand out. Their vertex colours carry the full colour (green stems, orange
+    /// flowers), so the texture stays light and neutral.
     GrabVine,
-    /// Leaves on cards with holes, moved by the wind.
+    /// Everything green of a cell in one mesh of cards with holes, moved by the wind: `ts_flora::Leaf` lists the kinds. The
+    /// whole part of `u` says which one it is (0 twig, 1 fern, 2 broad leaves, 3 grass), and `v` goes from 0 at the top to 1 at
+    /// the foot. The texture holds the four pictures side by side in this order: sample it at `u / 4`. In the wind twigs move
+    /// as a whole, while the plants of the ground (`u` from 1 on) stand still at the foot.
     Leaves,
-    /// Grass and ferns, moved by the wind and by nobody's feet.
+    /// Plants of the ground in a mesh of their own. The forest puts them into `Leaves` at the moment, to save draw calls.
     Plants,
     /// Planks and ropes of the platforms.
     Planks,
+    /// Altars and rocks, also webs, mushrooms, lit windows and lanterns. The vertex colours carry the full colour, so the
+    /// texture stays light and neutral.
     Stone,
     /// Wet mud and its pools.
     Mud,

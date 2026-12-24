@@ -13,10 +13,5 @@ workspace = true
 [dependencies]
 glam.workspace = true
 libm.workspace = true
-serde.workspace = true
-ts_collision.workspace = true
 ts_core.workspace = true
-ts_traversal.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true
+ts_worldgen.workspace = true

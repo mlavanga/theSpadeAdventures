@@ -1,0 +1,239 @@
+use std::any::TypeId;
+use std::f32::consts::TAU;
+
+use bevy::camera::CameraPlugin;
+use bevy::camera::visibility::{CascadesVisibleEntities, VisibleEntities};
+use bevy::gizmos::GizmoAsset;
+use bevy::light::cluster::GlobalClusterSettings;
+use bevy::light::{CascadeShadowConfigBuilder, LightPlugin};
+use bevy::mesh::MeshPlugin;
+use bevy::state::app::StatesPlugin;
+use ts_contracts::{ContractsPlugin, Loading, Realm};
+use ts_core::Rng;
+
+use super::*;
+use crate::WorldPlugin;
+
+/// The game without a screen, with the camera and the sun of the experiments: one shadow map that reaches 36 m.
+fn game() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        TransformPlugin,
+        AssetPlugin::default(),
+        MeshPlugin,
+        CameraPlugin,
+        LightPlugin,
+        ContractsPlugin,
+        WorldPlugin,
+    ));
+    app.init_asset::<Image>().init_asset::<GizmoAsset>();
+    app.insert_resource(GlobalClusterSettings {
+        supports_storage_buffers: false,
+        clustered_decals_are_usable: false,
+        gpu_clustering: None,
+        max_uniform_buffer_clusterable_objects: 204,
+        view_cluster_bindings_max_indices: 16384,
+    });
+    app.world_mut().spawn((
+        Camera3d::default(),
+        MainCamera,
+        Projection::Perspective(PerspectiveProjection {
+            fov: TAU / 6.0,
+            aspect_ratio: 16.0 / 9.0,
+            ..default()
+        }),
+    ));
+    app.world_mut().spawn((
+        DirectionalLight {
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        CascadeShadowConfigBuilder {
+            num_cascades: 1,
+            maximum_distance: 36.0,
+            ..default()
+        }
+        .build(),
+        Transform::default().looking_to(Vec3::new(0.44, -0.788, 0.43), Vec3::Y),
+    ));
+    for _ in 0..2000 {
+        app.update();
+        if app.world().resource::<Loading>().is_done() {
+            app.update();
+            app.update();
+            assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::Title);
+            return app;
+        }
+    }
+    panic!("the forest is never ready");
+}
+
+fn look(app: &mut App, from: Vec3, at: Vec3) {
+    let mut cameras = app.world_mut().query_filtered::<&mut Transform, With<MainCamera>>();
+    for mut camera in cameras.iter_mut(app.world_mut()) {
+        *camera = Transform::from_translation(from).looking_at(at, Vec3::Y);
+    }
+}
+
+/// Goes on until everything around the camera is as fine as it should be.
+fn settle(app: &mut App) {
+    for _ in 0..4000 {
+        app.update();
+        let streamer = app.world().resource::<Streamer>();
+        if streamer.job.is_none() && streamer.next_job().is_none() {
+            // The last mesh appears after its delivery, and the light follows the camera a frame later.
+            (0..DELIVERY + 3).for_each(|_| app.update());
+            return;
+        }
+    }
+    panic!("the forest is never complete");
+}
+
+/// Draw calls and triangles of the picture and of the shadow map.
+fn load(app: &mut App) -> [(usize, usize); 2] {
+    let world = app.world_mut();
+    let total = |world: &World, entities: &[Entity]| {
+        let meshes = world.resource::<Assets<Mesh>>();
+        let mesh = |entity: &Entity| meshes.get(&world.get::<Mesh3d>(*entity)?.0);
+        let sizes = entities
+            .iter()
+            .filter_map(mesh)
+            .map(|mesh| mesh.indices().map_or(0, |indices| indices.len() / 3));
+        sizes.fold((0, 0), |(draws, triangles), more| (draws + 1, triangles + more))
+    };
+    let (eye, seen) = world
+        .query::<(Entity, &VisibleEntities)>()
+        .iter(world)
+        .map(|(eye, seen)| (eye, seen.get(TypeId::of::<Mesh3d>()).to_vec()))
+        .next()
+        .expect("a camera");
+    let shadows: Vec<Entity> = world
+        .query::<&CascadesVisibleEntities>()
+        .iter(world)
+        .filter_map(|cascades| cascades.entities.get(&eye))
+        .flatten()
+        .flat_map(|cascade| cascade.entities.iter().copied())
+        .collect();
+    [total(world, &seen), total(world, &shadows)]
+}
+
+/// Every block that can be in view is drawn, and with meshes that exist.
+fn assert_whole(app: &App) {
+    let streamer = app.world().resource::<Streamer>();
+    for block in 0..streamer.blocks.len() {
+        if streamer.suitable(block).is_none() {
+            continue;
+        }
+        let shown = streamer.blocks[block].shown.expect("a hole in the forest");
+        let built = streamer.blocks[block].built[shown]
+            .as_ref()
+            .expect("a level that does not exist");
+        assert!(!built.entities.is_empty());
+        for entity in &built.entities {
+            assert_eq!(app.world().get::<Visibility>(*entity), Some(&Visibility::Inherited));
+        }
+    }
+}
+
+#[test]
+fn from_everywhere_the_forest_is_cheap_enough() {
+    let mut app = game();
+    let mut rng = Rng::new(2, "viewpoints");
+    let solids = &app.world().resource::<Realm>().solids;
+    let floors: Vec<Vec3> = solids.floors().iter().map(|floor| floor.center).collect();
+    let views: Vec<Vec3> = (0..40)
+        .map(|i| {
+            if i % 2 == 0 {
+                let (x, z) = (rng.range(-120.0, 120.0), rng.range(-120.0, 120.0));
+                Vec3::new(x, solids.ground(x, z) + 2.5, z)
+            } else {
+                floors[rng.below(floors.len())] + rng.heading() * 4.5 + Vec3::Y * 2.8
+            }
+        })
+        .collect();
+    let mut worst = (0, 0);
+    for eye in views {
+        let at = eye + rng.heading() + Vec3::Y * rng.range(-0.5, 0.2);
+        look(&mut app, eye, at);
+        settle(&mut app);
+        assert_whole(&app);
+        let [picture, shadow] = load(&mut app);
+        let (draws, triangles) = (picture.0 + shadow.0, picture.1 + shadow.1);
+        println!(
+            "{eye:.0}: {draws} draws ({} in the shadow), {triangles} triangles ({})",
+            shadow.0, shadow.1
+        );
+        assert!(shadow.0 > 0, "there is a shadow");
+        worst = (worst.0.max(draws), worst.1.max(triangles));
+    }
+    println!("at most {worst:?}");
+    assert!(worst.0 <= 250, "{} draw calls", worst.0);
+    assert!(worst.1 <= 600_000, "{} triangles", worst.1);
+}
+
+#[test]
+fn at_full_speed_there_is_never_a_hole() {
+    const SPEED: f32 = 15.0;
+    let mut app = game();
+    // Bends through the whole area, close to the ground.
+    let bends = [
+        (0.0, 90.0),
+        (110.0, 60.0),
+        (60.0, 10.0),
+        (-110.0, 40.0),
+        (-60.0, -50.0),
+        (20.0, -20.0),
+        (110.0, -100.0),
+        (-20.0, -90.0),
+    ];
+    let bends = bends.map(Vec2::from);
+    let (mut most, mut frames, mut fine) = (0, 0, 0);
+    for pair in bends.windows(2) {
+        let steps = (pair[0].distance(pair[1]) / SPEED * 60.0) as usize;
+        for step in 0..steps {
+            let at = pair[0].lerp(pair[1], step as f32 / steps as f32);
+            let eye = Vec3::new(at.x, 8.0, at.y);
+            let ahead = pair[1] - pair[0];
+            look(&mut app, eye, eye + Vec3::new(ahead.x, 0.0, ahead.y));
+            app.update();
+            assert_whole(&app);
+            let streamer = app.world().resource::<Streamer>();
+            most = most.max(streamer.bytes());
+            frames += 1;
+            fine += usize::from(streamer.blocks[streamer.below()].shown == Some(0));
+        }
+    }
+    println!(
+        "{} MB of meshes at most, once in memory and once on the graphics card",
+        most / 1_000_000
+    );
+    println!("{fine} of {frames} frames with full detail under the camera");
+    assert!(2 * most < 500_000_000, "{most} bytes");
+}
+
+#[test]
+fn weak_and_strong_machines_get_less_and_more() {
+    let mut app = game();
+    let eye = Vec3::new(30.0, 6.0, 40.0);
+    look(&mut app, eye, Vec3::ZERO);
+    let [weak, normal, strong] = [0.5, 1.0, 3.0].map(|reach| {
+        app.world_mut().resource_mut::<Detail>().reach = reach;
+        settle(&mut app);
+        assert_whole(&app);
+        let streamer = app.world().resource::<Streamer>();
+        println!("{} MB, {} m saved", streamer.bytes() / 1_000_000, streamer.saved);
+        assert!(2 * streamer.bytes() < 500_000_000, "the memory is limited");
+        assert_eq!(
+            streamer.blocks[streamer.below()].shown,
+            Some(0),
+            "what is near goes first"
+        );
+        let [picture, shadow] = load(&mut app);
+        (picture.0 + shadow.0, picture.1 + shadow.1)
+    });
+    println!("{weak:?} {normal:?} {strong:?}");
+    assert!(weak.0 < normal.0 && normal.0 < strong.0);
+    assert!(weak.1 < normal.1 && normal.1 < strong.1);
+}

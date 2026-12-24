@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
-ts_collision.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
-ts_quality.workspace = true
+ts_flora.workspace = true
+ts_worldgen.workspace = true

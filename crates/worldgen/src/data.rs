@@ -1,0 +1,275 @@
+//! What `assets/data/world.ron` contains.
+
+use std::collections::BTreeMap;
+
+use glam::Vec2;
+use serde::Deserialize;
+
+/// Linear red, green and blue from 0 to 1, multiplied with the texture.
+pub type Color = (f32, f32, f32);
+
+/// The whole forest. Lengths are in metres, numbers of things count per cell of 14 x 14 m.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldData {
+    pub seed: u64,
+    /// Side of the area, from crest to crest of the ridge that closes it.
+    pub side: f32,
+    /// Height of the ridge, and how wide its slope is.
+    pub ridge: (f32, f32),
+    /// Height and width of the hills, and of the hummocks on them.
+    pub hills: (f32, f32),
+    pub hummocks: (f32, f32),
+    pub places: Vec<Place>,
+    /// Names of the looks between the places and on the ridge.
+    pub wild: String,
+    pub edge: String,
+    pub looks: BTreeMap<String, Look>,
+    pub ways: Ways,
+    /// From near to far.
+    pub levels: [Level; 3],
+    /// Blocks of cells that are farther away are not drawn.
+    pub view: f32,
+    pub stream: Stream,
+}
+
+/// How the meshes around the camera are kept ready.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stream {
+    /// The farthest level of detail is kept of every block within this distance.
+    pub keep: f32,
+    /// The two nearer levels are built so many metres before they are needed, and dropped again as many metres later.
+    pub ahead: f32,
+    pub behind: f32,
+    /// Milliseconds per frame for building: usually, when the ground right under the camera is missing, and while loading.
+    pub calm: f32,
+    pub urgent: f32,
+    pub loading: f32,
+    /// Most megabytes of meshes. Nearer levels are left out when there are more, and never the farthest one.
+    pub most: f32,
+}
+
+/// A part of the forest with a name.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    /// Key of its name.
+    pub name: String,
+    pub at: (f32, f32),
+    pub radius: f32,
+    pub role: Role,
+    pub look: String,
+}
+
+impl Place {
+    pub fn center(&self) -> Vec2 {
+        self.at.into()
+    }
+}
+
+/// What a place is there for.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub enum Role {
+    /// Where a new game begins.
+    Start,
+    /// Holds an ancient seed. The first one in the list holds the first seed, and so on.
+    Seed(SeedSpot),
+    /// The great tree with this radius and height of its trunk, where the seeds are planted.
+    Heart(f32, f32),
+    /// Nothing but its look and a platform.
+    Sight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum SeedSpot {
+    Ground,
+    Platform,
+}
+
+/// How a part of the forest looks.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    /// The ground changes between these two, and so do leaves and plants.
+    pub ground: (Color, Color),
+    pub leaves: (Color, Color),
+    pub plants: (Color, Color),
+    pub bark: Color,
+    /// Colour that the wood takes on near the ground and on its upper side, and how much of it.
+    pub moss: (Color, f32),
+    /// Share of the light that reaches the ground.
+    pub light: f32,
+    /// Giant trees and smaller ones.
+    pub giants: f32,
+    pub trees: f32,
+    /// Factor for the radius of the trunks and for the size of the leafy clumps.
+    pub stout: f32,
+    pub leafy: f32,
+    /// Vines that only decorate.
+    pub lianas: f32,
+    /// Plants on the ground and their usual height.
+    pub growth: f32,
+    pub height: f32,
+    /// Mud pools in the whole place.
+    #[serde(default)]
+    pub pools: u32,
+    /// Share of the giants that carry a hut.
+    #[serde(default)]
+    pub huts: f32,
+    #[serde(default)]
+    pub things: BTreeMap<Kind, f32>,
+}
+
+/// Things that stand or lie around.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum Kind {
+    /// The wreck of a machine that felled trees.
+    Engine,
+    /// Logs piled up for transport.
+    Pile,
+    /// A fallen trunk with moss.
+    Log,
+    Pipe,
+    /// The blade of a giant circular saw.
+    Blade,
+    /// A half buried cog wheel.
+    Gear,
+    /// What is left of a felled giant.
+    Stump,
+    Rock,
+    /// A dead tree.
+    Snag,
+    /// What spiders keep for later.
+    Cocoon,
+    TreeFern,
+    Shrub,
+    Mushroom,
+    /// A web between two trunks.
+    Web,
+}
+
+/// How platforms and vines are laid out.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ways {
+    /// Usual height of the platforms, and the least and greatest one above the ground.
+    pub level: f32,
+    pub above_ground: (f32, f32),
+    /// Most that two neighbours differ in height.
+    pub unevenness: f32,
+    /// Wanted distance between the centres of two neighbours.
+    pub apart: f32,
+    pub radius: (f32, f32),
+    /// Radius of the trunks that carry them.
+    pub trunk: (f32, f32),
+    /// Height of the end of a vine above the platforms, and its length.
+    pub grip: f32,
+    pub length: (f32, f32),
+    /// Every which platform has a ladder.
+    pub ladder_every: usize,
+    /// How far a way strays from the straight line.
+    pub wander: f32,
+}
+
+/// How finely everything is drawn at one distance.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Level {
+    /// Blocks closer than this are drawn like this.
+    pub reach: f32,
+    /// Quads of the ground per side of a cell. With 14 the picture fits the solid ground exactly.
+    pub ground: usize,
+    /// Sides and rings of the tubes.
+    pub trunk: (usize, usize),
+    pub branch: (usize, usize),
+    pub liana: (usize, usize),
+    /// Share of the vines that are drawn.
+    pub lianas: f32,
+    /// Side of a card with leaves, in the clumps on branches and in the crowns high above.
+    pub leaf: f32,
+    pub crown: f32,
+    /// Share of the plants on the ground and factor for their size, so that they cover the same area.
+    pub plants: f32,
+    pub plant_size: f32,
+    /// Small plants on each branch.
+    pub perched: usize,
+    /// Which shadows fall: of trunks and platforms, and of everything smaller.
+    pub wood_casts: bool,
+    pub small_casts: bool,
+}
+
+impl WorldData {
+    /// The forest of the game.
+    ///
+    /// # Panics
+    ///
+    /// If the file is damaged. A test reads it, so this cannot happen in a finished game.
+    pub fn of_the_game() -> Self {
+        let text = include_str!("../../../assets/data/world.ron");
+        Self::read(text).unwrap_or_else(|error| panic!("assets/data/world.ron: {error}"))
+    }
+
+    /// Reads and checks the text of such a file.
+    pub fn read(text: &str) -> Result<Self, String> {
+        let data: Self = ron::from_str(text).map_err(|error| error.to_string())?;
+        let looks = data
+            .places
+            .iter()
+            .map(|place| &place.look)
+            .chain([&data.wild, &data.edge]);
+        if let Some(missing) = looks.into_iter().find(|look| !data.looks.contains_key(*look)) {
+            return Err(format!("there is no look {missing}"));
+        }
+        let count = |wanted: fn(&Role) -> bool| data.places.iter().filter(|place| wanted(&place.role)).count();
+        if count(|role| *role == Role::Start) != 1 || count(|role| matches!(role, Role::Heart(..))) != 1 {
+            return Err("a forest has one start and one heart".into());
+        }
+        Ok(data)
+    }
+
+    pub fn look(&self, name: &str) -> &Look {
+        &self.looks[name]
+    }
+
+    /// Index of the place where the game begins.
+    pub fn start(&self) -> usize {
+        self.places
+            .iter()
+            .position(|place| place.role == Role::Start)
+            .unwrap_or(0)
+    }
+
+    /// Index of the place with the great tree.
+    pub fn heart(&self) -> usize {
+        let is_heart = |place: &Place| matches!(place.role, Role::Heart(..));
+        self.places.iter().position(is_heart).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_of_the_game_is_valid() {
+        let data = WorldData::of_the_game();
+        assert!(data.levels.windows(2).all(|pair| pair[0].reach < pair[1].reach));
+        assert!(data.levels[2].reach >= data.view, "the farthest level covers the view");
+        for place in &data.places {
+            assert!(
+                place.center().abs().max_element() + place.radius < 0.5 * data.side,
+                "{place:?}"
+            );
+        }
+        let seeds = data.places.iter().filter(|place| matches!(place.role, Role::Seed(_)));
+        assert_eq!(seeds.count(), usize::from(ts_core::SEEDS));
+    }
+
+    #[test]
+    fn a_damaged_file_is_refused() {
+        let text = include_str!("../../../assets/data/world.ron");
+        assert!(WorldData::read(&text.replace("Start", "Sight")).is_err());
+        assert!(WorldData::read(&text.replace("wild: \"selva\"", "wild: \"nulla\"")).is_err());
+    }
+}

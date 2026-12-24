@@ -1,0 +1,157 @@
+//! Things that stand or lie around: how large they are and what of them is solid. `props.rs` draws them.
+
+use glam::{Vec2, Vec3, vec2, vec3};
+use ts_collision::Capsule;
+use ts_core::Rng;
+use ts_worldgen::Kind;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Thing {
+    pub kind: Kind,
+    /// Its middle on the ground.
+    pub at: Vec3,
+    /// Horizontal direction in which it points.
+    pub ahead: Vec3,
+    /// Radius of what is round, or half of its height.
+    pub size: f32,
+    pub length: f32,
+    /// For whatever else is random about it.
+    pub seed: u64,
+}
+
+impl Thing {
+    /// Draws the size of a new thing.
+    pub fn new(kind: Kind, rng: &mut Rng) -> Self {
+        let (size, length) = match kind {
+            Kind::Rock => ((0.35, 1.25), (0.0, 0.0)),
+            Kind::Log => ((0.28, 0.55), (4.0, 8.5)),
+            Kind::Stump => ((0.55, 1.25), (0.5, 1.1)),
+            Kind::Pile => ((0.34, 0.42), (5.0, 6.5)),
+            Kind::Gear => ((1.1, 1.9), (0.28, 0.4)),
+            Kind::Blade => ((1.3, 2.0), (0.06, 0.08)),
+            Kind::Engine => ((1.0, 1.15), (5.0, 5.8)),
+            Kind::Pipe => ((0.4, 0.62), (3.0, 5.5)),
+            Kind::Web => ((1.5, 2.4), (0.0, 0.0)),
+            Kind::Cocoon => ((0.3, 0.6), (0.0, 0.0)),
+            Kind::Mushroom => ((0.14, 0.34), (0.0, 0.0)),
+            Kind::Snag => ((0.5, 0.5), (0.0, 0.0)),
+            Kind::TreeFern => ((1.2, 3.4), (1.5, 2.3)),
+            Kind::Shrub => ((0.5, 1.0), (0.0, 0.0)),
+        };
+        Self {
+            kind,
+            at: Vec3::ZERO,
+            ahead: rng.heading(),
+            size: rng.range(size.0, size.1),
+            length: rng.range(length.0, length.1),
+            seed: rng.bits(),
+        }
+    }
+
+    /// Radius of the circle on the ground that it needs for itself.
+    pub fn footprint(&self) -> f32 {
+        match self.kind {
+            Kind::Log | Kind::Pile | Kind::Pipe | Kind::Engine => 0.5 * self.length + 0.5,
+            Kind::Stump => 1.4 * self.size,
+            Kind::Web => 0.3,
+            Kind::Mushroom => 0.4,
+            Kind::TreeFern => 0.25,
+            Kind::Shrub => 0.4 * self.size,
+            _ => self.size,
+        }
+    }
+
+    /// Whether somebody has to walk around it.
+    pub fn is_solid(&self) -> bool {
+        !matches!(self.kind, Kind::Web | Kind::Mushroom | Kind::Shrub | Kind::Snag)
+    }
+
+    /// To the right of `ahead`.
+    pub fn aside(&self) -> Vec3 {
+        vec3(-self.ahead.z, 0.0, self.ahead.x)
+    }
+
+    pub fn place(&self) -> Vec2 {
+        vec2(self.at.x, self.at.z)
+    }
+
+    /// Middle, normal and upward direction of a wheel that leans on the ground, half buried.
+    pub fn wheel(&self) -> (Vec3, Vec3, Vec3) {
+        let up = (Vec3::Y * 0.93 + self.aside() * 0.36).normalize();
+        (self.at + up * (0.42 * self.size), self.ahead.cross(up), up)
+    }
+
+    /// Axes of the logs of a pile: three below, two on them, one on top. All relative to `at`.
+    pub fn logs(&self) -> [Vec3; 6] {
+        let (step, rise) = (2.04 * self.size, 1.77 * self.size);
+        let log = |across: f32, layer: f32| self.aside() * (across * step) + Vec3::Y * (self.size * 0.9 + layer * rise);
+        [
+            log(-1.0, 0.0),
+            log(0.0, 0.0),
+            log(1.0, 0.0),
+            log(-0.5, 1.0),
+            log(0.5, 1.0),
+            log(0.0, 2.0),
+        ]
+    }
+
+    /// Joint and tip of the arm of an engine, relative to `at`.
+    pub fn arm(&self) -> [Vec3; 2] {
+        let start = self.ahead * (0.28 * self.length) + Vec3::Y * 2.3;
+        [start, start + self.ahead * 4.2 + self.aside() * 0.8 + Vec3::Y * 1.6]
+    }
+
+    pub fn solids(&self, solids: &mut Vec<Capsule>) {
+        let mut add = |a: Vec3, b: Vec3, radius: f32| solids.push(Capsule::new(self.at + a, self.at + b, radius));
+        let half = self.ahead * (0.5 * self.length - self.size).max(0.0);
+        match self.kind {
+            Kind::Rock if self.size > 0.3 => {
+                let flat = self.ahead * (0.35 * self.size);
+                add(-flat, flat, 0.82 * self.size);
+            }
+            Kind::Log | Kind::Pipe => add(
+                half + Vec3::Y * (0.72 * self.size),
+                -half + Vec3::Y * (0.72 * self.size),
+                self.size,
+            ),
+            Kind::Stump => {
+                // A flat top from a few round ones.
+                let (inner, low) = (0.55 * self.size, Vec3::NEG_Y * 0.5);
+                let top = Vec3::Y * (self.length - 0.45 * self.size);
+                for way in [self.ahead, -self.ahead, self.aside(), -self.aside()] {
+                    add(way * inner + low, way * inner + top, 0.47 * self.size);
+                }
+                add(low, top, 0.6 * self.size);
+            }
+            Kind::Pile => {
+                for log in self.logs() {
+                    add(log + half, log - half, self.size);
+                }
+            }
+            Kind::Gear | Kind::Blade => {
+                let (middle, _, up) = self.wheel();
+                let middle = middle - self.at;
+                for height in [-0.1f32, 0.4, 0.78] {
+                    let wide = self.ahead * (self.size * (0.95 - height * height).max(0.05).sqrt());
+                    let at = middle + up * (height * self.size);
+                    add(at - wide, at + wide, 0.5 * self.length + 0.12);
+                }
+            }
+            Kind::Engine => {
+                let long = self.ahead * (0.5 * self.length - 0.7);
+                for side in [-1.0, 1.0] {
+                    let track = self.aside() * (side * 1.15) + Vec3::Y * 0.55;
+                    add(track - long, track + long, 0.62);
+                }
+                add(Vec3::Y * 1.35 - long, Vec3::Y * 1.35 + long * 0.8, 1.0);
+                let cabin = self.ahead * (-0.24 * self.length);
+                add(cabin + Vec3::Y * 1.6, cabin + Vec3::Y * 2.5, 0.95);
+                let [joint, tip] = self.arm();
+                add(joint, tip, 0.24);
+            }
+            Kind::Cocoon => add(Vec3::ZERO, Vec3::Y * (1.1 * self.size), 0.85 * self.size),
+            Kind::TreeFern => add(Vec3::NEG_Y * 0.4, Vec3::Y * self.size, 0.15),
+            _ => {}
+        }
+    }
+}

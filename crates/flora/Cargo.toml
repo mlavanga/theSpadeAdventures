@@ -1,6 +1,6 @@
 [package]
 name = "ts_flora"
-description = "giant trees, understory, ground cover, rocks; LODs and billboards"
+description = "giant trees, understory, ground cover, rocks, things that lie around; solids and meshes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,7 @@ workspace = true
 [dependencies]
 glam.workspace = true
 libm.workspace = true
-serde.workspace = true
+ts_collision.workspace = true
 ts_core.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true
+ts_routes.workspace = true
+ts_worldgen.workspace = true
