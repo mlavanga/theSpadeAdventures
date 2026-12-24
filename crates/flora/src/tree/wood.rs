@@ -206,10 +206,23 @@ impl Socket<'_> {
     }
 }
 
+impl Branch {
+    /// Corners around it, and rings along it. Thin ones need less, and thick ones more.
+    pub(crate) fn mesh_size(&self, level: &Level) -> (usize, usize) {
+        let (sides, count) = level.branch;
+        let (sides, count) = match self.radius {
+            thick if thick > 0.5 => (sides + 3, count),
+            thin if thin < 0.13 => (sides.div_ceil(2).max(3), count.div_ceil(2).max(3)),
+            _ => (sides, count),
+        };
+        (sides, count.min(MOST_RINGS))
+    }
+}
+
 impl Tree {
     /// Sides and rings of the trunk at a level of detail. Every root of a giant gets an even number of sides, so that crests and
     /// bays have their corners at every distance, and the solid wood knows where they are.
-    pub(super) fn mesh_size(&self, level: &Level) -> (usize, usize) {
+    pub(crate) fn mesh_size(&self, level: &Level) -> (usize, usize) {
         let (sides, rings) = level.trunk;
         let (sides, rings) = match (self.is_giant(), self.is_walled) {
             (_, true) => (sides * 3, rings + 5),
@@ -430,14 +443,7 @@ impl Tree {
 
     /// Where the rings of a branch are at a level of detail. The first one lies in the bark, the next ones follow the collar.
     fn limb(&self, branch: &Branch, socket: &Socket, level: &Level) -> Limb {
-        let (sides, count) = level.branch;
-        // Thin ones need less, and thick ones more.
-        let (sides, count) = match branch.radius {
-            thick if thick > 0.5 => (sides + 3, count),
-            thin if thin < 0.13 => (sides.div_ceil(2).max(3), count.div_ceil(2).max(3)),
-            _ => (sides, count),
-        };
-        let count = count.min(MOST_RINGS);
+        let (sides, count) = branch.mesh_size(level);
         // In radii from the bark.
         let near: &[f32] = match count {
             8.. => &[0.4, 1.2, 3.0],

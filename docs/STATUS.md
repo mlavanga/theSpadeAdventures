@@ -3,11 +3,12 @@
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
 **Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are built, reviewed by somebody
-else, repaired and joined. The improvement round (B3) is nearly through: fights, enemies, movement, looks and surfaces are finished and
-committed, forest, interface, sound and platforms are in their review or repair (24 December, 10:10). **Next action:** test and commit each of
-them when it is finished; meanwhile let the judges look at the joined state (`integrated: true` and `evidence` in
-`docs/workflow/thespade-milestone.js`, evidence in `artifacts/B/round-1`), repair what they find, then the exit criteria (B4) and the
-handover (B5). Code freeze at the latest at 16:00, packages from 15:00 on. **Target: 24 December 2026, 18:00.**
+else, repaired and joined. The improvement round (B3) is nearly through: fights, enemies, movement, looks, surfaces and forest are finished
+and committed; interface, sound and platforms are in their review or repair (24 December, 10:35). **Next action:** test and commit each of
+them when it is finished. Meanwhile the judges look at the joined state (`integrated: true` and `evidence` in
+`docs/workflow/thespade-milestone.js`, evidence in `artifacts/B/round-1`), and what they find is repaired. Then speed and loading on a quiet
+laptop, the exit criteria (B4) and the handover (B5). Code freeze at the latest at 16:00, packages from 15:00 on.
+**Target: 24 December 2026, 18:00.**
 
 ## Milestones
 
@@ -25,7 +26,7 @@ handover (B5). Code freeze at the latest at 16:00, packages from 15:00 on. **Tar
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
 | B1 Eleven parts | done 2026-12-24 06:13: built, reviewed, repaired, committed |
 | B2 First playable version | played by a script in Chrome, Brave, Firefox and on the desktop, one ending included; since the repairs all quick gates are green. WebKit (the engine of Safari) played it up to the saved game |
-| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Finished: fights, enemies, movement, looks, surfaces. Running: forest, interface, sound, platforms |
+| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Finished: fights, enemies, movement, looks, surfaces, forest. Running: interface, sound, platforms |
 | B4 Exit criteria | |
 | B5 Handover | |
 

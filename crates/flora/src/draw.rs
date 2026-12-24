@@ -2,11 +2,12 @@
 
 use glam::{IVec2, Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::{CELL, Level, Look, cell_rng, noise, smooth};
+use ts_worldgen::{CELL, Kind, Level, Look, cell_rng, noise, smooth};
 
 use crate::forest::{Cell, Forest};
 use crate::geometry::{Geometry, Tint, tint};
 use crate::props;
+use crate::tree::{Branch, Tree};
 
 /// What a mesh is made of. All of one layer in a cell or block becomes one mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,6 +108,15 @@ const THINGS: usize = WOOD + OTHERS;
 const LAND: usize = THINGS + GROUND;
 const PLANTS: usize = LAND + GROWTH;
 
+/// The branches that are drawn in one of the steps, with their trees. Thin ones vanish in the distance.
+fn boughs(cell: &Cell, part: usize, level: usize) -> impl Iterator<Item = (&Tree, &Branch)> {
+    cell.trees.iter().flat_map(move |tree| {
+        let share = tree.branches.iter().skip(part).step_by(WOOD - 1);
+        let drawn = share.filter(move |branch| level < 2 || branch.radius > 0.1);
+        drawn.map(move |branch| (tree, branch))
+    })
+}
+
 /// One cell at one level of detail.
 #[derive(Clone, Copy)]
 pub(crate) struct Pen<'a> {
@@ -136,7 +146,7 @@ impl Forest {
         };
         match step {
             0 => pen.trunks(parts.at(Layer::Wood)),
-            1..WOOD => pen.branches(step - 1, WOOD - 1, parts.at(Layer::Wood)),
+            1..WOOD => pen.branches(step - 1, parts.at(Layer::Wood)),
             WOOD => pen.lianas(parts),
             PROPS => props::things(&pen, parts),
             BUILT => props::buildings(&pen, parts),
@@ -166,16 +176,23 @@ impl Forest {
         }
     }
 
-    /// How much one of the [`STEPS`] has to draw in a cell, counted in what takes its time: trunks, branches, things, buildings, shoots.
-    /// So whoever has little time knows beforehand how long it will take, from how long the same step took elsewhere. 0: nothing at all.
-    pub fn amount(&self, cell: usize, step: usize) -> usize {
+    /// How much one of the [`STEPS`] has to draw in a cell at a level of detail, counted in what takes its time: corners of the
+    /// trunks and of the branches, things, buildings, shoots. So whoever has little time knows beforehand how long it will take, from how long the same step
+    /// took elsewhere. 0: nothing at all.
+    pub fn amount(&self, cell: usize, step: usize, level: usize) -> usize {
         let cell = &self.cells[cell];
         let trees = || cell.trees.iter();
         // So many of a list belong to one of several equal shares.
         let share = |count: usize, part: usize, parts: usize| (count + parts - 1 - part) / parts;
         match step {
-            0 => cell.trees.len(),
-            1..WOOD => trees().map(|tree| share(tree.branches.len(), step - 1, WOOD - 1)).sum(),
+            0 => trees()
+                .map(|tree| tree.mesh_size(&self.land.data.levels[level]))
+                .map(|(sides, rings)| sides * rings)
+                .sum(),
+            1..WOOD => boughs(cell, step - 1, level)
+                .map(|(_, branch)| branch.mesh_size(&self.land.data.levels[level]))
+                .map(|(sides, rings)| (sides + 1) * rings)
+                .sum(),
             WOOD => usize::from(!cell.trees.is_empty()),
             PROPS => cell.things.len() + cell.webs.len(),
             BUILT => cell.altars.len() + cell.stops.len() + trees().filter(|tree| tree.hut.is_some()).count(),
@@ -183,9 +200,13 @@ impl Forest {
             // The ground and what covers it are the same everywhere.
             THINGS..PLANTS => 1,
             _ => {
+                /// A shrub and a tree fern have about as many leaves as so many shoots of a tree.
+                const BUSH: usize = 10;
                 let part = step - PLANTS;
                 let shoots: usize = trees().map(|tree| share(tree.twigs.len(), part, CANOPY)).sum();
-                shoots + share(cell.things.len(), part, CANOPY)
+                let things = cell.things.iter().skip(part).step_by(CANOPY);
+                let bushes = things.filter(|thing| matches!(thing.kind, Kind::Shrub | Kind::TreeFern));
+                shoots + BUSH * bushes.count()
             }
         }
     }
@@ -345,16 +366,11 @@ impl Pen<'_> {
         }
     }
 
-    /// One of `parts` equal shares of the branches.
-    fn branches(&self, part: usize, parts: usize, geometry: &mut Geometry) {
-        for tree in &self.cell.trees {
+    /// One of the equal shares of the branches.
+    fn branches(&self, part: usize, geometry: &mut Geometry) {
+        for (tree, branch) in boughs(self.cell, part, self.far) {
             let light = |height: f32| self.light(height - tree.foot.y);
-            for branch in tree.branches.iter().skip(part).step_by(parts) {
-                // Thin ones vanish in the distance.
-                if self.far < 2 || branch.radius > 0.1 {
-                    tree.draw_branch(branch, geometry, self.moss(), light, self.level);
-                }
-            }
+            tree.draw_branch(branch, geometry, self.moss(), light, self.level);
         }
     }
 }

@@ -687,25 +687,23 @@ fn no_step_of_drawing_is_much_larger_than_the_others() {
     );
 }
 
-/// From how long a step took elsewhere the game tells whether it still fits into a frame. For that the amount of work has to be known.
+/// From how long a step took elsewhere the game tells whether it still fits into a frame. For that the amount of work has to be known, also
+/// for the great tree, which has six times as many corners as the others.
 #[test]
 fn the_amount_of_a_step_is_known_before_it_is_drawn() {
     let forest = Forest::grow(WorldData::of_the_game());
     let mut parts = Parts::default();
-    for step in 0..STEPS {
-        let (mut all, mut largest, mut count) = (0.0, (0.0, 0, 0), 0);
+    for (step, level) in (0..STEPS).flat_map(|step| (0..3).map(move |level| (step, level))) {
+        let (mut all, mut most, mut count) = (0.0, (0.0, 0), 0);
         for cell in 0..forest.cells.len() {
             parts.clear(Vec3::ZERO);
-            forest.draw(cell, step, 0, &mut parts);
-            let corners = Layer::ALL
-                .iter()
-                .map(|layer| parts.get(*layer).positions.len())
-                .sum::<usize>()
-                + Cover::ALL
-                    .iter()
-                    .map(|cover| parts.cover(*cover).positions.len())
-                    .sum::<usize>();
-            let amount = forest.amount(cell, step);
+            forest.draw(cell, step, level, &mut parts);
+            let layers = Layer::ALL.iter().map(|layer| parts.get(*layer));
+            let corners: usize = layers
+                .chain(Cover::ALL.iter().map(|cover| parts.cover(*cover)))
+                .map(|geometry| geometry.positions.len())
+                .sum();
+            let amount = forest.amount(cell, step, level);
             assert!(
                 amount > 0 || corners == 0,
                 "{corners} corners from nothing in cell {cell} in step {step}"
@@ -714,16 +712,23 @@ fn the_amount_of_a_step_is_known_before_it_is_drawn() {
                 let each = corners as f32 / amount as f32;
                 all += each;
                 count += 1;
-                if each > largest.0 {
-                    largest = (each, cell, corners);
+                if each > most.0 {
+                    most = (each, cell);
                 }
             }
         }
-        let mean = all / count as f32;
-        println!("step {step}: {count} cells, {mean:.0} corners for each on average, {largest:.0?} at most");
-        // The branches and shoots of the great tree are many, and none of them is much more than elsewhere.
-        if (1..8).contains(&step) || step >= STEPS - 12 {
-            assert!(largest.0 < 2.5 * mean, "{largest:?} in step {step}, on average {mean}");
+        let mean = all / count.max(1) as f32;
+        println!(
+            "step {step}, level {level}: {count} cells, {mean:.1} corners for each on average, {most:.1?} at most"
+        );
+        // Of branches and shoots there are most.
+        if (1..8).contains(&step) {
+            assert_eq!(most.0, 1.0, "corners of the branches in step {step} at level {level}");
+        } else if step >= STEPS - 12 {
+            assert!(
+                most.0 < 2.5 * mean,
+                "{most:?} in step {step} at level {level}, on average {mean}"
+            );
         }
     }
 }

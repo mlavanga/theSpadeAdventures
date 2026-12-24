@@ -410,7 +410,7 @@ impl Streamer {
         Some(if step < STEPS {
             let job = self.job.as_ref()?;
             let cell = self.grid.cells_of(job.block).nth(job.cell).unwrap_or_default();
-            Piece::Draw(step, forest.amount(cell, step))
+            Piece::Draw(step, forest.amount(cell, step, job.level))
         } else {
             Piece::Send(step - STEPS, self.pile(step - STEPS).end(), true)
         })
