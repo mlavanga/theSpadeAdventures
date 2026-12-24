@@ -55,6 +55,8 @@ impl Plugin for NetPlugin {
         carrier::listen(&line);
         #[cfg(not(target_arch = "wasm32"))]
         let line = Line::new(carrier::Carrier::new(self.store(app)));
+        #[cfg(not(target_arch = "wasm32"))]
+        app.insert_resource(carrier::Farewell(line.clone()));
         app.insert_resource(line);
     }
 }
@@ -123,12 +125,6 @@ impl Talk<'_, '_> {
         // `ts_ui` puts the chosen game there and closes the curtain.
         let is_chosen = !is_in_game && self.game.as_ref().is_some_and(DetectChanges::is_changed);
         desk.play(is_in_game, is_chosen);
-        // The menu draws itself anew when this changes.
-        if let Some(news) = desk.news()
-            && self.saved.0 != news
-        {
-            self.saved.0 = news;
-        }
         let game = self.game.as_ref().map(|game| &game.0);
         desk.follow(game.filter(|_| is_in_game));
         let wants_to_save = self.save_now.read().last().is_some();
@@ -140,6 +136,12 @@ impl Talk<'_, '_> {
             if wants_to_replace {
                 desk.overwrite(game.clone());
             }
+        }
+        // In the next frame the menu may be there already. It draws itself anew when this changes.
+        if let Some(news) = desk.news()
+            && self.saved.0 != news
+        {
+            self.saved.0 = news;
         }
         // The indicator tells of a success only after `Busy`, so one that comes late takes this way as well.
         let is_late = *self.saving == Saving::Failed && desk.saving() == Saving::Idle;

@@ -37,6 +37,10 @@ impl Place {
     }
 
     fn start(&self, backend: &str) -> Server<'_> {
+        Server::start(self.command(backend))
+    }
+
+    fn command(&self, backend: &str) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_thespade-server"));
         command
             .env("THESPADE_STORAGE_BACKEND", backend)
@@ -47,7 +51,7 @@ impl Place {
             .arg("--data")
             .arg(self.path("data"))
             .args(["--port", "0"]);
-        Server::start(command)
+        command
     }
 }
 
@@ -489,6 +493,29 @@ fn no_path_leads_out_of_the_folder() {
 }
 
 #[test]
+fn hidden_files_stay_hidden() {
+    let place = Place::new();
+    fs::create_dir_all(place.path("web/gl/.tools")).unwrap();
+    for file in [".gl", "gl/.stamp", "gl/.tools/log.txt"] {
+        fs::write(place.path(&format!("web/{file}")), "built in /home/somebody").unwrap();
+    }
+    let server = place.start("sqlite");
+    for path in [
+        "/.gl",
+        "/%2egl",
+        "/gl/.stamp",
+        "/gl/%2Estamp",
+        "/gl/.tools/log.txt",
+        "/gl%2f.stamp",
+        "/gl%5c.stamp",
+    ] {
+        let answer = server.get(path);
+        assert_eq!(answer.status, 404, "{path}");
+        assert!(!String::from_utf8_lossy(&answer.body).contains("somebody"), "{path}");
+    }
+}
+
+#[test]
 fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
     let place = Place::new();
     let server = place.start("sqlite");
@@ -514,4 +541,79 @@ fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
     assert!(!output.status.success());
     let said = String::from_utf8(output.stderr).unwrap();
     assert!(said.contains("Non trovo il gioco") && said.contains("--web"), "{said}");
+}
+
+/// Ctrl+C in a terminal goes to the server and to everything that belongs to it. On some desktops `xdg-open` itself becomes the browser, as the
+/// stand-in does here.
+#[cfg(target_os = "linux")]
+#[test]
+fn ctrl_c_ends_the_server_and_leaves_the_browser_open() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::time::{Duration, Instant};
+
+    let place = Place::new();
+    let note = place.path("browser.pid");
+    let opener = place.path("xdg-open");
+    let script = format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", note.display());
+    fs::write(&opener, script).unwrap();
+    fs::set_permissions(&opener, fs::Permissions::from_mode(0o755)).unwrap();
+    let programs = std::env::var_os("PATH").unwrap_or_default();
+    let programs = [place.0.path().to_owned()]
+        .into_iter()
+        .chain(std::env::split_paths(&programs));
+    let mut command = place.command("json");
+    command
+        .arg("--open")
+        .env("PATH", std::env::join_paths(programs).unwrap())
+        // A terminal gives every program that is started in it a group of its own.
+        .process_group(0);
+    let mut server = Server::start(command);
+    let group = server.program.id().to_string();
+
+    let until = |what: &str, is_reached: &mut dyn FnMut() -> bool| {
+        let start = Instant::now();
+        while !is_reached() {
+            assert!(start.elapsed() < Duration::from_secs(10), "waited in vain for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    // What the system tells about a program, or nothing if there is none.
+    let fact = |program: &str, name: &str| {
+        let facts = fs::read_to_string(format!("/proc/{program}/status")).ok()?;
+        let mut facts = facts.lines().filter_map(|line| line.split_once(":\t"));
+        facts.find(|(found, _)| *found == name).map(|(_, fact)| fact.to_owned())
+    };
+    let mut browser = String::new();
+    until("the browser", &mut || {
+        browser = fs::read_to_string(&note).unwrap_or_default();
+        browser.ends_with('\n')
+    });
+    let browser = browser.trim();
+    // A program that has ended is a zombie until its parent asks for the result.
+    let is_open = || fact(browser, "State").is_some_and(|state| !state.starts_with('Z'));
+    assert!(is_open());
+    // A browser that Ctrl+C reaches as well may take a moment to end, so its group says it first.
+    assert_ne!(
+        fact(browser, "NSpgid").unwrap(),
+        group,
+        "Ctrl+C goes to this whole group"
+    );
+    // The server opens the browser a moment before it listens, and nobody at a keyboard is that quick. In the set of the signals that a
+    // program takes care of, Ctrl+C is the second bit.
+    until("the server to listen for Ctrl+C", &mut || {
+        let signals = fact(&group, "SigCgt").unwrap();
+        u64::from_str_radix(&signals, 16).unwrap() & 0b10 != 0
+    });
+    let sent = Command::new("kill").args(["-INT", "--", &format!("-{group}")]).status();
+    assert!(sent.unwrap().success());
+    let mut result = None;
+    until("the end of the server", &mut || {
+        result = server.program.try_wait().unwrap();
+        result.is_some()
+    });
+    let was_left_open = is_open();
+    let _ = Command::new("kill").arg(browser).status();
+    assert!(result.unwrap().success(), "the server ends in good order");
+    assert!(was_left_open, "the browser was closed as well");
 }

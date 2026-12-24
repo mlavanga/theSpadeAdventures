@@ -52,14 +52,24 @@ fn answer(store: &Store, errand: &Errand) -> Result<Answer, StoreError> {
     })
 }
 
-/// Stores the last state before the program ends.
-pub fn finish(line: Res<Line>, mut exits: MessageReader<AppExit>) {
-    if exits.read().last().is_none() {
-        return;
+/// Stores the last state when it is dropped. Not every end is announced: after Cmd+Q on a Mac the engine only clears the world, without
+/// [`AppExit`] and without another frame.
+#[derive(Resource)]
+pub struct Farewell(pub Line);
+
+impl Drop for Farewell {
+    fn drop(&mut self) {
+        self.0.hurry();
+        let start = Instant::now();
+        while !self.0.is_quiet() && start.elapsed() < LONGEST_FAREWELL {
+            thread::sleep(Duration::from_millis(2));
+        }
     }
-    line.hurry();
-    let start = Instant::now();
-    while !line.is_quiet() && start.elapsed() < LONGEST_FAREWELL {
-        thread::sleep(Duration::from_millis(2));
+}
+
+/// An end that is announced: everything is stored before the engine takes anything apart.
+pub fn finish(mut commands: Commands, mut exits: MessageReader<AppExit>) {
+    if exits.read().last().is_some() {
+        commands.remove_resource::<Farewell>();
     }
 }

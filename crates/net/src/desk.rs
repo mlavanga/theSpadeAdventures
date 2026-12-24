@@ -103,8 +103,14 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         }
     }
 
+    /// How saving goes. A question that comes up between the choice in the menu and the beginning of the game waits until then: behind the
+    /// curtain nobody could answer it.
     pub fn saving(&self) -> Saving {
-        self.saving
+        if self.saving == Saving::Conflict && self.is_playing && !self.is_in_game {
+            Saving::Busy
+        } else {
+            self.saving
+        }
     }
 
     /// Whether the first question has been answered, be it by nobody.
@@ -115,22 +121,31 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
     /// Whether nothing is on its way and nothing can be sent now. A program that ends waits for it, a page cannot.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn is_quiet(&self) -> bool {
-        self.underway.is_none() && (self.waiting.is_none() || self.pause > 0.0)
+        self.underway.is_none() && (self.waiting.is_none() || self.pause > 0.0 || self.is_closed)
     }
 
-    /// What the player would go on with, each time it has changed. If storing fails, it is the state that could not be stored.
+    /// What the player would go on with, each time it has changed. Call it after everything that a frame changes, so that the menu never shows
+    /// a game that is out of date.
     pub fn news(&mut self) -> Option<Option<T>> {
         std::mem::take(&mut self.has_news).then(|| {
             self.shown = self.seen;
-            let is_ours = self.saving == Saving::Failed || self.rule == Rule::LastWins;
-            let unsaved = self.waiting.as_ref().filter(|_| is_ours);
-            unsaved.or(self.stored.as_ref()).cloned()
+            self.newest().cloned()
         })
+    }
+
+    /// The state that is to be stored counts from the first moment, whether it waits, is on its way or cannot be stored. During a conflict
+    /// there is none, and what lies in the slot is the game of the other device.
+    fn newest(&self) -> Option<&T> {
+        let underway = match &self.underway {
+            Some(Underway::Writing(_, value)) => Some(value),
+            _ => None,
+        };
+        self.waiting.as_ref().or(underway).or(self.stored.as_ref())
     }
 
     /// `is_chosen`: the player has just decided which game to play. It begins a moment later, behind the curtain. The decision was about what
     /// the menu has shown, so that may be replaced from now on, but nothing that somebody else stores meanwhile. It also ends an open
-    /// question. Call it before [`Self::news`].
+    /// question, unless that has come up just now and nobody has read it. Call it before [`Self::news`].
     pub fn play(&mut self, is_in_game: bool, is_chosen: bool) {
         if self.is_in_game && !is_in_game {
             self.is_playing = false;
@@ -138,7 +153,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             self.is_playing = true;
             self.is_stale = false;
             self.agreed = self.shown;
-            if self.saving == Saving::Conflict {
+            if self.saving == Saving::Conflict && self.shown == self.seen {
                 self.saving = Saving::Idle;
             }
         }
@@ -173,12 +188,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
 
     /// Whether this is stored or will be without another word.
     pub fn has(&self, value: &T) -> bool {
-        let underway = match &self.underway {
-            Some(Underway::Writing(_, value)) => Some(value),
-            _ => None,
-        };
-        let newest = self.waiting.as_ref().or(underway).or(self.stored.as_ref());
-        newest == Some(value)
+        self.newest() == Some(value)
     }
 
     pub fn store(&mut self, value: T) {
@@ -186,12 +196,9 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         if self.saving == Saving::Conflict {
             return;
         }
-        if self.is_closed {
-            self.saving = Saving::Failed;
-            return;
-        }
         self.waiting = Some(value);
-        self.saving = Saving::Busy;
+        self.has_news = true;
+        self.saving = if self.is_closed { Saving::Failed } else { Saving::Busy };
         self.pause = 0.0;
     }
 
@@ -247,8 +254,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             Answer::Nothing(cause) => return self.failed(&cause, attempt),
             Answer::Written(Written::Stored { revision }) => {
                 self.seen = Some(revision);
-                self.agreed = self.seen;
-                self.stored = attempt.map(|attempt| attempt.1);
+                self.recognise(attempt.map(|attempt| attempt.1));
                 self.lost = None;
                 if self.waiting.is_none() {
                     self.saving = Saving::Idle;
@@ -267,6 +273,14 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         self.has_news = true;
     }
 
+    /// What lies in the slot comes from here. The menu shows it, or something newer, since it was to be stored, so a choice that is made in the
+    /// same moment is about this revision.
+    fn recognise(&mut self, own: Option<T>) {
+        self.stored = own;
+        self.shown = self.seen;
+        self.agreed = self.seen;
+    }
+
     /// Looks at what somebody else has put there.
     fn learn(&mut self, reading: &Reading) {
         if let Some(trouble) = &reading.trouble {
@@ -281,8 +295,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             .take_if(|lost| found.is_some_and(|found| found.checksum == lost.0.checksum))
         {
             // Only the answer got lost.
-            self.stored = Some(own);
-            self.agreed = self.seen;
+            self.recognise(Some(own));
             return;
         }
         match found.map(|document| self.schema.read(document)) {
@@ -290,7 +303,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             Some(Err(cause @ Unreadable::TooNew { .. })) => {
                 bevy::log::warn!("{} stays untouched: {cause}", self.slot.name());
                 self.is_closed = true;
-                if self.waiting.take().is_some() {
+                if self.waiting.is_some() {
                     self.saving = Saving::Failed;
                 }
                 return;
@@ -396,7 +409,11 @@ mod tests {
         desk.store(game(5));
         assert_eq!(desk.saving(), Saving::Busy);
         assert_eq!(sent(&mut desk), Some((5, Some(9))));
-        assert_eq!(desk.news(), None, "it is not stored yet");
+        assert_eq!(
+            desk.news(),
+            Some(Some(game(5))),
+            "the menu need not wait for the answer"
+        );
         desk.answered(stored(10));
         assert_eq!((desk.saving(), desk.news()), (Saving::Idle, Some(Some(game(5)))));
         desk.store(game(6));
@@ -410,9 +427,9 @@ mod tests {
         assert_eq!(sent(&mut desk), Some((1, Some(0))));
         desk.store(game(2));
         desk.store(game(3));
-        assert_eq!(desk.next(), None);
+        assert_eq!((desk.next(), desk.news()), (None, Some(Some(game(3)))));
         desk.answered(stored(1));
-        assert_eq!(desk.saving(), Saving::Busy);
+        assert_eq!((desk.saving(), desk.news()), (Saving::Busy, Some(Some(game(3)))));
         assert_eq!(sent(&mut desk), Some((3, Some(1))));
         desk.answered(stored(2));
         assert_eq!((desk.saving(), desk.next()), (Saving::Idle, None));
@@ -453,6 +470,16 @@ mod tests {
         sent(&mut desk);
         desk.answered(nothing());
         leave(&mut desk);
+        assert_eq!(desk.news(), Some(Some(game(2))));
+    }
+
+    #[test]
+    fn a_game_that_is_still_on_its_way_can_already_be_continued() {
+        let mut desk = playing(Some(1), 1);
+        desk.store(game(2));
+        sent(&mut desk);
+        leave(&mut desk);
+        // The menu opens at once, the answer of a slow disk or network comes later.
         assert_eq!(desk.news(), Some(Some(game(2))));
     }
 
@@ -529,6 +556,55 @@ mod tests {
             assert_eq!(sent(&mut desk), Some((2, Some(1))), "answer at {moment}");
             desk.answered(stale(Some(9), 4));
             assert_eq!(desk.saving(), Saving::Conflict);
+        }
+    }
+
+    #[test]
+    fn whoever_goes_on_before_the_answer_loses_nothing() {
+        // The answer to the save on leaving comes before the choice reaches this desk, then behind the curtain, then in the game.
+        for moment in 0..3 {
+            let play_on = |answer: Answer| {
+                let mut desk = playing(Some(1), 1);
+                desk.store(game(2));
+                sent(&mut desk);
+                leave(&mut desk);
+                assert_eq!(desk.news(), Some(Some(game(2))));
+                let mut answer = Some(answer);
+                for step in 0..3 {
+                    if step == moment {
+                        desk.answered(answer.take().unwrap());
+                    }
+                    desk.play(step == 2, step == 0);
+                    desk.news();
+                    assert!(
+                        step == 2 || desk.saving() != Saving::Conflict,
+                        "nobody can answer behind the curtain"
+                    );
+                }
+                desk
+            };
+            let mut desk = play_on(stored(2));
+            assert_eq!(desk.saving(), Saving::Idle);
+            desk.store(game(3));
+            assert_eq!(
+                sent(&mut desk),
+                Some((3, Some(2))),
+                "stored at {moment}, no reason to ask"
+            );
+
+            let mut desk = play_on(stale(Some(9), 2));
+            assert_eq!(
+                desk.saving(),
+                Saving::Conflict,
+                "another device was faster, known at {moment}"
+            );
+            desk.overwrite(game(3));
+            assert_eq!(sent(&mut desk), Some((3, Some(2))));
+
+            let mut desk = play_on(nothing());
+            assert_eq!(desk.saving(), Saving::Failed);
+            desk.store(game(3));
+            assert_eq!(sent(&mut desk), Some((3, Some(1))), "not stored, known at {moment}");
         }
     }
 
@@ -614,6 +690,12 @@ mod tests {
         begin(&mut desk);
         desk.store(game(1));
         assert_eq!((desk.saving(), desk.next()), (Saving::Failed, None));
+        assert_eq!(
+            desk.news(),
+            Some(Some(game(1))),
+            "until this program ends it can be continued"
+        );
+        assert!(desk.is_quiet(), "a program that ends need not wait");
     }
 
     #[test]

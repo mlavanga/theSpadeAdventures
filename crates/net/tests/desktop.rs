@@ -76,13 +76,19 @@ impl Program {
             Saving::Busy,
             "the player sees that something happens"
         );
+        assert_eq!(
+            self.get::<SavedGame>().0.as_ref(),
+            Some(&self.get::<Game>().0),
+            "the menu may be there in the next frame"
+        );
     }
 
     fn until_saving_is(&mut self, saving: Saving) {
         self.until(&format!("{saving:?}"), |world| *world.resource::<Saving>() == saving);
     }
 
-    fn end(mut self) {
+    /// The player closes the window or chooses "Esci". The engine takes itself apart later.
+    fn end(&mut self) {
         self.0.world_mut().write_message(AppExit::Success);
         self.0.update();
     }
@@ -111,10 +117,27 @@ fn a_game_and_the_options_survive_the_program() {
     program.0.world_mut().resource_mut::<Options>().0.volume = 0.25;
     program.0.update();
     program.end();
+    assert_eq!(stored(&folder), Some(game(4)));
+    drop(program);
 
     let program = Program::start(Some(&folder));
     assert_eq!(program.get::<SavedGame>().0, Some(game(4)));
     assert_eq!(program.get::<Options>().0.volume, 0.25);
+}
+
+/// Cmd+Q on a Mac ends the program without `AppExit`. All that the engine still does is to clear the world: `exiting` in
+/// `bevy_winit/src/state.rs`, called because of `applicationWillTerminate`.
+#[test]
+fn a_game_survives_a_program_that_the_system_ends() {
+    let folder = folder("ended");
+    let mut program = Program::start(Some(&folder));
+    program.play(game(3));
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    program.0.world_mut().resource_mut::<Game>().0.level = 4;
+    program.0.update();
+    program.0.world_mut().clear_all();
+    assert_eq!(stored(&folder), Some(game(4)));
 }
 
 #[test]
