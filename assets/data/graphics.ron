@@ -1,0 +1,83 @@
+// How much is drawn on weak and strong machines, and the light of the forest. Read by crates/quality.
+(
+    // The 3D image in pixels: never smaller unless the window is, never larger. The interface always has every pixel of the window.
+    smallest: (1280, 720),
+    largest: (2560, 1440),
+
+    // Milliseconds per frame: with "60 frames per second" in the options, and without it.
+    smooth: 16.667,
+    sharp: 33.333,
+
+    // What is drawn besides pixels, from weak to strong. The governor goes one row up or down at a time, so neighbours must look alike.
+    //   reach: ts_contracts::Detail::reach. shadow_size: edge of the shadow map, a power of two. shadow_reach: how far the sun casts
+    //   shadows, in metres. air: share of the light shafts, pollen and falling leaves.
+    steps: [
+        (reach: 0.50, shadow_size: 1024, shadow_reach: 20.0, air: 0.0),
+        (reach: 0.58, shadow_size: 1024, shadow_reach: 23.0, air: 0.2),
+        (reach: 0.67, shadow_size: 1024, shadow_reach: 26.0, air: 0.4),
+        (reach: 0.77, shadow_size: 1024, shadow_reach: 29.0, air: 0.6),
+        (reach: 0.88, shadow_size: 1024, shadow_reach: 32.0, air: 0.8),
+        (reach: 1.00, shadow_size: 1024, shadow_reach: 36.0, air: 1.0),
+        (reach: 1.12, shadow_size: 2048, shadow_reach: 38.0, air: 1.0),
+        (reach: 1.25, shadow_size: 2048, shadow_reach: 40.0, air: 1.0),
+        (reach: 1.40, shadow_size: 2048, shadow_reach: 42.0, air: 1.0),
+        (reach: 1.60, shadow_size: 2048, shadow_reach: 48.0, air: 1.0),
+        (reach: 1.80, shadow_size: 2048, shadow_reach: 54.0, air: 1.0),
+        (reach: 2.05, shadow_size: 4096, shadow_reach: 60.0, air: 1.0),
+        (reach: 2.35, shadow_size: 4096, shadow_reach: 66.0, air: 1.0),
+        (reach: 2.65, shadow_size: 4096, shadow_reach: 72.0, air: 1.0),
+        (reach: 3.00, shadow_size: 4096, shadow_reach: 80.0, air: 1.0),
+    ],
+
+    // The levels in the options. lines: height of the 3D image; reach: a row of the table above.
+    basso: (lines: 720, reach: 0.67),
+    medio: (lines: 900, reach: 1.00),
+    alto: (lines: 1440, reach: 1.60),
+    // Where "Automatica" begins, and the row that it leaves upwards only when every pixel is there and time is left over.
+    start: (lines: 864, reach: 1.00),
+
+    // Sharpening of a 3D image that is drawn with every pixel, and how much more there is for one with half as many lines.
+    sharpness: (full: 0.22, stretched: 0.75),
+
+    // How many of them are around the camera where `air` is 1.
+    in_the_air: (shafts: 46, pollen: 260, leaves: 40),
+
+    // A humid morning. Colours are linear light, before exposure and tone mapping.
+    light: (
+        to_sun: (-0.50, 0.74, -0.45),
+        sun: (6.6, 5.2, 3.3),
+        // Light in the shade: from above, and from the ground.
+        sky: (0.88, 1.14, 1.00),
+        bounce: (0.42, 0.45, 0.22),
+        // Haze: its colour, what the sun adds when one looks towards it, and how narrow that is.
+        haze: (0.18, 0.34, 0.31),
+        glare: (1.10, 0.70, 0.27),
+        glare_focus: 9.0,
+        // Metres after which the haze hides 70 % of a thing, at a reach of 1. The forest ends at 113 m, where it has to hide all.
+        clear: 85.0,
+        // Mist near the ground: share that it hides per metre, and the height in metres at which a third of it is left.
+        mist: 0.0065,
+        mist_height: 5.0,
+        // The sky between the leaves.
+        zenith: (2.3, 2.9, 3.0),
+        // Heroes and enemies do not know the pattern of the light between the leaves. They get this share of the sun, and this much of
+        // the light from all sides.
+        under_leaves: 0.62,
+        around: 1.25,
+    ),
+
+    // How the surfaces behave. What is not named is 0.
+    //   moss: how much of it grows, 1 is thick. gloss: how wet it is, 1 is water. relief: height of the bumps in metres. sway: how far
+    //   the wind moves it, in metres. again: the picture is laid over itself at this many times its size, so that it neither repeats
+    //   far away nor blurs close by; variety: how strongly. glow: light of its own.
+    coats: (
+        ground: (moss: 0.22, gloss: 0.07, relief: 0.030, again: 0.27, variety: 0.55),
+        bark: (moss: 0.50, gloss: 0.20, relief: 0.045, again: 3.7, variety: 0.50),
+        leaves: (sway: 0.045),
+        grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, glow: (0.07, 0.15, 0.025)),
+        planks: (moss: 0.10, gloss: 0.14, relief: 0.010, again: 0.37, variety: 0.30),
+        stone: (moss: 0.26, gloss: 0.15, relief: 0.020, again: 3.1, variety: 0.35),
+        mud: (gloss: 1.0, relief: 0.006, again: 0.31, variety: 0.35),
+        metal: (moss: 0.12, gloss: 0.45, relief: 0.008, again: 2.7, variety: 0.35),
+    ),
+)

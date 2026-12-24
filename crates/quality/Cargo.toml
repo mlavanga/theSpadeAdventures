@@ -1,6 +1,6 @@
 [package]
 name = "ts_quality"
-description = "GPU classification, tier presets, dynamic-resolution governor"
+description = "how much is drawn on weak and strong machines: levels, governor of the frame rate, and the light of the forest as data"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,9 @@ publish = false
 workspace = true
 
 [dependencies]
+ron.workspace = true
 serde.workspace = true
+ts_core.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

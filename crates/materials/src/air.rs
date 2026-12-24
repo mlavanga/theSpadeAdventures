@@ -1,0 +1,177 @@
+//! What is in the air: the sky between the leaves, shafts of light, pollen and falling leaves.
+//!
+//! All of it is one mesh that never changes. The vertex shader places every piece in a box around the camera and lets it come in again
+//! on the other side, so it costs one draw call and nothing on the main thread.
+
+use std::f32::consts::{PI, TAU};
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+use ts_contracts::Detail;
+use ts_core::Rng;
+use ts_quality::graphics;
+
+use super::light::{Light, embed};
+use super::surface::{Wardrobe, prepare};
+use super::textures::Texture;
+
+#[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
+struct AirMaterial {
+    #[uniform(0)]
+    light: Light,
+    #[texture(1)]
+    #[sampler(2)]
+    pattern: Handle<Image>,
+}
+
+impl Material for AirMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://ts_materials/air.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "embedded://ts_materials/air.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+
+    /// Before everything else that is transparent: the sky must not cover an effect.
+    fn depth_bias(&self) -> f32 {
+        -1.0e6
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// The kinds of `air.wesl`.
+#[derive(Clone, Copy)]
+enum Piece {
+    Sky,
+    Shaft,
+    Pollen,
+    Leaf,
+}
+
+#[derive(Default)]
+struct Shapes {
+    /// The sky: a direction. Others: a place in the box, each part from 0 to 1.
+    places: Vec<[f32; 3]>,
+    /// Rank from 0 to 1, a random number, and the kind. Weak machines draw only the first ranks.
+    traits: Vec<[f32; 3]>,
+    corners: Vec<[f32; 2]>,
+    indices: Vec<u16>,
+}
+
+impl Shapes {
+    fn vertex(&mut self, place: Vec3, rank: f32, chance: f32, piece: Piece, corner: Vec2) -> u16 {
+        let index = self.places.len() as u16;
+        self.places.push(place.to_array());
+        self.traits.push([rank, chance, f32::from(piece as u8)]);
+        self.corners.push(corner.to_array());
+        index
+    }
+
+    fn sky(&mut self) {
+        const ROUND: u16 = 24;
+        const RINGS: u16 = 12;
+        for ring in 0..=RINGS {
+            for step in 0..=ROUND {
+                let (up, around) = (
+                    PI * f32::from(ring) / f32::from(RINGS),
+                    TAU * f32::from(step) / f32::from(ROUND),
+                );
+                let direction = vec3(up.sin() * around.cos(), up.cos(), up.sin() * around.sin());
+                self.vertex(direction, 0.0, 0.0, Piece::Sky, Vec2::ZERO);
+            }
+        }
+        for ring in 0..RINGS {
+            for step in 0..ROUND {
+                let a = ring * (ROUND + 1) + step;
+                let b = a + ROUND + 1;
+                self.indices.extend([a, b, a + 1, a + 1, b, b + 1]);
+            }
+        }
+    }
+
+    fn cards(&mut self, piece: Piece, count: usize, rng: &mut Rng) {
+        for i in 0..count {
+            let place = vec3(rng.unit(), rng.unit(), rng.unit());
+            // Never 0, so that a share of 0 hides all.
+            let (rank, chance) = ((i + 1) as f32 / count as f32, rng.unit());
+            let corners = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)];
+            let [a, b, c, d] = corners.map(|corner| self.vertex(place, rank, chance, piece, corner));
+            self.indices.extend([a, b, c, a, c, d]);
+        }
+    }
+
+    fn into_mesh(self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.places)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.traits)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.corners)
+            .with_inserted_indices(Indices::U16(self.indices))
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    embed(app, "air.wesl", include_str!("air.wesl"));
+    app.add_plugins(MaterialPlugin::<AirMaterial>::default())
+        .add_systems(PreStartup, fill.after(prepare))
+        .add_systems(PostUpdate, follow.run_if(resource_changed::<Detail>));
+}
+
+fn fill(
+    mut commands: Commands,
+    wardrobe: Res<Wardrobe>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<AirMaterial>>,
+) {
+    let mut shapes = Shapes::default();
+    let mut rng = Rng::new(3, "air");
+    let counts = graphics().in_the_air;
+    shapes.sky();
+    shapes.cards(Piece::Shaft, counts.shafts, &mut rng);
+    shapes.cards(Piece::Pollen, counts.pollen, &mut rng);
+    shapes.cards(Piece::Leaf, counts.leaves, &mut rng);
+    commands.spawn((
+        Name::new("Air"),
+        Mesh3d(meshes.add(shapes.into_mesh())),
+        MeshMaterial3d(materials.add(AirMaterial {
+            light: Light::new(default()),
+            pattern: wardrobe.picture(Texture::Patterns),
+        })),
+        NoFrustumCulling,
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
+}
+
+fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<AirMaterial>>) {
+    for (_, material) in materials.iter_mut() {
+        material.light.follow(detail.reach);
+    }
+}

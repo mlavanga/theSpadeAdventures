@@ -1,0 +1,188 @@
+//! The material of everything that grows, stands and lies in the forest.
+
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+use ts_contracts::{Detail, Surface};
+use ts_quality::graphics;
+
+use super::light::{Light, embed};
+use super::textures::{CUT_OFF, Texture};
+
+/// One shader for all surfaces, so that the graphics card changes its programs rarely.
+#[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
+#[bind_group_data(Kind)]
+pub struct ForestMaterial {
+    #[uniform(0)]
+    light: Light,
+    #[texture(1)]
+    #[sampler(2)]
+    base: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    pattern: Handle<Image>,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Kind {
+    #[default]
+    Solid,
+    /// Cards with holes, moved by the wind.
+    Foliage,
+    /// Has light of its own.
+    Glowing,
+    /// Standing water that mirrors the forest.
+    Pool,
+}
+
+impl From<&ForestMaterial> for Kind {
+    fn from(material: &ForestMaterial) -> Self {
+        material.kind
+    }
+}
+
+impl Material for ForestMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://ts_materials/surface.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "embedded://ts_materials/surface.wesl".into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
+        "embedded://ts_materials/surface_shadow.wesl".into()
+    }
+
+    fn prepass_fragment_shader() -> ShaderRef {
+        "embedded://ts_materials/surface_shadow.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.kind == Kind::Foliage {
+            AlphaMode::Mask(CUT_OFF)
+        } else {
+            AlphaMode::Opaque
+        }
+    }
+
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let name = match key.bind_group_data {
+            Kind::Solid => return Ok(()),
+            Kind::Foliage => {
+                descriptor.primitive.cull_mode = None;
+                "FOLIAGE"
+            }
+            Kind::Glowing => "GLOW",
+            Kind::Pool => "POOL",
+        };
+        descriptor.vertex.shader_defs.push(name.into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push(name.into());
+        }
+        Ok(())
+    }
+}
+
+/// The materials of all surfaces.
+#[derive(Resource)]
+pub struct Wardrobe {
+    materials: Vec<(Surface, Handle<ForestMaterial>)>,
+    /// The pictures, which are painted later.
+    pub pictures: Vec<(Texture, Handle<Image>)>,
+}
+
+impl Wardrobe {
+    fn new(images: &Assets<Image>, materials: &mut Assets<ForestMaterial>) -> Self {
+        let pictures: Vec<_> = Texture::ALL.map(|texture| (texture, images.reserve_handle())).into();
+        let mut wardrobe = Self {
+            materials: Vec::new(),
+            pictures,
+        };
+        let coats = &graphics().coats;
+        for (surfaces, texture, coat, kind) in [
+            // Drawn in this order: trunks hide much of what comes later, and what is hidden costs nothing.
+            (
+                &[Surface::Bark, Surface::Vine][..],
+                Texture::Bark,
+                coats.bark,
+                Kind::Solid,
+            ),
+            (&[Surface::Ground], Texture::Litter, coats.ground, Kind::Solid),
+            (&[Surface::GrabVine], Texture::Vine, coats.grab_vine, Kind::Glowing),
+            (
+                &[Surface::Leaves, Surface::Plants],
+                Texture::Leaves,
+                coats.leaves,
+                Kind::Foliage,
+            ),
+            (&[Surface::Planks], Texture::Planks, coats.planks, Kind::Solid),
+            (&[Surface::Stone], Texture::Stone, coats.stone, Kind::Solid),
+            (&[Surface::Mud], Texture::Mud, coats.mud, Kind::Pool),
+            (&[Surface::Metal], Texture::Metal, coats.metal, Kind::Solid),
+        ] {
+            let material = materials.add(ForestMaterial {
+                light: Light::new(coat),
+                base: wardrobe.picture(texture),
+                pattern: wardrobe.picture(Texture::Patterns),
+                kind,
+            });
+            let dressed = surfaces.iter().map(|surface| (*surface, material.clone()));
+            wardrobe.materials.extend(dressed);
+        }
+        wardrobe
+    }
+
+    pub fn picture(&self, texture: Texture) -> Handle<Image> {
+        let found = self.pictures.iter().find(|(other, _)| *other == texture);
+        found.map(|(_, image)| image.clone()).unwrap_or_default()
+    }
+
+    fn material(&self, surface: Surface) -> Handle<ForestMaterial> {
+        let found = self.materials.iter().find(|(other, _)| *other == surface);
+        found.map(|(_, material)| material.clone()).unwrap_or_default()
+    }
+
+    pub fn surfaces(&self) -> impl Iterator<Item = Surface> {
+        self.materials.iter().map(|(surface, _)| *surface)
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    embed(app, "surface.wesl", include_str!("surface.wesl"));
+    embed(app, "surface_shadow.wesl", include_str!("surface_shadow.wesl"));
+    app.add_plugins(MaterialPlugin::<ForestMaterial>::default())
+        .init_resource::<Detail>()
+        .add_systems(PreStartup, prepare)
+        .add_systems(PostUpdate, (dress, follow.run_if(resource_changed::<Detail>)));
+}
+
+pub fn prepare(mut commands: Commands, images: Res<Assets<Image>>, mut materials: ResMut<Assets<ForestMaterial>>) {
+    commands.insert_resource(Wardrobe::new(&images, &mut materials));
+}
+
+fn dress(
+    mut commands: Commands,
+    wardrobe: Res<Wardrobe>,
+    bare: Query<(Entity, &Surface), Without<MeshMaterial3d<ForestMaterial>>>,
+) {
+    for (entity, surface) in &bare {
+        commands
+            .entity(entity)
+            .insert(MeshMaterial3d(wardrobe.material(*surface)));
+    }
+}
+
+fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<ForestMaterial>>) {
+    for (_, material) in materials.iter_mut() {
+        material.light.follow(detail.reach);
+    }
+}
