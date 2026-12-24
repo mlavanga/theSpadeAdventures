@@ -2,10 +2,10 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are joined and the game is played
-from the title to the end in Chrome, Brave, Firefox and on the Linux desktop. The last repairs of stage B1 and the first items of the
-improvement round (B3) run side by side. **Next action:** commit each repair after testing it again, start the other items of B3 (briefs in
-`docs/workflow/b3/`), then their joint check, the exit criteria (B4) and the handover (B5). **Target: 24 December 2026, 18:00.**
+**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are built, reviewed by somebody
+else, repaired and joined, and all 71 quick gates are green (24 December, 06:22). The improvement round (B3) is running. **Next action:** test
+and commit every item of B3 when it is finished, start the remaining ones (briefs in `docs/workflow/b3/`), then their joint check with
+`docs/workflow/thespade-milestone.js`, the exit criteria (B4) and the handover (B5). **Target: 24 December 2026, 18:00.**
 
 ## Milestones
 
@@ -21,9 +21,9 @@ improvement round (B3) run side by side. **Next action:** commit each repair aft
 | Stage | State |
 |---|---|
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
-| B1 Eleven parts | built, reviewed and joined. Repaired and committed: ground, fights, interface, enemies, server, forest, sound. In repair: hero, looks, light, platforms |
-| B2 First playable version | played by a script in four browsers and on the desktop at 03:30, one ending included. To be repeated after the repairs, with all gates |
-| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`; running: fights, enemies |
+| B1 Eleven parts | done 2026-12-24 06:13: built, reviewed, repaired, committed |
+| B2 First playable version | played by a script in Chrome, Brave, Firefox and on the desktop, one ending included; since the repairs all quick gates are green. WebKit (the engine of Safari) played it up to the saved game |
+| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Running: fights, enemies, movement, looks, surfaces, forest. To start: interface, sound, platforms |
 | B4 Exit criteria | |
 | B5 Handover | |
 
