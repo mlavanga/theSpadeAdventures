@@ -100,7 +100,7 @@ impl Play {
 
     /// A new hero stands there and looks that way.
     fn begin(&mut self, feet: Vec3, look: Vec3) {
-        self.app.world_mut().resource_mut::<Game>().0.place = Some(feet.to_array());
+        self.app.world_mut().resource_mut::<Game>().0.altar = Some(feet.to_array());
         self.app.world_mut().write_message(Respawn);
         self.wait(20);
         let world = self.app.world_mut();
