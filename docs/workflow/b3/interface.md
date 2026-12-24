@@ -12,10 +12,11 @@ Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `assets/i18n`, `
 3. The lit item of the main menu shifts by one when *Continua* appears after the player has moved: it stays on the same words.
 4. A saved game that is damaged or from a newer version: the player learns in plain words what happened and what he can do, instead of finding
    only an empty menu (`Saving`, `SavedGame` in `ts_contracts`; if information is missing there, ask in contractRequests).
-5. The name of a place that was discovered before is not announced as new after *Continua* (`ts_core::Progress` has no place for it yet: ask
-   in contractRequests, bits per place, keep a stand-in).
-6. After the ending and "Resta nella foresta": the compass no longer points at the Ceiba, the heart cannot be rekindled again, the forest
-   thanks the player in one line.
+5. The name of a place that was discovered before is not announced as new after *Continua*. `ts_core::Progress::places_found` holds them:
+   check that it works in the running game, also with a saved game from before.
+6. After the ending and "Resta nella foresta" (`Progress::is_won`): the compass no longer points at the Ceiba, the heart cannot be rekindled
+   again, the forest thanks the player in one line. The great light at the Ceiba is an effect of `ts_combat` (`effects/awakening.rs`);
+   `ts_story` only keeps its beam. Look at both together.
 7. The credits name what is new: the surfaces of the forest are photographs of Poly Haven (CC0 1.0, `assets/LICENSES.md`). The line about the
    game no longer says that everything comes from its code.
 8. Read every Italian text once more as an Italian reader would: natural, short, no word-by-word translations, the same word for the same
