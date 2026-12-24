@@ -13,15 +13,47 @@ fn corner(seed: u64, x: i32, y: i32) -> f32 {
     ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
 }
 
+/// The whole number below another one, and what is left. Quicker than `floorf`.
+fn split(x: f32) -> (i32, f32) {
+    let toward_zero = x as i32;
+    let whole = toward_zero - i32::from(toward_zero as f32 > x);
+    (whole, x - whole as f32)
+}
+
 /// Smooth value noise from -1 to 1 with features of size 1.
 pub fn noise(seed: u64, x: f32, y: f32) -> f32 {
-    let (column, row) = (libm::floorf(x), libm::floorf(y));
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (tx, ty) = (ease(x - column), ease(y - row));
-    let at = |dx: i32, dy: i32| corner(seed, column as i32 + dx, row as i32 + dy);
-    let top = at(0, 0) + (at(1, 0) - at(0, 0)) * tx;
-    let bottom = at(0, 1) + (at(1, 1) - at(0, 1)) * tx;
-    2.0 * (top + (bottom - top) * ty) - 1.0
+    Lattice::new(seed).at(x, y)
+}
+
+/// The same noise for somebody who asks for one place after the other: as long as they lie in one square, its corners are known.
+pub(crate) struct Lattice {
+    seed: u64,
+    square: (i32, i32),
+    corners: [f32; 4],
+}
+
+impl Lattice {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            square: (i32::MIN, i32::MIN),
+            corners: [0.0; 4],
+        }
+    }
+
+    pub fn at(&mut self, x: f32, y: f32) -> f32 {
+        let ((column, tx), (row, ty)) = (split(x), split(y));
+        if self.square != (column, row) {
+            self.square = (column, row);
+            self.corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| corner(self.seed, column + dx, row + dy));
+        }
+        let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+        let (tx, ty) = (ease(tx), ease(ty));
+        let [a, b, c, d] = self.corners;
+        let top = a + (b - a) * tx;
+        let bottom = c + (d - c) * tx;
+        2.0 * (top + (bottom - top) * ty) - 1.0
+    }
 }
 
 /// Rises smoothly from 0 at `low` to 1 at `high`, or falls when `high` is the smaller one.

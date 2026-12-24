@@ -8,6 +8,7 @@ use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamp
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::coat::{Coat, coats};
 use super::{paint, photos};
 
 /// Alpha below this is cut out.
@@ -41,6 +42,22 @@ impl Texture {
         Self::Mud,
         Self::Metal,
     ];
+
+    /// The coat of the surfaces that show it.
+    pub fn coat(self) -> Coat {
+        let coats = coats();
+        match self {
+            Self::Patterns => Coat::default(),
+            Self::Vine => coats.grab_vine,
+            Self::Ground => coats.ground,
+            Self::Bark => coats.bark,
+            Self::Plants => coats.leaves,
+            Self::Planks => coats.planks,
+            Self::Stone => coats.stone,
+            Self::Mud => coats.mud,
+            Self::Metal => coats.metal,
+        }
+    }
 
     /// The photograph, below `assets`. The others are painted.
     fn file(self) -> Option<&'static str> {
@@ -94,7 +111,7 @@ impl Picture {
         let Some(photo) = &self.photo else {
             let colors = paint::vine();
             return Some(Made {
-                slopes: photos::slopes(&colors),
+                slopes: photos::slopes(&colors, self.texture.coat().anisotropy),
                 colors,
                 mean: 0.35,
             });
@@ -110,8 +127,8 @@ impl Picture {
                 slopes: None,
                 mean: 0.5,
             }),
-            Texture::Plants => photos::plants(&photo),
-            _ => photos::surface(&photo),
+            Texture::Plants => photos::plants(&photo, self.texture.coat().anisotropy),
+            _ => photos::surface(&photo, self.texture.coat().anisotropy),
         });
         if made.is_none() {
             error!("the photograph of {:?} is missing or damaged", self.texture);
@@ -128,7 +145,7 @@ fn plain() -> Made {
     }
 }
 
-/// A square picture with all its smaller versions in `data`.
+/// A square picture with all its smaller versions in `data`. `anisotropy`: how many samples are taken of it at a flat angle.
 pub fn image(side: usize, levels: usize, format: TextureFormat, data: Vec<u8>, anisotropy: u16) -> Image {
     let size = Extent3d {
         width: side as u32,

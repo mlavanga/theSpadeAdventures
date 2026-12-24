@@ -23,32 +23,49 @@ pub struct Coats {
 #[serde(deny_unknown_fields, default)]
 pub struct Coat {
     pub repeat: f32,
+    pub anisotropy: u16,
+    pub sharper: f32,
     pub moss: f32,
     pub gloss: f32,
     pub relief: f32,
     pub sway: f32,
     pub again: f32,
     pub variety: f32,
+    pub whole: f32,
     pub tone: f32,
     pub foot: f32,
     pub stem: f32,
     pub glow: [f32; 3],
+    pub wet: Wet,
+}
+
+/// What a surface is like where it is quite wet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wet {
+    pub dark: f32,
+    pub gloss: f32,
+    pub puddles: f32,
 }
 
 impl Default for Coat {
     fn default() -> Self {
         Self {
             repeat: 1.0,
+            anisotropy: 2,
+            sharper: 0.0,
             moss: 0.0,
             gloss: 0.0,
             relief: 0.0,
             sway: 0.0,
             again: 0.0,
             variety: 0.0,
+            whole: 0.0,
             tone: 0.0,
             foot: 0.0,
             stem: 0.0,
             glow: [0.0; 3],
+            wet: Wet::default(),
         }
     }
 }
@@ -59,4 +76,55 @@ pub fn coats() -> &'static Coats {
         ron::from_str(text).unwrap_or_else(|error| panic!("assets/data/surfaces.ron: {error}"))
     });
     &COATS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever writes how wet the forest is relies on this: water makes things darker, but not black, and they shine.
+    #[test]
+    fn what_is_wet_is_darker_and_shines_more() {
+        let coats = coats();
+        for (name, coat) in [
+            ("ground", coats.ground),
+            ("bark", coats.bark),
+            ("planks", coats.planks),
+            ("stone", coats.stone),
+            ("metal", coats.metal),
+        ] {
+            let Wet { dark, gloss, puddles } = coat.wet;
+            assert!(dark > 0.0 && dark <= 0.45, "{name}: {dark}");
+            assert!(gloss > coat.gloss && gloss <= 1.0, "{name}: {gloss}");
+            assert!((0.0..1.0).contains(&puddles), "{name}: {puddles}");
+        }
+    }
+
+    /// From the height of the camera one sees the ground at a flat angle, and there a picture blurs first.
+    #[test]
+    fn nothing_is_clearer_at_a_flat_angle_than_the_ground() {
+        let coats = coats();
+        let others = [
+            coats.bark,
+            coats.leaves,
+            coats.grab_vine,
+            coats.planks,
+            coats.stone,
+            coats.mud,
+            coats.metal,
+        ];
+        for coat in others {
+            assert!(clearness(coat) < clearness(coats.ground), "{coat:?}");
+        }
+        for coat in others.into_iter().chain([coats.ground]) {
+            // More than 16 samples no graphics card takes. More than 0.6 of a version sharper nobody has tried: too much of it flickers.
+            assert!((1..=16).contains(&coat.anisotropy) && coat.anisotropy.is_power_of_two());
+            assert!((0.0..1.0).contains(&coat.sharper));
+        }
+    }
+
+    /// How flat the angle may be until a picture blurs: 1 / its sine.
+    fn clearness(coat: Coat) -> f32 {
+        f32::from(coat.anisotropy) * coat.sharper.exp2()
+    }
 }

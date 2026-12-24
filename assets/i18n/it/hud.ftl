@@ -48,3 +48,5 @@ salvataggio-corso = Salvataggio in corso…
 salvataggio-fatto = Partita salvata
 salvataggio-errore = Salvataggio non riuscito
 avviso-imboscata = Imboscata!
+avviso-grado-due = I tuoi superpoteri crescono: grado II!
+avviso-grado-tre = I tuoi superpoteri crescono: grado III!

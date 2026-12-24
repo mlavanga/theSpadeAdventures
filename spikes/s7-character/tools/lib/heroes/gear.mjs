@@ -1,6 +1,6 @@
 // Parts that are built and not copied from the body: bands, boots, skirts, straps, boxes, feathers. Each takes its place on the
 // sheet of patches and comes in metres in the rest pose; whoever calls says which joints it follows.
-import { add, between, cross, distance, dot, mul, rotate, sub, turnTimes, turnUnit, unit } from './maths.mjs'
+import { add, between, cross, distance, dot, lerp, mul, rotate, sub, turnTimes, turnUnit, unit } from './maths.mjs'
 import { facet, join, loft, outline, put, shade } from './mesh.mjs'
 
 /** The turn that brings +Z to `out` and +Y as near as possible to `up`. */
@@ -15,16 +15,46 @@ export function facing(out, up = [0, 1, 0]) {
 export const set = (mesh, at, turn, size) => put(mesh, { at, turn, size }, rotate)
 export const mirror = mesh => put(mesh, { size: [-1, 1, 1] }, rotate)
 
+/**
+ * The place on a loft for the shares `u` and `v` of its patch. The patch is a rectangle and the loft is not, so a painter that wants
+ * straight folds or combed hair asks for the place and not for the metres of the patch.
+ */
+function onLoft({ v: corners }, columns) {
+  const rows = corners.length / columns
+  const along = (row, u) => {
+    let j = 1
+    while (j < columns - 1 && corners[row * columns + j].t[0] < u) j++
+    const [a, b] = [corners[row * columns + j - 1], corners[row * columns + j]]
+    const long = b.t[0] - a.t[0]
+    const share = long > 1e-9 ? (u - a.t[0]) / long : 0
+    return a.p.map((x, axis) => lerp(x, b.p[axis], share))
+  }
+  return (u, v) => {
+    let row = 1
+    while (row < rows - 1 && corners[row * columns].t[1] < v) row++
+    const [from, to] = [corners[(row - 1) * columns].t[1], corners[row * columns].t[1]]
+    const [a, b] = [along(row - 1, u), along(row, u)]
+    return a.map((x, axis) => lerp(x, b[axis], to - from > 1e-9 ? (v - from) / (to - from) : 0))
+  }
+}
+
 export function workshop(sheet) {
   const measure = ring => ring.reduce((sum, p, i) => sum + distance(p, ring[(i + 1) % ring.length]), 0)
   const run = rings => rings.slice(1).reduce((sum, ring, i) => sum + distance(ring[0], rings[i][0]), 0)
 
   const shop = {
-    /** Skin over rings, painted as one piece. */
+    /**
+     * Skin over rings, painted as one piece. Its painter also gets `p`, the place on the piece before it is put to the body, and
+     * `isRound` if the left edge of the paint meets the right one.
+     */
     hull(rings, paint, { density = 1, isOpen = false } = {}) {
       const wide = Math.max(...rings.map(ring => isOpen
         ? ring.slice(1).reduce((sum, p, i) => sum + distance(p, ring[i]), 0) : measure(ring)))
-      return loft(rings, { patch: sheet.patch(wide, Math.max(0.01, run(rings)), paint, density), isOpen })
+      let find
+      const patch = sheet.patch(wide, Math.max(0.01, run(rings)), place => paint({ ...place, isRound: !isOpen, get p() { return find(place.u, place.v) } }), density)
+      const mesh = loft(rings, { patch, isOpen })
+      find = onLoft(mesh, isOpen ? rings[0].length : rings[0].length + 1)
+      return mesh
     },
 
     /** A round bar along a path. `radius` may depend on the share of the way; `flat` presses it together. */
@@ -58,7 +88,10 @@ export function workshop(sheet) {
       return isHard ? facet(mesh) : mesh
     },
 
-    /** A plate that follows `at(u, v)` with a thickness, seen from the side to which u × v points... with v running down. */
+    /**
+     * A plate that follows `at(u, v)` with a thickness, seen from the side to which u × v points... with v running down. Without a
+     * thickness it is one layer that is seen from both sides, and its corners say so: `isThin`.
+     */
     plate(at, { across = 4, down = 4, thick = 0.004, paint, w, h, density = 1, isHard = false }) {
       const patch = sheet.patch(w, h, paint, density)
       const grid = (lift, flip) => {
@@ -76,7 +109,7 @@ export function workshop(sheet) {
         return flip ? { v: moved.v.map(corner => ({ ...corner, n: mul(corner.n, -1) })), f: moved.f.map(([a, b, c]) => [a, c, b]) } : moved
       }
       const front = grid(thick / 2, false)
-      if (thick === 0) return front
+      if (thick === 0) return { v: front.v.map(corner => ({ ...corner, isThin: true })), f: front.f }
       const back = grid(-thick / 2, true)
       const rim = { v: [], f: [] }
       const edge = [

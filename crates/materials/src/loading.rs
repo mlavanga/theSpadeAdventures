@@ -9,7 +9,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues, VertexFormat
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::{Render, RenderApp, RenderSystems};
-use ts_contracts::{Loading, MainCamera};
+use ts_contracts::{Coarse, Loading, MainCamera};
 
 use super::surface::{ForestMaterial, Wardrobe, balance};
 
@@ -94,6 +94,8 @@ fn load(
             // The first frames only bring the new things to the renderer.
             let is_ready = frames > 2 && waiting.0.load(Ordering::Relaxed) == 0;
             let ready = if is_ready { ready + 1 } else { 0 };
+            // What is near has its shaders now, so those of the distance may come.
+            wardrobe.has_far |= is_ready || frames > PATIENCE;
             *stage = Stage::Show {
                 frames: frames + 1,
                 ready,
@@ -111,11 +113,13 @@ fn load(
     }
 }
 
-/// One small card of every surface before the camera, with the same kinds of vertices as the meshes of the forest. It throws a shadow,
+/// One small card of everything before the camera, with the same kinds of vertices as the meshes of the forest. It throws a shadow,
 /// so the shadow pass is prepared as well.
 fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, wardrobe: &Wardrobe, eye: &Transform) {
+    /// So many in a row are in view in a window that is higher than wide, too.
+    const ROW: usize = 6;
     let (right, up) = (*eye.right() * 0.1, *eye.up() * 0.1);
-    for (index, surface) in wardrobe.surfaces().enumerate() {
+    for (index, (surface, is_far)) in wardrobe.specimens().enumerate() {
         let corners = [-right - up, right - up, right + up, up - right];
         let mut color = Mesh::ATTRIBUTE_COLOR;
         color.format = VertexFormat::Unorm8x4;
@@ -131,12 +135,76 @@ fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, wardrobe: &Wardrobe,
             )
             .with_inserted_attribute(color, VertexAttributeValues::Unorm8x4(vec![[255; 4]; 4]))
             .with_inserted_indices(Indices::U16(vec![0, 1, 2, 0, 2, 3]));
-        let place = eye.translation + *eye.forward() * 3.0 + right * (2.4 * (index as f32 - 4.5));
-        commands.spawn((
+        let (column, row) = ((index % ROW) as f32 - 2.5, (index / ROW) as f32 - 1.0);
+        let place = eye.translation + *eye.forward() * 3.0 + (right * column + up * row) * 2.4;
+        let mut specimen = commands.spawn((
             Specimen,
             surface,
             Mesh3d(meshes.add(mesh)),
             Transform::from_translation(place),
         ));
+        if is_far {
+            specimen.insert(Coarse);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ts_contracts::Surface;
+
+    use super::super::surface::tests::{undressed, worn};
+    use super::*;
+
+    /// The camera and the meshes of the forest while the specimens are shown, with so many shaders that never get ready.
+    fn showing(missing: usize) -> App {
+        let mut app = undressed();
+        let made = app.world().resource::<Wardrobe>().pictures.len();
+        app.insert_resource(Waiting(Arc::new(AtomicUsize::new(missing))))
+            .insert_resource(Stage::Make(made))
+            .init_resource::<Loading>()
+            .add_systems(Update, load.run_if(not(resource_equals(Stage::Done))));
+        app.world_mut().spawn((MainCamera, Transform::default()));
+        app.update();
+        app
+    }
+
+    /// Whatever a mesh of the forest wears, a specimen has worn it before the camera while loading.
+    #[test]
+    fn every_shader_is_prepared_while_loading() {
+        let mut app = showing(0);
+        for _ in 0..8 {
+            app.update();
+        }
+        let shown: Vec<_> = {
+            let mut specimens = app
+                .world_mut()
+                .query_filtered::<&MeshMaterial3d<ForestMaterial>, With<Specimen>>();
+            specimens.iter(app.world()).cloned().collect()
+        };
+        let mut all = app
+            .world_mut()
+            .query::<(&Surface, Has<Coarse>, Option<&MeshMaterial3d<ForestMaterial>>)>();
+        for (surface, is_far, material) in all.iter(app.world()) {
+            let material = material.unwrap_or_else(|| panic!("{surface:?} is bare, far: {is_far}"));
+            assert!(shown.contains(material), "{surface:?}, far: {is_far}");
+        }
+    }
+
+    /// The simpler shader is made after the others, so that the engine draws the distance last. But a renderer that never gets ready does not leave the
+    /// forest without a distance.
+    #[test]
+    fn the_distance_is_dressed_once_everything_nearby_is_ready_or_nobody_waits_any_more() {
+        for (missing, expected) in [(0, 3), (1, PATIENCE + 1)] {
+            let mut app = showing(missing);
+            let mut frames = 0;
+            while *app.world().resource::<Stage>() != Stage::Done {
+                app.update();
+                frames += 1;
+                let is_dressed = worn(&mut app).iter().all(|(_, _, kind)| kind.is_some());
+                assert_eq!(is_dressed, frames > expected, "{missing} missing, frame {frames}");
+            }
+            assert!(app.world().resource::<Loading>().is_done());
+        }
     }
 }

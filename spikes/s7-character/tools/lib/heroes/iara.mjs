@@ -1,4 +1,5 @@
 // Iara, shaman of the waters: deep blue and foam, long panels of cloth, bare feet, shells, feathers in her long hair.
+import { folds, hanging, trousersFolds, trunk } from './folds.mjs'
 import { add, bump, clouds, lerp, mix, mul, noise, ramp, unit } from './maths.mjs'
 import { curve, facing, set } from './gear.mjs'
 import { join } from './mesh.mjs'
@@ -29,33 +30,40 @@ export function dress(tools) {
   const waist = 1.03
   const foam = 'e4dcc6'
   const aqua = '3d98a3'
-  const deep = { worn: 0.35, wrinkle: 1.3 }
+  const deep = { worn: 0.45 }
 
   // Leggings of dark cloth, tied at the calf. The feet stay bare.
   const trousers = tools.wear([({ p }) => waist + 0.02 - p[1], ({ p }) => p[1] - 0.115], {
     gap: ({ p }) => 0.005 + 0.004 * bump(0.7, 0.3, p[1]), rounds: 8,
-    paint: over(over(linen('2d5866', { worn: 0.3, wrinkle: 1.5 }), foam, ({ x, y, z }) => {
+    paint: over(over(linen('2d5866', { worn: 0.35, drape: trousersFolds(tools, { bottom: 0.13, loose: 0.7 }), mud: ({ y }) => 0.35 * ramp(0.3, 0.12, y) }), foam, ({ x, y, z }) => {
       const turn = Math.atan2(z + 0.05, Math.abs(x) - 0.111) * 0.05
       return Math.max(stripe(y - 0.128, 0.0045), waves(turn, y - 0.15, { step: 0.039, high: 0.006, thick: 0.0022 })) * 0.9
-    }), rope('b8a27a', { twist: 0.011 }), ({ x, y, z }) => y > 0.45 || y < 0.165 ? 0
-      : ramp(0.0052, 0.004, Math.abs((((y + 0.35 * (Math.abs(x) - 0.111) * Math.sign(z + 0.05)) / 0.052) % 1) - 0.5) * 0.052)),
+    }), rope('b8a27a', { twist: 0.011 }), ({ x, y, z }) => {
+      // Two cords wind up the calf in opposite directions and cross in front and behind.
+      if (y > 0.45 || y < 0.165) return 0
+      const turn = 2 * Math.atan2(Math.abs(x) - 0.111, z + 0.05) / (2 * Math.PI)
+      return Math.max(...[turn, -turn].map(wind => {
+        const t = y / 0.1 + wind
+        return ramp(0.0062, 0.0048, Math.abs(t - Math.floor(t) - 0.5) * 0.1)
+      }))
+    }),
   })
 
   // A wrapped bodice without sleeves.
   const neck = ({ p: [x, y, z] }) => Math.max((1.455 - 0.42 * (z + 0.03) - y) / 1.09, Math.abs(x) - 0.1)
-  const blue = linen('28607a', { ...deep, seed: 2 })
+  const wrapped = trunk(tools, { waist, loose: 0.95, seed: 3 })
+  const blue = linen('28607a', { ...deep, seed: 2, drape: wrapped })
   const tunic = tools.wear([({ p }) => p[1] - (waist - 0.05), neck, ({ p }) => 0.152 - Math.abs(p[0]) + 0.1 * ramp(1.4, 1.33, p[1])], {
     gap: ({ p }) => 0.008 + 0.004 * bump(1.1, 0.1, p[1]) + 0.02 * bump(1.2, 0.075, p[1]) * ramp(0, 0.05, p[2]), rounds: 60,
     fold: ({ p }) => 0.005 * Math.sin(75 * (p[1] + 0.55 * p[0])) * ramp(1.36, 1.28, p[1]) * ramp(0.0, 0.05, p[2]) + 0.004 * (noise(18 * p[0], 9 * p[1], 18 * p[2]) - 0.5),
-    paint: over(over(blue, linen('368798', { ...deep, seed: 5 }), ({ x, y, z }) => z < 0 ? 0 : ramp(0.0, 0.004, y - 1.2 + 0.75 * x) * ramp(0.075, 0.071, y - 1.2 + 0.75 * x)), foam, ({ x, y, z, e }) => Math.max(stripe(e - 0.011, 0.0035) * ramp(1.12, 1.14, y), z < 0 ? 0 : Math.max(stripe(y - 1.203 + 0.75 * x, 0.0024), stripe(y - 1.272 + 0.75 * x, 0.0024)))),
+    paint: over(over(blue, linen('368798', { ...deep, seed: 5, drape: wrapped }), ({ x, y, z }) => z < 0 ? 0 : ramp(0.0, 0.004, y - 1.2 + 0.75 * x) * ramp(0.075, 0.071, y - 1.2 + 0.75 * x)), foam, ({ x, y, z, e }) => Math.max(stripe(e - 0.011, 0.0035) * ramp(1.12, 1.14, y), z < 0 ? 0 : Math.max(stripe(y - 1.203 + 0.75 * x, 0.0024), stripe(y - 1.272 + 0.75 * x, 0.0024)))),
   })
 
   // A short skirt all around, then the long panels in front and behind.
-  const sea = seed => place => {
-    const { x, y, h, v } = place
-    const ground = linen('28607a', { ...deep, seed })(place)
-    const lightened = mix(ground.c, mul(hex('4fa3a8'), 0.75 + 0.3 * noise(9 * x, 9 * y, seed)), ramp(0.25, 1, v) * 0.8)
-    return { ...ground, c: lightened }
+  const sea = (seed, count) => {
+    const mud = ({ v }) => 0.3 * ramp(0.8, 1, v)
+    const [upper, lower] = ['28607a', '479aa2'].map(color => linen(color, { ...deep, seed, mud, drape: hanging({ count, deep: 0.009, seed }) }))
+    return over(upper, lower, ({ x, y, v }) => ramp(0.2, 1, v + 0.25 * (noise(9 * x, 9 * y, seed) - 0.5)) * 0.85)
   }
   const surf = ({ x, y, h }) => {
     const up = h - y
@@ -63,7 +71,7 @@ export function dress(tools) {
   }
   const short = skirt(tools, tunic, {
     top: waist, bottom: 0.79, rows: 4, count: 32, gap: 0.01, flare: (angle, down) => 0.04 * down + 0.012 * down * Math.cos(9 * angle),
-    hem: (angle, down) => -0.075 * down * Math.max(0, Math.sin(angle)) ** 2 + 0.03 * down * Math.max(0, -Math.sin(angle)), paint: over(sea(3), foam, surf),
+    hem: (angle, down) => -0.075 * down * Math.max(0, Math.sin(angle)) ** 2 + 0.03 * down * Math.max(0, -Math.sin(angle)), paint: over(sea(3, 13), foam, surf),
   })
   tools.hang(short.mesh, short.legs)
   short.tuck(trousers)
@@ -72,7 +80,7 @@ export function dress(tools) {
       top: waist - 0.005, bottom: long, rows: 9, count: 8, gap: 0.016, from: turn - half, to: turn + half,
       flare: (angle, down) => out * ramp(0, 0.35, down) + 0.045 * down + 0.012 * down * Math.cos(11 * angle),
       hem: (angle, down) => 0.05 * down * Math.abs(angle - 2 * Math.PI * turn) ** 2 * 4,
-      paint: over(over(sea(turn * 10 + 4), foam, surf), foam, ({ x, y, w, h }) => Math.max(stripe(Math.min(x, w - x) - 0.008, 0.003), ...[0.3, 0.48, 0.66].map((place, i) => {
+      paint: over(over(sea(turn * 10 + 4, 4), foam, surf), foam, ({ x, y, w, h }) => Math.max(stripe(Math.min(x, w - x) - 0.008, 0.003), ...[0.3, 0.48, 0.66].map((place, i) => {
         const [a, b] = [x - w / 2, y - h * place]
         const ring = Math.hypot(a, b)
         return Math.max(stripe(ring - 0.026, 0.0026), ramp(0.012, 0.01, ring), i === 1 ? stripe(ring - 0.036, 0.0016) : 0) * 0.9
@@ -85,7 +93,7 @@ export function dress(tools) {
 
   // Sash of rope with shells.
   const girdle = join([tunic, short.mesh])
-  tools.drape(shop.band(girdle, { origin: [0, waist + 0.03, -0.016], axis: [0, 1, 0], side: [0, 0, 1], width: 0.06, gap: 0.004, thick: 0.006, count: 28 }, over(linen('d9cfb4', { seed: 4, wrinkle: 1.2 }), aqua, ({ x, y, h }) => diamonds(x, y - h / 2, { step: 0.04, high: 0.015 }))), 6)
+  tools.drape(shop.band(girdle, { origin: [0, waist + 0.03, -0.016], axis: [0, 1, 0], side: [0, 0, 1], width: 0.06, gap: 0.004, thick: 0.006, count: 28 }, over(linen('d9cfb4', { seed: 4, drape: folds(({ y, u }) => y / 0.013 + 0.55 * Math.sin(6 * Math.PI * u + 1) + 0.35 * Math.sin(14 * Math.PI * u), () => 0.8, { deep: 0.003, along: ({ u }) => 0.25 * Math.sin(2 * Math.PI * u) }) }), aqua, ({ x, y, h }) => diamonds(x, y - h / 2, { step: 0.04, high: 0.015 }))), 6)
   tools.drape(shop.band(girdle, { origin: [0, waist - 0.008, -0.016], axis: [0.13, 1, 0.02], side: [0, 0, 1], width: 0.02, gap: 0.012, thick: 0.007, count: 28 }, rope('b8a27a', { twist: 0.015 })), 6)
   const shell = seed => ({ u, v }) => ({ c: mix([0.93, 0.87, 0.77], [0.78, 0.55, 0.45], 0.5 + 0.5 * Math.sin(16 * v + 6 * noise(4 * u, seed))), r: 0.3, h: 0.0006 * Math.sin(40 * u) })
   for (const [i, degrees] of [-78, -58, -38, 34, 56, 76].entries()) {

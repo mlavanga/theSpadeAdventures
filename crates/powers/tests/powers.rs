@@ -10,7 +10,10 @@ mod combat;
 
 use arena::{Arena, blow};
 use bevy::prelude::*;
-use ts_contracts::{Body, Conditions, Deed, Effect, Energy, Game, Hero, Intent, Life, Recharge, Sound};
+use ts_arsenal::{Spell, power_at, ranks};
+use ts_contracts::{
+    AppState, Banner, Body, Conditions, Deed, Effect, Energy, Game, Hero, Intent, Life, Recharge, Sound,
+};
 use ts_core::{Difficulty, EnemyKind, HeroId, PowerId};
 use ts_powers::PowersPlugin;
 
@@ -18,10 +21,35 @@ const SPIDER: EnemyKind = EnemyKind::RagnoTessitore;
 const DRONE: EnemyKind = EnemyKind::DroneSegatore;
 
 fn arena(id: HeroId) -> Arena {
+    arena_at(id, 1)
+}
+
+/// Somebody goes on with a game in which the hero has this level.
+fn arena_at(id: HeroId, level: u32) -> Arena {
     let add = |app: &mut App| {
-        app.add_plugins((combat::CombatPlugin, PowersPlugin));
+        app.add_plugins((combat::CombatPlugin, PowersPlugin))
+            .init_resource::<Told>()
+            .add_systems(
+                FixedPostUpdate,
+                |mut banners: MessageReader<Banner>, mut told: ResMut<Told>| {
+                    told.0.extend(banners.read().map(|banner| banner.text));
+                },
+            );
+        app.world_mut().resource_mut::<Game>().0.level = level;
     };
     Arena::new(add, id, Difficulty::Medio)
+}
+
+/// The banners that the player has seen since the last look.
+#[derive(Resource, Default)]
+struct Told(Vec<&'static str>);
+
+fn told(arena: &mut Arena) -> Vec<&'static str> {
+    std::mem::take(&mut arena.app.world_mut().resource_mut::<Told>().0)
+}
+
+fn reach(arena: &mut Arena, level: u32) {
+    arena.app.world_mut().resource_mut::<Game>().0.level = level;
 }
 
 /// A hero who can cast this power, and the key for it.
@@ -494,4 +522,323 @@ fn energy_comes_back_and_grows_with_the_level() {
     let full = ts_rules::full_energy(arena.get::<Hero>(hero).id, 4);
     let energy = *arena.get::<Energy>(hero);
     assert_eq!((energy.now, energy.full), (full, full));
+}
+
+/// Many enemies near and far whom nothing defeats, straight ahead and beside the way there. Every other one is a robot.
+fn crowd(arena: &mut Arena) -> Vec<Entity> {
+    let ahead = (0..24).map(|i| Vec3::NEG_Z * (2.0 + 0.9 * i as f32));
+    let beside = (0..6).map(|i| Vec3::new(1.8 + 0.2 * i as f32, 0.0, -6.0 - i as f32));
+    let places: Vec<Vec3> = ahead.chain(beside).collect();
+    let kinds = [SPIDER, DRONE].into_iter().cycle();
+    let enemies = places.into_iter().zip(kinds).map(|(at, kind)| {
+        let enemy = arena.enemy(kind, at);
+        *arena.get_mut::<Life>(enemy) = Life { now: 1e5, full: 1e5 };
+        enemy
+    });
+    enemies.collect()
+}
+
+/// Casts a power in a [`crowd`] and measures what the player feels of it. More is better, everywhere.
+fn felt(id: PowerId, level: u32) -> Vec<(&'static str, f32)> {
+    let (mut arena, key) = caster(id);
+    let (hero, slot) = (arena.hero, usize::from(key.powers[1]));
+    let enemies = crowd(&mut arena);
+    reach(&mut arena, level);
+    arena.play(0.1);
+    let full = energy(&arena);
+    let life = arena.get::<Life>(hero).full;
+    arena.get_mut::<Life>(hero).now = 0.1 * life;
+    arena.press(key);
+    arena.play(release(id));
+    let (spent, wait) = (full - energy(&arena), arena.get::<Recharge>(hero).left[slot]);
+    let (mut slowed, mut open, mut distracted) = (0.0_f32, 0.0_f32, 0);
+    let mut reached = vec![false; enemies.len()];
+    arena.play_until(6.0, |arena| {
+        let now: Vec<Conditions> = enemies.iter().map(|enemy| arena.conditions(*enemy)).collect();
+        for (is_reached, now) in reached.iter_mut().zip(&now) {
+            *is_reached |= *now != Conditions::default();
+            slowed = slowed.max(now.slowed);
+            open = open.max(now.exposed);
+        }
+        distracted = distracted.max(now.iter().filter(|now| now.distracted > 0.0).count());
+        false
+    });
+    let healed = arena.get::<Life>(hero).now / life - 0.1;
+    let far = arena.get::<Body>(hero).mover.feet.length();
+    let diary = arena.diary();
+    let strikes: Vec<_> = diary.wounds.iter().map(|wound| wound.strike).collect();
+    for (is_reached, enemy) in reached.iter_mut().zip(&enemies) {
+        *is_reached |= strikes.iter().any(|strike| strike.to == *enemy);
+    }
+    let of_one = |to: Entity| {
+        strikes
+            .iter()
+            .filter(|strike| strike.to == to)
+            .map(|strike| strike.damage)
+            .sum()
+    };
+    let stunned = |is_robot: bool| {
+        let same = strikes.iter().filter(|strike| {
+            let index = enemies
+                .iter()
+                .position(|enemy| *enemy == strike.to)
+                .expect("it is one of them");
+            (index % 2 == 1) == is_robot
+        });
+        same.map(|strike| strike.stun).fold(0.0, f32::max)
+    };
+    vec![
+        ("energy", -spent),
+        (WAIT, -wait),
+        (
+            "enemies",
+            reached.iter().filter(|is_reached| **is_reached).count() as f32,
+        ),
+        (
+            "damage of one enemy",
+            enemies.iter().map(|enemy| of_one(*enemy)).fold(0.0, f32::max),
+        ),
+        ("damage", strikes.iter().map(|strike| strike.damage).sum()),
+        ("stun", stunned(false)),
+        ("stun of robots", stunned(true)),
+        ("slowed", slowed),
+        ("open", open),
+        ("distracted", distracted as f32),
+        ("healed", healed),
+        ("way of the hero", far),
+    ]
+}
+
+const WAIT: &str = "seconds to wait";
+
+#[test]
+fn every_rank_of_every_power_does_more_than_the_one_before() {
+    for id in PowerId::ALL {
+        let felt: Vec<_> = ranks(*id).iter().map(|rank| felt(*id, rank.from)).collect();
+        for (index, pair) in felt.windows(2).enumerate() {
+            let name = format!("rank {} of {}: {:?}", index + 2, id.key(), pair);
+            let grows = |(old, new): (&(_, f32), &(_, f32))| new.1 - old.1;
+            let pairs = || pair[0].iter().zip(&pair[1]);
+            assert!(pairs().all(|pair| grows(pair) > -1e-2), "weaker: {name}");
+            let is_stronger = pairs().any(|pair| pair.0.0 != WAIT && grows(pair) > 1e-2);
+            assert!(is_stronger, "no stronger: {name}");
+        }
+    }
+}
+
+/// What a power does to everybody, step by step after its key, if the hero reaches level ten so many seconds after it.
+fn course(id: PowerId, rises: Option<f32>) -> Vec<String> {
+    let (mut arena, key) = caster(id);
+    let hero = arena.hero;
+    let enemies = crowd(&mut arena);
+    reach(&mut arena, 4);
+    arena.play(0.1);
+    arena.press(key);
+    let (begin, mut last) = (arena.now(), arena.now());
+    let mut steps = Vec::new();
+    arena.play_until(4.0, |arena| {
+        let now = arena.now();
+        if now == last {
+            // The world stands still for a moment after a strong blow.
+            return false;
+        }
+        last = now;
+        if rises.is_some_and(|rises| now - begin >= rises) {
+            reach(arena, 10);
+        }
+        let everybody = enemies.iter().chain([&hero]);
+        let conditions: Vec<Conditions> = everybody.map(|who| arena.conditions(*who)).collect();
+        let mut diary = arena.diary();
+        let strikes: Vec<_> = diary.wounds.drain(..).map(|wound| wound.strike).collect();
+        let bursts: Vec<_> = diary
+            .bursts
+            .drain(..)
+            .filter(|burst| !matches!(burst.effect, Effect::Hit(_)))
+            .collect();
+        steps.push(format!("{strikes:?} {bursts:?} {conditions:?}"));
+        false
+    });
+    steps
+}
+
+#[test]
+fn a_power_that_was_cast_at_rank_one_ends_as_rank_one() {
+    for id in PowerId::ALL {
+        let calm = course(*id, None);
+        // Between the key and the moment in which it breaks loose, right after that, and later
+        for rises in [0.05, release(*id) + 0.05, 1.2] {
+            let course = course(*id, Some(rises));
+            assert_eq!(course.len(), calm.len());
+            let change = course.iter().zip(&calm).position(|(new, old)| new != old);
+            assert_eq!(
+                change,
+                None,
+                "{} changes in this step if the level rises after {rises} s",
+                id.key()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_next_cast_after_a_new_level_has_the_new_rank_and_its_wait_is_no_longer() {
+    let id = PowerId::ScossaTellurica;
+    let (mut arena, key) = caster(id);
+    let hero = arena.hero;
+    let enemies = crowd(&mut arena);
+    let strongest = |arena: &mut Arena| {
+        let wounds = std::mem::take(&mut arena.diary().wounds);
+        let damage = wounds
+            .iter()
+            .filter(|wound| wound.strike.to == enemies[0])
+            .map(|wound| wound.strike.damage);
+        damage.fold(0.0, f32::max)
+    };
+    let damage = |level| match power_at(id, level).form {
+        Spell::Wave { damage, .. } => damage,
+        _ => f32::NAN,
+    };
+    arena.press(key);
+    arena.play(1.0);
+    assert_eq!(strongest(&mut arena), damage(1));
+    reach(&mut arena, 10);
+    arena.get_mut::<Recharge>(hero).left = [0.0; 2];
+    arena.play(0.1);
+    arena.press(key);
+    arena.play(1.0);
+    assert_eq!(strongest(&mut arena), damage(10));
+
+    // Whoever waits for a power and reaches a higher rank does not wait longer than for the next one.
+    let id = PowerId::CortecciaDiFerro;
+    let (mut arena, key) = caster(id);
+    let (hero, slot) = (arena.hero, usize::from(key.powers[1]));
+    arena.press(key);
+    arena.play(release(id));
+    let before = *arena.get::<Recharge>(hero);
+    reach(&mut arena, 10);
+    arena.play(0.05);
+    let after = *arena.get::<Recharge>(hero);
+    assert_eq!(
+        (before.whole[slot], after.whole[slot]),
+        (power_at(id, 1).recharge, power_at(id, 10).recharge)
+    );
+    assert!(before.left[slot] > after.whole[slot] && after.left[slot] <= after.whole[slot]);
+}
+
+#[test]
+fn the_player_is_told_once_of_every_new_rank() {
+    let [two, three] = [2, 3].map(|rank| ts_arsenal::rank_text(rank).expect("it has a text"));
+    let mut arena = arena(HeroId::Iara);
+    let climb = |arena: &mut Arena, level: u32| {
+        reach(arena, level);
+        arena.play(0.5);
+        told(arena)
+    };
+    for (level, texts) in [
+        (1, vec![]),
+        (4, vec![]),
+        (5, vec![two]),
+        (6, vec![]),
+        (9, vec![]),
+        (10, vec![three]),
+        (12, vec![]),
+    ] {
+        assert_eq!(climb(&mut arena, level), texts, "at level {level}");
+    }
+    // Back in the menu, and a new game: from the beginning. Two ranks at once are one text.
+    let enter = |arena: &mut Arena, level: u32| {
+        for state in [AppState::MainMenu, AppState::InGame] {
+            reach(arena, level);
+            arena.app.world_mut().resource_mut::<NextState<AppState>>().set(state);
+            arena.app.update();
+        }
+    };
+    enter(&mut arena, 1);
+    assert_eq!(climb(&mut arena, 1), [""; 0]);
+    assert_eq!(climb(&mut arena, 11), [three]);
+    // Somebody who goes on with a game knows its rank.
+    enter(&mut arena, 7);
+    assert_eq!(climb(&mut arena, 7), [""; 0]);
+    let mut arena = arena_at(HeroId::Toro, 10);
+    arena.play(1.0);
+    assert_eq!(told(&mut arena), [""; 0]);
+}
+
+/// How often the picture of a power comes, and how big it is.
+fn picture(id: PowerId, level: u32) -> (Effect, usize, f32) {
+    let (mut arena, key) = caster(id);
+    crowd(&mut arena);
+    reach(&mut arena, level);
+    arena.play(0.1);
+    arena.press(key);
+    arena.play(2.5);
+    let mut bursts = arena.diary().bursts.clone();
+    bursts.retain(|burst| !matches!(burst.effect, Effect::Hit(_)));
+    let first = *bursts.first().expect("there is something to see");
+    assert!(
+        bursts.iter().all(|burst| burst.effect == first.effect),
+        "{} shows two things",
+        id.key()
+    );
+    let size = match first.effect {
+        // These are as big as the hero, whatever it writes.
+        Effect::Healing | Effect::Bark | Effect::Fireflies => 1.0,
+        _ => first.toward.length(),
+    };
+    (first.effect, bursts.len(), size)
+}
+
+#[test]
+fn every_rank_of_every_power_looks_stronger() {
+    for id in PowerId::ALL {
+        let pictures: Vec<_> = ranks(*id).iter().map(|rank| picture(*id, rank.from)).collect();
+        if pictures[0].0 != Effect::Fireflies {
+            assert_eq!(
+                pictures[0].1,
+                1,
+                "{} looks at its first rank as it always has",
+                id.key()
+            );
+        }
+        for pair in pictures.windows(2) {
+            let [(old, count, size), (new, more, bigger)] = [pair[0], pair[1]];
+            let is_kept = old == new && more >= count && bigger >= size;
+            assert!(is_kept && (more > count || bigger > size), "{}: {pair:?}", id.key());
+        }
+    }
+}
+
+#[test]
+fn what_the_hero_wears_goes_along_with_it_and_the_rest_stays() {
+    for id in PowerId::ALL {
+        let Some(echo) = power_at(*id, 10).echo else { continue };
+        let (mut arena, key) = caster(*id);
+        let hero = arena.hero;
+        reach(&mut arena, 10);
+        arena.press(key);
+        let begins = |arena: &mut Arena| {
+            arena
+                .diary()
+                .bursts
+                .iter()
+                .any(|burst| !matches!(burst.effect, Effect::Hit(_)))
+        };
+        arena.play_until(1.0, begins).expect("it breaks loose");
+        arena.get_mut::<Body>(hero).mover.feet = Vec3::X * 50.0;
+        arena.play(f32::from(echo.times) * echo.after + 0.1);
+        let bursts = arena.diary().bursts.clone();
+        let is_worn = matches!(bursts[0].effect, Effect::Bark | Effect::Healing);
+        assert_eq!(bursts.len(), 1 + usize::from(echo.times), "{}", id.key());
+        for burst in &bursts[1..] {
+            assert_eq!(burst.at.x > 40.0, is_worn, "{} at {}", id.key(), burst.at);
+        }
+        // Nothing is left of it when the hero is gone.
+        arena.diary().bursts.clear();
+        arena.get_mut::<Recharge>(hero).left = [0.0; 2];
+        arena.press(key);
+        arena.play_until(1.0, begins).expect("once more");
+        arena.app.world_mut().despawn(hero);
+        arena.play(1.0);
+        assert_eq!(arena.diary().bursts.len(), 1, "{}", id.key());
+    }
 }

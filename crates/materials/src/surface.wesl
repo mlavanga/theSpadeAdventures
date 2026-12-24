@@ -1,6 +1,11 @@
 // The lean look of the forest: one sun with one shadow map, light from above and below, relief, moss, wetness, light through
 // leaves, haze. Leaves are lit per vertex, everything else per pixel. The forest covers the picture several times over, so every
 // instruction of a fragment shader counts: what changes evenly over a triangle comes from the vertices.
+//
+// FAR is the program for the meshes of the distance (`Coarse`). It leaves out what nobody sees there: single tufts of moss, the relief of the
+// larger picture and soft edges of shadows. Nearby these are gone just before the distance begins, see `nearness` and `soft_shadow`.
+//
+// Only what is wet pays for the water on it: two more lookups and the light of the haze in the direction that it mirrors.
 
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
@@ -11,7 +16,7 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG)
 import bevy_pbr::render::mesh_view_bindings::fog;
-import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, is_twig, mist, plant, shown, sway};
+import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, has_fallen, is_twig, mist, plant, shown, sway};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
 // rgb colour, a: coverage of leaves, or else the height of the relief from 0 to 1
@@ -31,9 +36,29 @@ const STEEPEST: f32 = 128.0;
 // Metres after which the light through the leaves repeats.
 const GAPS: f32 = 17.0;
 
+// Metres after which the hollows repeat in which water stands.
+@if(!FOLIAGE && !GLOW && !POOL)
+const HOLLOWS: f32 = 13.0;
+
+// What water mirrors: metres from the ground to the roof of leaves, and after how many metres the roof and the trunks below it repeat.
+@if(!FOLIAGE && !GLOW && !POOL)
+const ROOF: vec2<f32> = vec2(38.0, 28.0);
+
 // Metres from the eye up to which the edges of shadows are soft.
 @if(!FOLIAGE)
 const SOFT: f32 = 14.0;
+
+// Metres from the eye, at a reach of 1, beyond which the meshes of the distance begin: the first level in `assets/data/world.ron`.
+@if(!FOLIAGE)
+const COARSE: f32 = 16.0;
+
+// The pattern without its marks: its smallest version, one texel.
+@if(FAR)
+const PLAIN: vec4<f32> = vec4(0.0, 0.5255, 0.5255, 0.5059);
+
+// By how many of its smaller versions a picture is blurred there: then only the smallest is left, one texel.
+@if(!FOLIAGE && !FAR)
+const BLURRED: f32 = 10.0;
 
 const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
 
@@ -49,10 +74,7 @@ struct Varying {
     @location(3) mist: vec4<f32>,
     // Solid: the normal, a: how well moss grows here. Leaves: the light of the sun times the tint, a: how much the wet leaf shines
     @location(4) normal: vec4<f32>,
-    // From here to the eye. Leaves, w: 1 on twigs, 0 on plants of the ground
-    @if(!FOLIAGE)
-    @location(5) way: vec3<f32>,
-    @if(FOLIAGE)
+    // From here to the eye. Solid, w: how wet it is. Leaves, w: 1 on twigs, 0 on plants of the ground
     @location(5) way: vec4<f32>,
     // Where a leaf passes the line from the eye to the hero, in metres to the right and up, z: how many metres before him
     @if(FOLIAGE)
@@ -102,7 +124,8 @@ fn vertex(packed: Vertex) -> Varying {
         // Seen against the sun a leaf glows, because the light comes through it, and that is yellower than what is thrown back.
         let against = saturate(0.45 - 0.75 * dot(to_eye, light.to_sun.xyz));
         let lit = saturate(toward * 0.65 + 0.35);
-        let through = (0.16 + 1.15 * against * against) * min(lit * 4.0, 1.0);
+        // Below what has fallen there is no light that could come through.
+        let through = select((0.16 + 1.15 * against * against) * min(lit * 4.0, 1.0), 0.0, has_fallen(vertex.color.a));
         // Some trees are fresher, others darker.
         let kind = sin(world.x * 0.19 + 1.3) * sin(world.z * 0.23) * 0.5 + 0.5;
         let dull = vec3(dot(vertex.color.rgb, vec3(0.30, 0.55, 0.15)));
@@ -115,7 +138,8 @@ fn vertex(packed: Vertex) -> Varying {
     } @else {
         out.uv = vec4(vertex.uv * light.grain.z, foot / GAPS);
         out.world = vec4(world + (normal + light.to_sun.xyz) * light.to_sun.w, out.position.w);
-        out.way = way;
+        // The first drops change a surface the most.
+        out.way = vec4(way, 1.0 - vertex.color.a * vertex.color.a);
         // Every tree has a colour of its own, and so has every piece of ground.
         let kind = sin(world.x * 0.23 + 1.1) * sin(world.z * 0.19 + 0.4) * 0.5 + 0.5;
         let pale = sin(world.x * 0.131 + 2.0 * sin(world.z * 0.083));
@@ -150,14 +174,17 @@ fn sunlight(in: Varying, facing: f32) -> f32 {
     @if(FOLIAGE)
     // Some light comes through the leaves above.
     return roof * (0.85 + near * (0.78 * sample_shadow_map_hardware(at, clip.z, 0) - 0.63));
+    @elif(FAR)
+    return roof * (0.85 + near * (sample_shadow_map_hardware(at, clip.z, 0) - 0.85));
     @else
     return roof * (0.85 + near * (soft_shadow(at, clip.z, in.world.w) - 0.85));
 }
 
-// Four lookups that each blend four texels. From afar one is enough: nobody sees how soft the edge of a shadow is there.
-@if(!FOLIAGE)
+// Four lookups that each blend four texels. From afar one is enough: nobody sees how soft the edge of a shadow is there. The meshes of the
+// distance have only one, and if they begin early, it is the same just before them.
+@if(!FOLIAGE && !FAR)
 fn soft_shadow(at: vec2<f32>, depth: f32, away: f32) -> f32 {
-    if away > SOFT {
+    if away * max(1.0 / SOFT, haze() / (0.88 * COARSE * light.cool.a)) > 1.0 {
         return sample_shadow_map_hardware(at, depth, 0);
     }
     // The map is as many texels wide as the cascade has in the world.
@@ -184,15 +211,55 @@ fn tilt(normal: vec3<f32>, way: vec3<f32>, uv: vec2<f32>, slope: vec2<f32>) -> v
     return normalize(normal * max(abs(area), 1.0e-9) + rise.x * first + rise.y * second);
 }
 
-// What the air adds (rgb), and which share of the surface is still seen (a). `square`: metres from the eye, times themselves. How thick the
-// haze is changes with the reach, so the camera knows it: if this were in the material, the engine would have to prepare every mesh of the
-// forest again. The engine shows it only to the fragment shader.
-fn air_before(in: Varying, square: f32) -> vec4<f32> {
+// How thick the haze is, per metre. It changes with the reach, so the camera knows it: if this were in the material, the engine would have to
+// prepare every mesh of the forest again. The engine shows it only to the fragment shader.
+fn haze() -> f32 {
     @if(DISTANCE_FOG)
-    let haze = fog.be.x;
+    return fog.be.x;
     @else
-    let haze = light.cool.a;
-    return closed(light, in.mist, in.tint.a, square * (haze * haze));
+    return light.cool.a;
+}
+
+// How far away something is for the haze: the metres from the eye times its thickness, times themselves. The meshes of the distance begin where
+// this is `COARSE` times the haze at a reach of 1, times itself: they move with the reach, and the haze with them.
+fn farness(way: vec3<f32>) -> f32 {
+    return dot(way, way) * (haze() * haze());
+}
+
+// 1 near the eye, and less and less over the last three tenths of the way to the first meshes that wear the program for the distance. What it
+// leaves out has faded there, so nobody sees where they begin.
+@if(!FOLIAGE && !FAR)
+fn nearness(far: f32) -> f32 {
+    let begins = COARSE * light.cool.a;
+    return saturate(1.96 - far * (1.96 / (begins * begins)));
+}
+
+// How much water stands here, from 0 to 1: where the relief is low, but not on a slope, and the wetter it is, the higher.
+@if(!FOLIAGE && !GLOW && !POOL)
+fn standing(in: Varying, height: f32) -> f32 {
+    // Over one or two metres the ground lies lower here and higher there. Without that every puddle would be as small as a leaf.
+    let hollow = textureSampleLevel(pattern_texture, pattern_sampler, in.world.xz * (1.0 / HOLLOWS), 2.0).g;
+    return saturate(8.0 * (light.soak.z * in.way.w * in.normal.y * (0.2 + 1.6 * hollow) - height));
+}
+
+// What water mirrors. The haze is as bright as it is in the direction in which one sees it, so towards the sun it is warm. Trunks and stems stand
+// dark in it, and higher up there is the roof of leaves with the sky in its gaps. One lookup shows both. At a flat angle all of it is equally far
+// away, so that trunks are narrow and upright, and they pass by when the eye moves.
+// `whole`: the direction that the whole surface mirrors, `bump`: the one that this bump mirrors. If every bump mirrored another trunk, it would
+// glitter in every pixel. `calm`: 1 for standing water, which shows them clearly, 0 for wet leaves.
+@if(!FOLIAGE && !GLOW && !POOL)
+fn mirrored_forest(in: Varying, whole: vec3<f32>, bump: vec3<f32>, calm: f32) -> vec3<f32> {
+    let at = (in.world.xz + whole.xz * (ROOF.x / max(whole.y, 0.38))) * (1.0 / ROOF.y);
+    let pattern = textureSampleLevel(pattern_texture, pattern_sampler, at, 4.5 - 2.5 * calm).rg;
+    let between = saturate((pattern.g - 0.5 * pattern.r - 0.28) * (4.0 + 4.0 * calm));
+    let gaps = saturate(2.2 * pattern.r - 0.35) * (0.3 + 0.7 * in.tint.a);
+    let above = smoothstep(0.30, 0.75, whole.y);
+    return air_light(light, bump) * mix(0.10 + 0.90 * between, 0.25, above) + light.zenith.rgb * (gaps * above);
+}
+
+// What the air adds (rgb), and which share of the surface is still seen (a).
+fn air_before(in: Varying, far: f32) -> vec4<f32> {
+    return closed(light, in.mist, in.tint.a, far);
 }
 
 fn finish(color: vec3<f32>, position: vec4<f32>, air: vec4<f32>) -> vec4<f32> {
@@ -240,68 +307,122 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let top = min(dot(base.rgb, LUMA) * light.grain.w, 2.5);
     let color = base.rgb * (0.45 + 0.55 * top) * (in.tint.rgb + in.normal.rgb * sun)
         + in.normal.rgb * (sun * in.normal.a * top * top);
-    return finish(color, in.position, air_before(in, square));
+    return finish(color, in.position, air_before(in, farness(in.way.xyz)));
 }
 
 @if(!FOLIAGE)
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
-    let base = textureSample(base_texture, base_sampler, in.uv.xy);
+    let far = farness(in.way.xyz);
+    @if(FAR)
+    let near = 0.0;
+    @else
+    let near = nearness(far);
+    // At a flat angle a picture blurs, so near the eye it is read a little sharper. That costs less than more samples.
+    let clear = -light.sharp.x * near;
+    let base = textureSampleBias(base_texture, base_sampler, in.uv.xy, clear);
     let again_uv = in.uv.xy * light.grain.x + 0.37;
-    let again = textureSample(base_texture, base_sampler, again_uv);
-    let pattern = textureSample(pattern_texture, pattern_sampler, in.uv.xy * (4.7 / light.grain.z));
+    let again = textureSampleBias(base_texture, base_sampler, again_uv, clear);
+    let pattern_uv = in.uv.xy * (4.7 / light.grain.z);
+    @if(FAR)
+    let pattern = PLAIN;
+    @elif(GLOW || POOL)
+    let pattern = textureSample(pattern_texture, pattern_sampler, pattern_uv);
+    @else
+    let pattern = textureSampleBias(pattern_texture, pattern_sampler, pattern_uv, BLURRED * (1.0 - near));
+
+    // Where the larger picture is higher, it lies on the small one and on the moss, so that its leaves and clods stay whole. Few of them lie
+    // where moss grows.
+    let over = saturate(light.soak.w * (again.a - base.a - 0.25 * in.normal.a));
+    let height = mix(base.a, again.a, over);
+    var under = 0.0;
+    @if(!GLOW && !POOL) {
+        if in.way.w > 0.0 {
+            under = standing(in, height);
+        }
+    }
 
     // Moss begins in the cracks and closes over them, here more and there less: a smooth step from 0.14 to 0.62 of
     // `wet` + 0.45 (again - 0.5) + 0.62 (0.5 - base) + 0.22 (patches + height of moss - 1).
     let grow = saturate(in.normal.a + 0.9375 * again.a - 1.2917 * base.a + 0.4583 * (pattern.g + pattern.b));
-    let moss = grow * grow * (3.0 - 2.0 * grow);
-    // Moss lies soft over the relief. Of the large picture there is less.
-    let share = 0.8 * min(light.grain.x, 1.0);
+    let moss = grow * grow * (3.0 - 2.0 * grow) * (1.0 - over);
+    // Moss lies soft over the relief, and water is flat. Of the large picture there is less where it does not lie on top.
     let steep = STEEPEST * 255.0 / 127.0 * light.coat.z;
-    let slopes = textureSample(slope_texture, base_sampler, in.uv.xy).rg + share * textureSample(slope_texture, base_sampler, again_uv).rg;
-    let slope = (slopes - (1.0 + share) * 128.0 / 255.0) * (steep - 0.6 * steep * moss);
-    let normal = tilt(in.normal.xyz, in.way, in.uv.xy, slope);
+    var slopes = (1.0 - over) * (textureSample(slope_texture, base_sampler, in.uv.xy).rg - 128.0 / 255.0);
+    @if(!FAR)
+    let share = 0.8 * mix(min(light.grain.x, 1.0), 1.0, over);
+    @if(GLOW || POOL)
+    slopes += share * (textureSample(slope_texture, base_sampler, again_uv).rg - 128.0 / 255.0);
+    @elif(!FAR)
+    slopes += share * (textureSampleBias(slope_texture, base_sampler, again_uv, BLURRED * (1.0 - near)).rg - 128.0 / 255.0);
+    let slope = slopes * ((steep - 0.6 * steep * moss) * (1.0 - under));
+    let normal = tilt(in.normal.xyz, in.way.xyz, in.uv.xy, slope);
 
     // The large picture over the small one hides that both repeat.
-    let varied = base.rgb * mix(1.0, dot(again.rgb, LUMA) * light.grain.w, light.grain.y);
+    let varied = mix(base.rgb * mix(1.0, dot(again.rgb, LUMA) * light.grain.w, light.grain.y), again.rgb, over);
     let below = min(dot(varied, LUMA) * light.grain.w, 2.0);
     // Moss is soft: its cushions differ less than what lies below. The photograph shows through where it is thin.
     let tuft = 0.45 + 2.3 * pattern.a * pattern.a;
     let shade = dot(in.tint.rgb, vec3(0.3, 0.5, 0.2));
     let green = mix(vec3(0.064, 0.064, 0.019), vec3(0.122, 0.132, 0.030), pattern.b)
         * (tuft * (0.50 + 0.50 * below) * (0.35 + 1.2 * shade));
-    let color = mix(varied * in.tint.rgb, green, moss * 0.92);
+    var color = mix(varied * in.tint.rgb, green, moss * 0.92);
 
     let toward = dot(normal, light.to_sun.xyz);
     let facing = saturate(toward);
     let sun = sunlight(in, facing);
-    let ambient = shade_on(normal, toward) * ((0.55 + 0.60 * base.a) * (0.95 + 0.22 * in.tint.a));
+    let ambient = shade_on(normal, toward) * ((0.55 + 0.60 * height) * (0.95 + 0.22 * in.tint.a));
 
     // Wet things shine: the sun as a highlight, the sky at a flat angle.
-    let square = dot(in.way, in.way);
+    let square = dot(in.way.xyz, in.way.xyz);
     // A vine that has been let go swings back, often through the camera. The one in his hands is farther away.
     @if(GLOW) {
         if square < 0.8 + 2.0 * fract(dot(vec2(171.0, 231.0), in.position.xy) * (1.0 / 71.0)) {
             discard;
         }
     }
-    let to_eye = in.way * inverseSqrt(square);
+    let nearby = inverseSqrt(square);
+    let to_eye = in.way.xyz * nearby;
     let faced = dot(normal, to_eye);
     @if(POOL)
     // Water stands where the mud lies low.
     let gloss = light.coat.y * (1.0 - 0.85 * smoothstep(0.30, 0.55, base.a));
     @else
-    let gloss = light.coat.y * (1.0 - moss) * (1.1 - 0.5 * base.a);
+    let gloss = light.coat.y * (1.0 - moss) * (1.1 - 0.5 * height);
     // How close the mirrored sun is to the eye
     let close = saturate(2.0 * faced * toward - dot(to_eye, light.to_sun.xyz));
     let close_4 = close * close * close * close;
-    let spark = close_4 * close_4 * close_4 * close_4 * 1.1;
+    let close_16 = close_4 * close_4 * close_4 * close_4;
+    var spark = 1.1 * close_16 * gloss;
     let edge = 1.0 - saturate(faced);
     let fresnel = (0.04 + 0.96 * edge * edge * edge * edge) * (normal.y * 0.5 + 0.5);
-    @if(!POOL)
-    let mirrored = light.haze.rgb * (fresnel * gloss);
     @if(POOL)
     var mirrored = vec3(0.0);
+    @else
+    var mirrored = light.haze.rgb * (fresnel * gloss);
+    @if(!GLOW && !POOL) {
+        let wet = in.way.w;
+        if wet > 0.0 {
+            // Water darkens what is dark already more than what is bright, and all colours get stronger. In the shade, where little shines on it,
+            // it takes away less, or one would see a black hole and nothing wet.
+            color *= 1.0 - wet * light.soak.x * saturate(1.3 - 1.5 * dot(varied, LUMA)) * max(0.55 + 0.45 * facing * sun, under);
+            color = max(mix(vec3(dot(color, LUMA)), color, 1.0 + 0.12 * wet), vec3(0.0));
+            // It lies on the surface like a second, clear coat. What the surface mirrors itself stays, and the water adds its own, so nothing gets
+            // duller when it gets wet. Only what lies on top shines: the cracks see little of the forest, unless there is water in them.
+            let on_top = mix(1.9 * height * height * height, 1.0, under);
+            let film = max(wet * light.soak.y * (1.0 - 0.6 * moss), under) * on_top;
+            // The sun is small in water, and therefore bright: single leaves glint, and not half the ground. Where a leaf is smaller than a pixel it
+            // would flicker, so from 10 m on only standing water shows the sun.
+            let close_64 = close_16 * close_16 * close_16 * close_16;
+            spark += 4.2 * close_64 * close_64 * film * max(saturate(1.5 * nearby - 0.15), under);
+            // Many leaves lie in one pixel there, and few of them mirror the same part of the forest.
+            let alike = max(clamp(1.5 * nearby, 0.25, 0.6), under);
+            let share = (0.03 + 0.97 * edge * edge * edge * edge * alike) * (normal.y * 0.5 + 0.5) * film;
+            let whole = 2.0 * dot(in.normal.xyz, to_eye) * in.normal.xyz - to_eye;
+            mirrored += mirrored_forest(in, whole, 2.0 * faced * normal - to_eye, under) * share;
+            color *= 1.0 - share;
+        }
+    }
     @if(POOL) {
         let mirror = reflect(-to_eye, normal);
         // The trunks stand in it upside down, and the plants at the shore darken it.
@@ -310,8 +431,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let gaps = smoothstep(-0.3, 1.7, trunks) * smoothstep(0.02, 0.30, mirror.y);
         mirrored = air_light(light, mirror) * (fresnel * gloss * mix(0.10, 0.65, gaps));
     }
-    var lit = color * (light.sun.rgb * (facing * sun) + ambient) + light.sun.rgb * (spark * sun * gloss) + mirrored;
-    let air = air_before(in, square);
+    var lit = color * (light.sun.rgb * (facing * sun) + ambient) + light.sun.rgb * (spark * sun) + mirrored;
+    let air = air_before(in, far);
     @if(GLOW) {
         let pulse = 0.8 + 0.2 * sin(globals.time * 2.2 - in.world.y * 1.4);
         // It reaches through the haze.

@@ -148,6 +148,8 @@ debug = false
 opt-level = 3
 [profile.dev.package.ts_flora]
 opt-level = 3
+[profile.dev.package.ts_nav]
+opt-level = 3
 [profile.dev.package.ts_routes]
 opt-level = 3
 [profile.dev.package.ts_worldgen]

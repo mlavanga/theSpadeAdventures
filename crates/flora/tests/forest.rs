@@ -7,6 +7,9 @@ use ts_collision::{Capsule, Mover, Nearby, Shape, Solids};
 use ts_flora::{Cover, Forest, Layer, Parts, STEPS};
 use ts_worldgen::{Place, Role, SeedSpot, WorldData};
 
+/// The steps that draw the ground, with the water on it.
+const GROUND: std::ops::Range<usize> = STEPS - 26..STEPS - 19;
+
 fn flat(point: Vec3) -> Vec2 {
     vec2(point.x, point.z)
 }
@@ -283,6 +286,17 @@ fn the_spot_of_the_finale_is_free_in_every_forest() {
     }
 }
 
+/// Zones, water, arenas and things that somebody has put down take nothing away from anybody.
+#[test]
+fn the_forest_of_700_metres_keeps_the_same_rules() {
+    let forest = Forest::grow(WorldData::large());
+    assert!(forest.cells.len() > 2500, "{} cells", forest.cells.len());
+    check_swings(&forest);
+    check_spots(&forest);
+    check_ways(&forest);
+    check_webs(&forest);
+}
+
 #[test]
 fn a_square_kilometre_with_ten_places_keeps_the_same_rules() {
     let place = |name: &str, x: f32, z: f32, role: Role, look: &str| Place {
@@ -379,12 +393,35 @@ fn the_same_seed_gives_the_same_forest() {
     assert_ne!(first, fingerprint(&Forest::grow(other)));
 }
 
+/// The forest of the game with all of its cells, and the one of 700 m with those that have what the other one does not know: water, and
+/// things that somebody has put down.
+fn scenes() -> [(Forest, Vec<usize>); 2] {
+    let game = Forest::grow(WorldData::of_the_game());
+    let all = (0..game.cells.len()).collect();
+    let large = Forest::grow(WorldData::large());
+    let grid = large.land.grid;
+    let is_special = |cell: &usize| {
+        let at = |place: Vec2| grid.index(grid.cell_at(place)) == Some(*cell);
+        let corner = grid.cell_center(grid.cell(*cell)) - 7.0;
+        let mut places = (0..15 * 15).map(|i| corner + vec2((i % 15) as f32, (i / 15) as f32));
+        large.land.pieces.iter().any(|piece| at(piece.at.into())) || places.any(|at| large.land.water(at).is_some())
+    };
+    let special: Vec<usize> = (0..large.cells.len()).filter(is_special).collect();
+    assert!(special.len() > 150, "{} special cells", special.len());
+    [(game, all), (large, special)]
+}
+
 #[test]
 fn coarser_levels_cost_less_and_every_mesh_is_whole() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    for (forest, cells) in scenes() {
+        check_meshes(&forest, &cells);
+    }
+}
+
+fn check_meshes(forest: &Forest, cells: &[usize]) {
     let mut parts = Parts::default();
     let mut triangles = [0; 3];
-    for cell in 0..forest.cells.len() {
+    for cell in cells.iter().copied() {
         for (level, triangles) in triangles.iter_mut().enumerate() {
             parts.clear(Vec3::ZERO);
             for step in 0..STEPS {
@@ -414,16 +451,21 @@ fn coarser_levels_cost_less_and_every_mesh_is_whole() {
             }
         }
     }
-    let each = triangles.map(|triangles| triangles / forest.cells.len());
+    let each = triangles.map(|triangles| triangles / cells.len());
     println!("triangles per cell: {each:?}");
     assert!(each[1] * 10 < each[0] * 7 && each[2] * 10 < each[1] * 7, "{each:?}");
 }
 
 #[test]
 fn what_is_opaque_is_seen_from_outside() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    for (forest, cells) in scenes() {
+        check_faces(&forest, &cells);
+    }
+}
+
+fn check_faces(forest: &Forest, cells: &[usize]) {
     let mut parts = Parts::default();
-    for cell in 0..forest.cells.len() {
+    for cell in cells.iter().copied() {
         for level in 0..3 {
             parts.clear(Vec3::ZERO);
             for step in 0..STEPS {
@@ -678,10 +720,15 @@ fn the_boards_of_a_platform_lie_close_together_and_stay_the_same() {
 /// While somebody runs through the forest, no step may take so long that a frame waits for it.
 #[test]
 fn no_step_of_drawing_is_much_larger_than_the_others() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    for (forest, cells) in scenes() {
+        check_steps(&forest, &cells);
+    }
+}
+
+fn check_steps(forest: &Forest, cells: &[usize]) {
     let mut parts = Parts::default();
     let mut largest = (0, 0, 0, 0);
-    for cell in 0..forest.cells.len() {
+    for cell in cells.iter().copied() {
         for level in 0..2 {
             for step in 0..STEPS {
                 parts.clear(Vec3::ZERO);
@@ -707,11 +754,16 @@ fn no_step_of_drawing_is_much_larger_than_the_others() {
 /// for the great tree, which has six times as many corners as the others.
 #[test]
 fn the_amount_of_a_step_is_known_before_it_is_drawn() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    for (forest, cells) in scenes() {
+        check_amounts(&forest, &cells);
+    }
+}
+
+fn check_amounts(forest: &Forest, cells: &[usize]) {
     let mut parts = Parts::default();
     for (step, level) in (0..STEPS).flat_map(|step| (0..3).map(move |level| (step, level))) {
         let (mut all, mut most, mut count) = (0.0, (0.0, 0), 0);
-        for cell in 0..forest.cells.len() {
+        for cell in cells.iter().copied() {
             parts.clear(Vec3::ZERO);
             forest.draw(cell, step, level, &mut parts);
             let layers = Layer::ALL.iter().map(|layer| parts.get(*layer));
@@ -740,9 +792,9 @@ fn the_amount_of_a_step_is_known_before_it_is_drawn() {
         // Of branches and shoots there are most.
         if (1..8).contains(&step) {
             assert_eq!(most.0, 1.0, "corners of the branches in step {step} at level {level}");
-        } else if step >= STEPS - 12 {
+        } else if GROUND.contains(&step) || step >= STEPS - 12 {
             assert!(
-                most.0 < 2.5 * mean,
+                most.0 <= 2.5 * mean,
                 "{most:?} in step {step} at level {level}, on average {mean}"
             );
         }

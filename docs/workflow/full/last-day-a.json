@@ -1,0 +1,228 @@
+{
+ "milestone": "LAST-DAY-A",
+ "buildOnly": true,
+ "recheck": false,
+ "maxFixRounds": 1,
+ "maxParallel": 4,
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the world, light and display; another run with four more people works in the other crates at the same moment.",
+ "plan": [
+  {
+   "id": "W3",
+   "title": "Ways for a large map",
+   "owns": [
+    "crates/routes"
+   ],
+   "brief": "Item W3 of docs/design/world.md (sections 3, 4, 8 and 9). `cost()` gets only the platforms and vines near the chain that is being planned and stops as soon as it is worse than the best try; ways keep 22 m away from arenas. Bring the example `seeds` that tries 50 seeds in about a minute and names those that keep all rules on the map of 700 m: W7 needs it. From W2: `WorldData::large()` reads the map of 700 m (crates/worldgen/large.ron); `Land::arenas()` gives the middles of the arenas and `Place::ABOVE_ARENA` the 22 m that platforms and vines must keep, which nothing enforces yet; `Near` (new, add, at, of) of ts_worldgen can hold what lies near a chain. Your ways of the map of today are guarded by hashes in crates/worldgen/tests/today.rs.",
+   "acceptance": [
+    "Every platform of the test map of 700 m can be reached from the start by vines alone (`every_place_hangs_together`); no platform and no vine within 22 m of an arena",
+    "The map of today has exactly the same ways as before",
+    "`cargo run -p ts_routes --example seeds` prints its table; time for 700 m in the report (indicative)",
+    "cargo clippy and cargo test for ts_routes pass, cargo test -p ts_flora still passes"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "W5",
+   "title": "Only what is near is drawn and kept",
+   "owns": [
+    "crates/world",
+    "crates/flora/src/water.rs",
+    "crates/flora/src/draw.rs"
+   ],
+   "brief": "Item W5 of docs/design/world.md (sections 2, 6 and 9). `keep` 150, only the window of blocks around the camera is looked at per frame, vines get their meshes within 95 m and give them back beyond 120 m, leaves come with `Forest::leaf_out`, the surface of the water becomes `Surface::Water`, vertex alpha of solid surfaces says how dry they are if W4 delivers it. The meshes of the two coarser levels already carry `Coarse`. From W2: make landmarks from `data.zones` first, then from the places whose name is not empty, with `Place::reach()` as radius (18 m for arenas). `Solids::with_water` takes the level from `Land::water`. `Streamer::new` already asks `Forest::top`. From W4: the budget test reaches 249 of 250 draw calls and 594 000 of 600 000 triangles on the map of today; a plain count of meshes in view rises from 160 on the map of today to 185 at the flood (30 of them water or mud) and to 173 near the Cantiere (artifacts/full/W4/draws.log). The budgets stay, so you have to win back about 25 draw calls: for example by drawing water and mud of the two coarser levels in the mesh of the ground, or by one mesh for all solid layers of the coarsest level if the picture allows it. Look at the result, and tell M5 (real water, comes after W7) in your report what you did.",
+   "acceptance": [
+    "The tests of holes, jumps and costs pass as today with `keep: 150`, on the map of today and on the one of 700 m; vines have meshes only within 120 m",
+    "The time and memory at the start on 700 m are printed (indicative) and stand in the report",
+    "cargo clippy and cargo test for ts_world pass"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "W6",
+   "title": "Waking up on a new map, wading",
+   "owns": [
+    "crates/player",
+    "crates/traversal",
+    "assets/data/hero.ron"
+   ],
+   "brief": "Item W6 of docs/design/world.md (sections 5, 7 and 9) with lines 4, 15 and 17 of docs/design/README.md section 1. A saved game of another map (`Progress.map`) wakes at the altar of the zone that it found last, else in the village. The hero wades from 0.35 m of water on, slowly in deep water, and sends `Effect::Splash` at his steps and when he falls in. From A5: give `near` in crates/traversal/src/tuning.rs a field `beside` (about 1.45 m), the distance at which the hero stops before a person, and drop the constant BESIDE = 0.6 of `near.talk` in crates/player.",
+   "acceptance": [
+    "crates/save/samples/v2 wakes standing free at an altar with full life and keeps level, seeds and places; `map` is written anew",
+    "65 % of the speed at 0.5 m of water, 100 % at 0.2 m; dodging as on land",
+    "cargo clippy and cargo test for ts_traversal, then for ts_player pass"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "F2",
+   "title": "Crowns and plants with depth",
+   "owns": [
+    "crates/flora",
+    "assets/data/flora.ron"
+   ],
+   "brief": "Item F2 of docs/design/picture.md (sections 2, 3 and 6). Crowns are dark inside and bright outside, plants stand on the ground instead of floating above it. W7 waits for you, so keep to 60 minutes. From F1: only about 6 000 triangles are left in the worst view of the map of today. `Cut::Plain` instead of `Cut::Close` in `Pen::shoot` (plants.rs) gives about 10 000 back. A flat card keeps its look only if the `look` function passed to `Geometry::shoot` changes evenly along the card. From the review of W2: a flood's first island looks like a circle drawn with a compass, 57 m across, and on 57 of 60 seeds trees with platforms stand in the stream because it runs along a chain of platforms: that is for W7, but keep it in mind for the plants. W5 works in crates/flora/src/water.rs and draw.rs at the same moment, for fewer draw calls: leave these two files alone, and save only what compiles.",
+   "acceptance": [
+    "The inside of a crown is at most 0.6 as bright as the outside; the ground below a group of plants is darker than beside it; at most 3 % more triangles, 600 000 hold",
+    "Pictures before and after at the start, below a crown, on a platform and from 40 m, in artifacts/full/F2, looked at in full size",
+    "cargo clippy and cargo test for ts_flora pass"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "W7",
+   "title": "The new map: five zones, 22 places, flood and stream",
+   "owns": [
+    "crates/worldgen",
+    "crates/routes",
+    "crates/flora",
+    "crates/world",
+    "assets/data/world.ron",
+    "assets/data/flora.ron",
+    "the file bins/thespade/tests/routes.rs",
+    "the constant MAP in crates/core/src/progress.rs",
+    "the names of places in assets/i18n/it/gioco.ftl"
+   ],
+   "dependsOn": [
+    "W3",
+    "W5",
+    "W6",
+    "F2"
+   ],
+   "brief": "Item W7 of docs/design/world.md (all of it, above all sections 3, 7, 8 and 11). This is the step in which the world of the game grows to 700 m: switch world.ron to the new map, look for the seed with the example `seeds`, move a place by 5 to 10 m where that helps, set MAP to 2, put in the names of the zones and places in Italian, and adapt the tests that name places. Two hours at most; if some rule still fails then, places 17 to 22 go (they carry nothing of the story). You may change crates/core only for MAP. The three arenas are there, nobody wakes up in them yet (E10). From W2: the new map lies in crates/worldgen/large.ron. Move it over assets/data/world.ron, point `const LARGE` in crates/worldgen/src/data.rs there (or drop it and use the game's map in those tests), store the new numbers that crates/worldgen/tests/today.rs names when it fails (colours no longer matter to it), and empty zones, floods and streams in tests that build their own places from `WorldData::of_the_game()`. An altar in any place is `Role::Altar`; hand-placed things are a map by place name in the world data. From the review of W2: the stream runs along a chain of platforms, so trees with platforms stand in it on 57 of 60 seeds (the reviewer got 0 trunks in running water on all 60 seeds with (-198, -134) and (-159, -80) in place of (-196, -150) and (-150, -100)); the island of the first seed is a circle as if drawn with a compass (give its shore the noise of the ground); ponds below 10 m radius have a surface that ends in the air. From K1: the only way into a closed ring of trunks or things has to be at least 2.4 m wide, or the far map calls the place inside unreachable. From the review of W4: nothing keeps thin branches out of the air above an arena; if `an_arena_has_five_strong_pillars_and_nothing_else` fails on your seed because of one at 7.7 m, keep branches below 8 m out of arenas by a rule, and do not reject the seed for it. The ladders, the way finder (crates/nav) and the enemies read the map only through the shared types, so look at one whole way through the forest without a window at the end (cargo test -p thespade --test routes).",
+   "acceptance": [
+    "All tests of world.md section 8 that belong to worldgen, routes, flora and world pass; cargo test -p thespade --test routes passes",
+    "From everywhere the forest costs at most 250 draw calls and 600 000 triangles",
+    "One picture of each of the 22 places in artifacts/full/W7, looked at in full size: nothing floats, no trunk stands in water that should be a way, every arena is free and flat",
+    "The hero of a game of the base version wakes at an altar of the new map"
+   ]
+  },
+  {
+   "id": "K2",
+   "title": "The hero travels: one far click is enough",
+   "owns": [
+    "crates/player",
+    "crates/traversal",
+    "assets/data/hero.ron",
+    "the new file bins/thespade/tests/journey.rs",
+    "two lines in assets/i18n/it/gioco.ftl",
+    "crates/nav"
+   ],
+   "brief": "Item K2 of docs/design/movement-and-shipping.md (sections 4 and 11) with line 19 of docs/design/README.md section 1: a journey keeps 5 m away from the circle of a living lord and ends as soon as `Hunted` says that an enemy is near who knows of him. crates/nav has the far map (K1). `Travel`, `Journey`, `Intent.travel` and `GoalAt` exist. Also look at the open question of docs/design/README.md section 5: is a chain of vines fast enough? Running is 6 m/s; below 4.4 m/s the waits in hero.ron get shorter, without making it look hurried. From A5: `Intent.travel` has no key yet (KeyG is free); K3 may have given it one. From K1 and its review (artifacts/full/K1/review): what `close` has shut stays shut for the same goal, so a new journey has to begin with everything open (add `forget()` to `Atlas` in crates/nav, which you may change for this, or ask for the hero's own place first); a goal nobody can reach is answered only after 7 to 33 s, so say at once that he is on his way and stop when `Near` comes; with `vines: 0.75` the map sends him down the ladder and over the ground where that is faster: the owner wants a hero who travels on vines, so lower it until vines are taken wherever they lead the same way; the example artifacts/full/K1/real-forest-check is a start for your test. Fingers use the same way: a tap on a far place, on the compass or on the map.",
+   "acceptance": [
+    "In the real forest without a window: from the start to each seed with one `Travel`, no wound by falling; an enemy ends the journey in the same step; the place in `Game` is at most 1 s old",
+    "Any own key or click takes over at once; the average speed of a chain of vines is in the report",
+    "cargo clippy and cargo test for ts_traversal, then for ts_player, then cargo test -p thespade --test journey pass"
+   ],
+   "dependsOn": [
+    "W7"
+   ]
+  },
+  {
+   "id": "M4",
+   "title": "Heroes in the light of the forest",
+   "owns": [
+    "crates/materials",
+    "assets/data/surfaces.ron"
+   ],
+   "brief": "Item M4 of docs/design/picture.md (sections 2, 3 and 6) with line 23 of docs/design/README.md section 1: H1 has written down where hair, skin, cloth and metal lie in the picture of `flesh` (its report and the comment in spikes/s7-character/tools). Heroes and people get a shader of their own that knows the light between the leaves. Also merge the three own buffers of `AirMaterial` (light, beams, feet) into one: it needs 12 uniform buffers in the fragment stage, which is the least that WebGL2 promises (12), so one more of anybody's would break the game in some browsers. None of your materials may need more than 11. From H1: in the pictures of `flesh`, hair, beard, brows and lashes lie in u 0.3477 to 0.7129 and v 0.5586 to 0.9238, eyes in u 0.0117 to 0.1367 and v 0.8594 to 0.9844, all the rest is skin; `cloth` is the clothes cut from the body, `kit` everything built (also Ambra's braids); metal is the blue channel of `kit_gloss`; in all gloss pictures green is roughness and red is openness, and that dark is already in the colours (`AREAS` in spikes/s7-character/tools/lib/heroes/flesh.mjs).",
+   "acceptance": [
+    "No mesh below a `Figure` keeps the engine's standard material; the hero in a gap is at least 1.6 times as bright as in the shade",
+    "The shader is made while the game loads; no picture is stopped later",
+    "Pictures of all four heroes in shade, in a spot of light and against the sun, before and after (artifacts/full/M4)",
+    "cargo test -p ts_materials, clippy natively and for wasm32 (profile web) pass"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "M3",
+   "title": "Leaves and wind",
+   "owns": [
+    "crates/materials",
+    "assets/data/surfaces.ron"
+   ],
+   "dependsOn": [
+    "M4"
+   ],
+   "brief": "Item M3 of docs/design/picture.md (sections 2, 3 and 6) with line 26 of docs/design/README.md section 1. Gusts run through the forest, light shines through leaves. From F1: `turned()` in surface.wesl multiplies the coverage of leaves by more than 1 beyond 40 m (`square / 1200.0 - 0.33` has no upper limit), so faint rims of the smallest picture sizes are drawn there: decide by looking at far crowns whether to limit it.",
+   "acceptance": [
+    "Picture and shadow use the same `sway`; the foot of a card does not move, no tip moves more than 17 cm",
+    "A short film and pictures before and after in artifacts/full/M3; the time of the chip before and after is in the report (indicative)",
+    "cargo test -p ts_materials, clippy natively and for wasm32 (profile web) pass"
+   ]
+  },
+  {
+   "id": "M5",
+   "title": "Water",
+   "owns": [
+    "crates/materials",
+    "crates/flora/src/water.rs",
+    "crates/world",
+    "assets/data/surfaces.ron"
+   ],
+   "brief": "Item M5 of docs/design/picture.md (sections 4 and 6): the flood and the stream get real water for WebGL2 with shores, depth, current and reflection of sky and trees. The surface itself is there since W4 and W7. ",
+   "acceptance": [
+    "No edge of the water above the ground around it, depth 0 at every shore (pure test)",
+    "Pictures from 1, 5 and 30 m at the flood, at the stream and against the sun in artifacts/full/M5, looked at in full size",
+    "The shader is made while the game loads; the time of the chip over water is in the report (indicative)",
+    "cargo clippy and cargo test for ts_flora, then for ts_materials and ts_world pass, clippy for wasm32 (profile web) passes"
+   ],
+   "dependsOn": [
+    "M3",
+    "W7"
+   ]
+  },
+  {
+   "id": "A8",
+   "title": "Prompt, flask, task line, compass for all goals, hints of the first lesson",
+   "owns": [
+    "crates/hud",
+    "assets/i18n/it/hud.ftl"
+   ],
+   "brief": "Item A8 of docs/design/adventure.md (sections 4, 5, 7, 8 and 12). crates/quests says what is followed and where it leads (`followed`, `goal`), you turn every `Goal` into a point and write `GoalAt`. The prompt for people says their name: `invio-parla = Parla con { $nome }` with `names::person`. The folder ui/src/look belongs to the integrator. T2 comes right after you and draws the same display for fingers: keep what a control does apart from how its key is shown.",
+   "acceptance": [
+    "Every `Goal` leads to a point; a game that is loaded shows no old notes; the flask shows how many are left and is gone when there are none",
+    "Pictures of the display with a quest, with the prompt in front of a person and with a hint, at 1280 x 720 (artifacts/full/A8)",
+    "cargo clippy and cargo test for ts_hud pass"
+   ],
+   "dependsOn": []
+  },
+  {
+   "id": "T2",
+   "dependsOn": [
+    "A8"
+   ],
+   "title": "The display for fingers: big button, powers, dodge, stick, hints",
+   "brief": "Item T2 of docs/design/touch-and-android.md (sections 1 and 2). With `Means::Keys` nothing changes. With `Means::Touch` the display becomes the one of a phone: every button carries `Pad(Control)` and lights up while `Fingers.pads` names it, the stick is drawn where `Fingers.stick` says, no key is shown anywhere, hints speak of fingers. T1 (crates/input) works at the same moment and presses whatever carries a `Pad`; T3 (the rest of crates/ui) sets the scale from `TOUCH_DESIGN` while the game runs. You alone change crates/ui/src/look in this time (crates/ui compiles it too): new symbols there, for example hands for the hints, in the style of the others. Switching between keys and fingers happens in the middle of the game and must not leave anything behind.",
+   "owns": [
+    "crates/hud",
+    "crates/ui/src/look",
+    "assets/i18n/it/hud.ftl"
+   ],
+   "acceptance": [
+    "Pictures of the display at 740 x 360, 915 x 412 (density 2.6) and 1280 x 800 (density 2) in artifacts/full/T2: at rest, in a fight with a power recharging, at a vine, in front of a person, with a hint; and one at 1280 x 720 with keys that looks as before",
+    "A test measures all pads on the three screens: at least 44 x 44, at least 8 apart, at least 16 from the edge, within 230 of the lower right corner except those above; no word and no bar below one of them",
+    "The display costs no more draw calls than with keys plus 6; no allocation per frame",
+    "cargo clippy and cargo test for ts_hud pass, cargo clippy -p ts_ui --all-targets passes"
+   ]
+  },
+  {
+   "id": "E14",
+   "title": "Bar of the lords, ranks, camera in a boss fight, calm view",
+   "owns": [
+    "crates/hud",
+    "crates/camera",
+    "assets/data/camera.ron",
+    "assets/i18n/it/hud.ftl"
+   ],
+   "brief": "Item E14 of docs/design/enemies.md (sections 4, 6, 7 and 10), without the page of the superpowers, which K4 makes: the bar of the lord with name and phases, the dots of the rank on the powers, the camera in a boss fight. `BossFight` says who fights. Also the camera's part of item K8 of docs/design/movement-and-shipping.md (section 7): with `Settings.is_calm` the lens stays constant, nothing shakes and the view turns at most 0.8 radians a second by itself. The display exists in two forms now, for keys and for fingers (T2): your bar and dots belong in both. E10 adds its own lines to hud.ftl at the same moment: change that file in small, quick steps. Keep to 60 minutes.",
+   "acceptance": [
+    "Pictures at 1280 x 720 and at 915 x 412 with fingers: bar with name, the small bar of the target gives way, dots of the rank (artifacts/full/E14)",
+    "The bar goes when the lord is gone; the camera is 1.35 times as far away in the fight and comes back softly; calm: the lens is constant, no shaking",
+    "cargo clippy and cargo test for ts_hud, then for ts_camera pass"
+   ],
+   "dependsOn": [
+    "T2"
+   ]
+  }
+ ]
+}

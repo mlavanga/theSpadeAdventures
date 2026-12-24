@@ -1,17 +1,23 @@
-//! The ground: hills, the ridge that closes the area, level spots at the places, and mud pools.
+//! The ground: hills, the ridge that closes the area, water, level spots at the places, and mud pools.
 
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
 
-use crate::data::{Look, Role, SeedSpot, WorldData};
-use crate::grid::Grid;
-use crate::noise::{noise, smooth};
+use crate::data::{Kind, Look, Piece, Place, Role, SeedSpot, WorldData, Zone};
+use crate::grid::{Grid, Near};
+use crate::noise::{Lattice, noise, smooth};
+use crate::water::{BANK, Surface, Water, Waters};
 
 /// Land behind the crest of the ridge, in metres. Its trees hide the end of the world.
 const BEHIND: f32 = 14.0;
 
 /// Roots of the great tree. Between two of them is a room wide enough for the seeds, and between two others hangs its ladder.
 pub const HEART_ROOTS: usize = 8;
+/// Up to this distance [`Land::room`] and [`Land::shore`] are exact. Farther away from everything they are just a large number.
+const NEAR: f32 = 12.0;
+/// How many metres the foot of the ridge and the border of a place wind, and how many times as far that of a zone.
+const WINDING: f32 = 4.0;
+const WIDER: f32 = 2.5;
 
 /// Where the important things of a place are, seen from above.
 #[derive(Clone, Copy, Debug)]
@@ -21,7 +27,7 @@ pub struct Site {
     pub altar: Option<Vec2>,
     /// `None` also when the seed lies on the platform.
     pub seed: Option<Vec2>,
-    /// Where the hero starts, or where the seeds are planted.
+    /// Where the hero starts, where the seeds are planted, or the middle of an arena.
     pub spot: Option<Vec2>,
 }
 
@@ -34,6 +40,11 @@ pub struct Pool {
     pub level: f32,
 }
 
+impl Pool {
+    /// So far beyond its radius the mud ends, below the ground.
+    pub const EDGE: f32 = 1.3;
+}
+
 struct Flat {
     center: Vec2,
     radius: f32,
@@ -43,72 +54,83 @@ struct Flat {
 
 /// The ground of the whole area. Between its samples, one per metre, it is made of the same triangles as the solid ground of
 /// `ts_collision`, so feet stand exactly on what is seen.
+///
+/// A place is asked for very often. So for every block there are lists of what is near it, and everything here looks only at those.
 pub struct Land {
     pub data: WorldData,
     pub grid: Grid,
     /// One per place.
     pub sites: Vec<Site>,
     pub pools: Vec<Pool>,
+    /// What somebody has put down on the map, measured from its middle: the pieces of the data, and the pillars of the arenas.
+    pub pieces: Vec<Piece>,
     /// Samples per side.
     pub samples: usize,
     heights: Vec<f32>,
+    waters: Waters,
+    surface: Surface,
+    /// Circles that have to stay free.
+    spots: Vec<(Vec2, f32)>,
+    near_spots: Near,
+    near_pools: Near,
+    near_places: Near,
+    near_zones: Near,
 }
 
 impl Land {
     pub fn new(data: WorldData) -> Self {
         let grid = Grid::covering(data.side + 2.0 * BEHIND);
         let sites: Vec<Site> = (0..data.places.len()).map(|place| site(&data, place)).collect();
-        let mut flats = Vec::new();
-        for (place, site) in data.places.iter().zip(&sites) {
-            let radius = match place.role {
-                Role::Start => 11.0,
-                Role::Heart(trunk, _) => 3.4 * trunk,
-                // A marsh is flat, so that all of its pools have the same level.
-                _ if data.look(&place.look).pools > 0 => place.radius,
-                _ => 5.0,
-            };
-            let center = place.center();
-            let level = raw(&data, center)
-                + if matches!(place.role, Role::Heart(..)) {
-                    1.2
-                } else {
-                    0.0
-                };
-            flats.push(Flat {
-                center,
-                radius,
-                border: 8.0,
-                level,
-            });
-            for spot in [site.altar, site.seed].into_iter().flatten() {
-                let level = flattened(&flats, spot, raw(&data, spot));
-                flats.push(Flat {
-                    center: spot,
-                    radius: 2.6,
-                    border: 3.0,
-                    level,
-                });
-            }
-        }
-        let pools = pools(&data, &sites, &flats);
+        let waters = Waters::plan(&data, grid, |at| raw(&data, at));
+        let flats = flats(&data, &sites, grid, &waters);
+        let pools = pools(&data, &sites, &flats, grid, &waters);
+        // The mud ends within a metre and a half of its edge.
+        let near_pools = Near::new(grid, pools.iter().map(|pool| (pool.center, pool.radius + NEAR)));
+        let near_flats = Near::new(grid, flats.iter().map(|flat| (flat.center, flat.radius + flat.border)));
         let samples = grid.side() as usize + 1;
         let place = |index: usize| index as f32 - 0.5 * grid.side();
-        let heights = (0..samples * samples).map(|i| {
-            let at = vec2(place(i % samples), place(i / samples));
-            pools
-                .iter()
-                .fold(flattened(&flats, at, raw(&data, at)), |height, pool| {
+        let (mut hills, mut wet) = (Hills::new(&data), Vec::new());
+        let heights = (0..samples * samples).map(|index| {
+            let at = vec2(place(index % samples), place(index / samples));
+            let block = grid.block_at(at);
+            let (ground, flood) = waters.flooded(block, at, hills.at(at));
+            let ground = flattened(near_flats.of(block).map(|flat| &flats[flat]), at, ground);
+            let (ground, water) = waters.banked(block, at, ground, flood);
+            wet.extend(water.map(|(level, flow)| (index, level, flow)));
+            near_pools
+                .of(block)
+                .map(|pool| &pools[pool])
+                .fold(ground, |height, pool| {
                     let gone =
                         pool.center.distance(at) - pool.radius + 0.5 * noise(data.seed ^ 5, at.x / 2.3, at.y / 2.3);
                     height - 0.5 * smooth(1.0, -0.6, gone)
                 })
         });
+        let heights: Vec<f32> = heights.collect();
+        let spots = spots(&data, &sites);
+        let border = 0.5 * Zone::BORDER + WIDER * WINDING;
         Self {
+            surface: Surface::new(grid, samples, &heights, &wet, |block| waters.is_near(block)),
+            pieces: pieces(&data),
+            near_spots: Near::new(grid, spots.iter().map(|(center, radius)| (*center, radius + NEAR))),
+            near_places: Near::new(
+                grid,
+                data.places
+                    .iter()
+                    .map(|place| (place.center(), place.radius + 4.0 + WINDING)),
+            ),
+            near_zones: Near::new(
+                grid,
+                data.zones.iter().map(|zone| (zone.center(), zone.radius + border)),
+            ),
+            near_pools,
             samples,
-            heights: heights.collect(),
+            heights,
             grid,
             sites,
             pools,
+            spots,
+            waters,
             data,
         }
     }
@@ -183,19 +205,37 @@ impl Land {
         place + outwards.normalize_or_zero() * (way * longer)
     }
 
-    /// How much each place and the ridge shape the look here, from 0 to 1. The rest is wild forest.
+    /// How much each zone, each place and the ridge shape the look here, from 0 to 1, the uppermost last. The rest is wild forest.
     fn shares(&self, at: Vec2) -> impl Iterator<Item = (&Look, f32)> {
-        let wobble = 4.0 * noise(self.data.seed ^ 7, at.x / 9.0, at.y / 9.0);
-        let places = self.data.places.iter().map(move |place| {
-            let share = smooth(
-                place.radius + 4.0,
-                place.radius - 4.0,
-                place.center().distance(at) + wobble,
-            );
-            (self.data.look(&place.look), share)
+        let block = self.grid.block_at(at);
+        let (zones, places) = (self.near_zones.of(block), self.near_places.of(block));
+        // In most of the forest there is no border that could wind.
+        let is_edge = beyond_foot(&self.data, at) > -5.0 - 2.0 * WINDING;
+        let wobble = if is_edge || zones.len() + places.len() > 0 {
+            WINDING * noise(self.data.seed ^ 7, at.x / 9.0, at.y / 9.0)
+        } else {
+            0.0
+        };
+        let share = move |center: Vec2, radius: f32, half: f32, wobble: f32| {
+            smooth(radius + half, radius - half, center.distance(at) + wobble)
+        };
+        let zones = zones.map(move |zone| {
+            let zone = &self.data.zones[zone];
+            let share = share(zone.center(), zone.radius, 0.5 * Zone::BORDER, WIDER * wobble);
+            (self.data.look(&zone.look), share)
         });
-        let edge = smooth(-5.0, 3.0, self.outside(at) + wobble);
-        places.chain([(self.data.look(&self.data.edge), edge)])
+        let places = places.map(move |place| {
+            let place = &self.data.places[place];
+            (
+                self.data.look(&place.look),
+                share(place.center(), place.radius, 4.0, wobble),
+            )
+        });
+        let edge = is_edge.then(|| {
+            let share = smooth(-5.0, 3.0, self.outside(at) + wobble);
+            (self.data.look(&self.data.edge), share)
+        });
+        zones.chain(places).chain(edge)
     }
 
     /// Mixes something of all looks that meet here.
@@ -215,23 +255,64 @@ impl Land {
             .map_or(wild, |(look, _)| look)
     }
 
-    /// Distance to the nearest spot that has to stay free: the start, altars, seeds and the heart. Negative inside.
+    /// Distance to the nearest spot that has to stay free: the start, altars, seeds, the heart, arenas and the beds of streams. Negative
+    /// inside.
     pub fn room(&self, at: Vec2) -> f32 {
-        let spots = self.sites.iter().zip(&self.data.places).flat_map(|(site, place)| {
-            let spot = if place.role == Role::Start { 8.5 } else { 2.5 };
-            [(site.altar, 3.0), (site.seed, 2.0), (site.spot, spot)]
+        let block = self.grid.block_at(at);
+        let spots = self.near_spots.of(block).map(|spot| {
+            let (center, radius) = self.spots[spot];
+            center.distance(at) - radius
         });
-        spots
-            .filter_map(|(center, radius)| Some(center?.distance(at) - radius))
+        // Reeds may stand in the edge of a stream.
+        let bed = self.waters.bed(block, at).map(|bed| bed.away - bed.half + 0.4);
+        spots.chain(bed).fold(f32::MAX, f32::min)
+    }
+
+    /// Distance to the nearest edge of mud or water. Negative inside. That of water ends at 4 m on both sides.
+    pub fn shore(&self, at: Vec2) -> f32 {
+        let pools = self.near_pools.at(at).map(|pool| &self.pools[pool]);
+        pools
+            .map(|pool| pool.center.distance(at) - pool.radius)
+            .chain(self.surface.shore(at))
             .fold(f32::MAX, f32::min)
     }
 
-    /// Distance to the edge of the nearest pool. Negative inside.
-    pub fn shore(&self, at: Vec2) -> f32 {
-        self.pools
-            .iter()
-            .map(|pool| pool.center.distance(at) - pool.radius)
-            .fold(f32::MAX, f32::min)
+    /// The water of floods and streams, for whoever draws it, wades through it or hears it. Somewhat below its banks it has a surface as well:
+    /// there its depth is negative.
+    pub fn water(&self, at: Vec2) -> Option<Water> {
+        self.surface.at(at)
+    }
+
+    /// Level of whatever one wades through: the mud of a pool, or the water of floods and streams. Where the ground is higher it is dry.
+    pub fn wading(&self, at: Vec2) -> Option<f32> {
+        let mut pools = self.near_pools.at(at).map(|pool| &self.pools[pool]);
+        let mud = pools.find(|pool| pool.center.distance(at) < pool.radius + Pool::EDGE);
+        mud.map(|pool| pool.level).or_else(|| Some(self.water(at)?.level))
+    }
+
+    /// How dry something solid is at a place: 0 in the water of floods and streams and at its edge, 1 some steps away from it or half a metre
+    /// above it. The mud of the pools counts as dry, it has a surface of its own.
+    pub fn dryness(&self, at: Vec3) -> f32 {
+        /// Metres from the shore between which the ground gets dry, and metres above the ground or the water.
+        const ASIDE: (f32, f32) = (0.1, 1.7);
+        const ABOVE: (f32, f32) = (0.1, 0.5);
+        /// So much farther or less far does the ground suck up the water from place to place.
+        const RAGGED: f32 = 0.5;
+        let place = vec2(at.x, at.z);
+        let Some(away) = self.surface.shore(place).filter(|away| *away < ASIDE.1 + RAGGED) else {
+            return 1.0;
+        };
+        let ragged = RAGGED * noise(self.data.seed ^ 28, at.x / 1.4, at.z / 1.4);
+        let aside = smooth(ASIDE.0, ASIDE.1, away + ragged * away.clamp(0.0, 1.0));
+        let level = self.water(place).map_or(f32::MIN, |water| water.level);
+        let above = at.y - level.max(self.height(at.x, at.z));
+        1.0 - (1.0 - aside) * (1.0 - smooth(ABOVE.0, ABOVE.1, above))
+    }
+
+    /// Middles of the arenas. Platforms and vines keep [`Place::ABOVE_ARENA`] away from them.
+    pub fn arenas(&self) -> impl Iterator<Item = Vec2> {
+        let arenas = self.data.places.iter().filter(|place| place.role == Role::Arena);
+        arenas.map(Place::center)
     }
 }
 
@@ -243,24 +324,150 @@ fn past(data: &WorldData, at: Vec2) -> Vec2 {
     at.abs() - (0.5 * data.side - CORNER)
 }
 
-fn outside(data: &WorldData, at: Vec2) -> f32 {
+/// The same as [`outside`] for a ridge whose foot is a straight line.
+fn beyond_foot(data: &WorldData, at: Vec2) -> f32 {
     let beyond = past(data, at);
     let crest = beyond.max(Vec2::ZERO).length() + beyond.max_element().min(0.0) - CORNER;
-    crest + data.ridge.1 + 4.0 * noise(data.seed ^ 3, at.x / 23.0, at.y / 23.0)
+    crest + data.ridge.1
 }
 
-/// Hills and ridge.
+fn outside(data: &WorldData, at: Vec2) -> f32 {
+    beyond_foot(data, at) + WINDING * noise(data.seed ^ 3, at.x / 23.0, at.y / 23.0)
+}
+
+/// The land before anybody has changed it: hills, hummocks on them, and the ridge.
+struct Hills<'a> {
+    data: &'a WorldData,
+    hills: Lattice,
+    hummocks: Lattice,
+}
+
+impl<'a> Hills<'a> {
+    fn new(data: &'a WorldData) -> Self {
+        Self {
+            data,
+            hills: Lattice::new(data.seed),
+            hummocks: Lattice::new(data.seed ^ 1),
+        }
+    }
+
+    fn at(&mut self, at: Vec2) -> f32 {
+        let WorldData {
+            hills, hummocks, ridge, ..
+        } = self.data;
+        let land = hills.0 * self.hills.at(at.x / hills.1, at.y / hills.1)
+            + hummocks.0 * self.hummocks.at(at.x / hummocks.1, at.y / hummocks.1);
+        // Most of the land lies far from the ridge, however its foot winds.
+        if beyond_foot(self.data, at) < -WINDING {
+            return land;
+        }
+        land + ridge.0 * smooth(0.0, ridge.1, outside(self.data, at))
+    }
+}
+
 fn raw(data: &WorldData, at: Vec2) -> f32 {
-    let wave = |(height, width): (f32, f32), salt: u64| height * noise(data.seed ^ salt, at.x / width, at.y / width);
-    let ridge = data.ridge.0 * smooth(0.0, data.ridge.1, outside(data, at));
-    wave(data.hills, 0) + wave(data.hummocks, 1) + ridge
+    Hills::new(data).at(at)
 }
 
-fn flattened(flats: &[Flat], at: Vec2, height: f32) -> f32 {
-    flats.iter().fold(height, |height, flat| {
+fn flattened<'a>(flats: impl IntoIterator<Item = &'a Flat>, at: Vec2, height: f32) -> f32 {
+    flats.into_iter().fold(height, |height, flat| {
         let share = smooth(flat.radius + flat.border, flat.radius, flat.center.distance(at));
         height + (flat.level - height) * share
     })
+}
+
+/// Level ground at the places, dry also in the middle of a flood.
+fn flats(data: &WorldData, sites: &[Site], grid: Grid, waters: &Waters) -> Vec<Flat> {
+    /// The basins of mud pools stay above the water, too.
+    const MARSH: f32 = 0.6;
+    let mut flats: Vec<Flat> = Vec::new();
+    let mut add = |center: Vec2, radius: f32, border: f32, above: f32, level: &dyn Fn(&[Flat], f32) -> f32| {
+        let block = grid.block_at(center);
+        let (ground, _) = waters.flooded(block, center, raw(data, center));
+        let (low, high) = waters.limits(block, center, (radius, border), above);
+        let level = level(&flats, ground).max(low).min(high);
+        flats.push(Flat {
+            center,
+            radius,
+            border,
+            level,
+        });
+    };
+    for (place, site) in data.places.iter().zip(sites) {
+        let center = place.center();
+        let (radius, higher) = match place.role {
+            Role::Start => (11.0, 0.0),
+            Role::Heart(trunk, _) => (3.4 * trunk, 1.2),
+            Role::Arena => (Place::ARENA, 0.0),
+            // A marsh is flat, so that all of its pools have the same level.
+            _ if data.look(&place.look).pools > 0 => (place.radius, 0.0),
+            _ => (5.0, 0.0),
+        };
+        let has_pools = data.look(&place.look).pools > 0;
+        // Where nobody has to stand, the tree with the platform stands in the water.
+        let is_flooded = waters.flooded(grid.block_at(center), center, 0.0).1.is_some();
+        if has_pools || !is_flooded || !matches!(place.role, Role::Sight | Role::Altar) {
+            add(
+                center,
+                radius,
+                8.0,
+                if has_pools { MARSH } else { BANK },
+                &|_, ground| ground + higher,
+            );
+        }
+        for spot in [site.altar, site.seed].into_iter().flatten() {
+            add(spot, 2.6, 3.0, BANK, &|flats, ground| flattened(flats, spot, ground));
+        }
+    }
+    flats
+}
+
+/// What has to stay free, as circles.
+fn spots(data: &WorldData, sites: &[Site]) -> Vec<(Vec2, f32)> {
+    let spots = sites.iter().zip(&data.places).flat_map(|(site, place)| {
+        let spot = match place.role {
+            Role::Start => 8.5,
+            Role::Arena => Place::ARENA,
+            _ => 2.5,
+        };
+        [(site.altar, 3.0), (site.seed, 2.0), (site.spot, spot)]
+    });
+    spots.filter_map(|(center, radius)| Some((center?, radius))).collect()
+}
+
+/// What was put down by hand, where it is on the map.
+fn pieces(data: &WorldData) -> Vec<Piece> {
+    /// So many pillars stand on a ring in every arena, wide enough apart for its lord.
+    const PILLARS: usize = 5;
+    const RING: f32 = 10.0;
+    // Whoever tries out the data with other places loses the pieces of those that are gone.
+    let known = data
+        .pieces
+        .iter()
+        .filter_map(|(name, pieces)| Some((data.middle(name)?, pieces)));
+    let of_places = known.flat_map(|(middle, pieces)| {
+        pieces.iter().map(move |piece| Piece {
+            at: (middle + Vec2::from(piece.at)).into(),
+            ..*piece
+        })
+    });
+    let arenas = (0..data.places.len()).filter(|place| data.places[*place].role == Role::Arena);
+    let of_arenas = arenas.flat_map(|place| {
+        let center = data.places[place].center();
+        // Whoever comes from the platform walks in between two of them.
+        let first = (site(data, place).stop - center).normalize_or(Vec2::X);
+        (0..PILLARS).map(move |index| {
+            let (sin, cos) = libm::sincosf(((index as f32 + 0.5) * 360.0 / PILLARS as f32).to_radians());
+            let away = turned(first, cos, sin);
+            Piece {
+                kind: Kind::Pillar,
+                at: (center + away * RING).into(),
+                turn: libm::atan2f(away.y, away.x).to_degrees(),
+                size: 0.5,
+            }
+        })
+    });
+    of_places.chain(of_arenas).collect()
 }
 
 /// Turns a direction to the right, seen from above, by an angle given as its cosine and sine.
@@ -295,6 +502,19 @@ fn site(data: &WorldData, index: usize) -> Site {
             seed: (spot == SeedSpot::Ground).then(|| center + turned(to_start, -0.17, 0.98) * 6.5),
             spot: None,
         },
+        // Outside of the circle, on the side from which the hero comes.
+        Role::Arena => Site {
+            stop: center + to_heart * 28.0,
+            altar: Some(center + turned(to_heart, 0.951, 0.309) * 40.0),
+            seed: None,
+            spot: Some(center),
+        },
+        Role::Altar => Site {
+            stop: center,
+            altar: Some(center + turned(to_start, 0.77, -0.64) * 9.0),
+            seed: None,
+            spot: None,
+        },
         Role::Sight => Site {
             stop: center,
             altar: None,
@@ -304,10 +524,11 @@ fn site(data: &WorldData, index: usize) -> Site {
     }
 }
 
-/// Scatters the pools of every place.
-fn pools(data: &WorldData, sites: &[Site], flats: &[Flat]) -> Vec<Pool> {
+/// Scatters the pools of every place. Arenas have none.
+fn pools(data: &WorldData, sites: &[Site], flats: &[Flat], grid: Grid, waters: &Waters) -> Vec<Pool> {
     let mut pools: Vec<Pool> = Vec::new();
-    for (place, site) in data.places.iter().zip(sites) {
+    let places = data.places.iter().zip(sites);
+    for (place, site) in places.filter(|(place, _)| place.role != Role::Arena) {
         let mut rng = Rng::new(data.seed, &format!("pools {}", place.name));
         let wanted = pools.len() + data.look(&place.look).pools as usize;
         for _ in 0..60 * data.look(&place.look).pools {
@@ -326,10 +547,11 @@ fn pools(data: &WorldData, sites: &[Site], flats: &[Flat]) -> Vec<Pool> {
                     .iter()
                     .all(|pool| pool.center.distance(center) > pool.radius + radius + 3.4);
             if is_free {
+                let (ground, _) = waters.flooded(grid.block_at(center), center, raw(data, center));
                 pools.push(Pool {
                     center,
                     radius,
-                    level: flattened(flats, center, raw(data, center)) - 0.13,
+                    level: flattened(flats, center, ground) - 0.13,
                 });
             }
         }
@@ -341,80 +563,107 @@ fn pools(data: &WorldData, sites: &[Site], flats: &[Flat]) -> Vec<Pool> {
 mod tests {
     use super::*;
 
+    /// Tangent of 50 degrees, the steepest slope that anybody can walk on.
+    const STEEPEST: f32 = 1.19;
+
+    /// Also at the banks of streams and on the shores of islands.
     #[test]
-    fn the_area_is_gentle_inside_and_closed_by_a_steep_ridge() {
-        let land = Land::new(WorldData::of_the_game());
-        // Tangent of 50 degrees, the steepest slope that anybody can walk on.
-        const STEEPEST: f32 = 1.19;
-        let slope = |x: f32, z: f32| {
-            let normal = land.normal(x, z);
-            normal.with_y(0.0).length() / normal.y
-        };
-        for i in 0..40_000 {
-            let at = (vec2((i % 200) as f32, (i / 200) as f32) / 199.0 - 0.5) * land.data.side;
-            if land.outside(at) < -1.0 {
-                assert!(slope(at.x, at.y) < 0.8 * STEEPEST, "{} at {at}", slope(at.x, at.y));
+    fn everywhere_inside_the_area_one_can_walk() {
+        let large = WorldData::large();
+        let others = (1..8).map(|more| WorldData {
+            seed: large.seed + more,
+            ..large.clone()
+        });
+        for data in [WorldData::of_the_game(), large.clone()].into_iter().chain(others) {
+            let land = Land::new(data);
+            let half = (0.5 * land.data.side) as i32;
+            let mut steepest = (0.0f32, Vec2::ZERO);
+            for at in (-half..half).flat_map(|z| (-half..half).map(move |x| vec2(x as f32, z as f32))) {
+                if land.outside(at) < -1.0 {
+                    let normal = land.normal(at.x, at.y);
+                    let slope = normal.with_y(0.0).length() / normal.y;
+                    steepest = if slope > steepest.0 { (slope, at) } else { steepest };
+                }
             }
+            let (slope, at) = steepest;
+            println!("{} m, seed {}: {slope} at {at}", land.data.side, land.data.seed);
+            assert!(slope < 0.8 * STEEPEST, "{slope} at {at} with seed {}", land.data.seed);
         }
-        let mut rng = Rng::new(1, "test");
-        for _ in 0..200 {
-            let heading = rng.heading();
-            let heading = vec2(heading.x, heading.z);
-            let (mut climbed, mut before) = (0.0f32, f32::NAN);
-            for step in 0..2000 {
-                let at = heading * (0.1 * step as f32);
-                if at.abs().max_element() >= 0.5 * land.side() - 1.0 {
-                    break;
-                }
-                let height = land.height(at.x, at.y);
-                if height - before > 0.1 * STEEPEST * 1.2 {
-                    climbed += height - before;
-                }
-                before = height;
+    }
+
+    fn lands() -> [Land; 2] {
+        [WorldData::of_the_game(), WorldData::large()].map(Land::new)
+    }
+
+    /// The way from the middle to the end of the land, in steps of this length.
+    fn outwards(land: &Land, heading: Vec3, step: f32) -> impl Iterator<Item = Vec2> {
+        let end = 0.5 * land.side() - 1.0;
+        let places = (0..).map(move |index| vec2(heading.x, heading.z) * (step * index as f32));
+        places.take_while(move |at| at.abs().max_element() < end)
+    }
+
+    #[test]
+    fn a_steep_ridge_closes_the_area() {
+        for land in lands() {
+            let mut rng = Rng::new(1, "test");
+            for _ in 0..200 {
+                let heading = rng.heading();
+                let heights: Vec<f32> = outwards(&land, heading, 0.1).map(|at| land.on(at).y).collect();
+                let steps = heights.windows(2).map(|pair| pair[1] - pair[0]);
+                let climbed: f32 = steps.filter(|step| *step > 0.1 * STEEPEST * 1.2).sum();
+                assert!(
+                    climbed > 9.0,
+                    "only {climbed} m of the ridge are too steep towards {heading}"
+                );
             }
-            assert!(
-                climbed > 9.0,
-                "only {climbed} m of the ridge are too steep towards {heading}"
-            );
         }
     }
 
     #[test]
     fn a_picture_of_the_ground_keeps_its_size_on_the_steep_ridge() {
-        let land = Land::new(WorldData::of_the_game());
-        let mut rng = Rng::new(2, "test");
-        let (mut least, mut most) = (f32::MAX, 0.0f32);
-        for _ in 0..300 {
-            let heading = rng.heading();
-            let places = (0..400).map(|step| vec2(heading.x, heading.z) * (0.5 * step as f32));
-            let places = places.take_while(|at| at.abs().max_element() < 0.5 * land.side() - 1.0);
-            let places: Vec<Vec2> = places.collect();
-            for pair in places.windows(2) {
-                let ground = land.on(pair[0]).distance(land.on(pair[1]));
-                let stretched = ground / land.unrolled(pair[0]).distance(land.unrolled(pair[1]));
-                (least, most) = (least.min(stretched), most.max(stretched));
+        for land in lands() {
+            let mut rng = Rng::new(2, "test");
+            let (mut least, mut most) = (f32::MAX, 0.0f32);
+            for _ in 0..300 {
+                let places: Vec<Vec2> = outwards(&land, rng.heading(), 0.5).collect();
+                for pair in places.windows(2) {
+                    let ground = land.on(pair[0]).distance(land.on(pair[1]));
+                    let stretched = ground / land.unrolled(pair[0]).distance(land.unrolled(pair[1]));
+                    (least, most) = (least.min(stretched), most.max(stretched));
+                }
             }
+            assert!(
+                least > 0.6 && most < 1.6,
+                "between {least} and {most} times its size on {} m",
+                land.data.side
+            );
         }
-        assert!(least > 0.6 && most < 1.6, "between {least} and {most} times its size");
     }
 
     #[test]
     fn the_start_is_level_and_the_mud_fills_its_basins() {
-        let land = Land::new(WorldData::of_the_game());
-        let start = land.sites[land.data.start()].spot.unwrap();
-        for i in 0..100 {
-            let at = start + vec2((i % 10) as f32 - 4.5, (i / 10) as f32 - 4.5) * 1.5;
-            assert!((land.on(at).y - land.on(start).y).abs() < 0.05);
-        }
-        assert!(land.pools.len() >= 6, "{} pools", land.pools.len());
-        for pool in &land.pools {
-            let depth = pool.level - land.on(pool.center).y;
-            assert!((0.2..0.6).contains(&depth), "{depth} m of mud at {}", pool.center);
-            for (x, z) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
-                let shore = land.on(pool.center + vec2(x, z) * (pool.radius + 1.6));
+        for land in lands() {
+            let start = land.sites[land.data.start()].spot.unwrap();
+            for i in 0..100 {
+                let at = start + vec2((i % 10) as f32 - 4.5, (i / 10) as f32 - 4.5) * 1.5;
+                assert!((land.on(at).y - land.on(start).y).abs() < 0.05);
+            }
+            assert!(land.pools.len() >= 6, "{} pools", land.pools.len());
+            for pool in &land.pools {
+                let depth = pool.level - land.on(pool.center).y;
+                assert!((0.2..0.6).contains(&depth), "{depth} m of mud at {}", pool.center);
+                for (x, z) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                    let shore = land.on(pool.center + vec2(x, z) * (pool.radius + 1.6));
+                    assert!(
+                        shore.y > pool.level,
+                        "the mud at {} has no shore at {shore}",
+                        pool.center
+                    );
+                }
+                let water = land.water(pool.center);
                 assert!(
-                    shore.y > pool.level,
-                    "the mud at {} has no shore at {shore}",
+                    water.is_none_or(|water| water.level < pool.level - 0.1),
+                    "the mud at {} lies in {water:?}",
                     pool.center
                 );
             }

@@ -8,9 +8,11 @@ use crate::flat;
 /// Side of the squares into which the solids are sorted, in metres.
 const SQUARE: f32 = 4.0;
 /// Largest room that is asked for around a body.
-const MOST_ROOM: f32 = 0.2;
+pub(crate) const MOST_ROOM: f32 = 0.3;
+/// How far from the rim of a platform a way ends.
+pub(crate) const RIM: f32 = 0.12;
 /// Steepest ground: rise per metre. A little less than what the controller climbs.
-const SLOPE: f32 = 1.1;
+pub(crate) const SLOPE: f32 = 1.1;
 
 /// The solids sorted by place. Made once: they never move.
 pub struct Ground {
@@ -49,6 +51,11 @@ impl Ground {
         }
     }
 
+    /// Highest step up or down that a way takes.
+    pub fn snap(&self) -> f32 {
+        self.shape.snap
+    }
+
     fn square(&self, place: Vec3) -> usize {
         let index = |x: f32| (((x + self.half) / SQUARE).max(0.0) as usize).min(self.side - 1);
         index(place.z) * self.side + index(place.x)
@@ -62,8 +69,6 @@ impl Ground {
     /// Height of the ground or of a platform at `place`, for somebody who comes there from `apart` metres away and from the
     /// height `place.y`. Nothing if the way there is a wall or a drop.
     pub fn level(&self, solids: &Solids, place: Vec3, apart: f32) -> Option<f32> {
-        /// How far from the rim of a platform the way ends.
-        const RIM: f32 = 0.12;
         let step = self.shape.snap;
         let floors = self.floors.of(self.square(place)).iter();
         let floors = floors.filter(|floor| {
@@ -89,6 +94,22 @@ impl Ground {
                 || a.y.max(b.y) < core[0].y - reach
                 || graze(core, reach, a, b - a).is_none()
         })
+    }
+
+    /// Whether a body can stand there with that much room. It takes more than being free: nobody stands on the flank of a stone that is
+    /// higher than a step, though only its foot is in the way.
+    pub fn is_firm(&self, soles: Vec3, room: f32) -> bool {
+        let Shape {
+            radius, height, step, ..
+        } = self.shape;
+        let core = [soles + Vec3::Y * radius, soles + Vec3::Y * (height - radius)];
+        let mut capsules = self.capsules.of(self.square(soles)).iter();
+        let is_low = capsules.all(|capsule| {
+            let (a, b) = (capsule.segment.a, capsule.segment.b);
+            let nearest = graze(core, capsule.radius + radius + room, a, b - a);
+            nearest.is_none_or(|share| a.lerp(b, share).y + capsule.radius <= soles.y + step)
+        });
+        is_low && self.is_free(soles, room)
     }
 
     /// The nearest place around `place` where a body can stand, preferably on the side of `from`.

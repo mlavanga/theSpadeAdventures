@@ -6790,6 +6790,7 @@ dependencies = [
  "ron",
  "serde",
  "ts_contracts",
+ "ts_core",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -6874,7 +6875,10 @@ dependencies = [
 name = "ts_quests"
 version = "0.1.0"
 dependencies = [
+ "ron",
+ "serde",
  "ts_core",
+ "ts_i18n",
 ]
 
 [[package]]
@@ -6956,10 +6960,14 @@ name = "ts_ui"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
  "ts_arsenal",
+ "ts_collision",
  "ts_contracts",
  "ts_core",
  "ts_i18n",
+ "ts_quests",
  "ts_rules",
  "web-sys",
 ]
@@ -7008,6 +7016,7 @@ dependencies = [
  "ron",
  "serde",
  "ts_core",
+ "ts_routes",
 ]
 
 [[package]]

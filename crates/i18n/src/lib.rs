@@ -21,11 +21,12 @@ use unic_langid::LanguageIdentifier;
 /// A number or a word that is put into a text.
 pub use fluent_bundle::FluentValue as Value;
 
-const FILES: [&str; 4] = [
+const FILES: [&str; 5] = [
     include_str!("../../../assets/i18n/it/gioco.ftl"),
     include_str!("../../../assets/i18n/it/ui.ftl"),
     include_str!("../../../assets/i18n/it/hud.ftl"),
     include_str!("../../../assets/i18n/it/story.ftl"),
+    include_str!("../../../assets/i18n/it/dialoghi.ftl"),
 ];
 
 /// The font of the interface, Cantarell. It has every Italian letter.

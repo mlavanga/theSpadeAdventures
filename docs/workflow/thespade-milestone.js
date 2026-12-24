@@ -116,7 +116,7 @@ const clash = (a, b) => paths(a).some(p => paths(b).some(q => inside(p, q) || in
 const alone = i => paths(i).some(p => SHARED.some(s => inside(p, s)))
 const chain = (i, seen) => 1 + Math.max(0, ...plan.items // the longest row of items that waits for this one
   .filter(d => deps(d).includes(i.id) && !seen.includes(d.id)).map(d => chain(d, seen.concat(d.id))))
-const rank = new Map(plan.items.map(i => [i.id, chain(i, [i.id])]))
+const rank = new Map(plan.items.map(i => [i.id, chain(i, [i.id]) + (i.first || 0)])) // `first` lets an item go ahead of the others
 
 const build = async item => {
   let report = await ask(

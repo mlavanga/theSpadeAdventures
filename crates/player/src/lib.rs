@@ -5,12 +5,13 @@
 //! more line in [`action::choose`]. What a click on something new does is decided in [`pointer`].
 
 use bevy::prelude::*;
-use ts_contracts::{AppState, Realm, SimSet};
+use ts_contracts::{AppState, Phase, Realm, SimSet};
 
 mod action;
 mod hero;
 mod marks;
 mod motion;
+mod people;
 mod pointer;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ impl Plugin for PlayerPlugin {
                 )
                     .run_if(resource_exists::<motion::Paths>),
             )
+            .add_systems(FixedUpdate, people::listen.run_if(in_state(Phase::Talking)))
             // After `ts_contracts` has shown the body, and before anybody looks at it.
             .add_systems(
                 RunFixedMainLoop,

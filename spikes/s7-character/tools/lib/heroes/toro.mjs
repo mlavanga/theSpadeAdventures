@@ -1,9 +1,10 @@
 // Toro, the guardian: broad, fur on the shoulders, plates of iron bark, a heavy belt and a kilt of leather over rough trousers.
+import { creases, trousersFolds, trunk } from './folds.mjs'
 import { add, bump, lerp, mix, noise, ramp, unit } from './maths.mjs'
 import { curve, facing, set } from './gear.mjs'
 import { join } from './mesh.mjs'
 import { armlet, around, boots, bracer, cuff, guard, shroud, SIDES, skirt, strap } from './wardrobe.mjs'
-import { bark, diamonds, fur, leather, linen, metal, over, stripe, zigzag } from './stuff.mjs'
+import { bark, diamonds, fur, leather, linen, metal, muddy, over, stripe, zigzag } from './stuff.mjs'
 import { WEAPONS } from './weapons.mjs'
 
 export const look = {
@@ -34,18 +35,26 @@ export function dress(tools) {
   const trousers = tools.wear([({ p }) => waist + 0.02 - p[1], ({ p }) => p[1] - 0.33], {
     gap: ({ p }) => 0.01 + 0.012 * bump(0.72, 0.3, p[1]) + 0.012 * bump(0.42, 0.08, p[1]), rounds: 14,
     fold: ({ p }) => 0.01 * (noise(13 * p[0], 30 * p[1], 13 * p[2]) - 0.5) * ramp(0.66, 0.5, p[1]),
-    paint: linen('6b563f', { worn: 0.7, wrinkle: 1.6 }),
+    paint: linen('6b563f', { worn: 0.7, drape: trousersFolds(tools, { bottom: 0.36, loose: 1.35 }), mud: ({ y }) => 0.4 * ramp(0.62, 0.36, y) }),
   })
 
   const neck = ({ p: [x, y, z] }) => Math.max((1.5 - 0.5 * (z + 0.03) - y) / 1.12, Math.abs(x) - 0.12)
-  const red = linen('953d26', { worn: 0.6, wrinkle: 1.3 })
+  const red = linen('953d26', { worn: 0.6, drape: trunk(tools, { waist, loose: 1.3 }) })
   const tunic = tools.wear([({ p }) => p[1] - (waist - 0.05), neck, ({ p }) => 0.232 - Math.abs(p[0])], {
     gap: ({ p }) => 0.012 + 0.01 * bump(1.12, 0.14, p[1]), rounds: 50,
     fold: ({ p }) => 0.007 * (noise(16 * p[0], 8 * p[1], 16 * p[2]) - 0.5),
     paint: over(red, cream, ({ x, y, z, e }) => Math.abs(x) < 0.2 && y > 1.2 ? 0 : stripe(e - 0.012, 0.003)),
   })
 
-  const lappets = over(leather('6e4528', { worn: 0.9, seed: 7 }), '1f140d', ({ x, y, w, h }) => {
+  // Sixteen strips of leather side by side: each has a round back and a shade of its own, and it is dark between them.
+  const hides = ['5e3a21', '6e4528', '7c5232'].map((color, seed) => leather(color, {
+    worn: 0.5, grain: 0.5, seed: 7 + seed, drape: ({ x, w, v }) => {
+      const crest = Math.sin(Math.PI * (16 * x / w % 1)) ** 0.5
+      return { h: 0.007 * crest * ramp(0, 0.15, v), o: 1 - 0.85 * (1 - crest) ** 1.2 }
+    },
+  }))
+  const strips = place => hides[Math.floor(2.999 * noise(7.7 * Math.floor(16 * place.x / place.w) + 0.5, 3))](place)
+  const lappets = over(muddy(strips, ({ v }) => 0.25 * ramp(0.75, 1, v)), '1f140d', ({ x, y, w, h }) => {
     const wide = w / 16
     const across = Math.abs(((x / wide) % 1) - 0.5) * wide
     return ramp(wide / 2 - 0.004, wide / 2 - 0.001, across) * ramp(0.02, 0.05, y)
@@ -102,9 +111,9 @@ export function dress(tools) {
   }
 
   boots(tools, {
-    trousers, top: 0.35, gap: 0.013, paint: over(leather('57402c', { worn: 0.8 }), leather('7a5333', { stitch: 0.004, worn: 0.8 }), ({ y, h }) => h < 0.2 ? 0 : Math.max(...[0.42, 0.68].map(place => ramp(0.017, 0.015, Math.abs(y - place * h))))),
-    toe: over(leather('4a3425', { worn: 0.8, seed: 3 }), iron, ({ y, h }) => ramp(h * 0.7, h * 0.72, y)), sole: leather('1c1511', { worn: 0.3 }),
-    cuff: cuff(tools, { high: 0.115, out: 0.026, above: 0.018, paint: fur('6a523b', { tip: 'c2ab84' }) }),
+    trousers, top: 0.35, gap: 0.013, paint: over(muddy(leather('57402c', { worn: 0.8, drape: creases([0.86], { deep: 0.005 }) }), ({ v }) => 0.8 * ramp(0.4, 1, v)), leather('7a5333', { stitch: 0.004, worn: 0.8 }), ({ y, h }) => h < 0.2 ? 0 : Math.max(...[0.42, 0.68].map(place => ramp(0.017, 0.015, Math.abs(y - place * h))))),
+    toe: over(muddy(leather('4a3425', { worn: 0.8, seed: 3 }), () => 0.75), iron, ({ y, h }) => ramp(h * 0.7, h * 0.72, y)), sole: leather('1c1511', { worn: 0.3 }),
+    cuff: cuff(tools, { high: 0.115, out: 0.026, above: 0.018, paint: fur('5b4530', { tip: 'c2ab84', length: 0.06, wide: 0.026 }) }),
   })
 
   // Fur over the shoulders, held by straps with a ring.
@@ -112,7 +121,11 @@ export function dress(tools) {
     center: [0, 1.36, -0.035], high: angle => 60 - 14 * Math.cos(angle), rows: 6, count: 40, gap: 0.03, limit: 0.33, collar: 0.092,
     low: angle => lerp(lerp(20, -16, 0.5 - 0.5 * Math.cos(angle)), 27, Math.abs(Math.sin(angle)) ** 1.6),
     ruffle: (angle, down) => 0.02 * noise(9 * angle, 6 * down) * down + 0.016 * bump(0.55, 0.5, down) - 0.02 * ramp(0.85, 1, down),
-    paint: fur('695039', { tip: 'cdb48c', length: 0.03 }),
+    // Combed away from the neck to all sides.
+    paint: fur('5b4530', {
+      tip: 'c9b088', length: 0.075, wide: 0.036,
+      on: ({ p: [x, y, z] }) => ({ down: Math.hypot(Math.hypot(x, z + 0.035) - 0.075, 1.53 - y), turn: Math.atan2(x, z + 0.035) / (2 * Math.PI) + 0.5, round: down => 2 * Math.PI * (0.085 + 0.75 * down) }),
+    }),
   })
   tools.drape(pelt, 8)
   const hide = leather('4a2e1b', { stitch: 0.007, worn: 0.9 })

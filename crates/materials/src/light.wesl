@@ -27,6 +27,11 @@ struct Light {
     glare: vec4<f32>,
     // rgb the sky between the leaves, w: share of the shafts, the pollen and the falling leaves
     zenith: vec4<f32>,
+    // A surface that is quite wet: how much darker it is, its gloss, and up to which height of its relief water stands in it. w: how sharply the
+    // larger picture lies on the smaller one where it is higher
+    soak: vec4<f32>,
+    // x: by how many of its smaller versions a picture is read sharper than its pixels are apart. The other three are free
+    sharp: vec4<f32>,
 }
 
 // Where the light that reaches a point would meet height 0. All patterns of light are drawn there, so they follow the sun.
@@ -91,7 +96,7 @@ fn shown(color: vec3<f32>, position: vec2<f32>) -> vec3<f32> {
     return (1.016540 - 0.5 / 255.0) - curve + noise * (1.0 / 255.0);
 }
 
-// The picture of a leaf or a plant: `number` / 255, four in a row.
+// The picture of a leaf or a plant: `number` / 255, four in a row. It repeats, so 16 to 31 show the same leaves once more: these have fallen.
 fn plant(uv: vec2<f32>, number: f32) -> vec2<f32> {
     let index = round(number * 255.0);
     let row = floor(index * 0.25);
@@ -105,9 +110,14 @@ fn is_twig(number: f32) -> bool {
     return index == 0.0 || (index > 3.5 && index < 7.5);
 }
 
-// How far the wind moves it: twigs as a whole, while the plants of the ground stand still at their foot.
+// Whether it is a leaf that lies on the ground.
+fn has_fallen(number: f32) -> bool {
+    return number > 15.5 / 255.0;
+}
+
+// How far the wind moves it: twigs as a whole, while the plants of the ground stand still at their foot, and what has fallen lies still.
 fn hang(uv: vec2<f32>, number: f32) -> f32 {
-    return select(1.0 - uv.y, 1.0, is_twig(number));
+    return select(select(1.0 - uv.y, 1.0, is_twig(number)), 0.0, has_fallen(number));
 }
 
 // Wind: where leaves that hang here are at the moment.

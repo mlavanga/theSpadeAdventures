@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use ts_arsenal::{Form, Weapon};
 use ts_collision::{Floor, Mover, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
-    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, Life, MainAction, MainCamera,
-    PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
+    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, LONGEST_FRAME, Life, MainAction,
+    MainCamera, PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
 };
 use ts_nav::{Arrival, Walk, Ways};
 use ts_traversal::{
@@ -14,6 +14,7 @@ use ts_traversal::{
     push_towards, release, tuning,
 };
 
+use crate::people::{self, People};
 use crate::pointer::{self, Met, Shown, Spot};
 use crate::vines::Ropes;
 
@@ -88,6 +89,8 @@ enum Press {
     Nothing,
     /// An enemy.
     Foe,
+    /// Somebody of the village.
+    Person,
     Ground,
     /// The goal has moved with the pointer since then.
     Following,
@@ -116,6 +119,19 @@ pub struct Motion {
     /// The enemy that was clicked last, and the ground under him now if the hero runs to him.
     pub foe: Option<Entity>,
     foe_at: Vec3,
+    /// The person who was clicked last, until the player wants something else or the hero stands there and turns to an enemy. He stops
+    /// before her and looks at her.
+    pub person: Option<Entity>,
+    /// A click has asked for a conversation, and Enter has to follow. [`crate::action::choose`] cannot see to that itself: the fights read
+    /// the intent at the same time, and in no fixed order.
+    pub asks: bool,
+    /// Seconds for which he stands still, because a conversation begins.
+    halt: f32,
+    /// A conversation has turned him, and no step has come since. `ts_contracts` remembers how he looked before a step only while the game
+    /// runs, and that is still from before the conversation.
+    pub has_listened: bool,
+    /// The last step has turned him to the enemy that he strikes at.
+    has_faced: bool,
     dodge: Option<Wish>,
     /// Seconds in which the keys have not got him on, and where they led when he began to go around what stands there.
     caught: f32,
@@ -164,6 +180,11 @@ impl Motion {
             clicked: None,
             foe: None,
             foe_at: feet,
+            person: None,
+            asks: false,
+            halt: 0.0,
+            has_listened: false,
+            has_faced: false,
             dodge: None,
             caught: 0.0,
             around: None,
@@ -201,6 +222,18 @@ impl Motion {
     /// Whether this ladder leads back to where the hero has just come from. It counts again as soon as he has moved on.
     pub fn has_just_climbed(&self, vine: usize) -> bool {
         self.done.is_some_and(|(done, _)| done == vine)
+    }
+
+    /// The velocity with which he runs, or nothing if he stands.
+    fn course(&self) -> Option<Vec3> {
+        /// Slower than this he stands, in metres per second.
+        const STANDS: f32 = 0.3;
+        Some(self.pace).filter(|pace| pace.length_squared() > STANDS * STANDS)
+    }
+
+    /// Straight ahead: where he runs, or else where he looks. Whoever strikes on the way looks somewhere else.
+    pub fn ahead(&self, body: &Body) -> Vec3 {
+        self.course().map_or(body.forward(), Vec3::normalize)
     }
 
     /// How much higher than its body the hero is shown, `share` of the way from the last step to this one.
@@ -304,6 +337,15 @@ fn alive<'a>(enemies: &'a Enemies) -> impl Iterator<Item = (Entity, &'a Body)> {
     alive.map(|(enemy, body, _)| (enemy, body))
 }
 
+/// Everybody else.
+#[derive(SystemParam)]
+pub struct Others<'w, 's> {
+    enemies: Enemies<'w, 's>,
+    people: People<'w, 's>,
+    /// The bodies of those who are close to the hero. People come last: whoever pushes him, he does not get into them.
+    near: Local<'s, Vec<Mover>>,
+}
+
 /// How far every blow with this weapon reaches. Nothing for one that shoots.
 fn reach(weapon: &Weapon) -> Option<f32> {
     weapon.blows.iter().try_fold(f32::MAX, |least, blow| match blow.form {
@@ -313,7 +355,7 @@ fn reach(weapon: &Weapon) -> Option<f32> {
 }
 
 pub fn advance(
-    intent: Res<Intent>,
+    mut intent: ResMut<Intent>,
     action: Res<MainAction>,
     game: Option<Res<Game>>,
     target: Res<Target>,
@@ -334,8 +376,7 @@ pub fn advance(
         &mut Act,
         &mut Conditions,
     )>,
-    enemies: Enemies,
-    mut others: Local<Vec<Mover>>,
+    mut others: Others,
     cameras: Query<&Transform, With<MainCamera>>,
 ) {
     let (Some(game), Ok((hero, armed, mut body, mut motion, mut way, mut act, mut conditions))) =
@@ -344,6 +385,10 @@ pub fn advance(
         ropes.sway(&mut vines, None);
         return;
     };
+    motion.has_listened = false;
+    if std::mem::take(&mut motion.asks) {
+        intent.main = true;
+    }
     if motion.renewed != ropes.renewed {
         motion.renewed = ropes.renewed;
         motion.forget_vines();
@@ -357,10 +402,15 @@ pub fn advance(
     }
     // First the vines, so that a planned leap meets them where it expects them.
     ropes.sway(&mut vines, motion.vine());
-    others.clear();
+    let Others { enemies, people, near } = &mut others;
+    near.clear();
+    let is_near = |feet: Vec3| feet.distance_squared(body.mover.feet) < NEAR * NEAR;
     let bodies = enemies.iter().map(|(_, enemy, _)| &enemy.mover);
-    let is_near = |enemy: &&Mover| enemy.feet.distance_squared(body.mover.feet) < NEAR * NEAR;
-    others.extend(bodies.filter(is_near).cloned());
+    near.extend(bodies.filter(|enemy| is_near(enemy.feet)).cloned());
+    let foes = near.len();
+    let places = people::places(people).map(|(_, feet)| feet);
+    near.extend(places.filter(|feet| is_near(*feet)).map(people::body));
+    let person = motion.person.and_then(|person| people.get(person).ok());
     let tuning = tuning();
     let is_busy = matches!(act.deed, Some(Deed::Windup | Deed::Attack(_) | Deed::Cast(_)));
     let mut step = Step {
@@ -375,7 +425,9 @@ pub fn advance(
         intent: &intent,
         eye: cameras.single().ok().map(|camera| camera.rotation),
         solids: &realm.solids,
-        others: &others,
+        others: near,
+        people: &near[foes..],
+        person: person.map(|(.., place)| place.translation),
         vines: &mut vines,
         ropes: &mut ropes,
         ways: &mut paths.0,
@@ -394,10 +446,13 @@ pub fn advance(
     for wound in wounds.read().filter(|wound| wound.strike.to == hero) {
         step.take_push(wound.strike.push);
     }
-    step.listen(&enemies);
-    step.pursue(&enemies);
+    step.listen(enemies, people);
+    step.pursue(enemies);
     if intent.dodge {
         step.wish_to_dodge();
+    }
+    if intent.main && matches!(*action, MainAction::Talk(_)) {
+        step.stand_still();
     }
     if conditions.stunned <= 0.0 {
         match *action {
@@ -420,9 +475,18 @@ pub fn advance(
 
 /// Shows the hero where his soles glide to, and not where the last step has put the body. `ts_contracts` has written the place of
 /// the body itself just before.
-pub fn show_soles(fixed: Res<Time<Fixed>>, mut heroes: Query<(&Motion, &mut Transform), With<Hero>>) {
-    for (motion, mut shown) in &mut heroes {
-        shown.translation.y += motion.shown_above(fixed.overstep_fraction());
+pub fn show_soles(fixed: Res<Time<Fixed>>, mut heroes: Query<(&Motion, &Body, &mut Transform), With<Hero>>) {
+    for (motion, body, mut shown) in &mut heroes {
+        // Shown between how he looked before the conversation and now he would tremble instead of turning, and flick back when it ends.
+        let share = if motion.has_listened {
+            1.0
+        } else {
+            fixed.overstep_fraction()
+        };
+        shown.translation.y += motion.shown_above(share);
+        if motion.has_listened {
+            shown.rotation = Quat::from_rotation_y(body.yaw);
+        }
     }
 }
 
@@ -442,8 +506,11 @@ struct Step<'a, 'w> {
     /// How the camera is turned, by which the pointer was read.
     eye: Option<Quat>,
     solids: &'a Solids,
-    /// Enemies near by
+    /// Enemies and people near by, and the people alone
     others: &'a [Mover],
+    people: &'a [Mover],
+    /// Where the person stands to whom he was sent.
+    person: Option<Vec3>,
     vines: &'a mut Vines,
     ropes: &'a mut Ropes,
     ways: &'a mut Ways,
@@ -495,6 +562,7 @@ impl Step<'_, '_> {
         motion.done = motion.done.filter(|(_, end)| end.distance(soles) < far);
         motion.seconds += STEP_SECONDS;
         motion.rest -= STEP_SECONDS;
+        motion.halt -= STEP_SECONDS;
         motion.searched += STEP_SECONDS;
         if let Some((_, since)) = &mut motion.left_vine {
             *since += STEP_SECONDS;
@@ -511,7 +579,7 @@ impl Step<'_, '_> {
 
     // ---- What the player asks for ----
 
-    fn listen(&mut self, enemies: &Enemies) {
+    fn listen(&mut self, enemies: &Enemies, people: &People) {
         let intent = self.intent;
         if !intent.click && !intent.is_held {
             // Whoever ran after the pointer stops where the button is let go.
@@ -568,9 +636,20 @@ impl Step<'_, '_> {
                 }
             };
             let middle = self.body.mover.center();
-            match pointer::look(ray, self.solids, self.nearby, middle, alive(enemies), vines, ease) {
+            let places = people::places(people);
+            let person = match pointer::look(
+                ray,
+                self.solids,
+                self.nearby,
+                middle,
+                alive(enemies),
+                places,
+                vines,
+                ease,
+            ) {
                 Spot::Enemy(enemy) => {
                     self.motion.foe = Some(enemy);
+                    self.visit(None);
                     // Whoever is on a vine or taps on for the way over one is only shown his target.
                     if !is_the_same && self.goes_on_foot() {
                         self.motion.press = Press::Foe;
@@ -590,16 +669,25 @@ impl Step<'_, '_> {
                     }
                     return;
                 }
+                Spot::Person(person) => {
+                    let place = people.get(person).map_or(shown.place, |(.., place)| place.translation);
+                    self.motion.press = Press::Person;
+                    self.set_goal(Goal::Place(place));
+                    Some((person, place))
+                }
                 Spot::Vine(vine) => {
                     self.motion.done = self.motion.done.filter(|(done, _)| *done != vine);
                     self.set_goal(Goal::Vine(vine));
+                    None
                 }
                 Spot::Place(_) => {
                     self.motion.press = Press::Ground;
                     self.go_to(ray, shown);
+                    None
                 }
-            }
+            };
             self.motion.foe = None;
+            self.visit(person);
             self.remember_click(ray);
         } else if self.motion.press != Press::Nothing {
             self.motion.held += STEP_SECONDS;
@@ -615,14 +703,34 @@ impl Step<'_, '_> {
             if self.motion.press == Press::Foe && self.stays_on_foe(ray, enemies) {
                 return;
             }
-            // On the way over a vine a slow click stays one, because the picture has moved on before it ends. So does one on an enemy:
-            // whoever aims at him with a bow does not want to go there.
+            // As long as the pointer rests or shows her, only the person is meant.
+            let is_shown = |(person, _)| Some(person) == self.motion.person;
+            if self.motion.press == Press::Person
+                && (self.rests(ray) || people::shown(ray, people::places(people)).is_some_and(is_shown))
+            {
+                return;
+            }
+            // On the way over a vine a slow click stays one, because the picture has moved on before it ends. So does one on an enemy or a
+            // person: whoever aims at him with a bow does not want to go there.
             let press = &self.tuning.press;
-            let is_running = self.is_on_foot() && self.motion.by.is_none() && self.motion.press != Press::Foe;
+            let is_on_ground = !matches!(self.motion.press, Press::Foe | Press::Person);
+            let is_running = self.is_on_foot() && self.motion.by.is_none() && is_on_ground;
             if !is_the_same && self.motion.held > if is_running { press.hold } else { press.slow } {
                 self.follow_pointer(ray);
             }
         }
+    }
+
+    /// Somebody who was clicked and where she stands, or nobody any longer.
+    fn visit(&mut self, person: Option<(Entity, Vec3)>) {
+        self.motion.person = person.map(|(person, _)| person);
+        self.person = person.map(|(_, place)| place);
+    }
+
+    /// Whether the pointer still is where it was in the picture at the last click.
+    fn rests(&self, ray: Ray3d) -> bool {
+        let click = self.motion.clicked.zip(self.in_picture(ray));
+        click.is_some_and(|(click, now)| click.at.distance(now) < self.tuning.press.still)
     }
 
     fn remember_click(&mut self, ray: Ray3d) {
@@ -672,9 +780,7 @@ impl Step<'_, '_> {
         };
         let Some(reach) = self.reach else { return false };
         // The picture moves on under the pointer while he runs, and so does the enemy.
-        let click = self.motion.clicked.zip(self.in_picture(ray));
-        let rests = click.is_some_and(|(click, now)| click.at.distance(now) < self.tuning.press.still);
-        if !rests && pointer::enemy(ray, self.solids, self.nearby, alive(enemies)) != Some(foe) {
+        if !self.rests(ray) && pointer::enemy(ray, self.solids, self.nearby, alive(enemies)) != Some(foe) {
             return false;
         }
         // For one to whom no way led he sets out again now and then, and for nobody in every step. Keys go before the pointer.
@@ -901,6 +1007,7 @@ impl Step<'_, '_> {
             return;
         }
         self.motion.press = Press::Following;
+        self.visit(None);
         if !is_on_foot {
             return self.go_to(ray, shown);
         }
@@ -947,6 +1054,14 @@ impl Step<'_, '_> {
     /// Wants to go nowhere any longer.
     fn give_up(&mut self) {
         (self.motion.goal, self.motion.by) = (None, None);
+    }
+
+    /// Enter means a conversation, and from the next frame on the world stands still. The hero does so at once, whatever keys are down:
+    /// nobody is caught in the middle of a stride.
+    fn stand_still(&mut self) {
+        self.give_up();
+        (self.motion.pace, self.motion.shove, self.motion.dodge) = (Vec3::ZERO, Vec3::ZERO, None);
+        self.motion.halt = LONGEST_FRAME.as_secs_f32();
     }
 
     /// The hero hangs on a vine, or has got to the end of one that he climbed. Whoever wanted more than that goes on from here.
@@ -1240,8 +1355,14 @@ impl Step<'_, '_> {
         }
         self.stay_in_the_world();
         if let Some(facing) = self.facing {
+            // Whoever stands before a person and fights there does not turn back to her between two blows. Whoever strikes on the way to her
+            // still wants to get there, and stops before her.
+            if self.motion.goal.is_none() {
+                self.visit(None);
+            }
             self.turn_to(facing);
         }
+        self.motion.has_faced = self.facing.is_some();
         climbing
     }
 
@@ -1249,12 +1370,23 @@ impl Step<'_, '_> {
         self.body.turn_to(direction, self.tuning.run.turn * STEP_SECONDS);
     }
 
+    /// On foot he looks where he runs, or at the person before whom he stands. Not while he strikes or casts at somebody: then [`Self::go`]
+    /// turns him there, and a second turn in the same step would only take that one back. Nor in the one step that lies between two blows
+    /// of a combination.
+    fn look_to(&mut self, direction: Vec3) {
+        if self.facing.is_none() && !self.motion.has_faced {
+            self.turn_to(direction);
+        }
+    }
+
     fn run(&mut self) {
         let run = &self.tuning.run;
         let top = run.speed * self.vigour;
         let wish = match self.keys() {
+            _ if self.motion.halt > 0.0 => Vec3::ZERO,
             Some(go) => {
                 self.give_up();
+                self.visit(None);
                 self.steer(go) * top
             }
             None => {
@@ -1276,8 +1408,12 @@ impl Step<'_, '_> {
         let wish = self.motion.pace + self.motion.shove;
         let wish = ts_traversal::around(&self.body.mover, self.others, wish, run.yields);
         self.body.mover.walk(self.solids, self.nearby, wish);
-        if self.motion.pace.length_squared() > 0.09 {
-            self.turn_to(self.motion.pace);
+        if let Some(course) = self.motion.course() {
+            self.look_to(course);
+        } else if let Some(way) = self.person.map(|person| person - self.soles())
+            && way.length() < self.tuning.near.talk
+        {
+            self.look_to(way);
         }
         let gone = flat(self.soles() - before).length();
         if self.keys().is_some() && gone < 0.35 * self.motion.pace.length() * STEP_SECONDS {
@@ -1352,6 +1488,8 @@ impl Step<'_, '_> {
     fn follow_way(&mut self, top: f32) -> Vec3 {
         /// Closer than this is there.
         const THERE: f32 = 0.02;
+        /// Before a person he stops at this share of the distance from which he can talk to her.
+        const BESIDE: f32 = 0.6;
         /// Without any progress for this long something is in the way.
         const PATIENCE: f32 = 0.5;
         let soles = self.soles();
@@ -1374,10 +1512,15 @@ impl Step<'_, '_> {
         if vine.is_some_and(|vine| self.reach_for(vine)) {
             return Vec3::ZERO;
         }
-        let Some((way, left)) = self.motion.walk.ahead(soles) else {
+        let Some((way, mut left)) = self.motion.walk.ahead(soles) else {
             self.give_up();
             return Vec3::ZERO;
         };
+        if let (Some(person), None) = (self.person, vine) {
+            // By the way that is left, too: if that is longer, something stands between the two.
+            let gap = left.max(flat(person - soles).length());
+            left = left.min(gap - BESIDE * self.tuning.near.talk);
+        }
         // Around a trunk the way to somebody who moves also gets longer for a moment.
         let patience = if self.motion.pursues() {
             self.tuning.chase.patience
@@ -1387,14 +1530,14 @@ impl Step<'_, '_> {
         let is_stuck = self.motion.walk.idle() > patience;
         if left > THERE && !is_stuck {
             let brake = (1.4 * self.tuning.run.stop * left).sqrt();
-            return way.normalize_or_zero() * top.min(brake).min(left / STEP_SECONDS);
+            return self.past(way) * top.min(brake).min(left / STEP_SECONDS);
         }
         if let Some(vine) = vine
             && left < 0.3
             && self.comes_back(vine)
             && self.motion.walk.idle() < self.tuning.leap.waits
         {
-            self.turn_to(flat(self.ropes.all[vine].tip - soles));
+            self.look_to(flat(self.ropes.all[vine].tip - soles));
             return Vec3::ZERO;
         }
         // A long way is found in pieces, and a blocked one is looked for once more.
@@ -1408,6 +1551,61 @@ impl Step<'_, '_> {
             self.give_up();
         }
         Vec3::ZERO
+    }
+
+    /// Direction in which the hero gets on along his way, whose next corner is `way` from here. [`Ways`] knows nothing of the people who
+    /// stand there: past the first one he goes straight on the side where the way leads, or on the other one if only that leads on.
+    fn past(&self, way: Vec3) -> Vec3 {
+        /// What he leaves free between them, and how much of that may be missing.
+        const ROOM: f32 = 0.12;
+        const LESS: f32 = 0.04;
+        let (own, soles, ahead) = (&self.body.mover, self.soles(), way.normalize_or_zero());
+        let end = self.motion.walk.end().unwrap_or(soles);
+        let first = |direction: Vec3, far: f32| {
+            let met = self.people.iter().filter_map(|person| {
+                let room = own.shape.radius + person.shape.radius + ROOM;
+                let to = flat(person.feet - soles);
+                let along = to.dot(direction);
+                let is_level = (person.feet.y - soles.y).abs() < own.shape.height;
+                // Before the one to whom the way leads he only stops.
+                let is_on_the_way = is_level && along > 0.0 && flat(end - person.feet).length() > room;
+                let gap = (to - direction * along.min(far)).length();
+                (is_on_the_way && gap < room - LESS).then_some((along, to, room))
+            });
+            met.min_by(|one, other| one.0.total_cmp(&other.0))
+        };
+        let Some((_, to, room)) = first(ahead, way.length()) else {
+            return ahead;
+        };
+        // Both lines that just touch the circle around him.
+        let far = to.length().max(room);
+        let (straight, sine) = (to.normalize_or(ahead), room / far);
+        let cosine = (1.0 - sine * sine).sqrt();
+        let right = |of: Vec3| Vec3::new(-of.z, 0.0, of.x);
+        let line = |side: f32| straight * cosine + right(straight) * side * sine;
+        let place = |way: Vec3| pointer::below(self.solids, soles + way);
+        let is_clear = |from: Vec3, to: Vec3| self.ways.is_clear(self.solids, from, to);
+        let begins = |side: &f32| is_clear(soles, place(line(*side) * far)) && first(line(*side), far).is_none();
+        // By him, and from there to the corner: a trunk behind him may leave no room between the two. Seen from the front both sides look
+        // the same, and whoever finds out only beside him turns back and forth.
+        let leads_on = |side: &f32| {
+            let beside = place(to + right(ahead) * *side * room);
+            is_clear(place(line(*side) * far), beside) && is_clear(beside, place(way))
+        };
+        let side = if straight.x * ahead.z < straight.z * ahead.x {
+            -1.0
+        } else {
+            1.0
+        };
+        let sides = [side, -side];
+        let whole = sides.into_iter().find(|side| begins(side) && leads_on(side));
+        // If neither leads on he tries how far he gets, but does not turn back for that.
+        let piece = || {
+            sides
+                .into_iter()
+                .find(|side| begins(side) && line(*side).dot(ahead) > 0.0)
+        };
+        whole.or_else(piece).map_or(ahead, line)
     }
 
     /// Leaps to a vine or begins to climb it as soon as it is in reach. Returns whether that has happened.
@@ -1449,12 +1647,19 @@ impl Step<'_, '_> {
             (None, Some(Goal::Down(place))) => flat(place - self.soles()).clamp_length_max(self.tuning.run.speed),
             _ => Vec3::ZERO,
         };
-        let velocity = self.body.mover.velocity;
+        // Beside the people of the village, and not on them.
+        let velocity = self.around_people(self.body.mover.velocity);
+        self.body.mover.velocity = velocity;
         self.body.mover.walk(self.solids, self.nearby, wish);
         self.touch_down(velocity);
         if !self.is_on_ground() {
             self.pull_up(if wish == Vec3::ZERO { flat(velocity) } else { wish });
         }
+    }
+
+    /// What is left of a velocity, so that he does not get into somebody of the village.
+    fn around_people(&self, velocity: Vec3) -> Vec3 {
+        ts_traversal::around(&self.body.mover, self.people, velocity, self.tuning.run.yields)
     }
 
     /// Comes down on the ground, if there is some.
@@ -1889,6 +2094,7 @@ impl Step<'_, '_> {
         } else {
             way
         };
+        velocity = self.around_people(velocity);
         let before = self.body.mover.velocity;
         if is_dodge {
             let next = self.soles() + velocity * STEP_SECONDS * 2.0;

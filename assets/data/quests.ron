@@ -1,0 +1,61 @@
+// What the people of the village ask of the hero (docs/design/adventure.md, sections 4 and 5). Read by crates/quests. What they say about
+// it stands in people.ron, all words in assets/i18n/it/dialoghi.ftl, and what a finished quest gives for good in rules.ron (`gifts`).
+(
+    // Where the compass leads whoever has to defeat a family: there it comes most often. The same places as in encounters.ron.
+    homes: { mostro: "luogo-tana", robot: "luogo-cantiere", troll: "luogo-fangaia" },
+    // The arenas of the lords, in the order of their bits in the saved game (`EnemyKind::lord`). The compass leads to the nearest one
+    // whose lord still lives. Empty until the arenas are in world.ron.
+    arenas: [],
+
+    // name: how the saved game calls it, so nobody ever changes it. worth: experience. A quest that a guardian gives does not exist while
+    // this guardian is played.
+    // tasks, one after the other, and the last one is always to talk to the giver, who then says thanks:
+    //   Talk, Climb (stand high up in the trees), Swing (leave a vine), Cast(0 or 1),
+    //   Defeat(family, how many), Chain(how many different vines without the ground of the forest in between),
+    //   Altars(how many different ones to rest at), Reach(name of a landmark), Lords(how many of them).
+    // Whoever changes a number tells the giver: he names it when he asks (a test looks for it).
+    quests: [
+        // The first lesson. It also ends when the hero goes his own way. Until then the compass stays with it, whatever he accepts meanwhile.
+        (
+            name: "passi", giver: mirta, title: "incarico-passi", worth: 40,
+            tasks: [
+                (what: Talk, says: "incarico-passi-parla"),
+                (what: Climb, says: "incarico-passi-sali"),
+                (what: Swing, says: "incarico-passi-vola"),
+                (what: Cast(0), says: "incarico-passi-primo"),
+                (what: Cast(1), says: "incarico-passi-secondo"),
+                (what: Talk, says: "incarico-passi-torna"),
+            ],
+        ),
+        (
+            name: "rami", giver: ambra, title: "incarico-rami", worth: 80, gift: Some("dono-piuma"),
+            tasks: [
+                (what: Defeat(mostro, 3), says: "incarico-rami-mostri"),
+                (what: Chain(3), says: "incarico-rami-liane"),
+                (what: Talk, says: "incarico-rami-torna"),
+            ],
+        ),
+        (
+            name: "campana", giver: toro, title: "incarico-campana", worth: 80, gift: Some("dono-nodo"),
+            tasks: [
+                (what: Defeat(troll, 2), says: "incarico-campana-troll"),
+                (what: Talk, says: "incarico-campana-torna"),
+            ],
+        ),
+        (
+            name: "acque", giver: iara, title: "incarico-acque", worth: 80, gift: Some("dono-conchiglia"),
+            tasks: [
+                (what: Altars(3), says: "incarico-acque-altari"),
+                (what: Talk, says: "incarico-acque-torna"),
+            ],
+        ),
+        (
+            name: "ferri", giver: zeno, title: "incarico-ferri", worth: 80, gift: Some("dono-cuore"),
+            tasks: [
+                (what: Defeat(robot, 3), says: "incarico-ferri-robot"),
+                (what: Reach("luogo-cantiere"), says: "incarico-ferri-cantiere"),
+                (what: Talk, says: "incarico-ferri-torna"),
+            ],
+        ),
+    ],
+)

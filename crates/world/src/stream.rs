@@ -8,7 +8,7 @@ use bevy::camera::primitives::MeshAabb;
 use bevy::light::NotShadowCaster;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use ts_contracts::{AppState, Detail, MainCamera, Surroundings};
+use ts_contracts::{AppState, Coarse, Detail, MainCamera, Surroundings};
 use ts_flora::{Cover, Forest, Geometry, Layer, Parts, STEPS};
 use ts_worldgen::{CELL, CELLS, Grid, Level, Stream};
 
@@ -193,12 +193,6 @@ impl Streamer {
     pub(crate) fn new(forest: &Forest, start: Vec3) -> Self {
         let data = &forest.land.data;
         let grid = forest.land.grid;
-        let highest = |cell: usize| {
-            let twigs = forest.cells[cell].trees.iter().flat_map(|tree| &tree.twigs);
-            twigs
-                .map(|twig| twig.from.y + twig.way.length())
-                .fold(f32::MIN, f32::max)
-        };
         let everywhere = (0..grid.cell_count()).flat_map(|cell| {
             let center = grid.cell_center(grid.cell(cell));
             (0..49).map(move |i| center + (Vec2::new((i % 7) as f32, (i / 7) as f32) - 3.0) * (CELL / 7.0))
@@ -220,7 +214,11 @@ impl Streamer {
             eye: start.xz(),
             reach: 1.0,
             tops: (0..grid.block_count())
-                .map(|block| grid.cells_of(block).map(highest).fold(f32::MIN, f32::max))
+                .map(|block| {
+                    grid.cells_of(block)
+                        .map(|cell| forest.top(cell))
+                        .fold(f32::MIN, f32::max)
+                })
                 .collect(),
             lowest: everywhere
                 .map(|at| forest.land.height(at.x, at.y))
@@ -487,7 +485,10 @@ impl Streamer {
             job.built.twins.push(twin.id());
         }
         if drawn.is_some() {
-            let picture = world.spawn((Chunk, NotShadowCaster, mesh));
+            let mut picture = world.spawn((Chunk, NotShadowCaster, mesh));
+            if job.level > 0 {
+                picture.insert(Coarse);
+            }
             job.built.entities.push(picture.id());
         }
         let bytes = Geometry::bytes_of(end);

@@ -19,7 +19,7 @@ const PATIENCE: u32 = 4500;
 const NARROW_PATIENCE: u32 = 1500;
 /// Room that a way keeps to trunks, and the least that is enough where there is not more, as at a goal beside a trunk.
 const ROOM: f32 = 0.15;
-const LEAST_ROOM: f32 = 0.02;
+pub(crate) const LEAST_ROOM: f32 = 0.02;
 /// The room grows from the least to the usual one over this distance from both ends of a way.
 const NARROW: f32 = 0.8;
 
@@ -34,7 +34,7 @@ pub enum Arrival {
 
 /// Finds ways on foot. It keeps its memory from search to search.
 pub struct Ways {
-    ground: Ground,
+    pub(crate) ground: Ground,
     cells: Vec<Cell>,
     /// Number of the current search. What a cell knows from an earlier one does not count.
     search: u32,

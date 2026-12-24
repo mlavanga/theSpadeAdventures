@@ -1,9 +1,10 @@
 // Ambra, the hunter: green hood, short tunic over leather trousers, high soft boots, quiver, amber trimmings.
+import { creases, hanging, hooded, trousersFolds, trunk } from './folds.mjs'
 import { add, bump, lerp, mix, mul, noise, ramp } from './maths.mjs'
 import { curve, facing, set } from './gear.mjs'
 import { join } from './mesh.mjs'
 import { armlet, around, boots, bracer, cuff, hood, pouch, shroud, skirt, strap } from './wardrobe.mjs'
-import { diamonds, dots, feather, hex, leather, linen, metal, over, plait, rope, stripe, wood, zigzag } from './stuff.mjs'
+import { diamonds, dots, feather, hex, leather, linen, metal, muddy, over, plait, rope, stripe, wood, zigzag } from './stuff.mjs'
 import { WEAPONS } from './weapons.mjs'
 
 export const look = {
@@ -20,14 +21,15 @@ export const look = {
 export function dress(tools) {
   const { shop, at } = tools
   const green = { weave: 1, worn: 0.45, wrinkle: 1.1 }
-  const moss = linen('66743a', green)
   const amber = 'e09a35'
   const waist = 1.035
+  const moss = linen('66743a', { ...green, drape: trunk(tools, { waist, loose: 1.1 }) })
 
+  const legs = trousersFolds(tools, { bottom: 0.4, loose: 0.85 })
   const trousers = tools.wear([({ p }) => waist + 0.02 - p[1], ({ p }) => p[1] - 0.36], {
     gap: ({ p }) => 0.006 + 0.004 * bump(0.72, 0.3, p[1]) + 0.012 * bump(0.48, 0.08, p[1]), rounds: 14,
     fold: ({ p }) => 0.006 * (noise(14 * p[0], 34 * p[1], 14 * p[2]) - 0.5) * ramp(0.66, 0.5, p[1]),
-    paint: over(leather('7a5636', { worn: 0.5, gloss: 0.7 }), leather('563b25', { worn: 0.8, stitch: 0.006 }), ({ x, y, z }) => {
+    paint: over(leather('7a5636', { worn: 0.6, gloss: 0.7, grain: 0.35, drape: legs }), leather('563b25', { worn: 0.8, stitch: 0.006, drape: legs }), ({ x, y, z }) => {
       const side = Math.abs(x) - 0.111
       return Math.max(ramp(0.052, 0.056, Math.abs(side)) * ramp(0.4, 0.38, Math.abs(y - 0.7) + 0.1), ramp(0.02, 0.03, z) * bump(0.52, 0.09, y) * 1.4)
     }),
@@ -51,7 +53,7 @@ export function dress(tools) {
     top: waist, bottom: 0.735, rows: 5, count: 34, gap: 0.01,
     flare: (angle, down) => 0.055 * down + 0.02 * down * (0.5 + 0.5 * Math.cos(7 * angle + 0.6)) * ramp(0, 0.5, down),
     hem: (angle, down) => down * (0.045 * Math.abs(Math.sin(angle)) ** 3 - 0.02 * Math.abs(Math.cos(angle))),
-    paint: over(linen('62703a', { ...green, seed: 4, wrinkle: 1.6 }), amber, trim),
+    paint: over(linen('62703a', { ...green, seed: 4, drape: hanging({ count: 14, deep: 0.01, seed: 4 }), mud: ({ v }) => 0.4 * ramp(0.72, 1, v) }), amber, trim),
   })
   tools.hang(flap.mesh, flap.free(0.85))
   flap.tuck(trousers)
@@ -72,8 +74,8 @@ export function dress(tools) {
 
   boots(tools, {
     trousers, top: 0.405, gap: 0.009, sole: leather('241912', { worn: 0.3 }),
-    paint: over(leather('7a5230', { worn: 0.8, seed: 2 }), rope('d0b27c', { twist: 0.012 }), ({ x, y, w, h }) => h < 0.3 ? 0 : Math.max(...[0.3, 0.5, 0.68].map(at => bump(h * at + 0.012 * Math.sin(2 * Math.PI * x / w), 0.007, y))) * 1.6),
-    toe: leather('5f3f27', { worn: 0.9, seed: 5 }),
+    paint: over(muddy(leather('7a5230', { worn: 0.8, seed: 2, drape: creases([0.86, 0.5], { deep: 0.004 }) }), ({ v }) => 0.75 * ramp(0.45, 1, v)), rope('d0b27c', { twist: 0.012 }), ({ x, y, w, h }) => h < 0.3 ? 0 : Math.max(...[0.3, 0.5, 0.68].map(at => bump(h * at + 0.012 * Math.sin(2 * Math.PI * x / w), 0.007, y))) * 1.6),
+    toe: muddy(leather('5f3f27', { worn: 0.9, seed: 5 }), () => 0.7),
     cuff: cuff(tools, { high: 0.07, out: 0.015, paint: over(leather('946a40', { stitch: 0.006, worn: 0.8 }), amber, ({ x, y, h }) => zigzag(x, y - h * 0.58, { step: 0.026, high: 0.008, thick: 0.0022 })) }),
   })
 
@@ -87,7 +89,9 @@ export function dress(tools) {
     armlet(tools, side, 0.66, { width: 0.018, gap: 0.002, paint: rope('b8823a', { twist: 0.014 }) })
   }
 
-  const cape = linen('5a6936', { ...green, seed: 9, wrinkle: 1.5 })
+  const cape = linen('5a6936', { ...green, seed: 9, drape: hanging({ count: 17, deep: 0.007, seed: 9 }) })
+  // Two halves, sewn together over the head.
+  const cowl = over(linen('5a6936', { ...green, seed: 9, drape: hooded(tools, { seed: 2 }) }), linen('39441f', { ...green }), ({ p, v }) => v < 0.2 ? 0 : stripe(p[0], 0.0016))
   const shoulders = shroud(tools, tunic, {
     center: [0, 1.36, -0.03], high: angle => 62 - 12 * Math.cos(angle), rows: 5, count: 36, gap: 0.014, limit: 0.3, collar: 0.072,
     low: angle => lerp(lerp(8, -8, 0.5 - 0.5 * Math.cos(angle)), 27, Math.abs(Math.sin(angle)) ** 1.5),
@@ -95,7 +99,7 @@ export function dress(tools) {
     paint: over(cape, amber, ({ x, y, h }) => Math.max(zigzag(x, h - y - 0.02, { step: 0.034, high: 0.008, thick: 0.0026 }), stripe(h - y - 0.005, 0.0025))),
   })
   tools.drape(shoulders, 8)
-  hood(tools, { paint: over(cape, amber, ({ y, x, w }) => Math.max(stripe(y - 0.022, 0.0028), dots(x, y - 0.033, { step: 0.016, size: 0.0026 })) * ramp(0.05, 0.1, Math.min(x, w - x))) })
+  hood(tools, { paint: over(cowl, amber, ({ y, x, w }) => Math.max(stripe(y - 0.022, 0.0028), dots(x, y - 0.033, { step: 0.016, size: 0.0026 })) * ramp(0.05, 0.1, Math.min(x, w - x))) })
   tools.cover([({ p }) => p[1] - 1.6, ({ p, n }) => Math.max(-0.005 - p[2] - 0.2 * (p[1] - 1.7), p[1] - 1.735)])
 
   tools.fix(set(shop.lathe([[0.0001, 0.007], [0.019, 0.004], [0.022, 0], [0.018, -0.004]].toReversed(), over(metal('b9853a'), hex('e39a32') && (() => ({ c: [0.86, 0.5, 0.12], r: 0.15, h: 0.002, g: [0.16, 0.07, 0.01] })), ({ v }) => ramp(0.55, 0.6, v)), { sides: 12 }), [0, 1.392, 0.092], facing([0, 1, 0], [0, 0.35, 1])), 'spine_03')

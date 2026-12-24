@@ -1,6 +1,5 @@
 //! The material of everything that grows, stands and lies in the forest.
 
-use super::coat::{Coat, coats};
 use super::light::{Light, embed};
 use super::pictures::{CUT_OFF, Picture, Texture};
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -8,7 +7,7 @@ use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
-use ts_contracts::Surface;
+use ts_contracts::{Coarse, Surface};
 
 /// One shader for all surfaces, so that the graphics card changes its programs rarely.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
@@ -32,6 +31,8 @@ pub struct ForestMaterial {
 pub enum Kind {
     #[default]
     Solid,
+    /// `Solid` on the meshes of the distance, without the marks that nobody sees there.
+    Far,
     /// Cards with holes, moved by the wind.
     Foliage,
     /// Has light of its own.
@@ -79,6 +80,14 @@ impl Material for ForestMaterial {
     ) -> Result<(), SpecializedMeshPipelineError> {
         let name = match key.bind_group_data {
             Kind::Solid => return Ok(()),
+            Kind::Far => {
+                // Only the colours differ: corners and shadows are drawn by the same programs as those of `Solid`.
+                let is_shadow = descriptor.vertex.shader_defs.contains(&"PREPASS_PIPELINE".into());
+                if let Some(fragment) = descriptor.fragment.as_mut().filter(|_| !is_shadow) {
+                    fragment.shader_defs.push("FAR".into());
+                }
+                return Ok(());
+            }
             Kind::Foliage => {
                 descriptor.primitive.cull_mode = None;
                 "FOLIAGE"
@@ -94,38 +103,49 @@ impl Material for ForestMaterial {
     }
 }
 
-/// What a surface is made of: its picture, its coat, and what its shader does.
-fn cloth(surface: Surface) -> (Texture, Coat, Kind) {
-    let coats = coats();
+/// What a surface is made of: its picture, which has a coat, and what its shader does.
+fn cloth(surface: Surface) -> (Texture, Kind) {
     match surface {
-        Surface::Bark | Surface::Vine => (Texture::Bark, coats.bark, Kind::Solid),
-        Surface::Ground => (Texture::Ground, coats.ground, Kind::Solid),
-        Surface::GrabVine => (Texture::Vine, coats.grab_vine, Kind::Glowing),
-        Surface::Leaves | Surface::Plants => (Texture::Plants, coats.leaves, Kind::Foliage),
-        Surface::Planks => (Texture::Planks, coats.planks, Kind::Solid),
-        Surface::Stone => (Texture::Stone, coats.stone, Kind::Solid),
-        Surface::Mud | Surface::Water => (Texture::Mud, coats.mud, Kind::Pool),
-        Surface::Metal => (Texture::Metal, coats.metal, Kind::Solid),
+        Surface::Bark | Surface::Vine => (Texture::Bark, Kind::Solid),
+        Surface::Ground => (Texture::Ground, Kind::Solid),
+        Surface::GrabVine => (Texture::Vine, Kind::Glowing),
+        Surface::Leaves | Surface::Plants => (Texture::Plants, Kind::Foliage),
+        Surface::Planks => (Texture::Planks, Kind::Solid),
+        Surface::Stone => (Texture::Stone, Kind::Solid),
+        Surface::Mud | Surface::Water => (Texture::Mud, Kind::Pool),
+        Surface::Metal => (Texture::Metal, Kind::Solid),
     }
+}
+
+/// The materials of a surface.
+struct Clothes {
+    surface: Surface,
+    near: Handle<ForestMaterial>,
+    /// For the meshes of the distance (`Coarse`). The same one if nothing about it can be left out.
+    far: Handle<ForestMaterial>,
 }
 
 /// The materials of all surfaces.
 #[derive(Resource)]
 pub struct Wardrobe {
-    materials: Vec<(Surface, Handle<ForestMaterial>)>,
+    clothes: Vec<Clothes>,
     /// The pictures, which are made later.
     pub pictures: Vec<Picture>,
+    /// Whether the meshes of the distance are dressed yet. The engine draws in the order in which the shader programs were made, and what is near
+    /// has to be drawn first, because it hides much of what is far.
+    pub has_far: bool,
 }
 
 impl Wardrobe {
     fn new(images: &Assets<Image>, files: &AssetServer, materials: &mut Assets<ForestMaterial>) -> Self {
         let pictures: Vec<_> = Texture::ALL.map(|texture| Picture::new(texture, images, files)).into();
         let mut wardrobe = Self {
-            materials: Vec::new(),
+            clothes: Vec::new(),
             pictures,
+            has_far: false,
         };
-        // Surfaces that share a picture are one after the other and share the material.
-        let mut last: Option<(Texture, Handle<ForestMaterial>)> = None;
+        // Surfaces that share a picture are one after the other and share the materials.
+        let mut last: Option<(Texture, [Handle<ForestMaterial>; 2])> = None;
         // Drawn in this order: trunks hide much of what comes later, and what is hidden costs nothing.
         for surface in [
             Surface::Bark,
@@ -140,19 +160,34 @@ impl Wardrobe {
             Surface::Water,
             Surface::Metal,
         ] {
-            let (texture, coat, kind) = cloth(surface);
-            let material = match last {
-                Some((other, material)) if other == texture => material,
-                _ => materials.add(ForestMaterial {
-                    light: Light::new(coat),
-                    base: wardrobe.picture(texture).colors.clone(),
-                    pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
-                    slopes: (kind != Kind::Foliage).then(|| wardrobe.picture(texture).slopes.clone()),
-                    kind,
-                }),
+            let (texture, kind) = cloth(surface);
+            let [near, far] = match last {
+                Some((other, both)) if other == texture => both,
+                _ => {
+                    let mut sew = |kind| {
+                        materials.add(ForestMaterial {
+                            light: Light::new(texture.coat()),
+                            base: wardrobe.picture(texture).colors.clone(),
+                            pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
+                            slopes: (kind != Kind::Foliage).then(|| wardrobe.picture(texture).slopes.clone()),
+                            kind,
+                        })
+                    };
+                    let near = sew(kind);
+                    let far = if kind == Kind::Solid {
+                        sew(Kind::Far)
+                    } else {
+                        near.clone()
+                    };
+                    [near, far]
+                }
             };
-            wardrobe.materials.push((surface, material.clone()));
-            last = Some((texture, material));
+            wardrobe.clothes.push(Clothes {
+                surface,
+                near: near.clone(),
+                far: far.clone(),
+            });
+            last = Some((texture, [near, far]));
         }
         wardrobe
     }
@@ -162,17 +197,27 @@ impl Wardrobe {
         &self.pictures[texture as usize]
     }
 
-    fn material(&self, surface: Surface) -> Handle<ForestMaterial> {
-        let find = |surface| self.materials.iter().find(|(other, _)| *other == surface);
+    fn material(&self, surface: Surface, is_far: bool) -> Handle<ForestMaterial> {
+        let find = |surface| self.clothes.iter().find(|clothes| clothes.surface == surface);
         let found = find(surface).or_else(|| {
             error!("the list in Wardrobe::new does not name {surface:?}: it gets the material of bark");
-            self.materials.first()
+            self.clothes.first()
         });
-        found.map(|(_, material)| material.clone()).unwrap_or_default()
+        let material = found.map(|clothes| if is_far { &clothes.far } else { &clothes.near });
+        material.cloned().unwrap_or_default()
     }
 
-    pub fn surfaces(&self) -> impl Iterator<Item = Surface> {
-        self.materials.iter().map(|(surface, _)| *surface)
+    #[cfg(test)]
+    fn surfaces(&self) -> impl Iterator<Item = Surface> {
+        self.clothes.iter().map(|clothes| clothes.surface)
+    }
+
+    /// Everything that has to be shown once while loading: every surface, and once more on a mesh of the distance (true) if it has a material of its
+    /// own there.
+    pub fn specimens(&self) -> impl Iterator<Item = (Surface, bool)> {
+        let near = self.clothes.iter().map(|clothes| (clothes.surface, false));
+        let far = self.clothes.iter().filter(|clothes| clothes.far != clothes.near);
+        near.chain(far.map(|clothes| (clothes.surface, true)))
     }
 }
 
@@ -205,17 +250,181 @@ pub fn balance(materials: &mut Assets<ForestMaterial>, picture: &Handle<Image>, 
 fn dress(
     mut commands: Commands,
     wardrobe: Res<Wardrobe>,
-    bare: Query<(Entity, &Surface), Without<MeshMaterial3d<ForestMaterial>>>,
+    bare: Query<(Entity, &Surface, Has<Coarse>), Without<MeshMaterial3d<ForestMaterial>>>,
 ) {
-    for (entity, surface) in &bare {
-        commands
-            .entity(entity)
-            .insert(MeshMaterial3d(wardrobe.material(*surface)));
+    for (entity, surface, is_far) in &bare {
+        if !is_far || wardrobe.has_far {
+            commands
+                .entity(entity)
+                .insert(MeshMaterial3d(wardrobe.material(*surface, is_far)));
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    use std::collections::BTreeMap;
+
+    use serde::Deserialize;
+
+    use super::super::{paint, photos};
+    use super::*;
+
+    /// A world with one mesh of every surface near the camera and one in the distance.
+    pub fn undressed() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ForestMaterial>()
+            .add_systems(PreStartup, prepare)
+            .add_systems(PostUpdate, dress);
+        app.update();
+        let surfaces: Vec<Surface> = app.world().resource::<Wardrobe>().surfaces().collect();
+        for surface in surfaces {
+            app.world_mut().spawn(surface);
+            app.world_mut().spawn((surface, Coarse));
+        }
+        app
+    }
+
+    /// What every mesh wears: its surface, whether it is one of the distance, and the kind of its material.
+    pub fn worn(app: &mut App) -> Vec<(Surface, bool, Option<Kind>)> {
+        let mut meshes = app
+            .world_mut()
+            .query::<(&Surface, Has<Coarse>, Option<&MeshMaterial3d<ForestMaterial>>)>();
+        let materials = app.world().resource::<Assets<ForestMaterial>>();
+        let kind = |material: &MeshMaterial3d<ForestMaterial>| Some(materials.get(&material.0)?.kind);
+        meshes
+            .iter(app.world())
+            .map(|(surface, is_far, material)| (*surface, is_far, material.and_then(kind)))
+            .collect()
+    }
+
+    /// The engine draws in the order in which its programs were made, and what is near has to be drawn first.
+    #[test]
+    fn solid_things_wear_less_in_the_distance_but_only_after_those_nearby_are_dressed() {
+        let mut app = undressed();
+        app.update();
+        for (surface, is_far, kind) in worn(&mut app) {
+            assert_eq!(kind, (!is_far).then(|| cloth(surface).1), "{surface:?}");
+        }
+        app.world_mut().resource_mut::<Wardrobe>().has_far = true;
+        app.update();
+        for (surface, is_far, kind) in worn(&mut app) {
+            let near = cloth(surface).1;
+            let expected = if is_far && near == Kind::Solid { Kind::Far } else { near };
+            assert_eq!(kind, Some(expected), "{surface:?}");
+        }
+    }
+
+    /// The numbers behind the name of a constant of `surface.wesl`.
+    fn constant<const COUNT: usize>(name: &str) -> [f32; COUNT] {
+        let shader = include_str!("surface.wesl");
+        let line = shader.lines().find(|line| line.starts_with(&format!("const {name}:")));
+        let value = line.unwrap().split_once(" = ").unwrap().1;
+        let words = value.split(|letter: char| !(letter.is_ascii_digit() || letter == '.'));
+        // The number in `vec4` is none of them.
+        let numbers = words
+            .filter(|word| word.contains('.'))
+            .map(|word| word.parse().unwrap());
+        numbers.collect::<Vec<f32>>().try_into().unwrap()
+    }
+
+    /// Nearby things lose their finest marks on the way there, so nobody sees where the simpler meshes begin.
+    #[test]
+    fn the_shader_knows_where_the_meshes_of_the_distance_begin() {
+        #[derive(Deserialize)]
+        struct World {
+            levels: [Level; 3],
+        }
+        #[derive(Deserialize)]
+        struct Level {
+            reach: f32,
+        }
+        let world: World = ron::from_str(include_str!("../../../assets/data/world.ron")).unwrap();
+        assert_eq!(
+            constant("COARSE"),
+            [world.levels[0].reach],
+            "the first level in world.ron has moved: write its reach into surface.wesl"
+        );
+    }
+
+    /// Nearby, the pattern gets blurred on the way there until only its smallest version is left. The simpler shader has that as a number.
+    #[test]
+    fn the_plain_pattern_is_the_smallest_version_of_the_painted_one() {
+        let pattern = paint::patterns(&photos::tests::photo("moss")).unwrap();
+        let smallest = pattern.data.as_ref().unwrap().last_chunk::<4>().unwrap();
+        let [_, patches, height, light] = smallest.map(|part| f32::from(part) / 255.0);
+        let (is, expected) = (Vec4::from(constant("PLAIN")).yzw(), vec3(patches, height, light));
+        assert!(
+            is.abs_diff_eq(expected, 0.002),
+            "{is} in the shader, {expected} in the picture"
+        );
+    }
+
+    /// The relief of the larger picture gets blurred there as well. Its smallest version has to be flat, or everything would lean to one side.
+    #[test]
+    fn nothing_is_left_of_the_relief_in_its_smallest_version() {
+        let photographs = ["ground", "bark", "planks", "stone", "mud", "metal"];
+        let reliefs = photographs.map(|name| photos::surface(&photos::tests::photo(name), 2).unwrap().slopes);
+        for (name, relief) in photographs.iter().zip(reliefs) {
+            let smallest = *relief.unwrap().data.unwrap().last_chunk::<2>().unwrap();
+            assert!(
+                smallest.iter().all(|slope| slope.abs_diff(128) <= 1),
+                "{name}: {smallest:?}"
+            );
+        }
+    }
+
+    /// What the simpler shader is for: beyond the soft shadows a pixel needs seven lookups, in the distance five.
+    #[test]
+    fn the_shader_of_the_distance_looks_up_less() {
+        let of_solid = stages().1.rsplit_once("@fragment").unwrap().1;
+        let lines: Vec<&str> = of_solid.lines().map(str::trim).collect();
+        let is_for_all = |two: &&[&str]| two[1].contains("textureSample") && !two[0].starts_with('@');
+        // Two of the photograph and one of its relief. The light through the leaves and the shadow are looked up in `sunlight`.
+        assert_eq!(lines.windows(2).filter(is_for_all).count(), 3);
+    }
+
+    /// Water lies on a surface like a second coat. When it replaced what the surface mirrors itself, wet bark and wet metal were duller than dry
+    /// ones. The examples `ground` and `review_wet` look at the pictures.
+    #[test]
+    fn water_only_adds_to_what_a_surface_mirrors() {
+        let (_, pixels) = stages();
+        let wet = pixels.split_once("if wet > 0.0 {").unwrap().1;
+        let wet = wet.split_once("\n    }\n").unwrap().0;
+        for light in ["spark", "mirrored"] {
+            let changes: Vec<&str> = wet
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with(light))
+                .collect();
+            assert!(!changes.is_empty(), "wet things do not shine: {light}");
+            let adds = format!("{light} += ");
+            assert!(changes.iter().all(|line| line.starts_with(&adds)), "{changes:?}");
+        }
+    }
+
+    /// WebGL2 has no samplers of their own: where a picture is read with two of them, the browser gets no program at all.
+    #[test]
+    fn every_picture_is_read_with_one_sampler() {
+        let shaders = [
+            include_str!("surface.wesl"),
+            include_str!("surface_shadow.wesl"),
+            include_str!("air.wesl"),
+        ];
+        for shader in shaders {
+            let mut samplers = BTreeMap::new();
+            for lookup in shader.split("textureSample").skip(1) {
+                let mut names = lookup.split_once('(').unwrap().1.split(", ");
+                let (picture, sampler) = (names.next().unwrap(), names.next().unwrap());
+                assert_eq!(*samplers.entry(picture).or_insert(sampler), sampler, "{picture}");
+            }
+            assert!(!samplers.is_empty());
+        }
+    }
+
     /// `surface.wesl`: what runs for every vertex, and what runs for every pixel.
     fn stages() -> (&'static str, &'static str) {
         let vertices_and_pixels = include_str!("surface.wesl").split_once("@vertex").unwrap().1;

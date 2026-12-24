@@ -4,7 +4,7 @@ use ts_collision::{STEP_SECONDS, Shape};
 
 use super::*;
 
-const TROLL: Shape = Shape {
+pub(super) const TROLL: Shape = Shape {
     radius: 0.75,
     height: 2.8,
     ..Shape::HERO
@@ -17,7 +17,7 @@ const DRONE: Shape = Shape {
 
 /// Flat ground with these trunks and platforms, and a hero in its middle with one of his two weapons. The camera never turns, so a
 /// pointer that rests in the picture is a direction that stays the same.
-fn field(hero: HeroId, held: u8, trunks: Vec<Capsule>, floors: Vec<Floor>) -> Play {
+pub(super) fn field(hero: HeroId, held: u8, trunks: Vec<Capsule>, floors: Vec<Floor>) -> Play {
     let realm = Realm {
         solids: Solids::new(120.0, 121, |_, _| 0.0, trunks, floors),
         places: Places {
@@ -36,14 +36,14 @@ fn hold(play: &mut Play, held: u8) {
     world.query::<&mut Hero>().single_mut(world).unwrap().held = held;
 }
 
-fn stand(play: &mut Play, feet: Vec3) {
+pub(super) fn stand(play: &mut Play, feet: Vec3) {
     let world = play.0.world_mut();
     let mut bodies = world.query_filtered::<&mut Body, With<Hero>>();
     bodies.single_mut(world).unwrap().teleport(feet + Vec3::Y * 0.05, 0.0);
     play.steps(20);
 }
 
-fn enemy(play: &mut Play, shape: Shape, feet: Vec3) -> Entity {
+pub(super) fn enemy(play: &mut Play, shape: Shape, feet: Vec3) -> Entity {
     let kind = EnemyKind::TrollDiFango;
     let life = Life { now: 50.0, full: 50.0 };
     let enemy = (Enemy { kind }, Body::new(shape, feet, 0.0), life);
@@ -60,13 +60,13 @@ fn walk(play: &mut Play, enemy: Entity, velocity: Vec3) {
 }
 
 /// What the pointer shows from high above, where no trunk hides anybody.
-fn over(play: &mut Play, at: Vec3) -> Ray3d {
+pub(super) fn over(play: &mut Play, at: Vec3) -> Ray3d {
     let eye = play.feet() + Vec3::new(0.0, 14.0, 9.0);
     Ray3d::new(eye, Dir3::new(at - eye).unwrap())
 }
 
 /// One step with the button down on this place.
-fn press(play: &mut Play, at: Vec3, click: bool) {
+pub(super) fn press(play: &mut Play, at: Vec3, click: bool) {
     let pointer = Some(over(play, at));
     play.step(Intent {
         pointer,
@@ -87,8 +87,22 @@ fn gap(play: &mut Play, enemy: Entity) -> f32 {
     flat(place(play, enemy) - play.feet()).length() - radius
 }
 
-fn speed(play: &mut Play) -> f32 {
+pub(super) fn speed(play: &mut Play) -> f32 {
     play.hero::<Body>().mover.velocity.length()
+}
+
+/// The hero strikes or casts at an enemy, as `ts_combat` and `ts_powers` tell it. It takes 0.6 seconds.
+pub(super) fn strike_at(play: &mut Play, enemy: Entity, deed: Deed) {
+    play.0.insert_resource(Target(Some(enemy)));
+    let world = play.0.world_mut();
+    let mut acts = world.query_filtered::<&mut Act, With<Hero>>();
+    acts.single_mut(world).unwrap().begin(deed, 0.6);
+}
+
+/// Degrees between where the hero looks and a place.
+pub(super) fn looks_past(play: &mut Play, place: Vec3) -> f32 {
+    let body = play.hero::<Body>();
+    body.forward().angle_between(flat(place - body.mover.feet)).to_degrees()
 }
 
 /// The enemy that was clicked last.
@@ -421,7 +435,7 @@ fn a_held_button_stays_on_the_heels_of_an_enemy() {
 }
 
 /// Stumps in a row from one side to the other. The pointer shows what stands behind them.
-fn wall(half: i32) -> Vec<Capsule> {
+pub(super) fn wall(half: i32) -> Vec<Capsule> {
     let stump = |x: i32| {
         let foot = Vec3::new(x as f32 * 1.2, 0.0, -6.0);
         Capsule::new(foot - Vec3::Y, foot + Vec3::Y * 2.0, 0.6)
@@ -648,4 +662,91 @@ fn keys_lead_around_a_root_while_the_button_is_held_on_an_enemy() {
         press_from_behind(&mut play, at, step == 0, Vec3::NEG_Z);
     }
     assert!(play.feet().z < -8.0, "stuck behind the root at {}", play.feet());
+}
+
+/// He runs on more slowly while he strikes or casts, but looks at his target and not where he runs: with the keys and after a click, from
+/// the side and away from it, from the first blow to the last one. Afterwards he looks ahead again.
+#[test]
+fn whoever_strikes_while_he_runs_looks_at_his_target() {
+    for (go, deed) in [
+        (Vec3::NEG_Z, Deed::Attack(0)),
+        (Vec3::ZERO, Deed::Attack(0)),
+        (Vec3::NEG_Z, Deed::Cast(1)),
+        (Vec3::NEG_Z, Deed::Windup),
+    ] {
+        for aside in [-90.0_f32, 60.0, 120.0, 180.0] {
+            let mut play = field(HeroId::Toro, 0, vec![], vec![]);
+            if go == Vec3::ZERO {
+                press(&mut play, Vec3::Z * -30.0, true);
+            }
+            let run = |play: &mut Play| play.step(Intent { go, ..default() });
+            (0..30).for_each(|_| run(&mut play));
+            let troll = enemy(&mut play, TROLL, Vec3::Z * 30.0);
+            strike_at(&mut play, troll, deed);
+            let what = format!("{deed:?} at {aside} degrees with the keys at {go}");
+            for step in 0..100 {
+                // It stays at his side.
+                let beside = play.feet() + Quat::from_rotation_y(aside.to_radians()) * Vec3::NEG_Z * 2.4;
+                play.0.world_mut().get_mut::<Body>(troll).unwrap().mover.feet = beside;
+                run(&mut play);
+                // Half a turn takes a quarter of a second.
+                let past = looks_past(&mut play, beside);
+                assert!(
+                    step < 15 || past < 5.0,
+                    "{what}: looks {past} degrees past it in step {step}"
+                );
+                // With Enter held one blow follows the other, and between the two there is one step without any.
+                if step < 80 && play.hero::<Act>().deed.is_none() {
+                    strike_at(&mut play, troll, deed);
+                }
+            }
+            let velocity = play.hero::<Body>().mover.velocity;
+            assert!((-3.0..-1.0).contains(&velocity.z), "{what}: runs on with {velocity}");
+            (0..40).for_each(|_| run(&mut play));
+            let ahead = play.feet() + Vec3::NEG_Z;
+            assert!(looks_past(&mut play, ahead) < 1.0, "{what}: does not look ahead again");
+        }
+    }
+}
+
+/// Ambra runs to a ladder or a vine and shoots at somebody far away meanwhile, who is behind her or at her side. She looks at him, but Enter
+/// means the ladder as soon as she gets there, just as without him.
+#[test]
+fn a_vine_ahead_is_offered_to_whoever_shoots_on_the_way_there() {
+    let ladder = Vine::ladder(Vec3::new(0.0, 12.0, -14.0), 11.0);
+    let rope = Vine::new(Vec3::new(0.0, 13.0, -14.0), 10.4);
+    for (vine, what) in [(ladder, "a ladder"), (rope, "a vine")] {
+        // Metres that are left when it is offered
+        let mut offered = vec![];
+        for aside in [None, Some(90.0_f32), Some(180.0)] {
+            let mut play = field(HeroId::Ambra, 0, vec![], vec![]);
+            play.0.insert_resource(Vines(vec![vine]));
+            play.steps(2);
+            let troll = enemy(&mut play, TROLL, Vec3::ZERO);
+            let run = |play: &mut Play| {
+                let go = Vec3::NEG_Z;
+                play.step(Intent { go, ..default() });
+            };
+            while play.action() != MainAction::Grab(0) {
+                let far = Quat::from_rotation_y(aside.unwrap_or(0.0).to_radians()) * Vec3::NEG_Z * 14.0;
+                let at = play.feet() + if aside.is_some() { far } else { Vec3::Z * 60.0 };
+                play.0.world_mut().get_mut::<Body>(troll).unwrap().mover.feet = at;
+                if aside.is_some() && play.hero::<Act>().deed.is_none() {
+                    strike_at(&mut play, troll, Deed::Attack(0));
+                }
+                run(&mut play);
+                let feet = play.feet();
+                assert!(
+                    feet.z > vine.tip.z,
+                    "{what} with an enemy at {aside:?}: not offered up to {feet}"
+                );
+            }
+            offered.push(flat(vine.tip - play.feet()).length());
+        }
+        println!("{what} is offered from {offered:.2?} m on: without an enemy, at her side, behind her");
+        assert!(
+            offered.iter().all(|far| (far - offered[0]).abs() < 0.2),
+            "{what}: {offered:?}"
+        );
+    }
 }

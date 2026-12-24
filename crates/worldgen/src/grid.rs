@@ -68,11 +68,15 @@ impl Grid {
     /// The cell that holds a place. Places outside belong to the nearest cell.
     pub fn cell_at(&self, place: Vec2) -> IVec2 {
         let cell = (place + 0.5 * self.side()) / CELL;
-        let last = self.cells() as i32 - 1;
-        IVec2::new(
-            (libm::floorf(cell.x) as i32).clamp(0, last),
-            (libm::floorf(cell.y) as i32).clamp(0, last),
-        )
+        // What is less than nothing belongs to the first cell, so it does not matter that this rounds towards zero.
+        cell.as_ivec2()
+            .clamp(IVec2::ZERO, IVec2::splat(self.cells() as i32 - 1))
+    }
+
+    /// The block that holds a place. Places outside belong to the nearest one.
+    pub fn block_at(&self, place: Vec2) -> usize {
+        let block = self.cell_at(place) / CELLS as i32;
+        block.y as usize * self.blocks + block.x as usize
     }
 
     /// Indices of the cells of a block.
@@ -101,8 +105,59 @@ impl Grid {
     }
 }
 
+/// For every block what is near it, as indices in rising order. Whoever asks about a place looks at these few instead of at everything, so
+/// that a question costs the same in a forest of any size.
+#[derive(Clone, Debug)]
+pub struct Near {
+    grid: Grid,
+    lists: Vec<Vec<u32>>,
+}
+
+impl Near {
+    pub fn empty(grid: Grid) -> Self {
+        Self {
+            grid,
+            lists: vec![Vec::new(); grid.block_count()],
+        }
+    }
+
+    /// Things in their order: where each one is, and up to which distance it matters.
+    pub fn new(grid: Grid, things: impl IntoIterator<Item = (Vec2, f32)>) -> Self {
+        let mut near = Self::empty(grid);
+        for (index, (place, reach)) in things.into_iter().enumerate() {
+            near.add(index, place, reach);
+        }
+        near
+    }
+
+    /// One more thing, whose index is higher than all before.
+    pub fn add(&mut self, index: usize, place: Vec2, reach: f32) {
+        // A hair more, because the distances of a place and of its block are not rounded alike.
+        let reach = reach + 0.01;
+        let [low, high] = [place - reach, place + reach].map(|corner| self.grid.cell_at(corner) / CELLS as i32);
+        for block in (low.y..=high.y).flat_map(|y| (low.x..=high.x).map(move |x| IVec2::new(x, y))) {
+            let block = block.y as usize * self.grid.blocks + block.x as usize;
+            if self.grid.block_distance(block, place) <= reach {
+                self.lists[block].push(index as u32);
+            }
+        }
+    }
+
+    /// What is near a place.
+    pub fn at(&self, place: Vec2) -> impl ExactSizeIterator<Item = usize> {
+        self.of(self.grid.block_at(place))
+    }
+
+    /// What is near a block.
+    pub fn of(&self, block: usize) -> impl ExactSizeIterator<Item = usize> {
+        self.lists[block].iter().map(|index| *index as usize)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use ts_core::Rng;
+
     use super::*;
 
     #[test]
@@ -121,5 +176,29 @@ mod tests {
         assert!(seen.iter().all(|count| *count == 1));
         assert_eq!(grid.around(IVec2::ZERO, 1).count(), 4);
         assert_eq!(grid.around(IVec2::new(5, 5), 1).count(), 9);
+    }
+
+    #[test]
+    fn a_list_misses_nothing_that_matters() {
+        let grid = Grid::covering(200.0);
+        let mut rng = Rng::new(1, "test");
+        let mut spot = |reach: f32| Vec2::new(rng.range(-reach, reach), rng.range(-reach, reach));
+        let things: Vec<(Vec2, f32)> = (0..60).map(|index| (spot(110.0), 0.7 * index as f32)).collect();
+        let near = Near::new(grid, things.iter().copied());
+        let mut asked = 0;
+        for _ in 0..4000 {
+            // Also a little outside of the grid.
+            let place = spot(125.0);
+            let found: Vec<usize> = near.at(place).collect();
+            assert!(found.is_sorted());
+            for (index, (center, reach)) in things.iter().enumerate() {
+                assert!(
+                    center.distance(place) > *reach || found.contains(&index),
+                    "{index} at {place}"
+                );
+            }
+            asked += found.len();
+        }
+        assert!(asked < 4000 * 40, "the lists leave out what is far away");
     }
 }

@@ -7,8 +7,16 @@ use crate::{Key, NAMES, names};
 
 /// Crates that show text.
 const SPEAKERS: [&str; 3] = ["hud", "story", "ui"];
-/// First words of names that other parts use without [`key!`](crate::key), because they do not know this crate.
-const FOREIGN: [&str; 3] = ["avviso-", "luogo-", "storia-"];
+/// First words of names that other parts use without [`key!`](crate::key), because they do not know this crate or take them from data.
+const FOREIGN: [&str; 7] = [
+    "avviso-",
+    "dialogo-",
+    "dono-",
+    "incarico-",
+    "luogo-",
+    "risposta-",
+    "storia-",
+];
 /// What only the makers of the game read.
 const FOR_MAKERS: [&str; 11] = [
     "panic!", "assert", "error!", "warn!", "info!", "debug!", "expect(", "reason =", "include", "#[path", "#[serde",
@@ -62,20 +70,27 @@ fn sources() -> Vec<PathBuf> {
 fn every_text_that_the_game_asks_for_exists() {
     let mut data = Vec::new();
     files(&root().join("assets/data"), "ron", &mut data);
+    let mut missing = Vec::new();
     for path in sources().into_iter().chain(data) {
         for (number, line) in code(&path) {
-            for name in literals(&line) {
-                let is_name = FOREIGN
+            let is_name = |name: &&str| {
+                FOREIGN
                     .iter()
-                    .any(|family| name.starts_with(family) && name.len() > family.len());
-                assert!(
-                    !is_name || Key::find(name).is_some(),
-                    "{}:{number}: assets/i18n/it has no text {name}",
-                    path.display()
-                );
+                    .any(|family| name.starts_with(family) && name.len() > family.len())
+            };
+            for name in literals(&line).into_iter().filter(is_name) {
+                if Key::find(name).is_none() {
+                    missing.push(format!("{}:{number}: {name}", path.display()));
+                }
             }
         }
     }
+    // All of them at once: several people write texts at the same time.
+    assert!(
+        missing.is_empty(),
+        "assets/i18n/it does not have\n{}",
+        missing.join("\n")
+    );
 }
 
 #[test]
@@ -88,6 +103,10 @@ fn no_text_is_superfluous() {
             used.extend(literals(&line).into_iter().map(str::to_owned));
         }
     }
+    // Data name only the gift. The sheet of the hero adds what it does.
+    let gifts = used.iter().filter(|name| name.starts_with("dono-"));
+    let effects: Vec<_> = gifts.map(|gift| format!("{gift}-effetto")).collect();
+    used.extend(effects);
     let unused: Vec<_> = NAMES.iter().filter(|name| !used.contains(**name)).collect();
     assert!(unused.is_empty(), "nobody shows these texts: {unused:?}");
 }

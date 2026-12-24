@@ -180,7 +180,7 @@
       {
         "name": "ambra",
         "file": "ambra.glb",
-        "sha256": "b914fa58ed8338b614a8a3a971a33bd74843bdd09cf9d3d72b5b4a8aa0ef73f6",
+        "sha256": "5c44942a7bb8e3f521e381854c1631ab38dcff21ac0e3863e8c6f0a5fd1f02fa",
         "body": "source/universal-base-characters/Superhero_Female_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_BuzzedFemale.gltf"
@@ -189,7 +189,6 @@
           "skin": "source/universal-base-characters/T_Superhero_Female_Dark_BaseColor.png",
           "skinRelief": "source/universal-base-characters/T_Superhero_Female_Normal.png",
           "skinGloss": "source/universal-base-characters/T_Superhero_Female_Roughness.png",
-          "hair": "source/universal-base-characters/T_Hair_1_BaseColor.png",
           "hairRelief": "source/universal-base-characters/T_Hair_1_Normal_png.png",
           "eyes": "source/universal-base-characters/T_Eye_Brown.png"
         }
@@ -197,7 +196,7 @@
       {
         "name": "toro",
         "file": "toro.glb",
-        "sha256": "f05039241eaf3ed2dd0f21d90147d740e0cb057e843ed8a12947cedf30bae882",
+        "sha256": "1c777af9dcf2932e294dd335ca24b4ab70dc3f437698e67b696eba0d3cb3a803",
         "body": "source/universal-base-characters/Superhero_Male_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_Buzzed.gltf",
@@ -207,7 +206,6 @@
           "skin": "source/universal-base-characters/T_Superhero_Male_Dark.png",
           "skinRelief": "source/universal-base-characters/T_Superhero_Male_Normal.png",
           "skinGloss": "source/universal-base-characters/T_Superhero_Male_Roughness.png",
-          "hair": "source/universal-base-characters/T_Hair_1_BaseColor.png",
           "hairRelief": "source/universal-base-characters/T_Hair_1_Normal_png.png",
           "eyes": "source/universal-base-characters/T_Eye_Brown.png"
         }
@@ -215,7 +213,7 @@
       {
         "name": "iara",
         "file": "iara.glb",
-        "sha256": "8bb1f456c00015f0e680d8bd1fa5fd2182401d13d16b5c59960cf204ed13008f",
+        "sha256": "8c242089d58ca50c3e2600e8f5fdd38a6969091f56a0783f1073731fae7119d8",
         "body": "source/universal-base-characters/Superhero_Female_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_Long.gltf"
@@ -224,7 +222,6 @@
           "skin": "source/universal-base-characters/T_Superhero_Female_Dark_BaseColor.png",
           "skinRelief": "source/universal-base-characters/T_Superhero_Female_Normal.png",
           "skinGloss": "source/universal-base-characters/T_Superhero_Female_Roughness.png",
-          "hair": "source/universal-base-characters/T_Hair_2_BaseColor.png",
           "hairRelief": "source/universal-base-characters/T_Hair_2_Normal.png",
           "eyes": "source/universal-base-characters/T_Eye_Brown.png"
         }
@@ -232,7 +229,7 @@
       {
         "name": "zeno",
         "file": "zeno.glb",
-        "sha256": "8089b28439267085e06248c8d78d69436e1247efbf1c783769bc50057329c900",
+        "sha256": "8baf2c53a0acff2eeefb409622dfac14afd16fd8d1c4f01b9e07a4a3b6e74910",
         "body": "source/universal-base-characters/Superhero_Male_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_SimpleParted.gltf"
@@ -241,7 +238,6 @@
           "skin": "source/universal-base-characters/T_Superhero_Male_Dark.png",
           "skinRelief": "source/universal-base-characters/T_Superhero_Male_Normal.png",
           "skinGloss": "source/universal-base-characters/T_Superhero_Male_Roughness.png",
-          "hair": "source/universal-base-characters/T_Hair_1_BaseColor.png",
           "hairRelief": "source/universal-base-characters/T_Hair_1_Normal_png.png",
           "eyes": "source/universal-base-characters/T_Eye_Brown.png"
         }

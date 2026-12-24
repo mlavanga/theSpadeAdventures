@@ -1,0 +1,111 @@
+// Who lives in the village, where they stand and what they say (docs/design/adventure.md, sections 3 to 6). Read by crates/quests. All
+// names are those of texts in assets/i18n/it/dialoghi.ftl. The guardian who is played is not there.
+//
+// away, turn: metres from the place where a new game begins, and degrees to the right of the way that the hero looks there.
+// scenes: the first one is played whose conditions all hold, so the last one has none.
+//   when: Step(quest, n): this quest is open at task n, counted from 0 · Done(quest) · Seeds(n): so many were found, or more · Won
+//   says: its lines, one page each.
+//   answers: what the player can choose below the last line, the usual one first. Without any he says goodbye.
+//     does: Accept(quest) or Finish(quest). then: what is said to this answer.
+//   esc: the answer of somebody who presses Esc and skips the rest. Without it the last one.
+// Whoever has heard a scene to its end, or skipped it, has talked to this person: a quest of his that waits for that goes on.
+[
+    (
+        id: mirta, away: 4.0, turn: -25.0,
+        scenes: [
+            (
+                when: [Step("passi", 0)],
+                says: ["dialogo-mirta-inizio-1", "dialogo-mirta-inizio-2", "dialogo-mirta-inizio-3", "dialogo-mirta-inizio-4"],
+                answers: [
+                    (says: "risposta-salgo"),
+                    (
+                        says: "risposta-so-gia", does: Finish("passi"),
+                        then: ["dialogo-mirta-salta", "dialogo-mirta-linfa", "dialogo-mirta-parti"],
+                    ),
+                ],
+                // Nobody loses the lesson by impatience.
+                esc: Some("risposta-salgo"),
+            ),
+            (when: [Step("passi", 1)], says: ["dialogo-mirta-scala"]),
+            (when: [Step("passi", 2)], says: ["dialogo-mirta-liana"]),
+            (when: [Step("passi", 3)], says: ["dialogo-mirta-magia"]),
+            (when: [Step("passi", 4)], says: ["dialogo-mirta-magia"]),
+            (when: [Step("passi", 5)], says: ["dialogo-mirta-pronto", "dialogo-mirta-linfa", "dialogo-mirta-parti"]),
+            (when: [Won], says: ["dialogo-mirta-fine-1", "dialogo-mirta-fine-2"]),
+            (when: [Seeds(3)], says: ["dialogo-mirta-tre-semi"]),
+            (when: [Seeds(2)], says: ["dialogo-mirta-due-semi"]),
+            (when: [Seeds(1)], says: ["dialogo-mirta-un-seme"]),
+            (when: [], says: ["dialogo-mirta-cerca"]),
+        ],
+    ),
+    (
+        id: ambra, away: 6.0, turn: -120.0,
+        scenes: [
+            (when: [Step("rami", 2)], says: ["dialogo-ambra-grazie-1", "dialogo-ambra-grazie-2"]),
+            (when: [Step("rami", 1)], says: ["dialogo-ambra-liane"]),
+            (when: [Step("rami", 0)], says: ["dialogo-ambra-mostri"]),
+            (when: [Won], says: ["dialogo-ambra-fine"]),
+            (when: [Done("rami")], says: ["dialogo-ambra-dopo"]),
+            (
+                when: [],
+                says: ["dialogo-ambra-offerta-1", "dialogo-ambra-offerta-2", "dialogo-ambra-offerta-3"],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("rami")),
+                    (says: "risposta-dopo", then: ["dialogo-ambra-rinvio"]),
+                ],
+            ),
+        ],
+    ),
+    (
+        id: toro, away: 5.5, turn: 140.0,
+        scenes: [
+            (when: [Step("campana", 1)], says: ["dialogo-toro-grazie-1", "dialogo-toro-grazie-2"]),
+            (when: [Step("campana", 0)], says: ["dialogo-toro-troll"]),
+            (when: [Won], says: ["dialogo-toro-fine"]),
+            (when: [Done("campana")], says: ["dialogo-toro-dopo"]),
+            (
+                when: [],
+                says: ["dialogo-toro-offerta-1", "dialogo-toro-offerta-2", "dialogo-toro-offerta-3"],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("campana")),
+                    (says: "risposta-dopo", then: ["dialogo-toro-rinvio"]),
+                ],
+            ),
+        ],
+    ),
+    (
+        id: iara, away: 5.0, turn: 40.0,
+        scenes: [
+            (when: [Step("acque", 1)], says: ["dialogo-iara-grazie-1", "dialogo-iara-grazie-2"]),
+            (when: [Step("acque", 0)], says: ["dialogo-iara-altari"]),
+            (when: [Won], says: ["dialogo-iara-fine"]),
+            (when: [Done("acque")], says: ["dialogo-iara-dopo"]),
+            (
+                when: [],
+                says: ["dialogo-iara-offerta-1", "dialogo-iara-offerta-2", "dialogo-iara-offerta-3"],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("acque")),
+                    (says: "risposta-dopo", then: ["dialogo-iara-rinvio"]),
+                ],
+            ),
+        ],
+    ),
+    (
+        id: zeno, away: 6.0, turn: -70.0,
+        scenes: [
+            (when: [Step("ferri", 2)], says: ["dialogo-zeno-grazie-1", "dialogo-zeno-grazie-2"]),
+            (when: [Step("ferri", 1)], says: ["dialogo-zeno-cantiere"]),
+            (when: [Step("ferri", 0)], says: ["dialogo-zeno-robot"]),
+            (when: [Won], says: ["dialogo-zeno-fine"]),
+            (when: [Done("ferri")], says: ["dialogo-zeno-dopo"]),
+            (
+                when: [],
+                says: ["dialogo-zeno-offerta-1", "dialogo-zeno-offerta-2", "dialogo-zeno-offerta-3"],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("ferri")),
+                    (says: "risposta-dopo", then: ["dialogo-zeno-rinvio"]),
+                ],
+            ),
+        ],
+    ),
+]

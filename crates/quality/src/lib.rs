@@ -27,11 +27,15 @@ pub struct Graphics {
     pub sharp: f32,
     pub change: Change,
     pub steps: Vec<Step>,
+    /// Metres from the camera at which the next ring begins. Rings are drawn one after the other, the nearest one first.
+    pub rings: Vec<f32>,
     pub basso: Level,
     pub medio: Level,
     pub alto: Level,
     pub start: Level,
     pub sharpness: Sharpness,
+    pub grade: Grade,
+    pub glow: Glow,
     pub in_the_air: InTheAir,
     pub light: Light,
 }
@@ -70,6 +74,45 @@ pub struct Level {
 pub struct Sharpness {
     pub full: f32,
     pub stretched: f32,
+}
+
+/// Contrast and colour of the finished 3D image.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grade {
+    /// How much steeper everything gets around the middle, and flatter towards black and white: 1 leaves it as it is, 2 is the most.
+    pub contrast: f32,
+    /// A dark picture and a bright one. Between them the contrast changes little by little, beyond them it stays.
+    pub dark: Scene,
+    pub bright: Scene,
+    /// Seconds in which it follows the picture.
+    pub change: f32,
+    /// By what the colours of the dark and of the bright parts are multiplied.
+    pub shade: [f32; 3],
+    pub sunny: [f32; 3],
+    /// How colourful it is: 0 is grey, 1 leaves it as it is.
+    pub color: f32,
+}
+
+/// What the contrast leaves as it is in a picture. Below that things get darker, above it brighter. All brightness is that for the eye.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    /// How bright the whole picture is on average.
+    pub mean: f32,
+    pub middle: f32,
+}
+
+/// The light that bright things spread over their surroundings.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Glow {
+    /// How bright something has to be for the eye before it glows.
+    pub from: f32,
+    /// 0 switches it off.
+    pub strength: f32,
+    /// How far it spreads, as a share of the height of the image.
+    pub wide: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -135,6 +178,33 @@ pub struct Heroes {
     pub around: f32,
     pub edge: [f32; 3],
     pub change: f32,
+}
+
+impl Grade {
+    /// Whether the contrast depends on how bright the picture is, so that this has to be measured.
+    pub fn follows(&self) -> bool {
+        self.contrast != 1.0 && self.dark.middle != self.bright.middle
+    }
+
+    /// How much of the way to the contrast for a new picture it goes in a frame of so many seconds.
+    pub fn step(&self, seconds: f32) -> f32 {
+        1.0 - (-seconds / self.change).exp()
+    }
+
+    /// How bright this light is for the eye after grading, from 0 to 1, in a picture with this mean brightness. As in `finish.wesl` of
+    /// `ts_render`.
+    pub fn seen(&self, light: f32, mean: f32) -> f32 {
+        let (dark, bright) = (self.dark, self.bright);
+        let share = ((mean - dark.mean) / (bright.mean - dark.mean)).clamp(0.0, 1.0);
+        let middle = dark.middle + (bright.middle - dark.middle) * share;
+        let steeper = |share: f32| share * ((2.0 - self.contrast) + (self.contrast - 1.0) * share);
+        let seen = light.clamp(0.0, 1.0).sqrt();
+        if seen < middle {
+            middle * steeper(seen / middle)
+        } else {
+            1.0 - (1.0 - middle) * steeper((1.0 - seen) / (1.0 - middle))
+        }
+    }
 }
 
 /// The numbers of `glade` in `light.wesl` of `ts_materials`, in their order there.
@@ -241,6 +311,12 @@ mod tests {
     }
 
     #[test]
+    fn every_ring_begins_farther_away_than_the_one_before() {
+        let rings = &graphics().rings;
+        assert!(rings[0] > 0.0 && rings.is_sorted_by(|a, b| a < b), "{rings:?}");
+    }
+
+    #[test]
     fn every_level_is_a_row_of_the_table_and_draws_more_than_the_one_before() {
         let Graphics {
             basso,
@@ -272,6 +348,84 @@ mod tests {
         assert!(bright(light.bounce) < 0.6 * shade, "the light comes from above");
     }
 
+    /// The mean brightness of the start, and of the darkest place, the Tana dei Ragni, before grading.
+    const MEANS: [f32; 2] = [0.33, 0.16];
+
+    #[test]
+    fn grading_makes_the_dark_real_and_loses_nothing() {
+        let grade = graphics().grade;
+        for mean in MEANS {
+            assert_eq!((grade.seen(0.0, mean), grade.seen(1.0, mean)), (0.0, 1.0));
+            // Two neighbouring values of the image stay apart, so that nothing drowns in black or white, but not so far that a soft change
+            // of colour becomes stripes.
+            let light = |value: u8| (f32::from(value) / 255.0).powf(2.2);
+            for value in 0..255 {
+                let (here, next) = (grade.seen(light(value), mean), grade.seen(light(value + 1), mean));
+                assert!(
+                    (0.1..2.1).contains(&((next - here) * 255.0)),
+                    "{value}: {here} -> {next}"
+                );
+            }
+        }
+        // The shade below a trunk, and a gap between the leaves
+        let [usual, _] = MEANS;
+        assert!(grade.seen(0.012, usual) < 0.05, "{}", grade.seen(0.012, usual));
+        assert!(grade.seen(0.70, usual) > 0.88, "{}", grade.seen(0.70, usual));
+        // Tints change the colour, not the brightness.
+        for tint in [grade.shade, grade.sunny] {
+            assert!((0.95..1.05).contains(&bright(tint)), "{tint:?}");
+        }
+        let warmth = |[red, _, blue]: [f32; 3]| red / blue;
+        assert!(warmth(grade.sunny) > 1.05 && warmth(grade.shade) < 1.0);
+    }
+
+    /// As an eye gets used to the dark, and as a photographer sets his camera: otherwise a place that is dark on purpose would be black.
+    #[test]
+    fn a_dark_place_stays_visible() {
+        let (grade, [usual, tana]) = (graphics().grade, MEANS);
+        // The ground of the Tana dei Ragni
+        let (there, elsewhere) = (grade.seen(0.014, tana), grade.seen(0.014, usual));
+        assert!(
+            there > 1.7 * elsewhere && there > 0.08,
+            "{there}, elsewhere {elsewhere}"
+        );
+        // The more light there is in the picture, the darker is its shade.
+        let shade: Vec<f32> = (0..=10).map(|tenth| grade.seen(0.014, tenth as f32 / 10.0)).collect();
+        assert!(shade.is_sorted_by(|before, after| before >= after), "{shade:?}");
+    }
+
+    #[test]
+    fn the_contrast_follows_the_picture_as_fast_on_every_machine() {
+        let grade = graphics().grade;
+        let left = |frames: i32| (1.0 - grade.step(0.5 / frames as f32)).powi(frames);
+        assert!((left(15) - left(60)).abs() < 1.0e-4, "{} and {}", left(15), left(60));
+        // Nothing flickers when a trunk passes the camera, and after a turn nobody waits for it.
+        assert!(grade.step(0.05) < 0.2 && grade.step(1.0) > 0.85, "{grade:?}");
+    }
+
+    #[test]
+    fn a_grade_that_does_nothing_changes_nothing() {
+        let grade = Grade {
+            contrast: 1.0,
+            ..graphics().grade
+        };
+        assert!(!grade.follows());
+        for light in [0.0, 0.01, 0.2, 0.5, 0.9, 1.0_f32] {
+            assert!((grade.seen(light, 0.3) - light.sqrt()).abs() < 1.0e-6, "{light}");
+        }
+    }
+
+    #[test]
+    fn only_what_is_bright_glows() {
+        let glow = graphics().glow;
+        assert!(
+            glow.from > graphics().grade.bright.middle && glow.from < 1.0,
+            "{glow:?}"
+        );
+        assert!((0.0..=0.5).contains(&glow.strength), "{glow:?}");
+        assert!((0.01..=0.1).contains(&glow.wide), "{glow:?}");
+    }
+
     #[test]
     fn heroes_and_enemies_get_more_light_in_the_shade_than_the_ground() {
         let light = &graphics().light;
@@ -301,6 +455,20 @@ mod tests {
         assert!(warmth(light.glare) > 2.0 * warmth(light.haze));
         assert!(warmth(light.haze) > 1.2 * warmth(light.cool));
         assert!(light.closed < 0.9, "haze under a closed roof of leaves is darker");
+    }
+
+    /// Otherwise trunks in the distance are grey on every side, and nothing is dark.
+    #[test]
+    fn the_haze_is_bright_only_towards_the_sun() {
+        let light = &graphics().light;
+        // As `air_light` in `light.wesl` has it for somebody who looks along the ground
+        let level = (1.0 - light.to_sun[1] * light.to_sun[1]).sqrt();
+        let toward = (level * 0.5 + 0.5).powf(light.glare_focus);
+        let sunny = bright(light.haze) + bright(light.glare) * toward;
+        let away = bright(light.cool);
+        assert!(sunny > 4.0 * away, "{sunny} towards the sun, {away} on the other side");
+        // What is far away gets its colour, so it has to be darker than the shade before it.
+        assert!(away < 0.14 * bright(light.sky), "{away}");
     }
 
     #[test]

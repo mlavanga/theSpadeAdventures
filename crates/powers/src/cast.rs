@@ -1,7 +1,7 @@
 //! From the key to the power: energy, recharge and the deed that the animation shows.
 
 use bevy::prelude::*;
-use ts_arsenal::{Spell, energy_per_second, power};
+use ts_arsenal::{Power, Spell, energy_per_second, power_at};
 use ts_contracts::{
     Act, Body, Conditions, Deed, Enemy, Energy, Game, Hero, Intent, Life, PlaySound, Realm, Recharge, Sound, Target,
     Way,
@@ -14,8 +14,8 @@ use super::spells::{Spells, Start};
 pub(crate) struct Caster {
     /// Seconds for which each power has been waiting for the end of another deed since its key was pressed.
     waiting: [Option<f32>; 2],
-    /// A power whose movement has begun. It breaks loose at [`Act::LANDS`].
-    casting: Option<u8>,
+    /// A power whose movement has begun, and what it does at the rank that it had then. It breaks loose at [`Act::LANDS`].
+    casting: Option<(u8, &'static Power)>,
     /// Recharged, and there is energy for it.
     is_ready: [bool; 2],
 }
@@ -34,6 +34,11 @@ impl Default for Caster {
 /// Longest wait of a press for the end of another deed. No deed of a hero takes longer, so a press is only lost if several follow each other.
 const PATIENCE: f32 = 1.0;
 
+/// The level decides the rank of the powers.
+fn level_of(game: Option<&Game>) -> u32 {
+    game.map_or(1, |game| game.0.level)
+}
+
 /// Energy comes back, powers recharge, and a hero who has learned something is as fresh as in the morning.
 pub(crate) fn refill(
     time: Res<Time>,
@@ -42,6 +47,7 @@ pub(crate) fn refill(
     mut sounds: MessageWriter<PlaySound>,
 ) {
     let step = time.delta_secs();
+    let level = level_of(game.as_deref());
     for (hero, life, mut energy, mut recharge, mut caster) in &mut heroes {
         if life.now <= 0.0 {
             continue;
@@ -57,10 +63,11 @@ pub(crate) fn refill(
         let pace = game.as_ref().map_or(1.0, |game| ts_rules::boon(&game.0).recharge);
         let mut is_told = false;
         for slot in 0..2 {
-            let power = power(hero.power(slot));
+            let power = power_at(hero.power(slot), level);
             let slot = usize::from(slot);
             recharge.whole[slot] = pace * power.recharge;
-            recharge.left[slot] = (recharge.left[slot] - step).max(0.0);
+            // Nobody waits longer than for a cast of the rank that has just been reached.
+            recharge.left[slot] = (recharge.left[slot] - step).clamp(0.0, recharge.whole[slot]);
             let is_ready = recharge.left[slot] <= 0.0 && energy.now >= power.energy;
             is_told |= is_ready && !caster.is_ready[slot];
             caster.is_ready[slot] = is_ready;
@@ -85,6 +92,7 @@ fn gives_way(act: &Act) -> bool {
 
 pub(crate) fn cast(
     time: Res<Time>,
+    game: Option<Res<Game>>,
     intent: Res<Intent>,
     mut heroes: Query<(
         &Hero,
@@ -99,13 +107,15 @@ pub(crate) fn cast(
     )>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
+    let level = level_of(game.as_deref());
     for (hero, body, life, conditions, energy, recharge, way, mut act, mut caster) in &mut heroes {
         if life.now <= 0.0 {
             *caster = Caster::default();
             continue;
         }
+        let power = |slot: usize| power_at(hero.power(slot as u8), level);
         let is_ready = |slot: usize| {
-            let power = power(hero.power(slot as u8));
+            let power = power(slot);
             let is_free =
                 !matches!(power.form, Spell::Leap { .. }) || matches!(way, None | Some(Way::Free | Way::Dash));
             is_free && energy.now >= power.energy && recharge.left[slot] <= 0.0
@@ -113,7 +123,7 @@ pub(crate) fn cast(
         let is_awake = conditions.stunned <= 0.0;
         for slot in 0..2 {
             // Whoever presses twice in a hurry means the power that is on its way already.
-            if intent.powers[slot] && caster.casting != Some(slot as u8) {
+            if intent.powers[slot] && caster.casting.is_none_or(|(other, _)| usize::from(other) != slot) {
                 if is_awake && is_ready(slot) {
                     caster.waiting[slot] = Some(0.0);
                 } else {
@@ -129,8 +139,8 @@ pub(crate) fn cast(
             }
             // The first of two may have taken the energy for the second one.
             if is_ready(slot) {
-                caster.casting = Some(slot as u8);
-                act.begin(Deed::Cast(slot as u8), power(hero.power(slot as u8)).seconds);
+                caster.casting = Some((slot as u8, power(slot)));
+                act.begin(Deed::Cast(slot as u8), power(slot).seconds);
                 sounds.write(PlaySound {
                     sound: Sound::Cast,
                     at: Some(body.mover.center()),
@@ -177,7 +187,7 @@ pub(crate) fn release(
     mut start: Start,
 ) {
     for (me, hero, body, act, mut conditions, mut energy, mut recharge, mut caster) in &mut heroes {
-        let Some(slot) = caster.casting else { continue };
+        let Some((slot, power)) = caster.casting else { continue };
         if act.deed != Some(Deed::Cast(slot)) {
             caster.casting = None;
             start.sounds.write(CANNOT);
@@ -187,14 +197,13 @@ pub(crate) fn release(
             continue;
         }
         caster.casting = None;
-        let id = hero.power(slot);
-        let power = power(id);
         energy.now = (energy.now - power.energy).max(0.0);
         recharge.left[usize::from(slot)] = recharge.whole[usize::from(slot)];
         let target = target.0.and_then(|target| enemies.get(target).ok());
         let target = target.filter(|(_, life)| life.now > 0.0).map(|(body, _)| body);
         spells.begin(
-            id,
+            hero.power(slot),
+            power,
             me,
             body,
             target,

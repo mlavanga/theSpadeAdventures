@@ -1,9 +1,13 @@
 //! Builders for meshes. They use scalar arithmetic and `libm` only, so every machine gets the same bits.
 
+mod outlines;
+
 use std::f32::consts::TAU;
 
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_worldgen::Leaf;
+
+use outlines::{FOOT, OUTLINES};
 
 /// Colour times baked shade. Everything is opaque, so on cards the last number says which picture they show: see [`Leaf`].
 pub type Tint = [u8; 4];
@@ -18,27 +22,26 @@ fn dye(leaf: Leaf, [red, green, blue, _]: Tint) -> Tint {
     [red, green, blue, leaf as u8]
 }
 
-/// Leafy shoots and plants grow from here in their pictures: a little above the lower edge, in the middle.
-const FOOT: f32 = 0.945;
+/// Where a card lies on the picture of a leaf, and the smallest cards that still hold every pixel of its leaves: the graphics card works on
+/// every pixel of a card, also where there is no leaf. Corners are given on the whole card, across it and from its foot to its tips, both
+/// from 0 to 1.
+struct Outline {
+    /// Where the whole card ends, as a share of the height of the picture from above. It begins at [`FOOT`].
+    top: f32,
+    /// Flat ones, anticlockwise. All triangles share the first corner.
+    four: [[f32; 2]; 4],
+    five: [[f32; 2]; 5],
+    /// One with a knee in the middle: its corners at the foot, at the knee and at the tips, the left one first.
+    bent: [[f32; 2]; 6],
+}
 
-/// Where the drawn part of a picture begins, as a share of its height from above.
-fn top(leaf: Leaf) -> f32 {
-    match leaf {
-        Leaf::Ficus | Leaf::Nettle => 0.05,
-        Leaf::Fern => 0.165,
-        Leaf::Calathea => 0.15,
-        Leaf::Grass => 0.04,
-        Leaf::RoundTwig => 0.115,
-        Leaf::FeatherTwig => 0.06,
-        Leaf::LongTwig => 0.16,
-        Leaf::HandTwig | Leaf::Seedling => 0.005,
-        Leaf::Bracken => 0.25,
-        Leaf::Rosette => 0.095,
-        Leaf::Dock => 0.26,
-        Leaf::Clover => 0.565,
-        Leaf::Reed => 0.18,
-        Leaf::Tall => 0.19,
-    }
+/// How closely a flat card follows its leaves. A bent one always has six corners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cut {
+    /// Four corners: no more triangles than the whole card, and a tenth less of it.
+    Plain,
+    /// Five corners: one triangle more, and a quarter less of it. For what fills many pixels.
+    Close,
 }
 
 /// Triangles with positions, normals, texture coordinates and vertex colours. Builders take places in the forest and store them
@@ -326,30 +329,49 @@ impl Geometry {
         self.indices.extend([a, b, c, a, c, d]);
     }
 
-    /// The drawn part of a picture along a line of two or three points, from the foot of the plant to its tips. `aside` is a unit vector
-    /// across it, and `width` compares the width with that of the picture. `look` says the normal and the colour at a share of the way
-    /// and at a side, -1 or 1.
-    pub fn shoot(
+    /// The drawn part of a picture along a line of two points, from the foot of the plant to its tips, or of three with a knee halfway.
+    /// `aside` is a unit vector across it, and `width` compares the width with that of the picture. `look` says the normal and the colour at
+    /// a share of the way and at a side, from -1 to 1. Between the corners both change evenly, and where the corners are depends on the leaf
+    /// and on `cut`. So a flat card looks the same with every cut only if `look` changes evenly along it.
+    pub(crate) fn shoot(
         &mut self,
         spine: &[Vec3],
         aside: Vec3,
         width: f32,
         leaf: Leaf,
+        cut: Cut,
         look: impl Fn(f32, f32) -> (Vec3, Tint),
     ) {
+        let outline = &OUTLINES[leaf as usize];
         let long: f32 = spine.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
-        let (top, first) = (top(leaf), self.positions.len() as u32);
         // As wide as the picture is, if it is as high as the line is long.
-        let half = aside * (0.5 * width * long / (FOOT - top));
-        for (row, point) in spine.iter().enumerate() {
-            let share = row as f32 / (spine.len() - 1) as f32;
-            for side in [-1.0, 1.0] {
-                let (normal, color) = look(share, side);
-                let uv = vec2(0.5 + 0.5 * side, FOOT + (top - FOOT) * share);
-                self.vertex(*point + half * side, normal, uv, dye(leaf, color));
+        let half = aside * (0.5 * width * long / (FOOT - outline.top));
+        let is_bent = spine.len() > 2;
+        let corners: &[[f32; 2]] = match cut {
+            _ if is_bent => &outline.bent,
+            Cut::Plain => &outline.four,
+            Cut::Close => &outline.five,
+        };
+        let first = self.positions.len() as u32;
+        for &[across, up] in corners {
+            let (piece, share) = match up {
+                _ if !is_bent => (0, up),
+                _ if up > 0.5 => (1, 2.0 * up - 1.0),
+                _ => (0, 2.0 * up),
+            };
+            let side = 2.0 * across - 1.0;
+            let place = spine[piece].lerp(spine[piece + 1], share) + half * side;
+            let (normal, color) = look(up, side);
+            let uv = vec2(across, FOOT + (outline.top - FOOT) * up);
+            self.vertex(place, normal, uv, dye(leaf, color));
+        }
+        if is_bent {
+            self.weave(first, 2, 3);
+        } else {
+            for corner in first + 1..first + corners.len() as u32 - 1 {
+                self.indices.extend([first, corner, corner + 1]);
             }
         }
-        self.weave(first, 2, spine.len() as u32);
     }
 
     /// A single feathered frond along a line of points, from its stem to its tip: one of those that the picture of the bracken consists
@@ -389,9 +411,46 @@ impl Geometry {
 
 #[cfg(test)]
 mod tests {
+    use super::outlines::{LEAVES, PICTURE};
     use super::*;
 
     const WHITE: Tint = [255; 4];
+
+    /// All pictures, in the order in which the table lists them.
+    const KINDS: [Leaf; 16] = [
+        Leaf::Ficus,
+        Leaf::Fern,
+        Leaf::Calathea,
+        Leaf::Grass,
+        Leaf::RoundTwig,
+        Leaf::FeatherTwig,
+        Leaf::LongTwig,
+        Leaf::HandTwig,
+        Leaf::Bracken,
+        Leaf::Rosette,
+        Leaf::Dock,
+        Leaf::Nettle,
+        Leaf::Seedling,
+        Leaf::Clover,
+        Leaf::Reed,
+        Leaf::Tall,
+    ];
+
+    /// Cards of every kind, straight ones and one with a knee, with the line along which each of them grows.
+    fn cards(look: impl Fn(f32, f32) -> (Vec3, Tint)) -> Vec<(Leaf, Vec<Vec3>, Geometry)> {
+        let straight = vec![Vec3::ONE, Vec3::ONE + 2.0 * Vec3::Y];
+        let bent = vec![Vec3::ONE, Vec3::ONE + Vec3::Y, Vec3::ONE + Vec3::Y + Vec3::X];
+        let cuts = [(&straight, Cut::Plain), (&straight, Cut::Close), (&bent, Cut::Plain)];
+        let all = KINDS
+            .into_iter()
+            .flat_map(|leaf| cuts.map(|(spine, cut)| (leaf, spine.clone(), cut)));
+        all.map(|(leaf, spine, cut)| {
+            let mut geometry = Geometry::default();
+            geometry.shoot(&spine, Vec3::Z, 0.9, leaf, cut, &look);
+            (leaf, spine, geometry)
+        })
+        .collect()
+    }
 
     /// Front faces run anticlockwise. The others would be invisible.
     fn assert_faces_outwards(geometry: &Geometry, name: &str) {
@@ -453,20 +512,136 @@ mod tests {
         assert_eq!(geometry.colors[2], [255, 255, 255, 11]);
     }
 
-    /// What is drawn in the picture stands on the ground and is as high as wanted, without an empty border that costs time.
+    /// What is drawn in the picture stands on the ground, and its card ends where its highest leaf ends: an empty border would cost time.
     #[test]
     fn a_shoot_grows_from_its_foot_to_its_tips() {
-        let mut geometry = Geometry::default();
-        let spine = [Vec3::ONE, Vec3::ONE + Vec3::Y, Vec3::ONE + Vec3::Y + Vec3::X];
-        geometry.shoot(&spine, Vec3::Z, 1.0, Leaf::Clover, |share, _| {
-            (Vec3::Y, tint(Vec3::ONE, share))
-        });
-        assert_eq!(geometry.triangles(), 4);
-        let place = |index: usize| Vec3::from(geometry.positions[index]);
-        assert!(place(0).midpoint(place(1)).distance(spine[0]) < 1e-5);
-        assert!(place(4).midpoint(place(5)).distance(spine[2]) < 1e-5);
-        assert!(geometry.uvs[0][1] > 0.93 && (0.5..0.58).contains(&geometry.uvs[4][1]));
+        for (leaf, _, geometry) in cards(|_, _| (Vec3::Y, WHITE)) {
+            let top = OUTLINES[leaf as usize].top;
+            let ups = geometry.uvs.iter().map(|[_, v]| (FOOT - v) / (FOOT - top));
+            let (low, high) = ups.fold((1.0, 0.0), |(low, high), up| (up.min(low), up.max(high)));
+            let leaves = LEAVES[leaf as usize].iter().map(|[_, up]| *up).fold(0.0, f32::max);
+            assert!(low < 0.01, "{leaf:?} begins at {low}");
+            // A slanted side ends a little above the leaf that it touches.
+            assert!(
+                (leaves - 1e-3..leaves + 0.05).contains(&high),
+                "{leaf:?}: {high}, its leaves {leaves}"
+            );
+        }
         // The cushion is much wider than high.
-        assert!(place(0).distance(place(1)) > 4.0);
+        let mut cushion = Geometry::default();
+        let spine = [Vec3::ZERO, Vec3::Y];
+        cushion.shoot(&spine, Vec3::Z, 1.0, Leaf::Clover, Cut::Plain, |_, _| (Vec3::Y, WHITE));
+        let wide = |side: f32| {
+            cushion
+                .positions
+                .iter()
+                .map(|place| side * place[2])
+                .fold(0.0, f32::max)
+        };
+        assert!(wide(1.0) + wide(-1.0) > 2.0);
+    }
+
+    /// Beside a picture lies that of another plant. And wherever a card is cut, what is left of it shows the same as before.
+    #[test]
+    fn a_cut_card_is_a_part_of_the_whole_one() {
+        for (leaf, spine, geometry) in cards(|_, _| (Vec3::Y, WHITE)) {
+            let top = OUTLINES[leaf as usize].top;
+            let half = 0.5 * 0.9 * 2.0 / (FOOT - top);
+            for (place, [u, v]) in geometry.positions.iter().zip(&geometry.uvs) {
+                assert!(
+                    (0.0..=1.0).contains(u) && (top - 1e-6..=FOOT).contains(v),
+                    "{leaf:?}: {u}, {v} is not on the whole card"
+                );
+                let up = (FOOT - v) / (FOOT - top) * 2.0;
+                let along = match spine[..] {
+                    [_, knee, tips] if up > 1.0 => knee + (up - 1.0) * (tips - knee),
+                    _ => spine[0] + up * Vec3::Y,
+                };
+                let whole = along + Vec3::Z * (half * (2.0 * u - 1.0));
+                assert!(
+                    whole.distance((*place).into()) < 1e-4,
+                    "{leaf:?}: {place:?}, but on the whole card {whole}"
+                );
+            }
+        }
+    }
+
+    /// `tools/surfaces/bake.py` has looked at every pixel. These are the outermost ones.
+    #[test]
+    fn no_leaf_is_cut_off() {
+        for (leaf, _, geometry) in cards(|_, _| (Vec3::Y, WHITE)) {
+            let top = OUTLINES[leaf as usize].top;
+            let corner = |index: u32| Vec2::from(geometry.uvs[index as usize]);
+            for &[across, up] in LEAVES[leaf as usize] {
+                let at = vec2(across, FOOT + (top - FOOT) * up);
+                let is_drawn = geometry.indices.chunks(3).any(|face| {
+                    let [a, b, c] = [corner(face[0]), corner(face[1]), corner(face[2])];
+                    // Upwards in the picture is downwards in its coordinates.
+                    [(a, b), (b, c), (c, a)]
+                        .iter()
+                        .all(|(from, to)| (to - from).perp_dot(at - from) <= 1e-6)
+                });
+                assert!(is_drawn, "{leaf:?} with {} corners: {at}", geometry.positions.len());
+            }
+        }
+    }
+
+    /// The graphics card works on every pixel of a card, also where there is no leaf.
+    #[test]
+    fn cutting_takes_away_what_is_empty_and_costs_few_triangles() {
+        let mut shares = [0.0; 3];
+        for (index, (leaf, _, geometry)) in cards(|_, _| (Vec3::Y, WHITE)).iter().enumerate() {
+            let place = |index: u32| Vec3::from(geometry.positions[index as usize]);
+            let sizes = geometry.indices.chunks(3).map(|face| {
+                0.5 * (place(face[1]) - place(face[0]))
+                    .cross(place(face[2]) - place(face[0]))
+                    .length()
+            });
+            let whole = 2.0 * 2.0 * 0.9 / (FOOT - OUTLINES[*leaf as usize].top);
+            let share = sizes.sum::<f32>() / whole;
+            assert!(share < 0.97, "{leaf:?}: {share} of the whole card");
+            shares[index % 3] += share / KINDS.len() as f32;
+            assert_eq!(geometry.triangles(), [2, 3, 4][index % 3], "{leaf:?}");
+        }
+        println!("share of the whole cards with four corners, five corners and a knee: {shares:.3?}");
+        assert!(shares[0] < 0.90 && shares[1] < 0.79 && shares[2] < 0.80, "{shares:?}");
+    }
+
+    /// Light and colour of a place on a card are those that the whole card would have there.
+    #[test]
+    fn cutting_changes_nothing_of_how_leaves_look() {
+        let look = |share: f32, side: f32| {
+            let normal = vec3(0.4 * side, 1.0, share).normalize();
+            (normal, tint(vec3(1.0, 0.5 + 0.2 * side, 0.4), 0.2 + 0.7 * share))
+        };
+        for (leaf, _, geometry) in cards(look) {
+            let top = OUTLINES[leaf as usize].top;
+            for ((normal, color), [u, v]) in geometry.normals.iter().zip(&geometry.colors).zip(&geometry.uvs) {
+                let (share, side) = ((FOOT - v) / (FOOT - top), 2.0 * u - 1.0);
+                let (wanted, light) = look(share, side);
+                assert!(
+                    Vec3::from(*normal).dot(wanted) > 0.995,
+                    "{leaf:?}: {normal:?} instead of {wanted}"
+                );
+                let red = f32::from(color[0].abs_diff(light[0]));
+                let green = f32::from(color[1].abs_diff(light[1]));
+                assert!(red <= 1.0 && green <= 1.0, "{leaf:?}: {color:?} instead of {light:?}");
+                assert_eq!(color[3], leaf as u8);
+            }
+        }
+    }
+
+    /// Whoever paints the plants anew has to let the tool cut their cards anew, or leaves would be missing.
+    #[test]
+    fn the_outlines_belong_to_the_picture() {
+        let file = format!("{}/../../assets/textures/plants.jpg", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(file).unwrap();
+        let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        assert_eq!(
+            hash, PICTURE,
+            "run `python3 -I tools/surfaces/bake.py assets/vendor/surfaces assets/textures outlines`"
+        );
     }
 }

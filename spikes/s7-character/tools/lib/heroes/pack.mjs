@@ -34,7 +34,7 @@ export function packHero({ asset, joints, parts }) {
     materials.push({
       name, doubleSided: true, ...material,
       pbrMetallicRoughness: {
-        baseColorTexture: texture(`${name}_color`, color, 88),
+        baseColorTexture: texture(`${name}_color`, color, 86),
         metallicRoughnessTexture: gloss && texture(`${name}_gloss`, gloss, 80),
         metallicFactor: gloss ? 1 : 0, roughnessFactor: 1,
       },
@@ -61,17 +61,24 @@ export function packHero({ asset, joints, parts }) {
 function writeMesh(file, mesh, material) {
   const { v, f } = shareCorners(mesh)
   const joints = new Uint8Array(4 * v.length)
+  // Weights stay 16-bit numbers: the tests of `ts_animation` read them out of the file themselves (`dress/film.rs`).
   const weights = new Uint16Array(4 * v.length)
+  // The engine makes 32-bit numbers of these. A step of 16 bits is a sixtieth of a pixel, and the file is 60 KB smaller.
+  const spots = new Uint16Array(2 * v.length)
   v.forEach(({ w }, i) => fourWeights(w).forEach(([joint, weight], k) => {
     joints[4 * i + k] = joint
     weights[4 * i + k] = weight
+  }))
+  v.forEach(({ t }, i) => t.forEach((x, axis) => {
+    if (!(x >= 0 && x <= 1)) throw new Error(`a corner lies outside its picture: ${t}`)
+    spots[2 * i + axis] = Math.round(65535 * x)
   }))
   const flat = (key, digits) => Float32Array.from(v.flatMap(corner => corner[key].map(x => neat(x, digits))))
   return {
     attributes: {
       POSITION: file.addNumbers(flat('p', 17), 'VEC3', { target: CORNERS, hasBounds: true }),
       NORMAL: file.addNumbers(flat('n', 12), 'VEC3', { target: CORNERS }),
-      TEXCOORD_0: file.addNumbers(flat('t', 14), 'VEC2', { target: CORNERS }),
+      TEXCOORD_0: file.addNumbers(spots, 'VEC2', { target: CORNERS, normalized: true }),
       JOINTS_0: file.addNumbers(joints, 'VEC4', { target: CORNERS }),
       WEIGHTS_0: file.addNumbers(weights, 'VEC4', { target: CORNERS, normalized: true }),
     },

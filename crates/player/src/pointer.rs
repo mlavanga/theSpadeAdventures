@@ -1,19 +1,23 @@
-//! What the pointer shows: an enemy, a vine, or a place to run to.
+//! What the pointer shows: an enemy, a person, a vine, or a place to run to.
 
 use bevy::prelude::*;
 use ts_collision::{Nearby, Solids, graze};
 use ts_contracts::{Body, Vines, pick};
 use ts_traversal::{flat, tuning};
 
+use crate::people;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
     /// The fights aim at it, and whoever fights hand to hand runs there.
     Enemy(Entity),
+    /// Somebody of the village: the hero runs there, to talk.
+    Person(Entity),
     Vine(usize),
     Place(Vec3),
 }
 
-/// What a ray meets first, apart from enemies and vines.
+/// What a ray meets first, apart from enemies, people and vines.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Met {
     /// The ground or a platform.
@@ -40,6 +44,7 @@ pub fn look<'a>(
     nearby: &mut Nearby,
     hero: Vec3,
     enemies: impl IntoIterator<Item = (Entity, &'a Body)>,
+    people: impl IntoIterator<Item = (Entity, Vec3)>,
     vines: &Vines,
     ease: impl Fn(usize) -> f32,
 ) -> Spot {
@@ -48,6 +53,9 @@ pub fn look<'a>(
     let farthest = distance + tuning().pointer.hidden;
     if let Some((enemy, _)) = pick(ray, enemies).filter(|(_, enemy)| *enemy < farthest) {
         return Spot::Enemy(enemy);
+    }
+    if let Some((person, _)) = people::shown(ray, people).filter(|(_, person)| *person < farthest) {
+        return Spot::Person(person);
     }
     match vine(ray, vines, farthest, Some(hero), ease) {
         Some((vine, _)) => Spot::Vine(vine),

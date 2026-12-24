@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_arsenal::{Matter, Power, Push, Spell, flat, power, steer};
+use ts_arsenal::{Echo, Matter, Power, Push, Spell, flat, steer};
 use ts_collision::Nearby;
 use ts_contracts::{Body, Burst, Conditions, Dash, Effect, Enemy, Harm, Hero, Life, PlaySound, Realm, Sound, Strike};
 use ts_core::{Family, PowerId};
@@ -14,6 +14,7 @@ pub(crate) struct Spells {
     running: Vec<Running>,
     /// Whom a running power has already struck, by the number of the power, and whether something is still to happen to them.
     struck: Vec<(u32, Entity, bool)>,
+    pictures: Vec<Picture>,
     next: u32,
 }
 
@@ -22,6 +23,7 @@ impl Default for Spells {
         Self {
             running: Vec::with_capacity(8),
             struck: Vec::with_capacity(64),
+            pictures: Vec::with_capacity(8),
             next: 0,
         }
     }
@@ -30,7 +32,8 @@ impl Default for Spells {
 #[derive(Clone, Copy, Debug)]
 struct Running {
     number: u32,
-    id: PowerId,
+    /// At the rank with which it was cast, even if the hero reaches a higher one meanwhile.
+    power: &'static Power,
     by: Entity,
     at: Vec3,
     /// Direction on the level.
@@ -52,6 +55,20 @@ struct Helper {
     prey: Option<Entity>,
     /// Seconds until it stings again.
     rest: f32,
+}
+
+/// The picture of a power, as long as it comes again.
+#[derive(Clone, Copy, Debug)]
+struct Picture {
+    burst: Burst,
+    /// The hero, and whether the picture goes along with it.
+    by: Entity,
+    is_worn: bool,
+    /// From each one to the next.
+    aside: Vec3,
+    /// How often it still comes, and the seconds until then.
+    echo: Echo,
+    left: f32,
 }
 
 /// What a power sets off.
@@ -89,6 +106,7 @@ impl Spells {
     pub fn begin(
         &mut self,
         id: PowerId,
+        power: &'static Power,
         by: Entity,
         hero: &Body,
         target: Option<&Body>,
@@ -104,7 +122,8 @@ impl Spells {
         let ahead = to_target.unwrap_or(hero.forward());
         let mut at = feet;
         let mut way = ahead;
-        let effect = match power(id).form {
+        let mut aside = Vec3::ZERO;
+        let effect = match power.form {
             Spell::Rain {
                 radius,
                 sight,
@@ -143,8 +162,10 @@ impl Spells {
                 (conditions.stunned, conditions.slowed, conditions.exposed) = (0.0, 0.0, 0.0);
                 Some((Effect::Healing, feet, Vec3::Y * hero.mover.shape.height))
             }
-            Spell::Surge { length, .. } => {
+            Spell::Surge { length, width, .. } => {
                 at = below(realm, &mut start.nearby, feet);
+                // Several serpents side by side are as broad as what they strike.
+                aside = ahead.cross(Vec3::Y) * 0.7 * width;
                 Some((Effect::Serpent, at, ahead * length))
             }
             Spell::Pulse { radius, .. } => {
@@ -154,7 +175,19 @@ impl Spells {
             Spell::Swarm { .. } => None,
         };
         if let Some((effect, at, toward)) = effect {
-            start.bursts.write(Burst { effect, at, toward });
+            let mut burst = Burst { effect, at, toward };
+            if let Some(echo) = power.echo {
+                burst.at -= 0.5 * f32::from(echo.times) * aside;
+                self.pictures.push(Picture {
+                    burst,
+                    by,
+                    is_worn: matches!(power.form, Spell::Armour { .. } | Spell::Tide { .. }),
+                    aside,
+                    echo,
+                    left: echo.after,
+                });
+            }
+            start.bursts.write(burst);
         }
         start.sounds.write(PlaySound {
             sound: Sound::Power(id),
@@ -173,7 +206,7 @@ impl Spells {
         });
         self.running.push(Running {
             number: self.next,
-            id,
+            power,
             by,
             at,
             way,
@@ -199,9 +232,8 @@ pub(crate) fn go_on(
         let hero = heroes.get(spell.by).ok();
         let goes_on = hero.is_some_and(|hero| {
             spell.seconds += time.delta_secs();
-            let power = power(spell.id);
             let mut blow = Blow {
-                power,
+                power: spell.power,
                 by: spell.by,
                 strikes: &mut strikes,
             };
@@ -211,6 +243,29 @@ pub(crate) fn go_on(
             struck.retain(|(number, ..)| *number != spell.number);
         }
         goes_on
+    });
+}
+
+/// The pictures of the higher ranks come again.
+pub(crate) fn echo(
+    time: Res<Time>,
+    heroes: Query<&Body, With<Hero>>,
+    mut spells: ResMut<Spells>,
+    mut bursts: MessageWriter<Burst>,
+) {
+    spells.pictures.retain_mut(|picture| {
+        let Ok(hero) = heroes.get(picture.by) else { return false };
+        picture.left -= time.delta_secs();
+        if picture.echo.times > 0 && picture.left <= 0.0 {
+            if picture.is_worn {
+                picture.burst.at = hero.mover.feet;
+            }
+            picture.burst.at += picture.aside;
+            bursts.write(picture.burst);
+            picture.left += picture.echo.after;
+            picture.echo.times -= 1;
+        }
+        picture.echo.times > 0
     });
 }
 
@@ -391,17 +446,19 @@ impl Running {
                 for i in 0..groups {
                     let others = self.helpers.map(|helper| helper.prey);
                     let helper = &mut self.helpers[i];
-                    let is_taken = |enemy: Entity| (0..groups).any(|other| other != i && others[other] == Some(enemy));
+                    let have = |enemy: Entity| {
+                        let others = (0..groups).filter(|other| *other != i && others[*other] == Some(enemy));
+                        others.count() as f32
+                    };
                     let keeps = |enemy: Entity| helper.prey == Some(enemy);
-                    // The nearest one to the hero that no other group has, rather the same as before.
+                    // The nearest one to the hero that the fewest other groups have, rather the same as before.
                     let prey =
                         enemies
                             .iter()
                             .filter(|(.., life, _)| life.now > 0.0)
                             .filter_map(|(enemy, _, body, ..)| {
                                 let gap = level(body, hero.mover.feet);
-                                let worth = gap * if keeps(enemy) { 0.6 } else { 1.0 }
-                                    + if is_taken(enemy) { 2.0 * radius } else { 0.0 };
+                                let worth = gap * if keeps(enemy) { 0.6 } else { 1.0 } + 2.0 * radius * have(enemy);
                                 (gap <= radius).then_some((enemy, body.mover.center(), body.mover.shape.radius, worth))
                             });
                     let prey = prey.min_by(|a, b| a.3.total_cmp(&b.3));

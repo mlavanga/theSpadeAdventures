@@ -22,6 +22,7 @@ mod show;
 #[cfg(not(target_arch = "wasm32"))]
 mod stage;
 mod story;
+mod touch;
 
 use bevy::prelude::*;
 
@@ -40,6 +41,7 @@ pub use session::{
 };
 pub use show::{Banner, Burst, Effect, MainCamera, PlaySound, SHADE_LAYER, Shake, Shine, Sound};
 pub use story::{Answer, Does, Follow, GoalAt, Person, Speech, Talk};
+pub use touch::{Fingers, Means, Pad, TOUCH_DESIGN};
 #[cfg(not(target_arch = "wasm32"))]
 pub use {
     course::{Course, course},
@@ -68,6 +70,8 @@ impl Plugin for ContractsPlugin {
             .init_resource::<Talk>()
             .init_resource::<GoalAt>()
             .init_resource::<Listening>()
+            .init_resource::<Means>()
+            .init_resource::<Fingers>()
             .init_resource::<Resume>()
             .init_resource::<Options>()
             .init_resource::<SavedGame>()

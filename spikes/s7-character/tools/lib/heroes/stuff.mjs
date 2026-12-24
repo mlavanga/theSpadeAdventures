@@ -1,41 +1,84 @@
 // What clothes and gear are made of. Every function here makes a painter for `canvas.mjs`; the painters expect a place { x, y } in
 // metres and may use its shares { u, v }, the size { w, h } of the piece and its distance { e } from the nearest edge.
+import { crumple, FLAT, noiseAround } from './folds.mjs'
 import { bump, clamp, clouds, lerp, mix, noise, ramp } from './maths.mjs'
 
 export const hex = text => [0, 2, 4].map(i => parseInt(text.slice(i, i + 2), 16) / 255)
 const dim = (c, share) => c.map(x => x * share)
 const edgeOf = ({ x, y, w, h, e }) => e ?? Math.min(x, y, w - x, h - y)
+/** Where the stains of cloth are looked up. A piece that is sewn to a ring (`isRound`) is rolled up, so its colours meet at the seam. */
+const rolled = ({ x, y, z = 0, u, w, isRound }) => {
+  if (!isRound) return { x, y, z }
+  const [turn, radius] = [2 * Math.PI * u, w / (2 * Math.PI)]
+  return { x: radius * Math.sin(turn), y, z: radius * Math.cos(turn) }
+}
 
-/** Woven cloth with wrinkles, faded where it is rubbed and dirty towards `dirt`. */
-export function linen(color, { weave = 1, wrinkle = 1, worn = 0.5, seed = 0, dark = 0.55 } = {}) {
+/**
+ * Threads across each other, about -1 to 1. A pixel is 1.5 to 2 mm wide, so single threads of a real cloth cannot be shown: these are
+ * the thicker ones that make linen look uneven, 3 mm wide and 3 to 5 cm long.
+ */
+function threads({ x, y, z = 0 }, seed) {
+  const s = x + z
+  return noise(330 * s + seed, 24 * y, 3) + noise(26 * s, 330 * y + seed, 7) - 1
+}
+
+/** Woven cloth in folds (`drape`, see folds.mjs), pale where it is rubbed. `mud(place)` says from 0 to 1 how dirty it is. */
+export function linen(color, { weave = 1, wrinkle = 1, worn = 0.5, seed = 0, dark = 0.42, drape = () => FLAT, mud = () => 0 } = {}) {
   const base = hex(color)
-  return ({ x, y, z = 0, e }) => {
-    const large = clouds(7 * x + seed, 7 * y, 7 * z, 4)
-    const fine = noise(190 * x + seed, 190 * y, 190 * z)
-    const folds = clouds(16 * x + 3 * y + seed, 7 * y, 16 * z, 3)
-    const thread = Math.sin(1150 * x + 1150 * z) * Math.sin(1150 * y)
-    const rubbed = ramp(0.55, 0.8, large) * worn
+  // Faded cloth is lighter and has less colour.
+  const faded = dim(mix(base, [0.74, 0.7, 0.6], 0.3), 1.12)
+  return place => {
+    const { e } = place
+    const spot = rolled(place)
+    const large = clouds(7 * spot.x + seed, 7 * spot.y, 7 * spot.z, 4)
+    const thread = threads(place, seed)
+    const dent = crumple(spot, seed)
+    const fold = drape(place)
+    const back = ramp(0.0022, 0.006, fold.h)
     const edge = e === undefined ? 0 : bump(0.004, 0.006, e)
-    let c = dim(base, 0.78 + 0.3 * large + 0.1 * (fine - 0.5) + 0.04 * thread * weave)
-    c = mix(c, dim(mix(base, [0.72, 0.68, 0.58], 0.35), 1.08), 0.45 * rubbed + 0.3 * edge)
-    c = mix(c, dim(base, dark), ramp(0.52, 0.3, folds) * 0.45)
-    return { c, h: 0.0035 * wrinkle * folds + 0.00018 * weave * thread + 0.0012 * edge, r: 0.9 - 0.06 * rubbed, a: 0.75 + 0.25 * ramp(0.25, 0.6, folds) }
+    const rubbed = clamp(0.4 * ramp(0.5, 0.75, large) + 0.45 * back + 0.5 * edge) * worn
+    let c = dim(base, 0.82 + 0.24 * (large - 0.5) + 0.1 * weave * thread + 0.16 * wrinkle * (dent - 0.3))
+    c = mix(c, faded, rubbed)
+    c = soiled(dim(c, lerp(dark, 1, fold.o)), spot, mud(place))
+    return {
+      c, h: fold.h + 0.0016 * wrinkle * dent + 0.00028 * weave * thread + 0.0012 * edge,
+      r: 0.93 - 0.08 * rubbed - 0.05 * weave * Math.abs(thread), a: 0.55 + 0.45 * fold.o,
+    }
   }
 }
 
-/** Leather with grain, darker in the creases and lighter where it is worn. `stitch` sews along the edges. */
-export function leather(color, { stitch = 0, worn = 0.6, seed = 0, gloss = 0.62, thread = 'b59a6a', grain = 1 } = {}) {
+const EARTH = hex('4a3a28')
+/** Earth from the forest floor: dry splashes, thicker where `share` is larger. */
+function soiled(c, { x, y, z = 0 }, share) {
+  if (share <= 0) return c
+  const splash = ramp(0.62 - 0.45 * share, 0.8 - 0.3 * share, clouds(24 * x + 3, 24 * y, 24 * z, 4))
+  return mix(c, dim(EARTH, 0.75 + 0.5 * noise(120 * x, 120 * y, 120 * z)), clamp(0.75 * splash * share + 0.3 * share))
+}
+/** The same over any other paint. */
+export const muddy = (paint, mud) => place => {
+  const below = paint(place)
+  const share = mud(place)
+  return share <= 0 ? below : { ...below, c: soiled(below.c, place, share), r: lerp(below.r, 0.95, 0.6 * share) }
+}
+
+/** Leather with grain, darker in the creases and lighter where it is worn. `stitch` sews along the edges, `drape` lays it in folds. */
+export function leather(color, { stitch = 0, worn = 0.6, seed = 0, gloss = 0.62, thread = 'b59a6a', grain = 1, drape = () => FLAT } = {}) {
   const base = hex(color)
   const yarn = hex(thread)
   return place => {
     const { x, y, z = 0 } = place
     const large = clouds(9 * x + seed, 9 * y, 9 * z, 4)
     const fine = clouds(130 * x + seed, 130 * y, 130 * z, 2)
+    // Fine cracks that cross each other, as old leather has them.
+    const crack = ramp(0.13, 0.02, Math.abs(noise(85 * x + seed, 85 * y, 85 * z) - 0.5)) * ramp(0.35, 0.65, large)
+    const fold = drape(place)
+    const back = ramp(0.0018, 0.005, fold.h)
     const e = edgeOf(place)
-    const rub = worn * Math.max(ramp(0.012, 0.001, e) * 0.9, ramp(0.6, 0.85, large) * 0.6)
-    let c = dim(base, 0.7 + 0.42 * large + 0.22 * (fine - 0.5))
+    const rub = worn * Math.max(ramp(0.012, 0.001, e) * 0.9, ramp(0.6, 0.85, large) * 0.6, 0.7 * back)
+    let c = dim(base, 0.7 + 0.42 * large + 0.22 * (fine - 0.5) - 0.22 * grain * crack)
     c = mix(c, mix(base, [0.8, 0.68, 0.5], 0.5), rub * 0.7)
-    let h = 0.0007 * grain * fine + 0.0025 * large
+    c = dim(c, lerp(0.4, 1, fold.o))
+    let h = fold.h + 0.0007 * grain * fine + 0.0025 * large - 0.0006 * grain * crack
     if (stitch) {
       const run = (x + y + z) / 0.011
       const isThread = Math.abs(e - stitch) < 0.0016 && run - Math.floor(run) < 0.62
@@ -47,7 +90,8 @@ export function leather(color, { stitch = 0, worn = 0.6, seed = 0, gloss = 0.62,
         h += 0.0014
       }
     }
-    return { c, h, r: gloss + 0.2 * (1 - large) + 0.05 * fine, a: 0.8 + 0.2 * large }
+    // Rubbed leather shines, dry leather does not.
+    return { c, h, r: gloss + 0.2 * (1 - large) + 0.05 * fine - 0.12 * back * worn, a: (0.8 + 0.2 * large) * (0.6 + 0.4 * fold.o) }
   }
 }
 
@@ -93,25 +137,32 @@ export function bark(color, { seed = 0, moss = '5a6b34', green = 0.5 } = {}) {
   }
 }
 
-/** Hair of an animal, hanging along `y`. */
-export function fur(color, { tip = 'b9a078', seed = 0, length = 0.05 } = {}) {
+/**
+ * Fur in locks that lie over each other in three layers, dark at the root, pale and ragged at the tip. `on(place)` says how many
+ * metres `down` from the first root a place lies, which share of a `turn` around, and how long that turn is `round(down)`.
+ */
+export function fur(color, { tip = 'b9a078', seed = 0, length = 0.05, wide = 0.55 * length, on = ({ x, y, w }) => ({ down: y, turn: x / w, round: () => w }) } = {}) {
   const base = hex(color)
   const light = hex(tip)
-  const wide = 0.55 * length
-  // Pointed locks in rows. Each row falls over the one below it.
-  return ({ x, y }) => {
-    const bent = x + 0.35 * wide * (noise(30 * x + seed, 22 * y) - 0.5)
-    const top = Math.floor(2 * y / length) - 1
-    for (const row of [top, top + 1]) {
-      const down = y / length - row / 2
-      const place = bent / wide + 7.3 * noise(3.7 * row + seed, 1.3)
-      const side = 2 * (place - Math.floor(place)) - 1
-      const long = 0.75 + 0.25 * noise(5.1 * Math.floor(place) + seed, 2.9 * row)
-      if (row === top && down > long * (1 - 0.62 * Math.abs(side) ** 1.3)) continue
-      const strand = noise(5 * side * (1.3 - 0.5 * down) + 11 * Math.floor(place), 9 * down + 3 * row)
-      const lit = ramp(0.15, 1, down / long)
-      const c = mix(dim(base, 0.45 + 0.6 * strand), dim(light, 0.55 + 0.6 * strand), lit * 0.75)
-      return { c, h: 0.0035 * lit + 0.0016 * strand, r: 0.95, a: 0.45 + 0.55 * ramp(0, 0.45, down) }
+  const step = length / 3
+  return place => {
+    const { down, turn, round } = on(place)
+    const last = Math.floor(down / step)
+    for (const row of [last - 2, last - 1, last]) {
+      const share = (down - row * step) / length
+      const count = Math.max(5, Math.round(round(row * step) / wide))
+      const sway = 0.9 * (noiseAround(2 * Math.PI * turn, 2.1 * count / (2 * Math.PI), 7.7 * row + seed, 26 * down) - 0.5) * share
+      const t = turn * count + 7.3 * noise(3.7 * row + seed, 1.3) + sway
+      const number = (Math.floor(t) % count + count) % count
+      const side = 2 * (t - Math.floor(t)) - 1
+      const own = noise(5.13 * number + seed, 2.9 * row)
+      const long = 0.6 + 0.4 * own
+      const hair = noise(4.2 * side * (1.25 - 0.5 * share) + 11 * number, 2.3 * share + 3 * row, seed)
+      if (row < last && share > long * (1 - 0.7 * Math.abs(side) ** 1.5) * (0.7 + 0.5 * hair)) continue
+      const lit = ramp(0.12, 0.95, share / long)
+      const round_ = 1 - 0.3 * side * side
+      const c = mix(dim(base, 0.35 + 0.7 * hair), dim(light, 0.5 + 0.6 * hair), 0.85 * lit)
+      return { c: dim(c, round_ * (0.82 + 0.36 * own)), h: 0.005 * lit * round_ + 0.0018 * hair, r: 0.95, a: 0.4 + 0.6 * ramp(0, 0.5, share) }
     }
   }
 }

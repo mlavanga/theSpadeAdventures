@@ -1,0 +1,300 @@
+{
+ "milestone": "LAST-DAY-B",
+ "buildOnly": true,
+ "recheck": false,
+ "maxFixRounds": 1,
+ "maxParallel": 4,
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds people, enemies, sound, pages, fingers and the app; another run with four more people works in the other crates at the same moment.",
+ "plan": [
+  {
+   "id": "N1",
+   "dependsOn": [],
+   "first": 9,
+   "title": "The app for Android",
+   "brief": "Item N1 of docs/design/touch-and-android.md (section 4). artifacts/full/android/NOTES.md tells what the integrator has already found out with a first build: how the library is compiled, what the emulator can do, what broke. Read it first and take over what works. Put the program into bins/thespade-android, the making of the APK into xtask (`cargo xtask android`, part of `dist --archive` where the SDK is there), full screen, waking, the folder for the saved game, pause, save and silence in the background into crates/app and crates/net. Builds for Android go into the folder that the notes name (CARGO_TARGET_DIR), with at most 4 jobs and `nice`; the engine is compiled there already if you keep the features and the profile of the notes. Only one emulator at a time, without a window; stop it when you are done. The small part that needs `unsafe` for calls into the system stays in one file with a reason. E15 owns the rest of crates/audio at the same moment: touch only your file and one line in lib.rs there.",
+   "owns": [
+    "bins/thespade-android",
+    "xtask",
+    "the folder crates/app",
+    "crates/net",
+    "crates/save/src/folder.rs",
+    "a file of its own for silence in the background: crates/audio/src/asleep.rs",
+    ".gitignore"
+   ],
+   "acceptance": [
+    "`cargo xtask android` makes dist/TheSpade-android.apk; `apksigner verify` and `zipalign -c -P 16` accept it; what is missing on a computer is named in one line with the command that installs it",
+    "In the emulator: the title appears, a new game starts by touch, home key and back shows the pause with silence in between, the process is ended and Continua finds the same place; pictures and logcat in artifacts/full/N1",
+    "All other systems are as before: cargo clippy and cargo test for xtask, then for ts_net and ts_app pass; clippy for wasm32 (profile web) for ts_app and ts_net passes",
+    "The APK holds no name of an account or folder of this computer"
+   ]
+  },
+  {
+   "id": "T1",
+   "dependsOn": [],
+   "first": 6,
+   "title": "Fingers: stick, view, taps, buttons",
+   "brief": "Item T1 of docs/design/touch-and-android.md (section 1). The mapper gets events of fingers from both sources (DOM pointer events with `pointerType` touch, the touch events of the engine) and turns them into the same `Intent` and `FrameInput` as keys and mouse. Write the jobs of the fingers as a pure machine with tests first, as pointer.rs and presses.rs are. It writes `Means` and `Fingers` and reads every `Pad` with its place on the screen, as `look_for_interface` does with buttons. K3 has just changed this crate (any key for any control). In the browser: the first tap wakes the sound (look at how crates/audio waits for the first key), asks for full screen on a touch screen, and the page tells a player who holds the phone upright to turn it. Bring an example or a page like examples/events.rs that shows what every finger does, and drive it in Chrome on the invisible screen with real touch events (CDP Input.dispatchTouchEvent, emulated phone).",
+   "owns": [
+    "crates/input",
+    "web/index.html",
+    "web/boot.js",
+    "the part `pointer` of assets/data/camera.ron"
+   ],
+   "acceptance": [
+    "Pure tests: two thumbs and a third finger at once; a finger that slides off its button; a tap against a short drag; pinch; stick that follows; lost fingers; a mouse movement that a browser invents after a touch changes nothing",
+    "In Chrome with an emulated phone real touch events run the hero, turn, zoom, tap, press two pads at once (log in artifacts/full/T1); with mouse and keys everything is as before",
+    "cargo clippy and cargo test for ts_input pass, clippy for wasm32 (profile web) passes, node --test bins/thespade-server/page-tests/*.test.mjs passes"
+   ]
+  },
+  {
+   "id": "A9",
+   "title": "People appear, talk, give quests; Linfa and rewards",
+   "owns": [
+    "crates/story",
+    "assets/data/story.ron",
+    "assets/i18n/it/story.ftl"
+   ],
+   "brief": "Item A9 of docs/design/adventure.md (sections 2 to 7, 10 and 12). This is what brings the village to life: Mirta and the three guardians who were not chosen appear, one talks to them, they give quests, the hero drinks Linfa. All logic of quests lies in crates/quests (pure); you connect it with the game: messages in, `Talk`, `Progress` and `Person` out. The ending of the base game must work without talking to anybody. From A6: `Follow` is written while the game is paused and `Answer` during `Phase::Talking`; the simulation stands still in both, so read them in `Update`, not in a `SimSet` of `FixedUpdate`. `Follow(\"semi\")` (`ts_quests::SEEDS`) means the main story: `follows` becomes `None`. From A5: set `Talk(Some(Speech))` and `Phase::Talking` in the same step and put people at the height of the ground; a `Person` needs only a `Transform`. ts_player raises `Intent.main` too when the player clicks on the person to whom `Talk` is offered, so look only at `intent.main` together with `MainAction::Talk`. A person within reach of a seed or of the heart cannot be talked to until that is done, and a ladder straight ahead goes before talking when there is no pointer: put Mirta where neither is the case. The way finder knows nothing of people: nobody may fill a gap between trunks.",
+   "acceptance": [
+    "Without a window: talk, accept, defeat, return, gift; H heals 40 % and counts down; the state is saved and there again after loading",
+    "The ending works without talking to anybody; the opening of the base game and its lines still work",
+    "cargo clippy and cargo test for ts_story pass"
+   ],
+   "dependsOn": [],
+   "first": 8
+  },
+  {
+   "id": "E15",
+   "title": "Voices of the new enemies, music of the lords, steps in water, three volumes",
+   "owns": [
+    "crates/audio",
+    "assets/data/audio.ron"
+   ],
+   "dependsOn": [],
+   "brief": "Item E15 of docs/design/enemies.md (sections 8 and 10) with lines 16 and 17 of docs/design/README.md section 1, for the kinds that come today: Giaguaro d'Ombra, Sentinella Trivella, Troll delle Radici and the three lords (deeper and larger than their elders); the others keep the voices of their elders. The mood of the music is called `boss`; steps in water (Solids::water) are yours too. Also the sound's part of item K8 of docs/design/movement-and-shipping.md (section 7): `Settings.{music, ambience, effects}` are three volumes below the one that exists. N1 adds a file crates/audio/src/asleep.rs and one line in lib.rs at the same moment (silence while the app is in the background): leave both alone.",
+   "acceptance": [
+    "Every one of these kinds has a voice, a cry of pain and a fall of its own that differ from the others by the measure of the existing test",
+    "Music at 0 leaves the effects as loud as before; the same for the other two",
+    "Making all waves takes at most 15 % longer than before; those of later enemies are made after the title",
+    "cargo clippy and cargo test for ts_audio pass, clippy for wasm32 (profile web) passes"
+   ],
+   "first": 7
+  },
+  {
+   "id": "T3",
+   "dependsOn": [
+    "E15"
+   ],
+   "title": "The pages on a phone and a tablet",
+   "brief": "Item T3 of docs/design/touch-and-android.md (section 3). Every page, from the title to the map, the sheet and the talk, has to be read and used with a finger on a phone, and looks as before with keys and a large screen. T2 changes crates/ui/src/look at the same moment (new symbols): leave that folder alone. The example `screens` of this crate makes the pictures; give it the three sizes with their densities. Look at every picture as somebody who holds the phone.",
+   "owns": [
+    "crates/ui",
+    "assets/i18n/it/ui.ftl"
+   ],
+   "acceptance": [
+    "Pictures of every page at 740 x 360, 915 x 412 (density 2.6), 1280 x 800 (density 2) with fingers and at 1280 x 720 with keys in artifacts/full/T3: nothing cut off, nothing on top of something else",
+    "A test measures every page on the three screens: everything to press at least 44 x 44 logical pixels, every line of text at least 12 high, everything reachable by scrolling",
+    "Without a window: a finger scrolls the options and does not press what it began on; a slider follows; the map moves with one finger and grows with two; a tap on a place travels there; Esc closes the page on top",
+    "cargo clippy and cargo test for ts_ui pass, clippy for wasm32 (profile web) passes"
+   ]
+  },
+  {
+   "id": "K4",
+   "title": "Options with sections, page of the keys, page of the superpowers, large texts",
+   "owns": [
+    "crates/ui",
+    "assets/i18n/it/ui.ftl",
+    "assets/i18n/it/gioco.ftl"
+   ],
+   "dependsOn": [
+    "T3"
+   ],
+   "brief": "Item K4 of docs/design/movement-and-shipping.md (sections 5, 7 and 11) and the page Superpoteri of item E14 in docs/design/enemies.md (section 6): both superpowers of every hero with their three ranks and what each brings. `Listening`, `KeyHeard` (K3) and all settings exist; the camera and the sound already obey calm view and the three volumes (E14, E15). T3 has just made all pages fit for phones: every new page follows the same rules and has the same tests; the page that changes keys is hidden while `Means` is `Touch`. `Resume` is left out.",
+   "acceptance": [
+    "One key is changed with the keys alone and one with the pointer alone; a key that is taken swaps; sections, calm view, large texts, three volumes work",
+    "No page leaves 1280 x 720 or 915 x 412 with large texts; words for a damaged and for a newer saved game",
+    "Pictures of every new page at both sizes in artifacts/full/K4; cargo clippy and cargo test for ts_ui, then for ts_i18n pass"
+   ]
+  },
+  {
+   "id": "E17",
+   "title": "Signs and arrivals: veil, azure star, ring, ray, out of the ground",
+   "owns": [
+    "crates/enemies/src/gleam.rs",
+    "crates/enemies/src/looks.rs",
+    "crates/enemies/src/foes.rs",
+    "crates/enemies/src/ambush.rs",
+    "crates/enemies/src/shots.rs",
+    "crates/enemies/src/trials.rs",
+    "crates/enemies/examples/enemies.rs"
+   ],
+   "brief": "Item E17 of docs/design/enemies.md (sections 2 to 5 and 10). `Plan.{opens, fades}` and `Brain::mark()` are there: raise `exposed` and `guarded`, show the star over whoever stands open, ring and ray where the brain has its mark, the veil of the jaguar, the way out of the ground (`comes: Rises`). The player must see in time where not to stand and when to strike. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
+   "acceptance": [
+    "A missed attack doubles the next blow for as long as the star is seen; ring and ray lie where the brain has its mark",
+    "Pictures of each sign at 4 m and 12 m and one film, in artifacts/full/E17",
+    "cargo clippy and cargo test for ts_enemies pass"
+   ],
+   "dependsOn": [
+    "A9"
+   ]
+  },
+  {
+   "id": "E5",
+   "title": "Giaguaro d'Ombra",
+   "owns": [
+    "crates/enemies/src/kinds",
+    "crates/enemies/examples/jaguar.rs",
+    "assets/enemies"
+   ],
+   "brief": "Item E5 of docs/design/enemies.md (sections 3 and 10): the body of the jaguar, its motion, baked into assets/enemies/, registered in `kinds::BODIES` and its arms, so that the director sends it from level 3 on. Build it like an animal: look at the pictures beside those of the spider and make it at least as good. Own shape, no copy of anything (plan section 5.1). Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
+   "acceptance": [
+    "Size as in enemies.ron, 3 000 to 8 000 triangles, lies on the ground when beaten",
+    "Pictures at 4 m and 12 m from three sides, in the leap and in the walk, in artifacts/full/E5",
+    "The whole fights of the crate also run with the jaguar; cargo clippy and cargo test for ts_enemies pass"
+   ],
+   "dependsOn": [
+    "A9"
+   ]
+  },
+  {
+   "id": "E6",
+   "title": "Sentinella Trivella",
+   "owns": [
+    "crates/enemies/src/kinds/drill.rs",
+    "crates/enemies/examples/drill.rs",
+    "assets/enemies/sentinella_trivella.body"
+   ],
+   "brief": "Item E6 of docs/design/enemies.md (sections 3 and 10): the machine that runs into trees. Worn metal, moss, a drill that turns; registered in `kinds::BODIES`. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. The arms of your kinds in kinds/mod.rs and the entry in `BODIES` are your last step: a few lines, at once complete.",
+   "acceptance": [
+    "Size as in enemies.ron, 3 000 to 8 000 triangles; pictures at 4 m and 12 m, in the charge and stuck in a trunk (artifacts/full/E6)",
+    "The whole fights of the crate also run with it; cargo clippy and cargo test for ts_enemies pass"
+   ],
+   "dependsOn": [
+    "E5"
+   ]
+  },
+  {
+   "id": "E7",
+   "title": "Troll delle Radici",
+   "owns": [
+    "crates/enemies/src/kinds/troll_frame.rs",
+    "crates/enemies/src/kinds/roots.rs",
+    "crates/enemies/src/kinds/troll.rs",
+    "crates/enemies/examples/trolls.rs",
+    "assets/enemies/troll_delle_radici.body",
+    "assets/enemies/troll_di_fango.body"
+   ],
+   "brief": "Item E7 of docs/design/enemies.md (sections 3 and 10), only the Troll delle Radici: his body on the skeleton of the troll (`kinds/troll_frame.rs`), baked and registered in `kinds::BODIES` with his arms. The mud troll stays as he is. The stone troll does not come today. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. The arms of your kind in kinds/mod.rs and the entry in `BODIES` are your last step: a few lines, at once complete.",
+   "acceptance": [
+    "Size as in enemies.ron, 3 000 to 8 000 triangles, lies on the ground when beaten; the mud troll looks exactly as before",
+    "Pictures at 4 m and 12 m from three sides and in his attacks, in artifacts/full/E7, looked at in full size",
+    "The whole fights of the crate also run with him; cargo clippy and cargo test for ts_enemies pass"
+   ],
+   "dependsOn": [
+    "E5"
+   ]
+  },
+  {
+   "id": "E10",
+   "title": "The lords wake up: the boss fight",
+   "owns": [
+    "crates/enemies/src/boss.rs",
+    "crates/enemies/src/ambush.rs",
+    "crates/enemies/src/foes.rs",
+    "crates/enemies/src/trials.rs",
+    "crates/enemies/src/lib.rs",
+    "crates/enemies/examples/enemies.rs",
+    "assets/i18n/it/hud.ftl"
+   ],
+   "dependsOn": [
+    "E17",
+    "E5"
+   ],
+   "brief": "Item E10 of docs/design/enemies.md (sections 4, 5 and 10) with lines 8, 14 and 17 of docs/design/README.md section 1. The three arenas are landmarks of the new map. Until their own bodies come (E11 to E13), the lords wear the bodies of their elders in the right size. Enemies who walk through water splash. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. Their own bodies do not come today, so make the borrowed ones look like lords with what is there: size, colour of eyes and glow, scars, moss, a slower and heavier way of moving. The map with the arenas (W7) and the bar (E14) are being built at the same moment by others: test with a landmark of your own. E14 changes hud.ftl too: add your lines in one small, quick step.",
+   "acceptance": [
+    "The fight begins at the rim, the lord heals when he is left, falls once, is saved (`Keep`), and does not come back after loading; without a landmark nothing happens",
+    "Every phase, every call for help and every opening happens in a whole fight without a window; ambushes and guards are quiet meanwhile",
+    "One film of a fight (artifacts/full/E10); cargo clippy and cargo test for ts_enemies pass"
+   ]
+  },
+  {
+   "id": "E9",
+   "title": "Stalking, rising, phases, and who is sent where",
+   "owns": [
+    "crates/ai",
+    "assets/data/encounters.ron",
+    "assets/data/enemies.ron"
+   ],
+   "brief": "Item E9 of docs/design/enemies.md (sections 3 to 5 and 10) with lines 6 and 7 of docs/design/README.md section 1: at home is within the radius of the landmark, but at least 65 m; no ambush inside `luogo-villaggio`. The jaguar circles where he does not look (`stalks`, `Scene.gaze`) and strikes from behind; `Mood::Rise` and `Mood::Roar` get their life; a boss goes through its phases by `Scene.life`. crates/enemies calls the director: if it needs a new field in `Moment`, keep the crate compiling or describe the line in contractRequests.",
+   "acceptance": [
+    "Over 10 000 draws the shares fit the table of the design; at level 1 and 2 the director draws as today; `wanted` of a quest works",
+    "The jaguar strikes from behind in most of its attacks; a boss goes through each phase exactly once",
+    "crates/ai/tests/balance.rs keeps the results of the three old kinds; cargo clippy and cargo test for ts_ai pass"
+   ],
+   "dependsOn": [
+    "A9"
+   ]
+  },
+  {
+   "id": "E16",
+   "title": "Fair fights: balance of six kinds and three lords",
+   "owns": [
+    "crates/ai",
+    "assets/data/enemies.ron",
+    "assets/data/encounters.ron",
+    "assets/data/rules.ron",
+    "assets/data/powers.ron",
+    "crates/rules"
+   ],
+   "brief": "Item E16 of docs/design/enemies.md (sections 9 to 11) for the kinds that come today: Ragno, Drone, Troll di Fango, Giaguaro d'Ombra, Sentinella Trivella, Troll delle Radici and the three lords. The simulation of crates/ai/tests/balance.rs learns them, the ranks of the powers and the lords with openings, pillars and flasks. Change numbers, not rules. Facile is for somebody who plays such a game for the first time, now also with two thumbs on a phone.",
+   "acceptance": [
+    "The bands of section 9 hold for ambushes, guards, duels and the three lords, for all four heroes and both weapons",
+    "The table of results is in the report; cargo clippy and cargo test for ts_ai and ts_rules pass"
+   ],
+   "dependsOn": [
+    "E9",
+    "E6",
+    "E7",
+    "E10"
+   ]
+  },
+  {
+   "id": "K6",
+   "title": "Weight on the ground, hands on the rungs",
+   "owns": [
+    "crates/animation",
+    "assets/data/looks.ron"
+   ],
+   "brief": "Item K6 of docs/design/movement-and-shipping.md (sections 6 and 11). Starts, stops, turns on the spot, ladders. `Vine.rungs` says where the rungs are.",
+   "acceptance": [
+    "In a full turn on the spot one foot always rests within 2 cm; hands and feet are within 2 cm of a rung for all four heroes",
+    "Films `corsa`, `giro` and `scala` made with e2e/play.mjs or the example of the crate and looked at (artifacts/full/K6)",
+    "cargo clippy and cargo test for ts_animation pass"
+   ],
+   "dependsOn": [
+    "A9"
+   ]
+  },
+  {
+   "id": "A12",
+   "title": "The three lords in the story: quest, scenes, compass",
+   "owns": [
+    "crates/quests",
+    "crates/story",
+    "assets/data/quests.ron",
+    "assets/data/people.ron",
+    "assets/i18n/it/dialoghi.ftl",
+    "assets/i18n/it/story.ftl"
+   ],
+   "brief": "Item A12 of docs/design/adventure.md (sections 2, 3, 5 and 12): Mirta sends the hero to the three lords; the compass leads to the nearest arena whose lord lives; each lord has two or three lines before and after the fight. The arenas are in world.ron and the fights work (E10).",
+   "acceptance": [
+    "With two of three lords beaten it leads to the third arena; the random walk of A1 passes with the new quest; the ending still works without it",
+    "All new lines in correct, idiomatic Italian, each at most 140 characters",
+    "cargo clippy and cargo test for ts_quests and ts_i18n, then for ts_story pass"
+   ],
+   "dependsOn": [
+    "E10"
+   ]
+  }
+ ]
+}

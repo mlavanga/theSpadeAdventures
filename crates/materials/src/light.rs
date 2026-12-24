@@ -30,6 +30,8 @@ pub struct Light {
     own: Vec4,
     glare: Vec4,
     zenith: Vec4,
+    soak: Vec4,
+    sharp: Vec4,
 }
 
 impl Light {
@@ -49,6 +51,8 @@ impl Light {
             own: vec4(coat.tone, coat.foot, coat.stem, light.mist_from),
             glare: with(light.glare, light.glare_focus),
             zenith: with(light.zenith, 1.0),
+            soak: vec4(coat.wet.dark, coat.wet.gloss, coat.wet.puddles, coat.whole),
+            sharp: vec4(coat.sharper, 0.0, 0.0, 0.0),
         }
     }
 
@@ -114,8 +118,22 @@ mod tests {
     #[test]
     fn the_shaders_read_the_light_in_the_order_in_which_it_is_written() {
         let written = fields(include_str!("light.rs"), "pub struct Light {");
-        assert_eq!(written.len(), 12);
+        assert_eq!(written.len(), 14);
         assert_eq!(written, fields(include_str!("light.wesl"), "struct Light {"));
+    }
+
+    /// The mesh says with a number from 0 to 255 which leaf it shows, and the shader gets it as a share of 255: 16 to 31 are the same 16 leaves,
+    /// but they have fallen and lie still.
+    #[test]
+    fn the_last_leaf_that_hangs_is_told_from_the_first_that_has_fallen() {
+        let shader = include_str!("light.wesl");
+        let line = shader.lines().find(|line| line.contains("return number > ")).unwrap();
+        let (numbers, _) = line.split_once("return number > ").unwrap().1.split_once(';').unwrap();
+        let (last, all) = numbers.split_once(" / ").unwrap();
+        let limit = last.parse::<f32>().unwrap() / all.parse::<f32>().unwrap();
+        assert!(15.0 / 255.0 < limit && limit < 16.0 / 255.0, "{limit}");
+        // The picture has four leaves in a row and repeats: what lies four rows further down is the same leaf.
+        assert!(shader.contains("fn plant(") && shader.contains("floor(index * 0.25)"));
     }
 
     /// `closed` in `light.wesl` counts how often the haze halves what is seen, which is cheaper than exp(-far (1 + 0.35 far)) and must be

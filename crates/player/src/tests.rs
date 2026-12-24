@@ -15,6 +15,7 @@ use crate::PlayerPlugin;
 
 mod chase;
 mod feel;
+mod people;
 
 struct Play(App);
 
@@ -314,7 +315,7 @@ fn a_click_on_a_platform_leads_there_by_the_vine_in_between() {
             let pointer = eyes.into_iter().flat_map(to).find(|ray| {
                 let mut nearby = ts_collision::Nearby::default();
                 // Not on the vine: that one would only be grabbed.
-                match crate::pointer::look(*ray, solids, &mut nearby, feet, [], vines, |_| 1.0) {
+                match crate::pointer::look(*ray, solids, &mut nearby, feet, [], [], vines, |_| 1.0) {
                     crate::pointer::Spot::Place(place) => flat(place - center).length() < 3.2,
                     _ => false,
                 }

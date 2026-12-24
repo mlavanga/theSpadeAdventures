@@ -177,10 +177,16 @@ fn join(levels: &[Level]) -> Vec<u8> {
     sizes.concat()
 }
 
-fn bumps(levels: &[Level]) -> Image {
+fn bumps(levels: &[Level], anisotropy: u16) -> Image {
     let mut slopes = Vec::with_capacity(3 * levels[0].side * levels[0].side);
     levels.iter().for_each(|level| level.slopes(&mut slopes));
-    image(levels[0].side, levels.len(), TextureFormat::Rg8Unorm, slopes, 2)
+    image(
+        levels[0].side,
+        levels.len(),
+        TextureFormat::Rg8Unorm,
+        slopes,
+        anisotropy,
+    )
 }
 
 /// How bright the smallest level is.
@@ -198,7 +204,7 @@ fn mean(levels: &[Level], tones: &Tones) -> f32 {
 }
 
 /// Colours with the height as alpha, and the slopes of the relief. `None` if the file is not what `tools/surfaces` makes.
-pub fn surface(photo: &Image) -> Option<Made> {
+pub fn surface(photo: &Image, anisotropy: u16) -> Option<Made> {
     let tones = Tones::new();
     let levels = Level::new(photo)?.sizes(usize::MAX, &tones, false);
     Some(Made {
@@ -207,15 +213,15 @@ pub fn surface(photo: &Image) -> Option<Made> {
             levels.len(),
             TextureFormat::Rgba8UnormSrgb,
             join(&levels),
-            2,
+            anisotropy,
         ),
-        slopes: Some(bumps(&levels)),
+        slopes: Some(bumps(&levels, anisotropy)),
         mean: mean(&levels, &tones),
     })
 }
 
 /// All pictures of plants with their coverage as alpha.
-pub fn plants(photo: &Image) -> Option<Made> {
+pub fn plants(photo: &Image, anisotropy: u16) -> Option<Made> {
     let tones = Tones::new();
     let mut levels = Level::new(photo)?.sizes(PLANT_LEVELS, &tones, true);
     let wanted = levels[0].coverage();
@@ -226,7 +232,7 @@ pub fn plants(photo: &Image) -> Option<Made> {
             levels.len(),
             TextureFormat::Rgba8UnormSrgb,
             join(&levels),
-            1,
+            anisotropy,
         ),
         slopes: None,
         mean: mean(&levels, &tones),
@@ -247,10 +253,11 @@ pub fn greys(photo: &Image) -> Option<(usize, Vec<[f32; 2]>)> {
 }
 
 /// The slopes of a picture that has the height as alpha.
-pub fn slopes(picture: &Image) -> Option<Image> {
+pub fn slopes(picture: &Image, anisotropy: u16) -> Option<Image> {
     let side = picture.width() as usize;
     let texels = picture.data.as_ref()?.get(..4 * side * side)?.to_vec();
-    Some(bumps(&Level { side, texels }.sizes(usize::MAX, &Tones::new(), false)))
+    let levels = Level { side, texels }.sizes(usize::MAX, &Tones::new(), false);
+    Some(bumps(&levels, anisotropy))
 }
 
 #[cfg(test)]
@@ -280,9 +287,16 @@ pub mod tests {
     #[test]
     fn every_photograph_becomes_a_surface() {
         for name in ["ground", "bark", "planks", "stone", "mud", "metal"] {
-            let made = surface(&photo(name)).unwrap();
+            let made = surface(&photo(name), 8).unwrap();
+            let slopes = made.slopes.unwrap();
             assert_is_whole(&made.colors, 11, 4);
-            assert_is_whole(&made.slopes.unwrap(), 11, 2);
+            assert_is_whole(&slopes, 11, 2);
+            for image in [&made.colors, &slopes] {
+                let ImageSampler::Descriptor(sampler) = &image.sampler else {
+                    panic!("{name} has no sampler of its own");
+                };
+                assert_eq!(sampler.anisotropy_clamp, 8, "{name}");
+            }
             assert!((0.08..0.5).contains(&made.mean), "{name}: {}", made.mean);
         }
     }

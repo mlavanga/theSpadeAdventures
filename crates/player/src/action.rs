@@ -2,11 +2,12 @@
 
 use bevy::prelude::*;
 use ts_collision::Nearby;
-use ts_contracts::{Body, Enemy, Game, Hero, Intent, Life, MainAction, Realm, Target, Vines};
+use ts_contracts::{Body, Enemy, Game, Hero, Hunted, Intent, Life, MainAction, Realm, Target, Vines};
 use ts_core::SEEDS;
 use ts_traversal::{from_the_air, from_the_ground, is_free, tuning};
 
 use crate::motion::{Mode, Motion};
+use crate::people::{self, People};
 use crate::pointer::{self, Spot};
 use crate::vines::Ropes;
 
@@ -16,12 +17,14 @@ pub fn choose(
     game: Option<Res<Game>>,
     intent: Res<Intent>,
     target: Res<Target>,
+    hunted: Res<Hunted>,
     realm: Res<Realm>,
     vines: Res<Vines>,
     ropes: Res<Ropes>,
     mut nearby: Local<Nearby>,
     mut heroes: Query<(&Hero, &Body, &mut Motion)>,
     enemies: Query<(Entity, &Body, Option<&Life>), (With<Enemy>, Without<Hero>)>,
+    people: People,
 ) {
     let (Some(game), Ok((hero, body, mut motion))) = (game, heroes.single_mut()) else {
         action.set_if_neq(MainAction::Attack);
@@ -35,7 +38,7 @@ pub fn choose(
     });
     let is_ready = game.0.seed_count() >= SEEDS && !game.0.is_won;
     let is_at_heart = is_ready && soles.distance(realm.places.heart) <= near.heart;
-    // On foot the pointer may show a vine, or an enemy that the weapon in his hands reaches.
+    // On foot the pointer may show a person, a vine, or an enemy that the weapon in his hands reaches.
     let is_on_foot = motion.mode == Mode::Foot && body.mover.ground.is_some();
     let reach = ts_arsenal::weapon(hero.weapon()).sight();
     let is_in_reach = |enemy: &Body, life: Option<&Life>| {
@@ -52,6 +55,7 @@ pub fn choose(
             &mut nearby,
             body.mover.center(),
             targets,
+            people::places(&people),
             &vines,
             |index| {
                 let way = ropes.all[index].tip - hands;
@@ -75,7 +79,23 @@ pub fn choose(
         })
     };
     let is_fighting = motion.pursues() || matches!(shown, Some(Spot::Enemy(_))) || target.0.is_some_and(is_meant);
-    let is_busy = is_fighting || seed.is_some() || is_at_heart;
+    // Nobody talks while an enemy near by hunts the hero, even one that he does not see. The person whom the pointer shows goes before
+    // the one who was clicked last, and that one before the nearest.
+    let is_hunted = hunted.0.is_some_and(|metres| metres < ts_rules::aim().watch);
+    let can_talk = is_on_foot && !is_fighting && !is_hunted;
+    let is_shown = |person| shown == Some(Spot::Person(person));
+    let person = people
+        .iter()
+        .filter(|_| can_talk)
+        .map(|(person, who, place)| (person, who.id, soles.distance(place.translation)))
+        .filter(|(.., distance)| *distance <= near.talk)
+        .min_by(|one, other| {
+            let rank = |person| (!is_shown(person), motion.person != Some(person));
+            rank(one.0).cmp(&rank(other.0)).then(one.2.total_cmp(&other.2))
+        });
+    // Whoever points at a person or was sent to her does not mean a vine that hangs beside her.
+    let is_with_her = person.is_some_and(|(person, ..)| is_shown(person) || motion.person == Some(person));
+    let is_busy = is_fighting || seed.is_some() || is_at_heart || is_with_her;
     let radius = ts_rules::trial(game.0.difficulty).catch_radius;
     let vine = offer(
         body,
@@ -97,6 +117,10 @@ pub fn choose(
         MainAction::TakeSeed(seed)
     } else if is_at_heart {
         MainAction::Rekindle
+    } else if let Some((person, who, _)) = person {
+        // A click on somebody far away leads there. Here it is as good as Enter.
+        motion.asks = intent.click && is_shown(person);
+        MainAction::Talk(who)
     } else {
         MainAction::Attack
     };
@@ -139,14 +163,15 @@ fn offer(
                 let is_wish = is_click && !motion.has_just_left(index, tuning.catch.again);
                 !motion.has_just_climbed(index) || (is_wish && shown == Some(Spot::Vine(index)))
             };
-            // Straight ahead is where the hero looks, or where the pointer shows a vine.
+            // Straight ahead, or where the pointer shows a vine.
+            let ahead = motion.ahead(body);
             let (only, ahead) = match shown {
                 Some(Spot::Vine(vine)) if is_new(vine) => (
                     Some(vine),
-                    ts_traversal::flat(ropes.all[vine].tip - soles).normalize_or(body.forward()),
+                    ts_traversal::flat(ropes.all[vine].tip - soles).normalize_or(ahead),
                 ),
                 _ if is_busy => return None,
-                _ => (None, body.forward()),
+                _ => (None, ahead),
             };
             let is_meant = |index: usize| only.is_none_or(|only| only == index);
             let ladder = vines.0.iter().enumerate().find(|(index, vine)| {

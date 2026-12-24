@@ -1,44 +1,144 @@
 #![enable(implicit_some)]
-// The superpowers (plan 5.4). Read by crates/arsenal, cast by crates/powers, drawn by crates/combat. Damage counts at level 1 and is
-// balanced against `average_enemy` of rules.ron, a life of 100. The real enemies have 125 to 330 (enemies.ron). Lengths in metres, speeds in metres per second.
+// The superpowers (plan 5.4) and their ranks. Read by crates/arsenal, cast by crates/powers, drawn by crates/combat. Damage counts at level 1 and
+// is balanced against `average_enemy` of rules.ron, a life of 100. The real enemies have 125 to 330 (enemies.ron). Lengths in metres, speeds in metres per second.
 //
+// from: the level at which a hero reaches this rank. The first rank is from 1.
 // energy: what it costs. recharge: seconds until it can be cast again. seconds: length of the cast; the power breaks loose after 35 % of them.
 // light: colour of the magic that gathers around the hero. form: what it does. Forms that exist are listed in crates/arsenal/src/power.rs.
+// echo: after its first picture the power shows it again, so many `times`, each `after` so many seconds, so that everybody sees the rank. Nobody is
+// struck by it. Without it a rank looks like the one before if its picture does not grow. Pictures of all ranks: cargo run -p ts_powers --example ranks
+//
+// A test sees to it that no rank is weaker in anything than the one before. energy, seconds of the cast, light, push and the speeds and times that a
+// picture shows (delay and seconds of rain, seconds of leap, speed of wave, surge and pulse) have to stay the same: the pictures take them from the first rank.
 (
     // Energy that comes back every second.
     energy_per_second: 3.5,
+    // What the hero is told when his powers reach the second rank, and the third.
+    rank_texts: ["avviso-grado-due", "avviso-grado-tre"],
     powers: {
-        pioggia_di_spine: (
-            energy: 30.0, recharge: 12.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
-            form: rain(radius: 6.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 6.0, slowed: 4.0),
-        ),
-        balzo_del_giaguaro: (
-            energy: 20.0, recharge: 8.0, seconds: 0.30, matter: blade, light: (2.6, 1.5, 0.35),
-            form: leap(length: 12.0, seconds: 0.42),
-        ),
-        scossa_tellurica: (
-            energy: 35.0, recharge: 14.0, seconds: 0.85, matter: blunt, light: (3.0, 1.35, 0.35),
-            form: wave(radius: 7.0, height: 3.0, speed: 20.0, damage: 34.0, push: (3.0, 3.5), stun: 1.5),
-        ),
-        corteccia_di_ferro: (
-            energy: 30.0, recharge: 20.0, seconds: 0.60, matter: blunt, light: (0.75, 1.9, 0.3),
-            form: armour(seconds: 8.0, radius: 10.0, every: 1.6, pull: 6.0),
-        ),
-        marea_curativa: (
-            energy: 40.0, recharge: 18.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
-            form: tide(share: 0.35, seconds: 5.0),
-        ),
-        spirito_dell_anaconda: (
-            energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
-            form: surge(length: 15.0, width: 1.5, speed: 21.0, damage: 42.0, push: (9.0, 3.0)),
-        ),
-        impulso_emp: (
-            energy: 35.0, recharge: 15.0, seconds: 0.65, matter: spark, light: (0.55, 1.25, 3.0),
-            form: pulse(radius: 8.0, speed: 28.0, damage: 22.0, stun: 0.4, robot_stun: 3.0, robot_exposed: 3.0),
-        ),
-        sciame_di_lucciole: (
-            energy: 30.0, recharge: 20.0, seconds: 0.60, matter: spark, light: (1.9, 2.1, 0.45),
-            form: swarm(seconds: 10.0, radius: 14.0, groups: 2, speed: 9.0, every: 0.5, damage: 2.5),
-        ),
+        pioggia_di_spine: [
+            (from: 1, power: (
+                energy: 30.0, recharge: 12.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
+                form: rain(radius: 6.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 6.0, slowed: 4.0),
+            )),
+            (from: 5, power: (
+                energy: 30.0, recharge: 11.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
+                echo: (times: 1, after: 0.15),
+                form: rain(radius: 6.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 7.0, slowed: 5.0),
+            )),
+            (from: 10, power: (
+                energy: 30.0, recharge: 10.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
+                echo: (times: 2, after: 0.15),
+                form: rain(radius: 7.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 8.0, slowed: 6.0),
+            )),
+        ],
+        balzo_del_giaguaro: [
+            (from: 1, power: (
+                energy: 20.0, recharge: 8.0, seconds: 0.30, matter: blade, light: (2.6, 1.5, 0.35),
+                form: leap(length: 12.0, seconds: 0.42),
+            )),
+            (from: 5, power: (
+                energy: 20.0, recharge: 7.0, seconds: 0.30, matter: blade, light: (2.6, 1.5, 0.35),
+                form: leap(length: 14.0, seconds: 0.42),
+            )),
+            (from: 10, power: (
+                energy: 20.0, recharge: 6.0, seconds: 0.30, matter: blade, light: (2.6, 1.5, 0.35),
+                form: leap(length: 16.0, seconds: 0.42),
+            )),
+        ],
+        scossa_tellurica: [
+            (from: 1, power: (
+                energy: 35.0, recharge: 14.0, seconds: 0.85, matter: blunt, light: (3.0, 1.35, 0.35),
+                form: wave(radius: 7.0, height: 3.0, speed: 20.0, damage: 34.0, push: (3.0, 3.5), stun: 1.5),
+            )),
+            (from: 5, power: (
+                energy: 35.0, recharge: 14.0, seconds: 0.85, matter: blunt, light: (3.0, 1.35, 0.35),
+                echo: (times: 1, after: 0.2),
+                form: wave(radius: 8.0, height: 3.0, speed: 20.0, damage: 40.0, push: (3.0, 3.5), stun: 1.8),
+            )),
+            (from: 10, power: (
+                energy: 35.0, recharge: 14.0, seconds: 0.85, matter: blunt, light: (3.0, 1.35, 0.35),
+                echo: (times: 2, after: 0.2),
+                form: wave(radius: 9.0, height: 3.0, speed: 20.0, damage: 46.0, push: (3.0, 3.5), stun: 2.1),
+            )),
+        ],
+        corteccia_di_ferro: [
+            (from: 1, power: (
+                energy: 30.0, recharge: 20.0, seconds: 0.60, matter: blunt, light: (0.75, 1.9, 0.3),
+                form: armour(seconds: 8.0, radius: 10.0, every: 1.6, pull: 6.0),
+            )),
+            (from: 5, power: (
+                energy: 30.0, recharge: 18.0, seconds: 0.60, matter: blunt, light: (0.75, 1.9, 0.3),
+                echo: (times: 1, after: 0.25),
+                form: armour(seconds: 8.0, radius: 12.0, every: 1.6, pull: 6.0),
+            )),
+            (from: 10, power: (
+                energy: 30.0, recharge: 16.0, seconds: 0.60, matter: blunt, light: (0.75, 1.9, 0.3),
+                echo: (times: 2, after: 0.25),
+                form: armour(seconds: 8.0, radius: 14.0, every: 1.6, pull: 6.0),
+            )),
+        ],
+        marea_curativa: [
+            (from: 1, power: (
+                energy: 40.0, recharge: 18.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
+                form: tide(share: 0.35, seconds: 5.0),
+            )),
+            (from: 5, power: (
+                energy: 40.0, recharge: 17.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
+                echo: (times: 1, after: 0.35),
+                form: tide(share: 0.42, seconds: 5.0),
+            )),
+            (from: 10, power: (
+                energy: 40.0, recharge: 16.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
+                echo: (times: 2, after: 0.35),
+                form: tide(share: 0.50, seconds: 5.0),
+            )),
+        ],
+        spirito_dell_anaconda: [
+            (from: 1, power: (
+                energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
+                form: surge(length: 15.0, width: 1.5, speed: 21.0, damage: 42.0, push: (9.0, 3.0)),
+            )),
+            (from: 5, power: (
+                energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
+                echo: (times: 1, after: 0.12),
+                form: surge(length: 17.0, width: 1.7, speed: 21.0, damage: 49.0, push: (9.0, 3.0)),
+            )),
+            (from: 10, power: (
+                energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
+                echo: (times: 2, after: 0.12),
+                form: surge(length: 19.0, width: 1.9, speed: 21.0, damage: 56.0, push: (9.0, 3.0)),
+            )),
+        ],
+        impulso_emp: [
+            (from: 1, power: (
+                energy: 35.0, recharge: 15.0, seconds: 0.65, matter: spark, light: (0.55, 1.25, 3.0),
+                form: pulse(radius: 8.0, speed: 28.0, damage: 22.0, stun: 0.4, robot_stun: 3.0, robot_exposed: 3.0),
+            )),
+            (from: 5, power: (
+                energy: 35.0, recharge: 15.0, seconds: 0.65, matter: spark, light: (0.55, 1.25, 3.0),
+                echo: (times: 1, after: 0.16),
+                form: pulse(radius: 9.0, speed: 28.0, damage: 26.0, stun: 0.4, robot_stun: 4.0, robot_exposed: 4.0),
+            )),
+            (from: 10, power: (
+                energy: 35.0, recharge: 15.0, seconds: 0.65, matter: spark, light: (0.55, 1.25, 3.0),
+                echo: (times: 2, after: 0.16),
+                form: pulse(radius: 10.0, speed: 28.0, damage: 30.0, stun: 0.4, robot_stun: 5.0, robot_exposed: 5.0),
+            )),
+        ],
+        sciame_di_lucciole: [
+            (from: 1, power: (
+                energy: 30.0, recharge: 20.0, seconds: 0.60, matter: spark, light: (1.9, 2.1, 0.45),
+                form: swarm(seconds: 10.0, radius: 14.0, groups: 2, speed: 9.0, every: 0.5, damage: 2.5),
+            )),
+            (from: 5, power: (
+                energy: 30.0, recharge: 20.0, seconds: 0.60, matter: spark, light: (1.9, 2.1, 0.45),
+                form: swarm(seconds: 10.0, radius: 14.0, groups: 3, speed: 9.0, every: 0.5, damage: 2.5),
+            )),
+            (from: 10, power: (
+                energy: 30.0, recharge: 20.0, seconds: 0.60, matter: spark, light: (1.9, 2.1, 0.45),
+                form: swarm(seconds: 10.0, radius: 14.0, groups: 4, speed: 9.0, every: 0.5, damage: 2.5),
+            )),
+        ],
     },
 )

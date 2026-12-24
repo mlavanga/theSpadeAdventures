@@ -111,7 +111,7 @@ fn no_branch_shows_its_cut_end() {
             for tree in trees(&forest).filter(|tree| tree.is_giant() == is_giant) {
                 trunk.clear(Vec3::ZERO);
                 tree.draw_trunk(&mut trunk, &forest.land, (Vec3::ONE, 0.0), |_| 1.0, level);
-                for branch in &tree.branches {
+                for branch in tree.branches.iter() {
                     let above = branch.from.y - tree.foot.y;
                     let is_on_trunk = tree.point(above / tree.height).distance(branch.from) < 0.01;
                     if !is_on_trunk || !is_drawn(branch, number) {

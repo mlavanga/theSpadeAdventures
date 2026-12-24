@@ -7,7 +7,7 @@ use ts_core::Rng;
 use ts_worldgen::{CELL, Habit, Kind, Leaf, Spot, smooth};
 
 use crate::draw::{Layer, Parts, Pen};
-use crate::geometry::{Geometry, Ring, tint};
+use crate::geometry::{Cut, Geometry, Ring, tint};
 use crate::thing::Thing;
 use crate::tree::{Branch, Tree, Twig};
 
@@ -99,6 +99,8 @@ impl Pen<'_> {
         let (side, rise) = (aside(ahead), ahead.cross(aside(ahead)));
         let out = out.normalize_or(ahead);
         let tone = fresh * (light * rng.range(0.82, 1.14));
+        // Only close by a leafy shoot fills so many pixels that another triangle pays.
+        let cut = if self.far == 0 { Cut::Close } else { Cut::Plain };
         for (turn, long, start, roll) in &FAN[..cards] {
             let (turn, roll) = (turn + rng.range(-0.2, 0.2), roll + rng.range(-0.8, 0.8));
             let across = side * libm::cosf(roll) + rise * libm::sinf(roll);
@@ -106,7 +108,7 @@ impl Pen<'_> {
             let (way, across) = (ahead * cos + across * sin, across * cos - ahead * sin);
             let foot = twig.from + twig.way * *start;
             let tips = foot + way * (length * long * size);
-            geometry.shoot(&[foot, tips], across, 1.0, leaf, |share, side| {
+            geometry.shoot(&[foot, tips], across, 1.0, leaf, cut, |share, side| {
                 // Lit as a part of the round crown, not as a flat card.
                 let normal = out * 0.5 + Vec3::Y * 0.7 + way * (0.7 * share - 0.2) + across * (0.3 * side);
                 (normal.normalize_or(Vec3::Y), tint(tone, 0.58 + 0.42 * share))
@@ -298,6 +300,12 @@ impl Pen<'_> {
         let step = if cards == 2 { 0.27 * TAU } else { TAU / cards as f32 };
         // A cushion is much wider than high. Its pictures cross in the middle, because around the foot they would be a ring with a hole.
         let cross = if plant.leaf == Leaf::Clover { 0.6 } else { 0.0 };
+        // The tall one is a wide fan on thin stalks: a fifth corner takes away a quarter of its card.
+        let cut = if plant.leaf == Leaf::Tall && self.far < 2 {
+            Cut::Close
+        } else {
+            Cut::Plain
+        };
         for index in 0..cards {
             let uneven = libm::sinf(7.0 * plant.turn + 2.3 * index as f32);
             let out = heading(plant.turn + step * (index as f32 + 0.2 * uneven));
@@ -307,18 +315,28 @@ impl Pen<'_> {
             };
             let height = height * (0.92 + 0.08 * uneven);
             let foot = plant.foot - (way(0.5 * (low + high)) * (cross * height)).with_y(0.0);
-            let color = |share: f32| tint(plant.fresh, plant.light * (0.42 + 0.58 * share.min(0.7) / 0.7));
+            let is_bent = high - low > 18.0 && self.far < 2;
+            // It is dark between the stalks. On a flat card it has to grow brighter evenly, see `Geometry::shoot`.
+            let lit = |share: f32| if is_bent { share.min(0.7) / 0.7 } else { share };
+            let color = |share: f32| tint(plant.fresh, plant.light * (0.42 + 0.58 * lit(share)));
             let normal = |share: f32, side: f32| {
                 let normal = Vec3::Y * 0.8 + out * (0.7 * share) + aside(out) * (0.3 * side);
                 (normal.normalize(), color(share))
             };
-            if high - low > 18.0 && self.far < 2 {
+            if is_bent {
                 let knee = foot + way(low) * (0.5 * height);
                 let tips = knee + way(high) * (0.5 * height);
-                geometry.shoot(&[foot, knee, tips], aside(out), habit.width, plant.leaf, normal);
+                geometry.shoot(
+                    &[foot, knee, tips],
+                    aside(out),
+                    habit.width,
+                    plant.leaf,
+                    Cut::Plain,
+                    normal,
+                );
             } else {
                 let tips = foot + way(0.5 * (low + high)) * height;
-                geometry.shoot(&[foot, tips], aside(out), habit.width, plant.leaf, normal);
+                geometry.shoot(&[foot, tips], aside(out), habit.width, plant.leaf, cut, normal);
             }
         }
     }
@@ -443,12 +461,18 @@ impl Pen<'_> {
                 let foot = tree.bark(above, out) + out * (0.02 + 0.08 * top);
                 let tone = self.light(above) * rng.range(0.85, 1.05) * (0.45 + 0.55 * top);
                 let wide = ahead.cross(out).normalize_or(across);
-                parts
-                    .at(Layer::Foliage)
-                    .shoot(&[foot, foot + ahead * size], wide, 1.0, leaf, |share, side| {
+                let geometry = parts.at(Layer::Foliage);
+                geometry.shoot(
+                    &[foot, foot + ahead * size],
+                    wide,
+                    1.0,
+                    leaf,
+                    Cut::Plain,
+                    |share, side| {
                         let normal = out + Vec3::Y * 0.6 + wide * (0.35 * side);
                         (normal.normalize(), tint(deep, tone * (0.55 + 0.45 * share)))
-                    });
+                    },
+                );
             }
         }
     }
@@ -458,9 +482,9 @@ impl Pen<'_> {
     pub(crate) fn lianas(&self, parts: &mut Parts) {
         let mut rng = self.rng("lianas");
         let land = &self.forest.land;
-        let trees = self.cell.trees.iter().filter(|tree| !tree.twigs.is_empty());
+        let trees = self.cell.trees.iter().filter(|tree| tree.twigs.is_green());
         let branches: Vec<&Branch> = trees
-            .flat_map(|tree| &tree.branches)
+            .flat_map(|tree| tree.branches.iter())
             .filter(|branch| branch.length > 2.5)
             .collect();
         if branches.is_empty() {

@@ -11,4 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
+ron.workspace = true
+serde.workspace = true
 ts_core.workspace = true
+ts_i18n.workspace = true

@@ -45,6 +45,21 @@ impl Thing {
         }
     }
 
+    /// Distance between a place and the wood or stone of it, seen from above. Negative inside.
+    pub fn away(&self, from: Vec2) -> f32 {
+        let (half, wide) = match self.kind {
+            Kind::Log | Kind::Pipe => (0.5 * self.length, self.size),
+            Kind::Pile => (0.5 * self.length, 3.0 * self.size),
+            Kind::Engine => (0.5 * self.length, 1.8),
+            Kind::Gear | Kind::Blade => (0.6 * self.size, 0.5),
+            _ => (0.0, self.footprint()),
+        };
+        let offset = from - self.place();
+        let ahead = vec2(self.ahead.x, self.ahead.z).normalize_or(Vec2::X);
+        let along = offset.dot(ahead).clamp(-half, half);
+        (offset - ahead * along).length() - wide
+    }
+
     /// Whether somebody has to walk around it.
     pub fn is_solid(&self) -> bool {
         !matches!(self.kind, Kind::Web | Kind::Mushroom | Kind::Shrub | Kind::Snag)
@@ -140,6 +155,8 @@ impl Thing {
             }
             Kind::Cocoon => add(Vec3::ZERO, Vec3::Y * (1.1 * self.size), 0.85 * self.size),
             Kind::TreeFern => add(Vec3::NEG_Y * 0.4, Vec3::Y * self.size, 0.15),
+            // As thick as it is nearly up to its end. Whoever could get up there finds a round top.
+            Kind::Pillar => add(Vec3::NEG_Y * 0.6, Vec3::Y * (self.length - 0.3 * self.size), self.size),
             _ => {}
         }
     }

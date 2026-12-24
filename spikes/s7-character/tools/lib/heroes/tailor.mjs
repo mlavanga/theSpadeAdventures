@@ -1,9 +1,11 @@
 // Dresses one hero: collects cloth, gear and weapons over a body, removes the skin below them and gives every part its paint.
-import { bleed, canvas, colorPicture, dab, glossPicture, glowPicture, reliefPicture, sheetOfPatches, trace, blend } from './canvas.mjs'
-import { eyesInPicture, paintFlesh } from './flesh.mjs'
+import { bleed, blend, canvas, colorPicture, dab, darken, glossPicture, glowPicture, reliefPicture, sheetOfPatches, trace } from './canvas.mjs'
+import { areaOf, eyesInPicture, HAIR, marksOf, paintFlesh } from './flesh.mjs'
 import { facing, set, workshop } from './gear.mjs'
+import { comb } from './hair.mjs'
 import { add, clamp, cross, inverse, ramp, sub, turnTimes, turnUnit, unit } from './maths.mjs'
 import { cloth, cut, follow, join, only, reach, stick, tidy } from './mesh.mjs'
+import { eitherSide, inShade, netOver, surroundings } from './sky.mjs'
 import { thin } from './thin.mjs'
 
 const SIZE = 1024
@@ -12,6 +14,19 @@ const TRIANGLES = 19600
 const CLOTH = 3800
 /** So far the skin still reaches below the cloth, in metres. */
 const MARGIN = 0.022
+
+/**
+ * Darkens the painted `sheet` of the gear where it is less open: a weapon (`alone`) by itself, everything else on the `figure`. A plate
+ * without a thickness has one picture for both sides, so the outside counts, wherever its normal points.
+ */
+export function shadeGear(sheet, gear, figure) {
+  const kinds = Map.groupBy(gear.f, ([a]) => gear.v[a].alone ?? (gear.v[a].isThin ? 'thin' : 'solid'))
+  for (const [kind, f] of kinds) {
+    const mesh = { v: gear.v, f }
+    const open = kind === 'solid' ? figure : eitherSide(kind === 'thin' ? figure : surroundings([mesh]))
+    darken(sheet, mesh, netOver(mesh, open), inShade)
+  }
+}
 
 export function tailor({ joints, skin, eyes, brows, hair }) {
   joints = [...joints]
@@ -98,6 +113,8 @@ export function tailor({ joints, skin, eyes, brows, hair }) {
         const parent = joints[index(slot === 0 ? grip : `wear_${slot}_${hand}`)]
         tools.joint(name, parent.name, parent.at, parent.world)
         const mesh = set(make(shop), parent.at, parent.world)
+        // Weapons move by themselves, so they cast no dark on the figure and it casts none on them.
+        for (const corner of mesh.v) corner.alone = name
         const strings = mesh.v.filter(corner => corner.string)
         stick(mesh, index(name))
         if (strings.length > 0) {
@@ -109,6 +126,7 @@ export function tailor({ joints, skin, eyes, brows, hair }) {
         if (arrow) {
           tools.joint('arrow', name, parent.at, parent.world)
           const shaft = set(arrow(shop), parent.at, parent.world)
+          for (const corner of shaft.v) corner.alone = 'arrow'
           kit.push(stick(shaft, index('arrow')))
         }
       }
@@ -121,29 +139,41 @@ export function tailor({ joints, skin, eyes, brows, hair }) {
       gearMesh.v.forEach(corner => { corner.t = place(corner.k, corner.t) })
       const shells = join(garments.map(({ mesh }) => mesh)).f.length
       for (const garment of garments) garment.mesh = thin(tidy(garment.mesh), Math.round(garment.mesh.f.length * Math.min(1, CLOTH / shells)))
-      const weave = canvas(SIZE)
-      for (const { mesh, paint, region } of garments) {
-        trace(mesh, SIZE, (pixel, corners, shares, metres) => {
-          const [x, y, z] = blend(corners, shares, 'p')
-          const [p, n] = [blend(corners, shares, 'o'), blend(corners, shares, 'n')]
-          const e = Math.max(0, Math.min(...region.map(edge => edge({ p, n }))))
-          dab(weave, pixel, paint({ x, y, z, e, n }), metres)
-        })
-      }
-      bleed(weave)
-
       // The face, the brows and the eyes keep every triangle. Hands, neck and hair give up what is missing.
-      const naked = cut(skin, corner => covers.reduce((least, cover) => Math.min(least, MARGIN - cover(corner)), 1))
-      const browsInFront = only(brows, corners => corners.some(({ n }) => n[2] > 0))
+      // In the picture of the pack a band of the shins, always below boots and trousers, lies where the hair of the heroes is.
+      const naked = only(cut(skin, corner => covers.reduce((least, cover) => Math.min(least, MARGIN - cover(corner)), 1)),
+        corners => !corners.some(({ p, t }) => p[1] < at('neck_01')[1] && areaOf(t) !== 'skin'))
+      const [browsInFront, ...locks] = comb([only(brows, corners => corners.some(({ n }) => n[2] > 0)), ...hair], HAIR.size).meshes
       const isFace = ({ p }) => p[1] > at('Head')[1] - 0.02 && p[2] > 0.02
       const spare = TRIANGLES - gearMesh.f.length - garments.reduce((sum, { mesh }) => sum + mesh.f.length, 0) - eyes.f.length - browsInFront.f.length
-      const mane = join(hair)
+      const mane = join(locks)
       const curls = thin(tidy(mane), Math.round(mane.f.length * Math.min(1, spare / (naked.f.length + mane.f.length))))
       const bare = thin(tidy(naked), spare - curls.f.length, corner => isFace(corner) ? 1e6 : 1)
       bare.v.forEach(corner => { corner.o = corner.p })
-      const flesh = paintFlesh(pictures, bare, look)
-      const inPicture = (mesh, kind) => ({ f: mesh.f, v: mesh.v.map(corner => ({ ...corner, t: flesh.place(kind, corner.t) })) })
-      const head = join([bare, inPicture(eyesInPicture(eyes), 'eyes'), ...[browsInFront, curls].map(mesh => inPicture(mesh, 'hair'))])
+      const eyeballs = eyesInPicture(eyes)
+
+      // How open every place is on the dressed figure.
+      const body = [bare, ...garments.map(({ mesh }) => mesh)]
+      const figure = surroundings([...body, eyeballs, browsInFront, curls, only(gearMesh, ([{ alone }]) => !alone)], body)
+
+      const weave = canvas(SIZE)
+      for (const { mesh, paint, region } of garments) {
+        const open = netOver(mesh, figure)
+        trace(mesh, SIZE, (pixel, corners, shares, metres, index) => {
+          const [x, y, z] = blend(corners, shares, 'p')
+          const [p, n] = [blend(corners, shares, 'o'), blend(corners, shares, 'n')]
+          const e = Math.max(0, Math.min(...region.map(edge => edge({ p, n }))))
+          const light = open(index, shares)
+          const painted = paint({ x, y, z, e, n })
+          dab(weave, pixel, { ...painted, c: inShade(painted.c, light) }, metres)
+          weave.open[pixel] = light
+        })
+      }
+      bleed(weave)
+      shadeGear(gear, gearMesh, figure)
+
+      const flesh = paintFlesh(pictures, { skin: bare, eyes: eyeballs, brows: browsInFront, hair: curls, open: mesh => netOver(mesh, figure) }, look, marksOf(eyes, at))
+      const head = join(flesh.meshes)
       const material = {}
       return {
         joints, scale,

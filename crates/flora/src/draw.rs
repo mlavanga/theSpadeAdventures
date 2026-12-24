@@ -2,12 +2,13 @@
 
 use glam::{IVec2, Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::{CELL, Kind, Level, Look, cell_rng, noise, smooth};
+use ts_worldgen::{CELL, Kind, Level, Look, Pool, cell_rng, noise, smooth};
 
 use crate::forest::{Cell, Forest};
 use crate::geometry::{Geometry, Tint, tint};
 use crate::props;
 use crate::tree::{Branch, Tree};
+use crate::water::Wet;
 
 /// What a mesh is made of. All of one layer in a cell or block becomes one mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -92,7 +93,7 @@ impl Parts {
 }
 
 /// Steps in which a cell is drawn. What takes long is split, so that a frame never has to wait for much.
-pub const STEPS: usize = WOOD + OTHERS + GROUND + GROWTH + CANOPY;
+pub const STEPS: usize = PLANTS + 1 + CANOPY;
 /// The trunks, and shares of the branches.
 pub(crate) const WOOD: usize = 8;
 /// Vines, things, what somebody has built, and what grows on the trees.
@@ -107,6 +108,8 @@ const PERCHED: usize = WOOD + 3;
 const THINGS: usize = WOOD + OTHERS;
 const LAND: usize = THINGS + GROUND;
 const PLANTS: usize = LAND + GROWTH;
+/// In this step nothing is drawn: the leaves come out, unless they are already.
+const LEAVES: usize = PLANTS + 1;
 
 /// The branches that are drawn in one of the steps, with their trees. Thin ones vanish in the distance.
 fn boughs(cell: &Cell, part: usize, level: usize) -> impl Iterator<Item = (&Tree, &Branch)> {
@@ -144,6 +147,7 @@ impl Forest {
             level: &self.land.data.levels[level],
             far: level,
         };
+        let counts = parts.layers.each_ref().map(|geometry| geometry.positions.len());
         match step {
             0 => pen.trunks(parts.at(Layer::Wood)),
             1..WOOD => pen.branches(step - 1, parts.at(Layer::Wood)),
@@ -161,8 +165,9 @@ impl Forest {
                     parts.covers[Cover::Plants as usize].append(geometry, start);
                 }
             }
+            PLANTS => self.leaf_out(cell),
             _ => {
-                let part = step - PLANTS;
+                let part = step - LEAVES;
                 pen.canopy(part, CANOPY, parts.at(Layer::Foliage));
                 if let Some(shade) = pen.level.shade {
                     let level = &Level {
@@ -174,13 +179,16 @@ impl Forest {
                 }
             }
         }
+        if step < LAND && pen.cell.damp > f32::MIN {
+            pen.soak(counts, parts);
+        }
     }
 
     /// How much one of the [`STEPS`] has to draw in a cell at a level of detail, counted in what takes its time: corners of the
     /// trunks and of the branches, things, buildings, shoots. So whoever has little time knows beforehand how long it will take, from how long the same step
     /// took elsewhere. 0: nothing at all.
-    pub fn amount(&self, cell: usize, step: usize, level: usize) -> usize {
-        let cell = &self.cells[cell];
+    pub fn amount(&self, index: usize, step: usize, level: usize) -> usize {
+        let cell = &self.cells[index];
         let trees = || cell.trees.iter();
         // So many of a list belong to one of several equal shares.
         let share = |count: usize, part: usize, parts: usize| (count + parts - 1 - part) / parts;
@@ -197,16 +205,28 @@ impl Forest {
             PROPS => cell.things.len() + cell.webs.len(),
             BUILT => cell.altars.len() + cell.stops.len() + trees().filter(|tree| tree.hut.is_some()).count(),
             PERCHED => trees().filter(|tree| tree.is_giant()).count(),
-            // The ground and what covers it are the same everywhere.
-            THINGS..PLANTS => 1,
+            // The ground is the same everywhere, except where there is water or mud on it.
+            THINGS..LAND => {
+                /// A pool of mud has as many corners as so many strips of the ground.
+                const POOL: usize = 4;
+                let grid = self.land.grid;
+                let is_here = |pool: &&Pool| step == THINGS && grid.index(grid.cell_at(pool.center)) == Some(index);
+                let pools = self.land.pools.iter().filter(is_here).count();
+                let quads = self.land.data.levels[level].ground;
+                let strip = cell.wet.quads(quads).pow(2).div_ceil(quads.pow(2));
+                strip + usize::from(cell.wet != Wet::Dry) + POOL * pools
+            }
+            LAND..PLANTS => 1,
+            PLANTS => trees().map(|tree| tree.twigs.to_come()).sum(),
             _ => {
-                /// A shrub and a tree fern have about as many leaves as so many shoots of a tree.
+                /// A shrub and a tree fern have about as many leaves as so many shoots of a tree. Their shade has just as many.
                 const BUSH: usize = 10;
-                let part = step - PLANTS;
+                let part = step - LEAVES;
                 let shoots: usize = trees().map(|tree| share(tree.twigs.len(), part, CANOPY)).sum();
                 let things = cell.things.iter().skip(part).step_by(CANOPY);
                 let bushes = things.filter(|thing| matches!(thing.kind, Kind::Shrub | Kind::TreeFern));
-                shoots + BUSH * bushes.count()
+                let twice = usize::from(self.land.data.levels[level].shade.is_some());
+                shoots + BUSH * (1 + twice) * bushes.count()
             }
         }
     }
@@ -228,7 +248,7 @@ impl Pen<'_> {
         (self.look.moss.0.into(), self.look.moss.1)
     }
 
-    /// One of the [`GROUND`] strips of the ground, and the mud in it.
+    /// One of the [`GROUND`] strips of the ground, and the mud and the water in it.
     fn ground(&self, part: usize, parts: &mut Parts) {
         let land = &self.forest.land;
         let grid = land.grid;
@@ -237,11 +257,14 @@ impl Pen<'_> {
                 self.pool(pool, parts.at(Layer::Mud));
             }
         }
-        let quads = self.level.ground;
+        let quads = self.cell.wet.quads(self.level.ground);
         let (start, end) = (part * quads / GROUND, (part + 1) * quads / GROUND);
         // A coarse ground has fewer rows than strips.
         if start == end {
             return;
+        }
+        if self.cell.wet != Wet::Dry {
+            self.water(start..end, quads, parts.at(Layer::Mud));
         }
         let cells = grid
             .around(self.place, 1)
@@ -312,7 +335,7 @@ impl Pen<'_> {
         }
     }
 
-    fn pool(&self, pool: &ts_worldgen::Pool, geometry: &mut Geometry) {
+    fn pool(&self, pool: &Pool, geometry: &mut Geometry) {
         let seed = self.forest.land.data.seed;
         let rings = [5, 3, 2][self.far.min(2)];
         let (points, sides) = crate::geometry::circle([40, 16, 10][self.far.min(2)]);
@@ -330,7 +353,7 @@ impl Pen<'_> {
         };
         let middle = add(pool.center);
         for ring in 1..=rings {
-            let radius = (pool.radius + 1.3) * ring as f32 / rings as f32;
+            let radius = (pool.radius + Pool::EDGE) * ring as f32 / rings as f32;
             for point in &points[..=sides] {
                 add(pool.center + vec2(point.x, -point.y) * radius);
             }

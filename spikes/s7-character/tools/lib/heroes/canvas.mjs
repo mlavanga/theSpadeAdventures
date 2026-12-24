@@ -1,13 +1,13 @@
 // Painted surfaces: every pixel asks a painter what lies there. A painter gets a place and answers with { c, h, r, m, a, g }:
 // colour, height in metres, roughness, metal, occlusion and glow. From this come the colour picture, the relief and the gloss.
-import { clamp } from './maths.mjs'
+import { clamp, lerp, ramp } from './maths.mjs'
 
 export function canvas(width, height = width) {
   const cells = width * height
   return {
     width, height, color: new Float32Array(3 * cells), lift: new Float32Array(cells), rough: new Float32Array(cells).fill(0.8),
     metal: new Float32Array(cells), shade: new Float32Array(cells).fill(1), glow: new Float32Array(3 * cells),
-    metres: new Float32Array(cells), covered: new Uint8Array(cells),
+    open: new Float32Array(cells).fill(1), metres: new Float32Array(cells), covered: new Uint8Array(cells),
   }
 }
 
@@ -24,9 +24,9 @@ export function dab(sheet, at, { c, h = 0, r = 0.8, m = 0, a = 1, g }, metres) {
   sheet.covered[at] = 1
 }
 
-/** Visits every pixel that a triangle of the mesh covers in the texture, with the corners and their shares there. */
+/** Visits every pixel that a triangle of the mesh covers in the texture, with the corners, their shares there, metres per pixel and the number of the triangle. */
 export function trace(mesh, size, visit) {
-  for (const face of mesh.f) {
+  for (const [index, face] of mesh.f.entries()) {
     const corners = face.map(i => mesh.v[i])
     const [a, b, c] = corners.map(({ t }) => [t[0] * size - 0.5, t[1] * size - 0.5])
     const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -44,7 +44,7 @@ export function trace(mesh, size, visit) {
         const k = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / area
         const i = 1 - j - k
         if (i < -margin || j < -margin || k < -margin) continue
-        visit(y * size + x, corners, [i, j, k], metres)
+        visit(y * size + x, corners, [i, j, k], metres, index)
       }
     }
   }
@@ -52,6 +52,29 @@ export function trace(mesh, size, visit) {
 
 export const blend = (corners, shares, key) => corners[0][key].map((_, axis) =>
   corners[0][key][axis] * shares[0] + corners[1][key][axis] * shares[1] + corners[2][key][axis] * shares[2])
+
+/**
+ * Darkens the paint where the figure is less open. `open(index, shares)` comes from `netOver` of sky.mjs. A piece that is used twice, or
+ * seen from both sides, takes the lighter one: the other lies against the body, where nobody sees it.
+ */
+export function darken(sheet, mesh, open, shade) {
+  const lightest = new Float32Array(sheet.open.length).fill(-1)
+  trace(mesh, sheet.width, (at, corners, shares, metres, index) => { lightest[at] = Math.max(lightest[at], open(index, shares)) })
+  // The paint reaches a little further than the triangles.
+  for (let round = 0; round < 3; round++) {
+    const before = Float32Array.from(lightest)
+    for (let at = 0; at < before.length; at++) {
+      if (before[at] >= 0 || !sheet.covered[at]) continue
+      for (const other of [at - 1, at + 1, at - sheet.width, at + sheet.width]) lightest[at] = Math.max(lightest[at], before[other] ?? -1)
+    }
+  }
+  for (let at = 0; at < lightest.length; at++) {
+    if (lightest[at] < 0) continue
+    const shaded = shade([sheet.color[3 * at], sheet.color[3 * at + 1], sheet.color[3 * at + 2]], lightest[at])
+    for (let i = 0; i < 3; i++) sheet.color[3 * at + i] = shaded[i]
+    sheet.open[at] = lightest[at]
+  }
+}
 
 /** Carries the paint a little beyond its edges, so that smaller versions of the picture do not mix it with the empty ground. */
 export function bleed(sheet, rounds = 6) {
@@ -68,7 +91,7 @@ export function bleed(sheet, rounds = 6) {
         if (from < 0) continue
         next[at] = 1
         for (const layer of [sheet.color, sheet.glow]) for (let i = 0; i < 3; i++) layer[3 * at + i] = layer[3 * from + i]
-        for (const layer of [sheet.lift, sheet.rough, sheet.metal, sheet.shade, sheet.metres]) layer[at] = layer[from]
+        for (const layer of [sheet.lift, sheet.rough, sheet.metal, sheet.shade, sheet.open, sheet.metres]) layer[at] = layer[from]
       }
     }
     edge = next
@@ -84,12 +107,15 @@ export function colorPicture({ width, height, color, shade }) {
 }
 
 /** Red: occlusion, green: roughness, blue: metal, as glTF wants it. Averages blocks of `step` pixels. */
-export function glossPicture({ width, height, rough, metal, shade }, step = 2) {
+export function glossPicture({ width, height, rough, metal, shade, open }, step = 2) {
   const [w, h] = [width / step, height / step]
   const data = new Uint8Array(3 * w * h)
+  const light = shade.map((share, at) => share * open[at])
+  // The engine lets the sky shine on everything, below a hood as well. What is closed in must not reflect it.
+  const dull = rough.map((value, at) => lerp(1, value, ramp(0.15, 0.75, open[at])))
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      [shade, rough, metal].forEach((layer, i) => {
+      [light, dull, metal].forEach((layer, i) => {
         let sum = 0
         for (let k = 0; k < step * step; k++) sum += layer[(y * step + Math.floor(k / step)) * width + x * step + k % step]
         data[3 * (y * w + x) + i] = byte(sum / (step * step))
@@ -179,8 +205,11 @@ export function sheetOfPatches(size) {
   }
 }
 
-function layOut(patches, size, scale) {
-  const gap = 4
+/**
+ * Finds a place for rectangles of `w` x `h` metres at `scale` pixels per metre and writes it into them: `left`, `top`, `wide`, `high`.
+ * @returns whether they fit on a sheet of `size` pixels
+ */
+export function layOut(patches, size, scale, gap = 4) {
   for (const patch of patches) {
     patch.wide = Math.max(6, Math.round(patch.w * scale * patch.density))
     patch.high = Math.max(6, Math.round(patch.h * scale * patch.density))
