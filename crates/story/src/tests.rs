@@ -3,20 +3,22 @@
 use bevy::asset::AssetPlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
-use ts_collision::Shape;
-use ts_contracts::{ContractsPlugin, Life, Loading, course};
+use ts_collision::{Ground, Shape};
+use ts_contracts::{ContractsPlugin, Life, Loading, Vines, Way, course};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
 
 use super::*;
 use crate::glow::Waiting;
 
 #[derive(Resource, Default)]
-struct Heard {
-    banners: Vec<&'static str>,
-    sounds: Vec<Sound>,
+pub struct Heard {
+    pub banners: Vec<&'static str>,
+    pub sounds: Vec<Sound>,
     seeds: Vec<u8>,
-    bursts: Vec<Burst>,
-    keeps: usize,
+    pub bursts: Vec<Burst>,
+    pub keeps: usize,
+    /// Frames in which somebody has written into the running game.
+    pub writes: usize,
 }
 
 fn listen(
@@ -26,19 +28,27 @@ fn listen(
     mut seeds: MessageReader<SeedFound>,
     mut bursts: MessageReader<Burst>,
     mut keeps: MessageReader<Keep>,
+    game: Res<Game>,
 ) {
     heard.banners.extend(banners.read().map(|banner| banner.text));
     heard.sounds.extend(sounds.read().map(|sound| sound.sound));
     heard.seeds.extend(seeds.read().map(|seed| seed.0));
     heard.bursts.extend(bursts.read());
     heard.keeps += keeps.read().count();
+    heard.writes += usize::from(game.is_changed());
 }
 
-struct Test(App);
+pub struct Test(pub App);
 
 impl Test {
     /// Plays a game that has come this far.
-    fn new(progress: Progress) -> Self {
+    pub fn new(progress: Progress) -> Self {
+        Self::at(progress, |_, _| {})
+    }
+
+    /// The same in a forest that looks different.
+    pub fn at(progress: Progress, change: impl FnOnce(&mut Realm, &mut Vines)) -> Self {
+        let hero = progress.hero;
         let mut app = App::new();
         app.add_plugins((TimePlugin, StatesPlugin, AssetPlugin::default(), ContractsPlugin))
             .init_asset::<Mesh>()
@@ -47,7 +57,8 @@ impl Test {
             .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
             .init_resource::<Heard>()
             .add_systems(Update, listen);
-        let (realm, vines) = course();
+        let (mut realm, mut vines) = course();
+        change(&mut realm, &mut vines);
         let start = realm.places.start;
         app.insert_resource(realm)
             .insert_resource(vines)
@@ -58,49 +69,52 @@ impl Test {
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
         app.world_mut().spawn((
-            Hero {
-                id: HeroId::Ambra,
-                held: 0,
-            },
+            Hero { id: hero, held: 0 },
             Life { now: 40.0, full: 100.0 },
             Body::new(Shape::HERO, start + Vec3::X * 20.0, 0.0),
+            Way::default(),
         ));
         let mut test = Self(app);
         test.play(0.1);
         test
     }
 
-    fn begin() -> Self {
+    pub fn begin() -> Self {
         Self::new(Progress::new(HeroId::Ambra, Difficulty::Facile, 1))
     }
 
-    fn play(&mut self, seconds: f32) {
+    pub fn play(&mut self, seconds: f32) {
         for _ in 0..(seconds * 60.0).ceil() as u32 {
             self.0.update();
         }
     }
 
-    fn game(&self) -> &Progress {
+    pub fn game(&self) -> &Progress {
         &self.0.world().resource::<Game>().0
     }
 
-    fn heard(&self) -> &Heard {
+    pub fn heard(&self) -> &Heard {
         self.0.world().resource::<Heard>()
     }
 
-    fn places(&self) -> ts_contracts::Places {
+    pub fn places(&self) -> ts_contracts::Places {
         self.0.world().resource::<Realm>().places.clone()
     }
 
-    fn stand(&mut self, place: Vec3) {
+    pub fn stand(&mut self, place: Vec3) {
         let world = self.0.world_mut();
         let mut heroes = world.query_filtered::<&mut Body, With<Hero>>();
-        heroes.single_mut(world).unwrap().teleport(place, 0.0);
+        let mut hero = heroes.single_mut(world).unwrap();
+        hero.teleport(place, 0.0);
+        hero.mover.ground = Some(Ground {
+            normal: Vec3::Y,
+            capsule: None,
+        });
         self.play(0.1);
     }
 
     /// Enter goes down while it does this.
-    fn press(&mut self, action: MainAction) {
+    pub fn press(&mut self, action: MainAction) {
         *self.0.world_mut().resource_mut::<MainAction>() = action;
         self.0.world_mut().resource_mut::<Intent>().main = true;
         self.play(1.0 / 60.0);
@@ -113,12 +127,24 @@ impl Test {
         world.query::<&Waiting>().iter(world).count()
     }
 
-    fn healing(&mut self) -> f32 {
+    /// H goes down.
+    fn drink(&mut self) {
+        self.0.world_mut().resource_mut::<Intent>().heal = true;
+        self.play(1.0 / 60.0);
+        self.0.world_mut().resource_mut::<Intent>().heal = false;
+    }
+
+    fn life(&mut self) -> f32 {
+        let world = self.0.world_mut();
+        world.query_filtered::<&Life, With<Hero>>().single(world).unwrap().now
+    }
+
+    pub fn healing(&mut self) -> f32 {
         let world = self.0.world_mut();
         world.query::<&Conditions>().single(world).unwrap().healing
     }
 
-    fn phase(&self) -> Phase {
+    pub fn phase(&self) -> Phase {
         *self.0.world().resource::<State<Phase>>().get()
     }
 }
@@ -141,8 +167,10 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
     for line in ["storia-primo-seme", "storia-secondo-seme", "storia-terzo-seme"] {
         assert_eq!(test.heard().banners.iter().filter(|text| **text == line).count(), 1);
     }
+    // Whoever finds a seed without having talked to anybody has learnt enough: Mirta counts her lesson as finished.
+    let lesson = ts_quests::quests().iter().find(|quest| quest.name == ts_quests::LESSON);
     let mut expected = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
-    learn(&mut expected, 3 * seed_worth());
+    learn(&mut expected, 3 * seed_worth() + lesson.unwrap().worth);
     assert_eq!(
         (test.game().level, test.game().experience),
         (expected.level, expected.experience)
@@ -340,6 +368,104 @@ fn altars_heal_and_save_once_per_visit() {
     test.0.world_mut().write_message(Respawn);
     test.stand(altar);
     assert_eq!(test.heard().keeps, 2);
+}
+
+/// What `ts_combat` does with somebody who is being healed.
+fn heal(time: Res<Time>, mut heroes: Query<(&mut Conditions, &mut Life)>) {
+    for (mut conditions, mut life) in &mut heroes {
+        if conditions.healing > 0.0 {
+            life.now = (life.now + conditions.healing_rate * life.full * time.delta_secs()).min(life.full);
+            conditions.healing = (conditions.healing - time.delta_secs()).max(0.0);
+        }
+    }
+}
+
+/// A hero with 40 of 100 points of life and so many flasks.
+fn thirsty(sap: u8) -> Test {
+    let mut progress = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
+    progress.sap = sap;
+    let mut test = Test::new(progress);
+    test.0.add_systems(FixedUpdate, heal.in_set(SimSet::Damage));
+    test
+}
+
+#[test]
+fn linfa_gives_back_two_fifths_of_the_life_and_empties_a_flask() {
+    let mut test = thirsty(3);
+    test.play(1.0);
+    assert_eq!((test.life(), test.game().sap), (40.0, 3), "not by itself");
+    test.drink();
+    assert_eq!(test.game().sap, 2);
+    let sips = |test: &Test| {
+        let sounds = test.heard().sounds.iter();
+        sounds.filter(|sound| **sound == Sound::Sip).count()
+    };
+    test.play(0.1);
+    let hero = test.places().start + Vec3::X * 20.0;
+    let light = test.heard().bursts.iter().find(|burst| burst.effect == Effect::Healing);
+    assert!(
+        light.is_some_and(|burst| burst.at.distance(hero) < 0.1),
+        "nobody sees it"
+    );
+    // Impatient players press it again, and lose nothing.
+    test.drink();
+    test.play(3.0);
+    assert!((test.life() - 80.0).abs() < 1.0, "{} points of life", test.life());
+    assert_eq!((test.game().sap, sips(&test)), (2, 1));
+    test.drink();
+    test.play(3.0);
+    assert_eq!((test.life(), test.game().sap), (100.0, 1));
+    // Whoever is well does not drink.
+    test.drink();
+    test.play(1.0);
+    assert_eq!((test.game().sap, sips(&test)), (1, 2));
+    assert_eq!(test.heard().keeps, 0, "a sip is not worth a saved game");
+}
+
+#[test]
+fn empty_flasks_are_mentioned_once_until_there_is_something_to_drink_again() {
+    let mut test = thirsty(0);
+    let altar = test.places().altars[0];
+    let ask = |test: &mut Test| {
+        let world = test.0.world_mut();
+        world.query::<&mut Life>().single_mut(world).unwrap().now = 40.0;
+        test.drink();
+        test.play(TALE.altar.seconds + 0.1);
+        let banners = test.heard().banners.iter();
+        banners.filter(|text| **text == "avviso-linfa-finita").count()
+    };
+    assert_eq!([ask(&mut test), ask(&mut test)], [1, 1]);
+    assert_eq!(test.life(), 40.0);
+    test.stand(altar);
+    assert_eq!(test.game().sap, 3);
+    assert!(test.heard().banners.contains(&"avviso-altare"));
+    // Far away again, and as thirsty as before.
+    test.stand(altar + Vec3::X * 20.0);
+    test.play(TALE.altar.seconds);
+    assert_eq!([ask(&mut test), ask(&mut test), ask(&mut test)], [1; 3]);
+    assert_eq!(test.game().sap, 0);
+    assert_eq!([ask(&mut test), ask(&mut test)], [2, 2]);
+}
+
+/// The hero wakes up at an altar after a defeat, and goes on there with a saved game.
+#[test]
+fn an_altar_fills_the_flasks_of_whoever_appears_there() {
+    let mut test = thirsty(1);
+    let altar = test.places().altars[0];
+    test.0.world_mut().write_message(Respawn);
+    test.stand(altar);
+    assert_eq!((test.game().sap, test.heard().keeps), (3, 0));
+    assert!(test.heard().banners.is_empty(), "he has not come to it by himself");
+    // The shell of Iara holds more.
+    let mut progress = test.game().clone();
+    progress.errands.push(ts_core::Errand {
+        name: "acque".into(),
+        step: ts_core::Errand::DONE,
+        count: 0,
+    });
+    let mut test = Test::new(progress);
+    test.stand(altar);
+    assert_eq!(test.game().sap, 5);
 }
 
 #[test]

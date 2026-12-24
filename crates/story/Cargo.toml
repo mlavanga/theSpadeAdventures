@@ -1,6 +1,6 @@
 [package]
 name = "ts_story"
-description = "ancient seeds, experience and levels, altars, lines of story, ending"
+description = "people and quests of the village, ancient seeds, experience and levels, altars, Linfa, lines of story, ending"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,4 +18,6 @@ ts_collision.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
 ts_i18n.workspace = true
+ts_quests.workspace = true
 ts_rules.workspace = true
+ts_traversal.workspace = true

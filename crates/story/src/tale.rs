@@ -14,6 +14,9 @@ pub struct Tale {
     pub seeds: Vec<Line>,
     pub level_up: Line,
     pub altar: Altar,
+    /// The flasks are empty.
+    pub no_linfa: Line,
+    pub village: Village,
     pub ending: Ending,
 }
 
@@ -25,6 +28,24 @@ pub struct Altar {
     pub left_at: f32,
     pub seconds: f32,
     pub share_per_second: f32,
+}
+
+/// Lengths in metres.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Village {
+    /// How far from the usual place of somebody a better one is looked for, and what makes a place good: no trunk so near, nobody else so
+    /// near, and the largest step of the ground within a metre.
+    pub search: f32,
+    pub free: f32,
+    pub apart: f32,
+    pub level: f32,
+    /// Who stands so far above the ground is high up in the trees.
+    pub high: f32,
+    /// Who is so far from the village goes his own way.
+    pub leaves: f32,
+    /// Quests, and what is said when they go on.
+    pub further: Vec<(String, Line)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,5 +102,21 @@ mod tests {
         assert!(altar.radius < altar.left_at, "else it would help without end");
         assert!(altar.seconds * altar.share_per_second >= 1.0, "it heals completely");
         assert!((2.0..8.0).contains(&tale.ending.seconds));
+        for (quest, _) in &tale.village.further {
+            let mut quests = ts_quests::quests().iter();
+            assert!(quests.any(|known| known.name == quest), "nobody asks for {quest}");
+        }
+    }
+
+    /// What the words promise is checked here, where they belong. `ts_hud` shows them and only fills in whether the game can be saved.
+    #[test]
+    fn the_words_of_an_altar_say_what_it_does() {
+        for (saves, is_saved) in [("si", true), ("no", false)] {
+            let words = ts_i18n::fill(TALE.altar.text.0, &[("salva", saves.into())]);
+            for help in ["cura le tue ferite", "riempie le fiale di Linfa"] {
+                assert!(words.contains(help), "{words}");
+            }
+            assert_eq!(words.contains("salva la partita"), is_saved, "{words}");
+        }
     }
 }

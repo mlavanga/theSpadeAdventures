@@ -10,7 +10,9 @@ storia-cuore = Il Cuore della Foresta arde di nuovo!
 storia-grazie = La foresta ti ringrazia: qui sarai sempre a casa.
 
 avviso-altare = { $salva ->
-    [no] L'Altare cura le tue ferite.
-   *[si] L'Altare cura le tue ferite e salva la partita.
+    [no] L'Altare cura le tue ferite e riempie le fiale di Linfa.
+   *[si] L'Altare cura le tue ferite, riempie le fiale di Linfa e salva la partita.
 }
+avviso-campana = Hai ritrovato la campana del villaggio!
+avviso-linfa-finita = Le fiale di Linfa sono vuote. Gli Altari le riempiono.
 avviso-livello = Livello { $livello }: la tua forza cresce!

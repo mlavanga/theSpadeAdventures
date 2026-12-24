@@ -13,9 +13,29 @@
         // Metres from its middle in which it helps, and at which the hero has left it.
         radius: 3.0,
         left_at: 7.0,
-        // Seconds, and the share of full life that it gives back in each of them.
+        // Seconds, and the share of full life that it gives back in each of them. It also fills the flasks.
         seconds: 2.5,
         share_per_second: 0.45,
+    ),
+    // Said once when the hero wants to drink and has nothing left, and then not before he has had something to drink again. How much is
+    // in a flask says rules.ron.
+    no_linfa: "avviso-linfa-finita",
+    // The people. Who they are, where they stand and what they say is in people.ron, what they ask for in quests.ron.
+    village: (
+        // If somebody would be in the way at his place, he stands at the nearest one where he is not, up to so many metres away:
+        search: 7.0,
+        // without a trunk, root or stone this near, so that the hero gets around him on every side,
+        free: 1.6,
+        // without another person, an altar or the place where a new game begins this near,
+        apart: 3.0,
+        // and where the ground rises or falls by less than this within a metre.
+        level: 0.4,
+        // Metres above the ground from which on a hero who stands there is high up in the trees.
+        high: 4.0,
+        // Whoever is so many metres away from the place where a new game begins goes his own way.
+        leaves: 45.0,
+        // What is said when a quest goes on.
+        further: [("campana", "avviso-campana")],
     ),
     ending: (
         text: "storia-cuore",

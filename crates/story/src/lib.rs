@@ -1,12 +1,17 @@
-//! `ts_story` (engine): ancient seeds, experience and levels, altars, the lines of the story and the ending.
+//! `ts_story` (engine): the people of the village and their quests, ancient seeds, experience and levels, altars, Linfa, the lines of the
+//! story and the ending.
 //!
 //! - The next line of the story: a text in `assets/i18n/it/story.ftl` and its place in `assets/data/story.ron`.
 //! - The next seed or altar: a place in `ts_contracts::Places`, for a seed also `ts_core::SEEDS` and its line. They glow, save and
 //!   count by themselves.
 //! - The next deed that is worth experience: a value in `ts_rules` and a call of [`Reward::learn`].
+//! - The next quest, person or thing to say: only data, see `crates/quests`. A new kind of [`Event`] is reported in `deeds.rs`.
 
+mod deeds;
 mod glow;
+mod linfa;
 mod tale;
+mod village;
 
 #[cfg(test)]
 mod tests;
@@ -14,12 +19,14 @@ mod tests;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_contracts::{
-    AppState, Banner, Body, Burst, Conditions, Defeat, Effect, Game, Hero, Intent, Keep, MainAction, Phase, PlaySound,
-    Realm, Respawn, SeedFound, SimSet, Sound,
+    AppState, Banner, Body, Burst, Conditions, Defeat, Effect, Game, Hero, Intent, Keep, Landmark, MainAction, Phase,
+    PlaySound, Realm, Respawn, SeedFound, SimSet, Sound,
 };
-use ts_core::SEEDS;
-use ts_rules::{learn, seed_worth, worth};
+use ts_core::{Progress, SEEDS};
+use ts_quests::{Event, News};
+use ts_rules::{boon, learn, seed_worth, worth};
 
+use deeds::Deeds;
 use tale::{Line, TALE};
 
 /// Registers everything this crate contributes to the game.
@@ -37,6 +44,8 @@ struct Course {
     altar: Option<usize>,
     /// The hero has appeared somewhere: an altar that is there already has done its work.
     is_new_here: bool,
+    /// The player has been told that the flasks are empty, and has not drunk since then.
+    is_told: bool,
     /// Seconds since the seeds were planted
     ending: Option<f32>,
 }
@@ -44,8 +53,10 @@ struct Course {
 impl Plugin for StoryPlugin {
     fn build(&self, app: &mut App) {
         glow::build(app);
+        village::build(app);
         app.init_resource::<Course>()
-            .add_systems(OnEnter(AppState::InGame), begin)
+            .init_resource::<Deeds>()
+            .add_systems(OnEnter(AppState::InGame), (begin, village::gather).chain())
             .add_systems(
                 OnTransition {
                     exited: Phase::Won,
@@ -62,6 +73,9 @@ impl Plugin for StoryPlugin {
                     take_seed,
                     reward_fights,
                     rest_at_altars,
+                    linfa::drink,
+                    deeds::report,
+                    village::greet,
                     rekindle,
                 )
                     .chain()
@@ -70,8 +84,12 @@ impl Plugin for StoryPlugin {
     }
 }
 
-fn begin(game: Option<Res<Game>>, mut course: ResMut<Course>) {
-    let lines: &[_] = match game.map(|game| game.0.clone()) {
+fn begin(mut game: Option<ResMut<Game>>, mut course: ResMut<Course>, mut deeds: ResMut<Deeds>) {
+    if let Some(game) = &mut game {
+        ts_quests::begin(&mut game.0);
+    }
+    deeds.forget();
+    let lines: &[_] = match game.as_ref().map(|game| &game.0) {
         Some(game) if game.is_won => &TALE.ending.thanks,
         Some(game) if game.place.is_none() && game.seconds_played < 1.0 => &TALE.opening,
         // A game that goes on has heard the beginning.
@@ -91,10 +109,11 @@ fn stay(mut course: ResMut<Course>) {
 }
 
 /// After a defeat the hero stands at its altar.
-fn begin_again(mut respawns: MessageReader<Respawn>, mut course: ResMut<Course>) {
+fn begin_again(mut respawns: MessageReader<Respawn>, mut course: ResMut<Course>, mut deeds: ResMut<Deeds>) {
     if respawns.read().next().is_some() {
         course.is_new_here = true;
         course.altar = None;
+        deeds.forget();
     }
 }
 
@@ -108,6 +127,10 @@ fn tell(time: Res<Time>, mut course: ResMut<Course>, mut banners: MessageWriter<
     }
 }
 
+fn is_at(feet: Vec3, place: &Landmark) -> bool {
+    (feet - place.center).with_y(0.0).length_squared() < place.radius.powi(2)
+}
+
 /// Remembers every place where the hero has been. `ts_hud` names the new ones.
 fn discover(realm: Option<Res<Realm>>, heroes: Query<&Body, With<Hero>>, game: Option<ResMut<Game>>) {
     let (Some(realm), Some(hero), Some(mut game)) = (realm, heroes.iter().next(), game) else {
@@ -115,11 +138,8 @@ fn discover(realm: Option<Res<Realm>>, heroes: Query<&Body, With<Hero>>, game: O
     };
     let feet = hero.mover.feet;
     let is_new = |name: &str| !game.0.places_found.iter().any(|found| found == name);
-    let here =
-        realm.places.landmarks.iter().find(|place| {
-            (feet - place.center).with_y(0.0).length_squared() < place.radius.powi(2) && is_new(place.name)
-        });
-    if let Some(place) = here {
+    let mut places = realm.places.landmarks.iter();
+    if let Some(place) = places.find(|place| is_at(feet, place) && is_new(place.name)) {
         game.0.places_found.push(place.name.into());
     }
 }
@@ -132,6 +152,7 @@ struct Reward<'w, 's> {
     banners: MessageWriter<'w, Banner>,
     bursts: MessageWriter<'w, Burst>,
     sounds: MessageWriter<'w, PlaySound>,
+    keep: MessageWriter<'w, Keep>,
 }
 
 impl Reward<'_, '_> {
@@ -162,6 +183,63 @@ impl Reward<'_, '_> {
             .next()
             .map_or(Vec3::ZERO, |(body, _)| body.mover.feet)
     }
+
+    /// Tells the quests what the hero has done. Many of them may hear it in every step, so the game only counts as changed if it means
+    /// something to one of them.
+    fn happen(&mut self, event: Event) {
+        let progress = &mut self.game.bypass_change_detection().0;
+        let before = tally(progress);
+        let news = ts_quests::happen(progress, event);
+        if tally(progress) != before {
+            self.game.set_changed();
+        }
+        self.bring(&news);
+    }
+
+    /// What has become of the quests brings experience and Linfa, and is saved. `ts_hud` says it to the player.
+    fn bring(&mut self, news: &[News]) {
+        for news in news {
+            self.keep.write(Keep);
+            let at = self.place();
+            match news {
+                News::Begun(_) => {
+                    self.sounds.write(PlaySound {
+                        sound: Sound::ErrandNew,
+                        at: None,
+                    });
+                }
+                // After the end of the story every deed counts as done, and nobody has to hear of it.
+                News::Further(_) if self.game.0.is_won => {}
+                News::Further(quest) => {
+                    let mut lines = TALE.village.further.iter();
+                    if let Some((_, line)) = lines.find(|(name, _)| name == quest.name) {
+                        self.banners.write(Banner { text: line.name() });
+                    }
+                }
+                News::Finished(quest) => {
+                    self.fill_flasks();
+                    self.celebrate(Effect::Seed, Sound::ErrandDone, at);
+                    self.learn(quest.worth);
+                }
+            }
+        }
+    }
+
+    fn fill_flasks(&mut self) {
+        let flasks = boon(&self.game.0).flasks;
+        if self.game.0.sap != flasks {
+            self.game.0.sap = flasks;
+        }
+    }
+}
+
+/// A number that is another one as soon as a quest goes on or counts something.
+fn tally(progress: &Progress) -> u64 {
+    let errands = progress.errands.iter();
+    let numbers = errands.flat_map(|errand| [errand.step.into(), errand.count]);
+    numbers.fold(0, |sum: u64, number| {
+        sum.wrapping_mul(1_000_003).wrapping_add(u64::from(number))
+    })
 }
 
 fn take_seed(
@@ -192,21 +270,17 @@ fn take_seed(
 fn reward_fights(mut defeats: MessageReader<Defeat>, mut reward: Reward) {
     for enemy in defeats.read().filter_map(|defeat| defeat.enemy) {
         reward.learn(worth(enemy));
+        reward.happen(Event::Defeated(enemy.family()));
     }
 }
 
-/// An altar heals and saves once whenever the hero comes to it.
-fn rest_at_altars(
-    realm: Option<Res<Realm>>,
-    mut course: ResMut<Course>,
-    mut keep: MessageWriter<Keep>,
-    mut reward: Reward,
-) {
+/// An altar heals, fills the flasks and saves once whenever the hero comes to it.
+fn rest_at_altars(realm: Option<Res<Realm>>, mut course: ResMut<Course>, mut reward: Reward) {
     let altar = &TALE.altar;
-    let (Some(realm), Some((hero, mut conditions))) = (realm, reward.heroes.iter_mut().next()) else {
+    let Some(realm) = realm.filter(|_| !reward.heroes.is_empty()) else {
         return;
     };
-    let hero = hero.mover.feet;
+    let hero = reward.place();
     let is_within = |index: usize, radius: f32| {
         let place = realm.places.altars.get(index);
         place.is_some_and(|place| place.distance_squared(hero) < radius * radius)
@@ -219,12 +293,16 @@ fn rest_at_altars(
         return;
     }
     course.altar = (0..realm.places.altars.len()).find(|index| is_within(*index, altar.radius));
-    let Some(index) = course.altar.filter(|_| !is_new_here) else {
+    let Some(index) = course.altar else { return };
+    reward.fill_flasks();
+    if is_new_here {
         return;
-    };
-    conditions.healing = conditions.healing.max(altar.seconds);
-    conditions.healing_rate = conditions.healing_rate.max(altar.share_per_second);
-    keep.write(Keep);
+    }
+    for (_, mut conditions) in &mut reward.heroes {
+        conditions.healing = conditions.healing.max(altar.seconds);
+        conditions.healing_rate = conditions.healing_rate.max(altar.share_per_second);
+    }
+    reward.keep.write(Keep);
     reward.banners.write(Banner {
         text: altar.text.name(),
     });
@@ -239,7 +317,6 @@ fn rekindle(
     realm: Option<Res<Realm>>,
     mut course: ResMut<Course>,
     mut next: ResMut<NextState<Phase>>,
-    mut keep: MessageWriter<Keep>,
     mut reward: Reward,
 ) {
     let Some(realm) = realm else { return };
@@ -251,7 +328,7 @@ fn rekindle(
             course.ending = None;
             // Not earlier: whoever leaves before plants the seeds again and does not miss the end.
             reward.game.0.is_won = true;
-            keep.write(Keep);
+            reward.keep.write(Keep);
             next.set(Phase::Won);
         }
     } else if intent.main

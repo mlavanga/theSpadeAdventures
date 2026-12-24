@@ -6770,6 +6770,7 @@ dependencies = [
  "ts_contracts",
  "ts_core",
  "ts_i18n",
+ "ts_quests",
  "ts_rules",
 ]
 
@@ -6943,7 +6944,9 @@ dependencies = [
  "ts_contracts",
  "ts_core",
  "ts_i18n",
+ "ts_quests",
  "ts_rules",
+ "ts_traversal",
 ]
 
 [[package]]
