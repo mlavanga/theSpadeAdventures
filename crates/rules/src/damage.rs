@@ -19,6 +19,7 @@ pub(crate) struct Fight {
     strong_blow: f32,
     hit_stop: (f32, f32),
     heavy: f32,
+    press_lasts: f32,
     aim: Aim,
 }
 
@@ -36,6 +37,12 @@ pub struct Aim {
     pub close: f32,
     /// How much nearer another enemy has to be to take over.
     pub stick: f32,
+    /// Seconds for which an enemy stays the target that has gone behind something.
+    pub lost: f32,
+    /// Seconds for which it stays the target even if somebody else is in view.
+    pub passing: f32,
+    /// How far behind a trunk an enemy still counts that the player clicks. Parts of it can be seen there.
+    pub behind: f32,
 }
 
 /// Where a blow comes from.
@@ -95,6 +102,11 @@ pub fn peace_after() -> f32 {
 
 pub fn aim() -> &'static Aim {
     &NUMBERS.fight.aim
+}
+
+/// Seconds for which a press counts that came before the hero could strike.
+pub fn press_lasts() -> f32 {
+    NUMBERS.fight.press_lasts
 }
 
 /// Whether a body of this height is too heavy to be pulled.

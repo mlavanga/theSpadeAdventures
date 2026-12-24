@@ -7,7 +7,8 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use ts_combat::CombatPlugin;
 use ts_contracts::{
-    Act, Conditions, Deed, Defeat, Enemy, Figure, Game, Harm, Hero, Intent, Life, Phase, SimSet, Sound, Strike, Target,
+    Act, Conditions, Deed, Defeat, Enemy, Figure, Game, Harm, Hero, Intent, Life, MainAction, Phase, SimSet, Sound,
+    Strike, Target,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, WeaponId};
 
@@ -47,6 +48,31 @@ fn main_key() -> Intent {
         is_main_held: true,
         ..default()
     }
+}
+
+/// Enter stays down after the press.
+fn held_key() -> Intent {
+    Intent {
+        is_main_held: true,
+        ..default()
+    }
+}
+
+fn hero_with(id: WeaponId) -> Arena {
+    let mut found = weapons().filter(|(other, _)| *other == id);
+    found.next().expect("somebody has it").1
+}
+
+/// Plays on for some seconds: what the hero begins, and when.
+fn begun(arena: &mut Arena, seconds: f32) -> Vec<(Deed, f32)> {
+    let (begin, mut deeds) = (arena.now(), Vec::new());
+    arena.diary().deeds.clear();
+    arena.play_until(seconds, |arena| {
+        let now = arena.now() - begin;
+        deeds.extend(arena.diary().deeds.drain(..).map(|deed| (deed, now)));
+        false
+    });
+    deeds
 }
 
 #[test]
@@ -147,6 +173,160 @@ fn a_press_during_a_blow_counts_for_the_next_one() {
     arena.play(1.0);
     let combination = [0, 1, 2, 0].map(Deed::Attack);
     assert_eq!(arena.diary().deeds, combination);
+}
+
+#[test]
+fn a_press_that_came_much_too_early_is_forgotten() {
+    // The hammer takes 1.15 s for a blow.
+    for (early, blows) in [(0.4, 1), (0.7, 1), (0.85, 2), (1.1, 2)] {
+        let mut arena = arena(HeroId::Toro);
+        arena.press(main_key());
+        arena.play(early);
+        arena.press(main_key());
+        arena.play(2.5);
+        assert_eq!(arena.diary().deeds, vec![Deed::Attack(0); blows], "after {early} s");
+    }
+}
+
+#[test]
+fn a_dodge_or_a_power_makes_the_hero_forget_an_old_press() {
+    for deed in [Deed::Dodge, Deed::Cast(0), Deed::Cast(1)] {
+        for (id, mut arena) in weapons() {
+            let hero = arena.hero;
+            arena.enemy(SPIDER, place(id));
+            arena.press(main_key());
+            arena.play(0.5 * ts_arsenal::weapon(id).blows[0].seconds);
+            // Once too often, and then away from here
+            arena.press(main_key());
+            arena.play(0.05);
+            arena.get_mut::<Act>(hero).begin(deed, 0.2);
+            assert_eq!(begun(&mut arena, 2.0), [], "{} after {deed:?}", id.key());
+
+            // Whoever presses during the roll wants to strike right after it.
+            arena.get_mut::<Act>(hero).begin(deed, 0.42);
+            arena.play(0.2);
+            arena.press(main_key());
+            let blows = begun(&mut arena, 2.0);
+            let blows = blows.iter().filter(|(deed, _)| matches!(deed, Deed::Attack(_)));
+            assert_eq!(blows.count(), 1, "{} during {deed:?}", id.key());
+        }
+    }
+}
+
+#[test]
+fn a_held_enter_strikes_like_presses_in_time_and_not_faster() {
+    let presses_at_every_moment = |arena: &mut Arena| {
+        arena.hold(Intent {
+            main: true,
+            ..default()
+        });
+    };
+    let holds = |arena: &mut Arena| {
+        arena.press(main_key());
+        arena.hold(held_key());
+    };
+    let fight = |id, keys: &dyn Fn(&mut Arena)| {
+        let mut arena = hero_with(id);
+        let enemy = arena.enemy(SPIDER, place(id));
+        *arena.get_mut::<Life>(enemy) = Life { now: 1e4, full: 1e4 };
+        keys(&mut arena);
+        let blows = begun(&mut arena, 3.0);
+        (blows, arena.lost(enemy), arena)
+    };
+    for id in WeaponId::ALL {
+        if ts_arsenal::weapon(*id).charge.is_some() {
+            continue;
+        }
+        let (pressed, by_presses, _) = fight(*id, &presses_at_every_moment);
+        let (held, by_holding, mut arena) = fight(*id, &holds);
+        assert!(held.len() >= 3, "{}: {held:?}", id.key());
+        assert_eq!((held, by_holding), (pressed, by_presses), "{}", id.key());
+        // The blow that has begun is the last one when the key is up.
+        arena.hold(Intent::default());
+        assert_eq!(begun(&mut arena, 2.0), [], "{}", id.key());
+    }
+    let (blades, ..) = fight(WeaponId::LameGemelle, &holds);
+    let blades: Vec<_> = blades.iter().map(|(deed, _)| *deed).collect();
+    assert_eq!(blades, [0, 1, 2, 0, 1, 2, 0, 1, 2].map(Deed::Attack));
+}
+
+#[test]
+fn a_held_enter_only_strikes_if_it_went_down_for_that() {
+    let mean = |arena: &mut Arena, action| *arena.app.world_mut().resource_mut::<MainAction>() = action;
+    let mut arena = hero_with(WeaponId::LameGemelle);
+    mean(&mut arena, MainAction::TakeSeed(0));
+    arena.press(main_key());
+    arena.hold(held_key());
+    arena.play(0.2);
+    mean(&mut arena, MainAction::Attack);
+    assert_eq!(begun(&mut arena, 1.0), [], "he has taken a seed");
+
+    arena.press(main_key());
+    assert!(begun(&mut arena, 1.0).len() > 2);
+    // Near the seed the fight goes on, but in the air and on a vine the hands have something else to do.
+    mean(&mut arena, MainAction::TakeSeed(0));
+    assert!(begun(&mut arena, 1.0).len() > 2);
+    for action in [MainAction::Grab(0), MainAction::LetGo] {
+        mean(&mut arena, action);
+        arena.play(0.5);
+        assert_eq!(begun(&mut arena, 1.0), [], "{action:?}");
+    }
+    mean(&mut arena, MainAction::Attack);
+    assert!(
+        begun(&mut arena, 1.0).len() > 2,
+        "the enemy is back, and the key is still down"
+    );
+}
+
+#[test]
+fn a_held_enter_goes_on_after_whatever_came_in_between() {
+    for (id, mut arena) in weapons() {
+        let (hero, enemy) = (arena.hero, arena.enemy(SPIDER, place(id)));
+        *arena.get_mut::<Life>(enemy) = Life { now: 1e4, full: 1e4 };
+        arena.press(main_key());
+        arena.hold(held_key());
+        for what in ["a roll", "a stun"] {
+            arena.play(1.3);
+            if what == "a roll" {
+                arena.get_mut::<Act>(hero).begin(Deed::Dodge, 0.42);
+            } else {
+                arena.write(Strike {
+                    stun: 0.5,
+                    ..blow(enemy, hero, 1.0, Vec3::ZERO)
+                });
+            }
+            let next = begun(&mut arena, 1.5);
+            let next = next
+                .iter()
+                .find(|(deed, _)| matches!(deed, Deed::Attack(_) | Deed::Windup));
+            assert!(
+                next.is_some_and(|(_, seconds)| (0.3..0.7).contains(seconds)),
+                "{} after {what}: {next:?}",
+                id.key()
+            );
+        }
+    }
+}
+
+#[test]
+fn whoever_holds_enter_during_a_shot_draws_the_next_arrow() {
+    let mut arena = arena(HeroId::Ambra);
+    let hero = arena.hero;
+    arena.press(main_key());
+    arena.play(0.1);
+    assert!(matches!(arena.get::<Act>(hero).deed, Some(Deed::Attack(_))));
+    // Longer than a press counts that is up again
+    arena.press(main_key());
+    arena.hold(held_key());
+    let deeds = begun(&mut arena, 2.5);
+    assert!(
+        matches!(deeds[..], [(Deed::Windup, _)]),
+        "it does not shoot by itself: {deeds:?}"
+    );
+    assert!(arena.get::<Act>(hero).share() > 0.9);
+    arena.hold(Intent::default());
+    let deeds = begun(&mut arena, 2.0);
+    assert!(matches!(deeds[..], [(Deed::Attack(0), _)]), "{deeds:?}");
 }
 
 #[test]
@@ -360,7 +540,8 @@ fn a_blow_that_is_interrupted_does_not_land() {
 fn the_hero_aims_at_the_nearest_enemy_ahead_or_at_the_one_that_was_clicked() {
     let mut arena = arena(HeroId::Ambra);
     let target = |arena: &Arena| arena.app.world().resource::<Target>().0;
-    let behind = arena.enemy(SPIDER, Vec3::Z * 9.0);
+    // Farther away than anybody looks around: tests/aiming.rs has those who are nearer.
+    let behind = arena.enemy(SPIDER, Vec3::Z * 16.0);
     arena.play(0.3);
     assert_eq!(target(&arena), None, "nobody turns around for an enemy far behind");
     let far = arena.enemy(SPIDER, Vec3::new(2.0, 0.0, -20.0));

@@ -65,8 +65,17 @@
         hit_stop: (0.04, 0.08),
         // Whoever is at least this tall in metres is too heavy to be pulled by a hook.
         heavy: 2.2,
-        // The enemy that the hero aims at: a clicked one up to `keep` metres away, or else the nearest one within `ahead` degrees or `close`
-        // metres. Close fighters look out for it as far as `watch` metres. Another one has to be nearer by the factor `stick` to take over.
-        aim: (keep: 45.0, watch: 14.0, ahead: 150.0, close: 4.0, stick: 1.3),
+        // A press of Enter during a blow or a roll counts for so many seconds. Then it is forgotten, unless the key is still held. A roll or a
+        // power that begins after the press makes the hero forget it at once.
+        press_lasts: 0.35,
+        // The enemy that the hero aims at: a clicked one up to `keep` metres away, or else the nearest one in plain view within `ahead`
+        // degrees or `close` metres, or else the nearest one in plain view on any side within `watch` metres, unless the hero runs away from
+        // it. Close fighters look ahead that far, too. Another one has to be nearer by the factor `stick` to take over. An enemy that goes
+        // behind a trunk stays the target for `passing` seconds, and for `lost` seconds if nobody else is in view. A press of Enter or a click
+        // looks around at once.
+        // A click means an enemy only if the player sees it: up to `behind` metres behind the trunk or the ground that the pointer meets.
+        // That is `pointer.hidden` in hero.ron, by which the same click sends the hero to the enemy or to the trunk. Any other click turns
+        // the hero from a clicked enemy that the player has not seen for `lost` seconds to somebody in plain view, if there is one.
+        aim: (keep: 45.0, watch: 14.0, ahead: 150.0, close: 4.0, stick: 1.3, lost: 1.0, passing: 0.35, behind: 1.5),
     ),
 )

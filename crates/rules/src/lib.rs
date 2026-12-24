@@ -8,8 +8,8 @@ use serde::Deserialize;
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
 
 pub use damage::{
-    Aim, Blow, Origin, aim, average_enemy, critical_chance, hit_stop, is_heavy, lost_life, peace_after, shakes_off,
-    steady_after_stagger,
+    Aim, Blow, Origin, aim, average_enemy, critical_chance, hit_stop, is_heavy, lost_life, peace_after, press_lasts,
+    shakes_off, steady_after_stagger,
 };
 
 pub const MAX_LEVEL: u32 = 20;
