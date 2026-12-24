@@ -200,7 +200,7 @@ fn begin(waves: &[Arc<Wave>], start: &Start) -> Option<Play> {
     Some(Play {
         is_loop: start.is_loop,
         begins: (start.at.max(0.0) * f64::from(RATE)) as u64,
-        place: 0.0,
+        place: f64::from(start.offset) * f64::from(wave.rate) % wave.samples.len().max(1) as f64,
         speed: f64::from(start.speed) * f64::from(wave.rate) / f64::from(RATE),
         // A loop fades in, everything else has its own beginning.
         now: if start.is_loop {
@@ -283,7 +283,7 @@ mod tests {
     use super::*;
     use crate::library::peak;
     use crate::synth::Noise;
-    use crate::voices::Mix;
+    use crate::voices::{Hush, Mix};
 
     fn mix() -> Mix {
         Mix {
@@ -295,6 +295,13 @@ mod tests {
             forest: 0.0,
             music: 0.0,
             paused: -6.0,
+            hush: Hush {
+                by: -6.0,
+                within: 20.0,
+                down: 0.1,
+                up: 1.0,
+                line: 4.0,
+            },
             near: 6.0,
             width: 0.8,
             dull: 25.0,
@@ -310,6 +317,7 @@ mod tests {
             wave: 0,
             at,
             speed: 1.0,
+            offset: 0.0,
             is_loop: true,
             heard: Heard {
                 gain,
@@ -384,6 +392,33 @@ mod tests {
         assert!((begin as f32 / RATE as f32 - 0.5).abs() < 0.002, "{begin}");
         assert!(peak(&left) > 4.0 * peak(&right), "it is on the left");
         assert_eq!(peak(&left[left.len() - 2000..]), 0.0, "it has ended");
+    }
+
+    #[test]
+    fn a_stretch_begins_anywhere_in_its_wave_and_goes_round_without_a_gap() {
+        let mut mixer = mixer();
+        // The tone turns 200 times in its second. A tenth of a second later it is over and begins again.
+        let begin = Start {
+            offset: 0.9 + 0.25 / 200.0,
+            ..start(0, 0.0, 0.5, 0.0)
+        };
+        mixer.start(begin);
+        let [left, _] = play(&mut mixer, 0.2);
+        let late = &left[2205..];
+        assert!((0.028..0.033).contains(&tone(late)), "{}", tone(late));
+        let steps = late.windows(2).map(|pair| (pair[0] - pair[1]).abs());
+        assert!(
+            steps.fold(0.0, f32::max) < 0.012,
+            "it clicks where the wave begins again"
+        );
+        // Half a turn further on everything is the other way round.
+        let [one, other] = [0.0, 0.5 / 200.0].map(|offset| {
+            let mut mixer = self::mixer();
+            mixer.start(Start { offset, ..begin });
+            play(&mut mixer, 0.2)[0].clone()
+        });
+        assert!(peak(&one) > 0.2);
+        assert!(one.iter().zip(&other).all(|(a, b)| (a + b).abs() < 0.01));
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub struct Mix {
     pub music: f32,
     /// What is left of the forest and the music during a pause.
     pub paused: f32,
+    pub hush: Hush,
     /// Up to this distance a sound keeps its full loudness.
     pub near: f32,
     /// How far to the side a sound can be: 1 is in one ear only.
@@ -29,6 +30,21 @@ pub struct Mix {
     /// Seconds until an echo has gone, and its loudness.
     pub echo_seconds: f32,
     pub echo: f32,
+}
+
+/// How the music steps back while somebody speaks near the hero, or gets ready to strike him.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hush {
+    /// Decibels that the music loses.
+    pub by: f32,
+    /// Farthest voice that counts, in metres.
+    pub within: f32,
+    /// Seconds in which it steps back and in which it comes again.
+    pub down: f32,
+    pub up: f32,
+    /// Seconds that a line of the story needs.
+    pub line: f32,
 }
 
 /// Where the player hears from: the camera.
@@ -131,9 +147,15 @@ pub struct Request {
     pub gain: f32,
     pub echo: f32,
     pub reach: f32,
+    /// Up to this distance it keeps its full loudness, if that is farther than usual.
+    pub near: f32,
+    /// Somebody says something with it: the music steps back.
+    pub speaks: bool,
     pub place: Place,
     /// Speed of the wave: 2 is an octave higher.
     pub speed: f32,
+    /// Seconds within the wave at which it begins.
+    pub offset: f32,
     /// Seconds from now.
     pub delay: f64,
     /// How long it sounds, or `None` for ever.
@@ -150,6 +172,8 @@ pub struct Start {
     pub wave: usize,
     pub at: f64,
     pub speed: f32,
+    /// Seconds within the wave.
+    pub offset: f32,
     pub is_loop: bool,
     pub heard: Heard,
 }
@@ -192,11 +216,26 @@ impl Voices {
         }
     }
 
-    /// Makes forest and music softer during a pause.
-    pub fn pause(&mut self, is_paused: bool) {
+    /// Makes forest and music softer during a pause, and the music while somebody speaks: `hushed` goes from 0 to 1.
+    pub fn balance(&mut self, is_paused: bool, hushed: f32) {
         let less = if is_paused { self.mix.paused } else { 0.0 };
         self.levels[1] = decibel(self.mix.forest + less);
-        self.levels[2] = decibel(self.mix.music + less);
+        self.levels[2] = decibel(self.mix.music + less + self.mix.hush.by * hushed);
+    }
+
+    /// Whether somebody near the ear is speaking, and not only the last breath of it is left.
+    pub fn is_somebody_speaking(&self, now: f64, ear: &Ear) -> bool {
+        self.slots.iter().flatten().any(|voice| {
+            let is_near = match voice.request.place {
+                Place::At(at) => at.distance(ear.at) < self.mix.hush.within,
+                _ => true,
+            };
+            voice.request.speaks
+                && !voice.is_leaving
+                && is_near
+                && (voice.begins..voice.ends).contains(&now)
+                && voice.left(now) > 0.25
+        })
     }
 
     #[cfg(test)]
@@ -244,6 +283,7 @@ impl Voices {
             wave: request.wave,
             at: begins,
             speed: request.speed,
+            offset: request.offset,
             is_loop: request.seconds.is_none(),
             heard,
         })
@@ -308,6 +348,14 @@ impl Voices {
                 change(index, &heard);
                 self.slots[index] = Some(Voice { heard, ..voice });
             }
+        }
+    }
+
+    /// Lets one voice fade away within so many seconds, whatever it plays.
+    pub fn dismiss_one(&mut self, now: f64, slot: usize, seconds: f32) {
+        if let Some(Some(voice)) = self.slots.get_mut(slot) {
+            voice.is_leaving = true;
+            voice.ends = voice.ends.min(now + f64::from(seconds));
         }
     }
 
@@ -376,7 +424,8 @@ impl Voices {
                 let way = at - ear.at;
                 let far = way.length();
                 let edge = 1.0 - smooth((far / request.reach.max(1.0) - 0.5) / 0.5);
-                arrives(way, mix.near / far.max(mix.near) * edge)
+                let near = mix.near.max(request.near);
+                arrives(way, near / far.max(near) * edge)
             }
             Place::Beyond(way) => arrives(way, 1.0),
         }
@@ -397,6 +446,13 @@ mod tests {
             forest: 0.0,
             music: 0.0,
             paused: -6.0,
+            hush: Hush {
+                by: -6.0,
+                within: 20.0,
+                down: 0.1,
+                up: 1.0,
+                line: 4.0,
+            },
             near: 6.0,
             width: 0.8,
             dull: 25.0,
@@ -413,8 +469,11 @@ mod tests {
             gain: 1.0,
             echo: 0.2,
             reach: 100.0,
+            near: 0.0,
+            speaks: false,
             place: Place::At(at),
             speed: 1.0,
+            offset: 0.0,
             delay: 0.0,
             seconds: Some(1.0),
             fade: Fade([1.0; Fade::PARTS]),

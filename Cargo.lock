@@ -6675,6 +6675,7 @@ dependencies = [
  "libm",
  "ron",
  "serde",
+ "ts_arsenal",
  "ts_contracts",
  "ts_core",
  "wasm-bindgen",

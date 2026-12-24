@@ -24,6 +24,7 @@ pub struct Library {
     pub seed: u64,
     pub mix: Mix,
     pub fight: Fight,
+    pub blows: Blows,
     pub forest: Forest,
     pub music: BTreeMap<String, Score>,
     pub sounds: BTreeMap<String, Recipe>,
@@ -44,6 +45,44 @@ pub struct Fight {
     pub lingers: f32,
 }
 
+/// How the strength of a blow is heard. One with the usual damage sounds as its entry says, a stronger one louder and deeper.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blows {
+    /// Damage as `ts_contracts::Strike` tells it: before level, difficulty and luck.
+    pub usual: f32,
+    /// Decibels and octaves for twice as much.
+    pub louder: f32,
+    pub deeper: f32,
+    /// The softest and the loudest, in decibels, and what a critical one gets on top.
+    pub range: (f32, f32),
+    pub critical: f32,
+}
+
+/// How something is played, beside what its entry says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Touch {
+    /// Decibels.
+    pub gain: f32,
+    /// Speed of the wave: 2 is an octave higher.
+    pub speed: f32,
+}
+
+impl Touch {
+    pub const PLAIN: Self = Self { gain: 0.0, speed: 1.0 };
+}
+
+impl Blows {
+    pub fn touch(&self, damage: f32, is_critical: bool) -> Touch {
+        let doubled = libm::log2f(damage.max(0.1) / self.usual);
+        let gain = (self.louder * doubled).clamp(self.range.0, self.range.1);
+        Touch {
+            gain: gain + if is_critical { self.critical } else { 0.0 },
+            speed: libm::exp2f((-self.deeper * doubled).clamp(-0.25, 0.25)),
+        }
+    }
+}
+
 /// One entry of the data.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -56,8 +95,11 @@ pub struct Recipe {
     pub pitch: f32,
     /// Loudness in decibels, beside the others.
     pub gain: f32,
-    /// Metres at which nothing is left of it.
+    /// Metres at which nothing is left of it, and up to which it keeps its full loudness if that is farther than usual.
     pub reach: f32,
+    pub near: f32,
+    /// Somebody says something with it, for example that he is about to strike: the music steps back.
+    pub speaks: bool,
     /// Share that the forest throws back.
     pub echo: f32,
     /// Above 0 it is driven into its limits: thicker and rougher.
@@ -79,6 +121,8 @@ impl Default for Recipe {
             pitch: 0.0,
             gain: -12.0,
             reach: 60.0,
+            near: 0.0,
+            speaks: false,
             echo: 0.15,
             drive: 0.0,
             rate: 44_100,

@@ -131,7 +131,7 @@ impl Speaker {
         source.playback_rate().set_value(start.speed);
         source.set_loop(start.is_loop);
         source.connect_with_audio_node(&slot.clear)?;
-        source.start_with_when(at)?;
+        source.start_with_when_and_grain_offset(at, f64::from(start.offset))?;
         slot.source = Some(source);
         slot.is_leaving = false;
         slot.begins = at;

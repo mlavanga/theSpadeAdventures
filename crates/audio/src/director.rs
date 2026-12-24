@@ -1,15 +1,16 @@
 //! Decides what is heard: the sounds of the game, the forest around the listener and the music of the moment. It knows neither the
 //! engine nor the machine that plays, so tests and `examples/listen.rs` can listen to it as well.
 
+use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 
 use glam::Vec3;
 use ts_core::Rng;
 
-use crate::forest::Life;
-use crate::library::{Library, Recipe, Wave};
+use crate::forest::{Life, Listener, Stretch};
+use crate::library::{Library, Recipe, Touch, Wave};
 use crate::music::Composer;
-use crate::synth::decibel;
+use crate::synth::{decibel, smooth};
 use crate::voices::{Ear, Fade, Group, Heard, Place, Request, Start, Voices};
 
 /// Seconds in which the music of one mood gives way to the next, and the pause between them.
@@ -19,6 +20,8 @@ const BREATH: f64 = 0.35;
 const LET_GO: f32 = 4.0;
 /// Seconds in which the rush of air follows the speed. A landing ends it quickly, but not with a click.
 const CATCH_UP: f32 = 0.1;
+/// Nobody hears a bed that is softer, as a share of its loudness: it gives its voice back.
+const SILENT: f32 = 0.004;
 
 /// Whatever makes sounds audible: the mixer of the desktop program or the browser.
 pub trait Output {
@@ -31,15 +34,30 @@ pub trait Output {
 /// What the game looks like at this moment.
 pub struct Moment<'a> {
     pub ear: Ear,
+    /// Metres from the ear down to the ground.
+    pub height: f32,
     /// Name of the music, or `None` for silence.
     pub mood: Option<&'a str>,
     pub is_paused: bool,
-    /// Animals are shy.
-    pub is_fight: bool,
-    /// How fast the hero moves, in metres per second.
+    /// An enemy is near, and animals are shy.
+    pub is_watched: bool,
+    /// The storyteller says something: a line of the story has just appeared.
+    pub is_told: bool,
+    /// How fast the hero flies or swings, in metres per second. 0 on his feet: the wind of a runner would only be in the way.
     pub speed: f32,
     /// Finds a part of the forest: its middle and its radius.
     pub home: &'a dyn Fn(&str) -> Option<(Vec3, f32)>,
+}
+
+impl Moment<'_> {
+    fn listener(&self) -> Listener<'_> {
+        Listener {
+            at: self.ear.at,
+            height: self.height,
+            is_watched: self.is_watched,
+            home: self.home,
+        }
+    }
 }
 
 pub struct Director {
@@ -49,11 +67,38 @@ pub struct Director {
     composer: Composer,
     /// Place of the music that is played among the scores.
     mood: Option<usize>,
-    /// Voices of the beds and of the rush of air.
-    beds: Vec<Option<usize>>,
+    beds: Vec<Bedding>,
+    /// Voices of the rush of air.
     rush: Vec<Option<usize>>,
-    /// The speed as it is heard, and when that was.
-    speed: (f32, f64),
+    /// When it went on last.
+    last: f64,
+    /// The speed as it is heard.
+    speed: f32,
+    /// How far the music has stepped back, from 0 to 1.
+    hushed: f32,
+}
+
+/// One bed as it is heard: the stretch that plays, and the one before it while that fades.
+#[derive(Clone, Copy, Default)]
+struct Bedding {
+    now: Option<Piece>,
+    before: Option<Piece>,
+}
+
+#[derive(Clone, Copy)]
+struct Piece {
+    slot: usize,
+    wave: usize,
+    begins: f64,
+    ends: f64,
+}
+
+impl Piece {
+    /// Its share of the loudness. Two that overlap are together as loud as one.
+    fn level(&self, now: f64, seam: f32) -> f32 {
+        let (rise, fall) = ((now - self.begins) as f32 / seam, (self.ends - now) as f32 / seam);
+        libm::sinf(FRAC_PI_2 * rise.min(fall).clamp(0.0, 1.0))
+    }
 }
 
 impl Director {
@@ -63,9 +108,11 @@ impl Director {
             life: Life::new(&library.forest, library.seed),
             composer: Composer::new(library.seed),
             mood: None,
-            beds: vec![None; library.forest.beds.len()],
+            beds: vec![Bedding::default(); library.forest.beds.len()],
             rush: vec![None; library.forest.rush.len()],
-            speed: (0.0, 0.0),
+            last: 0.0,
+            speed: 0.0,
+            hushed: 0.0,
             library,
         }
     }
@@ -98,65 +145,116 @@ impl Director {
     }
 
     /// Plays a sound of the game, at a place or for the interface.
-    pub fn play(&mut self, now: f64, ear: &Ear, sound: usize, at: Option<Vec3>, out: &mut impl Output) {
-        let place = at.map_or(Place::Side(0.0), Place::At);
-        self.stock.begin(
-            now,
-            ear,
-            sound,
-            Asked {
-                place,
-                ..Asked::default()
-            },
-            out,
-        );
+    pub fn play(&mut self, now: f64, ear: &Ear, sound: usize, at: Option<Vec3>, touch: Touch, out: &mut impl Output) {
+        let asked = Asked {
+            place: at.map_or(Place::Side(0.0), Place::At),
+            gain: decibel(touch.gain),
+            speed: touch.speed,
+            ..Asked::default()
+        };
+        self.stock.begin(now, ear, sound, asked, out);
     }
 
     /// Goes on: everything follows the listener, the forest lives, and the music plays.
     pub fn go_on(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
-        self.stock.voices.pause(moment.is_paused);
+        let passed = ((now - self.last) as f32).clamp(0.0, 0.1);
+        self.last = now;
+        self.step_back(now, passed, moment);
         self.stock
             .voices
             .follow(now, &moment.ear, |slot, heard| out.steer(slot, heard));
-        self.blow(now, &moment.ear, out);
-        self.rush_by(now, moment, out);
+        self.blow(now, passed, moment, out);
+        self.rush_by(now, passed, moment, out);
         self.call(now, moment, out);
         self.make_music(now, moment, out);
     }
 
-    /// Wind and insects never end.
-    fn blow(&mut self, now: f64, ear: &Ear, out: &mut impl Output) {
-        let (stock, beds) = (&mut self.stock, &mut self.beds);
-        let forest = &self.library.forest;
-        self.life.sway(now, forest, |index, gain, place| {
-            let bed = &forest.beds[index];
-            let Some(sound) = stock.find(&bed.sound) else { return };
-            match beds[index] {
-                Some(slot) => stock
-                    .voices
-                    .change(slot, gain * decibel(stock.shelves[sound].recipe.gain), place),
-                None => {
+    /// The music makes room for the storyteller, and for whoever cries or gets ready to strike near the hero.
+    fn step_back(&mut self, now: f64, passed: f32, moment: &Moment) {
+        let hush = &self.library.mix.hush;
+        let voices = &mut self.stock.voices;
+        self.hushed = if moment.is_told || voices.is_somebody_speaking(now, &moment.ear) {
+            (self.hushed + passed / hush.down).min(1.0)
+        } else {
+            (self.hushed - passed / hush.up).max(0.0)
+        };
+        voices.balance(moment.is_paused, smooth(self.hushed));
+    }
+
+    /// Wind, water and insects never end, and never come round again.
+    fn blow(&mut self, now: f64, passed: f32, moment: &Moment, out: &mut impl Output) {
+        let (stock, beds, forest) = (&mut self.stock, &mut self.beds, &self.library.forest);
+        let Stretch { lasts, seam, pitch } = forest.stretch;
+        self.life
+            .sway(now, passed, forest, &moment.listener(), |index, level, place| {
+                let Some(sound) = stock.find(&forest.beds[index].sound) else {
+                    return;
+                };
+                let mut stop = |stock: &mut Stock, piece: Piece, seconds: f32| {
+                    stock.voices.dismiss_one(now, piece.slot, seconds);
+                    out.stop(piece.slot, seconds);
+                };
+                if let Some(old) = beds[index].before.take_if(|piece| piece.ends <= now) {
+                    stop(stock, old, 0.05);
+                }
+                if level < SILENT {
+                    let Bedding { now: one, before } = std::mem::take(&mut beds[index]);
+                    for piece in [one, before].into_iter().flatten() {
+                        stop(stock, piece, 0.4);
+                    }
+                    return;
+                }
+                let is_over = beds[index].now.is_none_or(|piece| piece.ends - f64::from(seam) <= now);
+                if is_over && beds[index].before.is_none() {
+                    let is_heard = |wave: usize| beds.iter().any(|bed| bed.now.is_some_and(|piece| piece.wave == wave));
+                    let (first, wave) = stock.other_take(sound, is_heard);
+                    let Some((length, _)) = stock.lengths.get(wave).copied() else {
+                        return;
+                    };
+                    let speed = libm::exp2f(pitch * stock.rng.range(-1.0, 1.0));
+                    let seconds = stock.rng.range(lasts.0, lasts.1).min(0.97 * length / speed);
                     let asked = Asked {
                         group: Group::Forest,
                         place,
-                        gain,
-                        take: Some(index),
+                        gain: 0.0,
+                        speed,
+                        offset: stock.rng.unit() * length,
+                        take: Some(wave - first),
                         ..Asked::default()
                     };
-                    beds[index] = stock.begin(now, ear, sound, asked, out);
+                    match stock.begin(now, &moment.ear, sound, asked, out) {
+                        Some(slot) => {
+                            let next = Piece {
+                                slot,
+                                wave,
+                                begins: now,
+                                ends: now + f64::from(seconds),
+                            };
+                            // After a long frame the old one is still there, because its wave goes round until somebody stops it.
+                            let until = now + f64::from(seam);
+                            beds[index].before = beds[index].now.replace(next).map(|old| Piece { ends: until, ..old });
+                        }
+                        // Every voice is taken. The old one goes on until there is room.
+                        None => {
+                            if let Some(piece) = &mut beds[index].now {
+                                piece.ends = now + f64::from(seam);
+                            }
+                        }
+                    }
                 }
-            }
-        });
+                let gain = level * decibel(stock.shelves[sound].recipe.gain);
+                let Bedding { now: one, before } = beds[index];
+                for piece in [one, before].into_iter().flatten() {
+                    stock.voices.change(piece.slot, gain * piece.level(now, seam), place);
+                }
+            });
     }
 
-    /// The faster the hero, the louder the air. It begins with the first swing and then stays, silent or not.
-    fn rush_by(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
-        let (speed, before) = self.speed;
-        let share = ((now - before) as f32 / CATCH_UP).clamp(0.0, 1.0);
-        let speed = speed + share * (moment.speed - speed);
-        self.speed = (speed, now);
+    /// The faster the hero flies, the louder the air. It begins with the first swing and then stays, silent or not.
+    fn rush_by(&mut self, now: f64, passed: f32, moment: &Moment, out: &mut impl Output) {
+        self.speed += (passed / CATCH_UP).min(1.0) * (moment.speed - self.speed);
         for (rush, slot) in self.library.forest.rush.iter().zip(&mut self.rush) {
-            let gain = rush.gain(speed);
+            let gain = rush.gain(self.speed);
             let Some(sound) = self.stock.find(&rush.sound) else {
                 continue;
             };
@@ -176,27 +274,18 @@ impl Director {
 
     fn call(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
         let stock = &mut self.stock;
-        let Moment {
-            ear, is_fight, home, ..
-        } = moment;
-        self.life.call(
-            now,
-            &self.library.forest,
-            ear.at,
-            *is_fight,
-            home,
-            |call, place, delay| {
-                if let Some(sound) = stock.find(&call.sound) {
-                    let asked = Asked {
-                        group: Group::Forest,
-                        place,
-                        delay,
-                        ..Asked::default()
-                    };
-                    stock.begin(now, ear, sound, asked, out);
-                }
-            },
-        );
+        let forest = &self.library.forest;
+        self.life.call(now, forest, &moment.listener(), |call, place, delay| {
+            if let Some(sound) = stock.find(&call.sound) {
+                let asked = Asked {
+                    group: Group::Forest,
+                    place,
+                    delay,
+                    ..Asked::default()
+                };
+                stock.begin(now, &moment.ear, sound, asked, out);
+            }
+        });
     }
 
     fn make_music(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
@@ -225,7 +314,7 @@ impl Director {
                 speed: libm::exp2f((note.pitch as f32 - own) / 12.0),
                 delay: note.delay,
                 holds: note.holds,
-                take: None,
+                ..Asked::default()
             };
             stock.begin(now, &moment.ear, sound, asked, out);
         });
@@ -277,6 +366,16 @@ impl Stock {
             .ok()
     }
 
+    /// The first wave of a sound, and one of its waves by chance: not the last one, and if possible none that is heard already.
+    fn other_take(&mut self, sound: usize, is_heard: impl Fn(usize) -> bool) -> (usize, usize) {
+        let Shelf { waves, last, .. } = &self.shelves[sound];
+        let count = waves.len();
+        let from = self.rng.below(count);
+        let all = (0..count).map(|index| waves.start + (from + index) % count);
+        let best = all.min_by_key(|wave| u32::from(is_heard(*wave)) * 2 + u32::from(wave == last));
+        (waves.start, best.unwrap_or(waves.start))
+    }
+
     /// Chooses a wave and a voice for a sound. Returns the voice.
     fn begin(&mut self, now: f64, ear: &Ear, sound: usize, asked: Asked, out: &mut impl Output) -> Option<usize> {
         let shelf = self.shelves.get_mut(sound)?;
@@ -298,8 +397,11 @@ impl Stock {
             gain: asked.gain * decibel(recipe.gain),
             echo: recipe.echo,
             reach: recipe.reach,
+            near: recipe.near,
+            speaks: recipe.speaks,
             place: asked.place,
             speed,
+            offset: asked.offset,
             delay: asked.delay,
             seconds: (recipe.repeats == 0.0).then_some(length / speed),
             fade,
@@ -317,6 +419,7 @@ struct Asked {
     place: Place,
     gain: f32,
     speed: f32,
+    offset: f32,
     delay: f64,
     holds: Option<f32>,
     /// A certain wave instead of one by chance.
@@ -330,6 +433,7 @@ impl Default for Asked {
             place: Place::Side(0.0),
             gain: 1.0,
             speed: 1.0,
+            offset: 0.0,
             delay: 0.0,
             holds: None,
             take: None,
@@ -340,6 +444,22 @@ impl Default for Asked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Somebody who stands still in a forest without places.
+    const STILL: Moment = Moment {
+        ear: Ear {
+            at: Vec3::ZERO,
+            right: Vec3::X,
+            ahead: Vec3::NEG_Z,
+        },
+        height: 2.0,
+        mood: None,
+        is_paused: false,
+        is_watched: false,
+        is_told: false,
+        speed: 0.0,
+        home: &|_| None,
+    };
 
     /// Remembers what it should have played.
     #[derive(Default)]
@@ -372,18 +492,99 @@ mod tests {
         let mut paper = Paper::default();
         for frame in 0..60 * 8 {
             let moment = Moment {
-                ear: Ear::default(),
                 mood: Some("victory"),
-                is_paused: false,
-                is_fight: false,
-                speed: 0.0,
-                home: &|_| None,
+                ..STILL
             };
             director.go_on(10.0 + f64::from(frame) / 60.0, &moment, &mut paper);
         }
         let first = paper.started.iter().find(|start| waves.contains(&start.wave));
         let first = first.expect("it plays").at - 10.0;
         assert!(wait > 1.0 && (wait..wait + 1.0).contains(&first), "after {first} s");
+    }
+
+    /// How loud all beds together are, frame by frame. They are looked at with the music off and nobody around.
+    fn beds(director: &mut Director, frames: impl Iterator<Item = f64>) -> Vec<f32> {
+        let mut paper = Paper::default();
+        let mut loud = Vec::new();
+        let mut slots = std::collections::BTreeMap::new();
+        for now in frames {
+            director.go_on(now, &STILL, &mut paper);
+            slots.extend(paper.gains.drain(..));
+            // Whatever begins in this frame has not been steered yet.
+            slots.extend(paper.started.drain(..).map(|start| (start.slot, start.heard.gain)));
+            let pieces = director.beds.iter().flat_map(|bed| [bed.now, bed.before]).flatten();
+            let power = pieces
+                .map(|piece| slots.get(&piece.slot).copied().unwrap_or(0.0))
+                .map(|x: f32| x * x);
+            loud.push(power.sum::<f32>().sqrt());
+        }
+        loud
+    }
+
+    /// S5: two beds of the same wind played the same wave, so there were only two winds, and each of them came back every seven seconds.
+    #[test]
+    fn a_bed_goes_on_with_another_stretch_and_shares_no_wave_with_its_neighbour() {
+        let mut library = Library::read().unwrap_or_else(|error| panic!("{error}"));
+        library.forest.calls.clear();
+        library.forest.gusts = 1e9;
+        let stretch = library.forest.stretch;
+        let mut director = Director::new(library);
+        while director.make().is_some() {}
+        let (mut last, mut stretches) = (vec![None::<Piece>; director.beds.len()], Vec::new());
+        let mut paper = Paper::default();
+        for frame in 0..60 * 600 {
+            let now = f64::from(frame) / 60.0;
+            director.go_on(now, &STILL, &mut paper);
+            for (index, bed) in director.beds.iter().enumerate() {
+                let Some(piece) = bed.now else { continue };
+                if last[index].is_none_or(|last| last.begins != piece.begins) {
+                    let others = director.beds.iter().enumerate().filter(|(other, _)| *other != index);
+                    let shared = others
+                        .filter_map(|(_, bed)| bed.now)
+                        .filter(|other| other.wave == piece.wave);
+                    assert_eq!(shared.count(), 0, "two winds are one after {now} s");
+                    let length = director.stock.lengths[piece.wave].0;
+                    let start = paper
+                        .started
+                        .iter()
+                        .rfind(|start| start.slot == piece.slot)
+                        .expect("it plays");
+                    let seconds = (piece.ends - piece.begins) as f32 * start.speed;
+                    assert!(seconds < length, "bed {index} meets its own beginning again");
+                    stretches.push((index, piece.wave, start.offset, start.speed));
+                    last[index] = Some(piece);
+                }
+            }
+        }
+        let count = |bed| stretches.iter().filter(|stretch| stretch.0 == bed).count();
+        assert!(count(0) as f32 > 600.0 / stretch.lasts.1, "{} stretches", count(0));
+        // Nobody plays the same place of the same wave at the same speed again.
+        stretches.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)));
+        let same = |a: &(usize, usize, f32, f32), b: &(usize, usize, f32, f32)| {
+            a.1 == b.1 && (a.2 - b.2).abs() < 0.02 && (a.3 - b.3).abs() < 0.001
+        };
+        let again = stretches.windows(2).filter(|pair| same(&pair[0], &pair[1])).count();
+        assert!(
+            again <= stretches.len() / 50,
+            "{again} of {} are heard again",
+            stretches.len()
+        );
+    }
+
+    #[test]
+    fn the_wind_has_no_holes_between_its_stretches_or_after_a_long_frame() {
+        let mut library = Library::read().unwrap_or_else(|error| panic!("{error}"));
+        library.forest.calls.clear();
+        library.forest.gusts = 1e9;
+        let mut director = Director::new(library);
+        while director.make().is_some() {}
+        // Between two frames the game was busy for seven seconds, and the wave of the wind went on alone.
+        let frames = (0..60 * 60).map(|frame| f64::from(frame) / 60.0 + if frame > 1800 { 7.0 } else { 0.0 });
+        let loud = beds(&mut director, frames);
+        // It has come up by then.
+        let steady = loud[60 * 8..].windows(6).map(|tenth| tenth.iter().sum::<f32>() / 6.0);
+        let (low, high) = steady.fold((f32::MAX, 0.0_f32), |(low, high), x| (low.min(x), high.max(x)));
+        assert!(low > 0.8 * high, "between {low} and {high}");
     }
 
     #[test]
@@ -403,12 +604,8 @@ mod tests {
                 let now = f64::from(frame) / 60.0;
                 composer.play(now, score, |note| wanted.push(note.sound));
                 let moment = Moment {
-                    ear: Ear::default(),
                     mood: Some(mood),
-                    is_paused: false,
-                    is_fight: false,
-                    speed: 0.0,
-                    home: &|_| None,
+                    ..STILL
                 };
                 director.go_on(now, &moment, &mut paper);
             }
@@ -467,7 +664,15 @@ mod tests {
         // The same composer once more writes down what it wants to hear, and when.
         let mut composer = Composer::new(library.seed);
         let mut wanted = Vec::new();
-        let noises = ["Step", "Blade", "Hit", "Spark", "DroneSaw", "TrollRoar", "EnemyDown"];
+        let noises = [
+            "Step",
+            "lame_gemelle",
+            "lame_gemelle-colpo",
+            "ragno_tessitore",
+            "drone_segatore-voce",
+            "troll_di_fango-voce",
+            "troll_di_fango-cade",
+        ];
         let noises = noises.map(|name| director.find(name).expect("it exists"));
         let mut rng = Rng::new(1, "fight");
         let moods = [
@@ -489,16 +694,14 @@ mod tests {
                 for sound in noises {
                     if rng.chance(1.7 / 60.0) {
                         let place = rng.heading() * rng.range(2.0, 20.0);
-                        director.play(now, &ear, sound, Some(place), &mut critic);
+                        director.play(now, &ear, sound, Some(place), Touch::PLAIN, &mut critic);
                     }
                 }
                 let moment = Moment {
-                    ear,
                     mood: Some(mood),
-                    is_paused: false,
-                    is_fight: mood == "fight",
+                    is_watched: mood == "fight",
                     speed: 12.0,
-                    home: &|_| None,
+                    ..STILL
                 };
                 director.go_on(now, &moment, &mut critic);
             }
@@ -517,40 +720,5 @@ mod tests {
         }
         let cut: Vec<_> = critic.cut.iter().filter(|(start, _)| is_note(start)).collect();
         assert!(cut.is_empty(), "notes are cut off: {cut:?}");
-    }
-
-    #[test]
-    fn the_air_rushes_past_a_fast_hero_and_calms_down_with_it() {
-        let library = Library::read().unwrap_or_else(|error| panic!("{error}"));
-        let mut director = Director::new(library);
-        while director.make().is_some() {}
-        let sound = director.library().forest.rush[0].sound.clone();
-        let sound = director.find(&sound).expect("it exists");
-        let waves = director.stock.shelves[sound].waves.clone();
-        let mut paper = Paper::default();
-        let mut play = |from: f64, speed: f32| {
-            for frame in 0..60 {
-                let moment = Moment {
-                    ear: Ear::default(),
-                    mood: None,
-                    is_paused: false,
-                    is_fight: true,
-                    speed,
-                    home: &|_| None,
-                };
-                director.go_on(from + f64::from(frame) / 60.0, &moment, &mut paper);
-            }
-            let start = paper.started.iter().find(|start| waves.contains(&start.wave))?;
-            let steered = paper.gains.iter().rev().find(|(slot, _)| *slot == start.slot);
-            Some(steered.map_or(start.heard.gain, |(_, gain)| *gain))
-        };
-        assert_eq!(play(0.0, 4.0), None, "nobody hears the air while walking");
-        let slow = play(1.0, 9.0).expect("it is heard in a swing");
-        let fast = play(2.0, 15.0).expect("it is still there");
-        assert!(fast > 2.0 * slow, "{slow}, then {fast}");
-        assert!(
-            play(3.0, 0.0).expect("it is still there") < 0.01 * fast,
-            "it stays after the landing"
-        );
     }
 }

@@ -1,7 +1,9 @@
 #![enable(implicit_some, unwrap_variant_newtypes)]
 // Everything that is heard (plan 5.11). There are no sound files: crates/audio makes every wave from these entries while loading.
 //
-// One more sound: one more entry under `sounds`. If the game itself plays it, its name is that of `ts_contracts::Sound`.
+// The next weapon: `<key>` when it strikes or shoots, and `<key>-colpo` for what it adds when it meets something.
+// The next power: `<key>`. The next enemy: `<key>` when it is struck, `<key>-voce` before it strikes, `<key>-cade` when it falls.
+// Any other sound that the game plays has the name of `ts_contracts::Sound`. A test of crates/audio says which entry is missing.
 // One more voice of the forest: a sound and an entry under `forest`. One more mood of the music: an entry under `music`.
 // Hertz, seconds, metres, decibels. Fields that are left out keep the default of crates/audio/src/library.rs and layers.rs.
 (
@@ -10,13 +12,16 @@
     mix: (
         // At most so many sounds at the same time, and how many of them the forest and the music may take. The music of a fight needs all of
         // its 12. What has almost faded away does not count and makes room for the others.
-        voices: 24, forest_voices: 11, music_voices: 12,
+        voices: 28, forest_voices: 13, music_voices: 12,
         master: 5.0, effects: 0.0, forest: 0.0, music: 0.0,
         // What is left of forest and music during a pause.
         paused: -9.0,
+        // The music steps back while somebody speaks within so many metres, or gets ready to strike: every sound with `speaks`. For a line
+        // of the story it does so for `line` seconds.
+        hush: (by: -6.5, within: 26.0, down: 0.12, up: 0.9, line: 4.0),
         // Full loudness up to here: the camera is a few metres behind the hero.
         near: 8.0,
-        width: 0.8,
+        width: 0.85,
         dull: 28.0,
         echo_seconds: 1.5, echo: -4.0,
     ),
@@ -24,19 +29,33 @@
     // The music of a fight: metres from the hero to the nearest enemy at which it begins and ends, and seconds that it lingers.
     fight: (begins: 16.0, ends: 26.0, lingers: 4.0),
 
+    // A blow with the usual damage of weapons.ron and enemies.ron sounds as its entry says. Twice as much is so many decibels louder and so
+    // many octaves deeper, within limits.
+    blows: (usual: 12.0, louder: 4.0, deeper: 0.07, range: (-9.0, 5.0), critical: 3.0),
+
     forest: (
         gusts: 7.0,
+        // Every bed goes on with another stretch of its wave after so many seconds, so nothing comes round again.
+        stretch: (lasts: (3.4, 5.2), seam: 1.1, pitch: 0.06),
+        // Metres to the nearest enemy at which insects and birds hold their breath, and what wind and water lose then.
+        shy_of: 24.0, held: -4.5,
         beds: [
             (sound: "vento", toward: 20.0, far: 14.0, up: 5.0, sway: 9.0),
-            (sound: "vento", toward: 145.0, far: 14.0, up: 5.0, sway: 9.0),
-            (sound: "vento", toward: 260.0, far: 14.0, up: 5.0, sway: 9.0),
-            (sound: "cicale", toward: 70.0, far: 40.0, up: 14.0, sway: 7.0),
-            (sound: "grilli", toward: 215.0, far: 25.0, up: 1.0, sway: 5.0),
+            (sound: "vento", toward: 200.0, far: 14.0, up: 5.0, sway: 9.0),
+            // High up in the trees the leaves are close, near the ground the crickets.
+            (sound: "chiome", toward: 110.0, far: 9.0, up: 5.0, sway: 7.0, above: (4.0, 12.0)),
+            (sound: "cicale", toward: 70.0, far: 40.0, up: 14.0, sway: 7.0, is_shy: true),
+            (sound: "grilli", toward: 290.0, far: 25.0, up: 1.0, sway: 5.0, above: (13.0, 6.0), is_shy: true),
+            // The mud pit, the camp of the machines, and the den.
+            (sound: "acqua", toward: 330.0, far: 9.0, up: -1.0, sway: 3.0, home: "luogo-fangaia"),
+            (sound: "generatore", toward: 60.0, far: 12.0, up: 0.0, sway: 2.0, home: "luogo-cantiere"),
+            (sound: "cavita", toward: 170.0, far: 12.0, up: 1.0, sway: 8.0, home: "luogo-tana"),
         ],
-        // Air that rushes past the hero in a swing or a fall: metres per second at which it begins, and at which it is loudest.
+        // Air that rushes past the hero in a swing or a fall: metres per second at which it begins and at which it is loudest, and decibels
+        // between both. A swing of the hero has 7 to 10, a long fall up to 18.
         rush: [
-            (sound: "corrente", from: 6.0, to: 16.0),
-            (sound: "sibilo", from: 9.0, to: 22.0),
+            (sound: "corrente", from: 5.0, to: 17.0, span: 14.0),
+            (sound: "sibilo", from: 7.5, to: 19.0, span: 17.0),
         ],
         calls: [
             (sound: "fischio", every: (9.0, 26.0), far: (18.0, 45.0), up: (6.0, 20.0), answer: 0.5, shy: 8.0),
@@ -45,13 +64,21 @@
             (sound: "colomba", every: (18.0, 50.0), far: (25.0, 55.0), up: (8.0, 20.0), answer: 0.35, shy: 12.0),
             (sound: "tucano", every: (25.0, 70.0), far: (25.0, 60.0), up: (12.0, 24.0), answer: 0.5, shy: 12.0),
             (sound: "picchio", every: (30.0, 90.0), far: (25.0, 60.0), up: (6.0, 18.0), shy: 14.0),
-            (sound: "raganella", every: (9.0, 25.0), far: (10.0, 30.0), up: (0.0, 3.0), answer: 0.5, shy: 6.0),
-            (sound: "rana", every: (2.0, 7.0), far: (0.0, 0.0), up: (0.0, 0.5), home: "luogo-fangaia", answer: 0.6, shy: 5.0),
-            (sound: "goccia", every: (2.5, 9.0), far: (5.0, 16.0), up: (-1.0, 1.0)),
-            (sound: "scricchiolio", every: (25.0, 70.0), far: (8.0, 25.0), up: (4.0, 14.0)),
             (sound: "fronda", every: (14.0, 40.0), far: (8.0, 25.0), up: (2.0, 12.0)),
+            (sound: "scricchiolio", every: (20.0, 55.0), far: (8.0, 25.0), up: (4.0, 14.0)),
+            // Near the ground
+            (sound: "raganella", every: (8.0, 22.0), far: (10.0, 30.0), up: (0.0, 3.0), above: (0.0, 8.0), answer: 0.5, shy: 6.0),
+            (sound: "goccia", every: (2.5, 9.0), far: (5.0, 16.0), up: (-1.0, 1.0), above: (0.0, 8.0)),
+            // High up: a bird of prey over the crowns, and branches that carry the weight.
+            (sound: "rapace", every: (12.0, 34.0), far: (30.0, 60.0), up: (12.0, 26.0), above: (8.0, 99.0), answer: 0.3, shy: 12.0),
+            (sound: "scricchiolio", every: (6.0, 18.0), far: (3.0, 12.0), up: (-3.0, 5.0), above: (8.0, 99.0)),
+            // Every place has a voice of its own.
+            (sound: "rana", every: (1.5, 5.0), far: (0.0, 0.0), up: (0.0, 0.5), home: "luogo-fangaia", answer: 0.6, shy: 5.0),
+            (sound: "bolla", every: (1.0, 4.5), far: (0.0, 0.0), up: (0.0, 0.2), home: "luogo-fangaia"),
             (sound: "gufo", every: (8.0, 22.0), far: (0.0, 0.0), up: (6.0, 14.0), home: "luogo-tana", answer: 0.4, shy: 10.0),
-            (sound: "lamiera", every: (7.0, 20.0), far: (0.0, 0.0), up: (1.0, 6.0), home: "luogo-cantiere"),
+            (sound: "lamiera", every: (5.0, 16.0), far: (0.0, 0.0), up: (1.0, 6.0), home: "luogo-cantiere"),
+            (sound: "sfiato", every: (6.0, 17.0), far: (0.0, 0.0), up: (0.5, 3.0), home: "luogo-cantiere"),
+            (sound: "legni", every: (4.0, 14.0), far: (0.0, 0.0), up: (2.0, 5.0), home: "luogo-villaggio"),
         ],
     ),
 
@@ -72,9 +99,9 @@
             step: 0.46, key: 50, scale: [0, 2, 4, 7, 9], bar: 16, rest: 2,
             chords: [[0, 7, 14], [-3, 4, 12], [5, 12, 16], [0, 7, 16], [-5, 2, 9], [-3, 7, 12]],
             parts: [
-                (sound: "coro", beat: "x...............", silent: 0.15, plays: Chord, gain: -8.0),
-                (sound: "kalimba", beat: "o...o..o....o.o.", chance: 0.5, silent: 0.35, plays: Tune(10), octave: 1, gain: -7.0, side: 0.3),
-                (sound: "flauto", beat: "..x.....o.....o.", chance: 0.35, silent: 0.75, plays: Tune(6), octave: 1, gain: -9.0, side: -0.35),
+                (sound: "coro", beat: "x...............", silent: 0.15, plays: Chord, gain: -10.5),
+                (sound: "kalimba", beat: "o...o..o....o.o.", chance: 0.5, silent: 0.35, plays: Tune(10), octave: 1, gain: -9.5, side: 0.3),
+                (sound: "flauto", beat: "..x.....o.....o.", chance: 0.35, silent: 0.75, plays: Tune(6), octave: 1, gain: -11.5, side: -0.35),
             ],
         ),
         // Drums and low strings that push forward.
@@ -82,11 +109,11 @@
             step: 0.21, key: 38, scale: [0, 2, 3, 5, 7, 8, 10], bar: 16,
             chords: [[0, 7, 12], [0, 7, 12], [-4, 3, 8], [-2, 5, 10]],
             parts: [
-                (sound: "tamburo", beat: "x.....x...x.....", plays: Key, gain: -1.0),
-                (sound: "tamburello", beat: "..x.o.x.o.x.x.oo", chance: 0.6, plays: Key, octave: 1, gain: -7.0, side: 0.3),
-                (sound: "corda", beat: "x.xx.x.xx.x.xx.x", plays: Root, octave: 0, gain: -4.0, side: -0.15),
-                (sound: "corda", beat: "x.......x.......", plays: Chord, octave: 1, gain: -8.0),
-                (sound: "sonaglio", beat: "o.x.o.x.o.x.o.xo", chance: 0.7, plays: Key, octave: 2, gain: -9.0, side: -0.4),
+                (sound: "tamburo", beat: "x.....x...x.....", plays: Key, gain: -2.5),
+                (sound: "tamburello", beat: "..x.o.x.o.x.x.oo", chance: 0.6, plays: Key, octave: 1, gain: -8.5, side: 0.3),
+                (sound: "corda", beat: "x.xx.x.xx.x.xx.x", plays: Root, octave: 0, gain: -5.5, side: -0.15),
+                (sound: "corda", beat: "x.......x.......", plays: Chord, octave: 1, gain: -9.0),
+                (sound: "sonaglio", beat: "o.x.o.x.o.x.o.xo", chance: 0.7, plays: Key, octave: 2, gain: -10.5, side: -0.4),
             ],
         ),
         // The heart of the forest burns again: D major, bells and choir. It comes out of the last chord of the fanfare.
@@ -116,7 +143,7 @@
         // ---- The hero
 
         "Step": (
-            takes: 6, loose: 0.10, pitch: 0.05, gain: -19.0, reach: 35.0, echo: 0.08,
+            takes: 6, loose: 0.10, pitch: 0.05, gain: -17.0, reach: 35.0, echo: 0.08, rate: 32000,
             layers: [
                 // The heel on soft earth, the sole, and dry leaves under it.
                 Air(hz: [150.0, 85.0], q: 0.9, shape: (0.004, 0.0, 0.10), gain: 1.0),
@@ -125,16 +152,16 @@
             ],
         ),
         "Land": (
-            takes: 3, loose: 0.10, pitch: 0.05, gain: -11.0, reach: 45.0, echo: 0.14,
+            takes: 3, loose: 0.10, pitch: 0.05, gain: -7.0, reach: 45.0, echo: 0.14, rate: 32000,
             layers: [
                 Tone(hz: [95.0, 48.0], shape: (0.003, 0.0, 0.20), gain: 1.0),
-                Air(hz: [420.0, 180.0], q: 0.6, shape: (0.004, 0.0, 0.16), gain: 0.55, is_soft: true),
+                Air(hz: [520.0, 260.0], q: 0.7, shape: (0.004, 0.0, 0.16), gain: 0.9, is_soft: true),
                 Air(at: 0.01, hz: [900.0, 500.0], q: 0.5, shape: (0.01, 0.0, 0.26), gain: 0.36),
                 Grains(at: 0.01, count: 90, over: 0.45, early: 1.9, each: (0.003, 0.016), hz: (900.0, 5500.0), q: 0.8, gain: 0.60),
             ],
         ),
         "Whoosh": (
-            takes: 3, loose: 0.08, pitch: 0.06, gain: -17.0, reach: 35.0, echo: 0.12,
+            takes: 3, loose: 0.08, pitch: 0.06, gain: -16.0, reach: 35.0, echo: 0.12, rate: 32000,
             layers: [
                 Air(hz: [260.0, 780.0, 340.0], q: 1.3, shape: (0.13, 0.02, 0.26), gain: 1.0, flutter: (0.35, 22.0)),
                 Air(hz: [900.0, 2400.0, 1000.0], q: 0.9, shape: (0.12, 0.0, 0.20), gain: 0.18),
@@ -143,101 +170,53 @@
             ],
         ),
         "VineGrab": (
-            takes: 3, loose: 0.10, pitch: 0.06, gain: -15.0, reach: 40.0, echo: 0.14,
+            takes: 3, loose: 0.10, pitch: 0.06, gain: -8.0, reach: 40.0, echo: 0.14, rate: 32000,
             layers: [
                 // The hands, the weight on the fibres, and leaves that shake.
                 Air(hz: [900.0, 500.0], q: 0.8, shape: (0.002, 0.0, 0.07), gain: 0.7),
                 Tone(hz: [170.0, 95.0], shape: (0.002, 0.0, 0.08), gain: 0.6),
                 Throat(at: 0.05, hz: [34.0, 58.0, 44.0], shape: (0.05, 0.10, 0.16), rough: 1.0, breath: 0.12, gain: 0.8,
                        mouth: [([520.0], 6.0, 1.0), ([1150.0], 8.0, 0.7), ([2300.0], 6.0, 0.3)]),
-                Grains(at: 0.03, count: 80, over: 0.55, early: 1.4, each: (0.003, 0.016), hz: (1500.0, 7500.0), q: 0.8, gain: 0.55),
+                Grains(at: 0.03, count: 80, over: 0.55, early: 1.4, each: (0.003, 0.016), hz: (900.0, 3200.0), q: 1.2, gain: 0.42),
             ],
         ),
         "VineRelease": (
-            takes: 3, loose: 0.10, pitch: 0.06, gain: -17.0, reach: 40.0, echo: 0.14,
+            takes: 3, loose: 0.10, pitch: 0.06, gain: -13.5, reach: 40.0, echo: 0.14, rate: 32000,
             layers: [
                 Air(hz: [400.0, 1300.0, 700.0], q: 1.2, shape: (0.04, 0.0, 0.18), gain: 0.8),
                 Throat(hz: [70.0, 40.0], shape: (0.01, 0.02, 0.10), rough: 1.0, breath: 0.15, gain: 0.35,
                        mouth: [([600.0], 6.0, 1.0), ([1400.0], 7.0, 0.6)]),
-                Grains(at: 0.02, count: 70, over: 0.55, early: 1.3, each: (0.003, 0.016), hz: (1800.0, 7500.0), q: 0.8, gain: 0.36),
+                Grains(at: 0.02, count: 70, over: 0.55, early: 1.3, each: (0.003, 0.016), hz: (1300.0, 5000.0), q: 1.0, gain: 0.36),
             ],
         ),
 
-        // ---- Weapons and blows
-
-        "Blade": (
-            takes: 4, loose: 0.08, pitch: 0.07, gain: -17.0, reach: 45.0, echo: 0.12,
+        // What a weapon meets: wood and stone here, enemies below.
+        "Scratch": (
+            takes: 3, loose: 0.12, pitch: 0.08, gain: -12.0, reach: 50.0, echo: 0.20, rate: 32000, drive: 1.5,
             layers: [
-                Air(hz: [900.0, 3600.0, 1500.0], q: 1.7, shape: (0.07, 0.0, 0.15), gain: 1.0),
-                Air(hz: [500.0, 1500.0, 600.0], q: 1.0, shape: (0.07, 0.01, 0.13), gain: 0.35),
-                // The edge sings a little.
-                Strike(at: 0.05, hz: 2900.0, contact: 0.004, gain: 0.05, rings: [(1.0, 1.0, 0.30), (1.72, 0.8, 0.22), (2.63, 0.5, 0.16)]),
+                Strike(hz: 540.0, contact: 0.0012, gain: 1.0, rings: [(1.0, 1.0, 0.070), (1.71, 0.8, 0.050), (2.9, 0.5, 0.028)]),
+                Air(hz: [1500.0, 700.0], q: 0.7, shape: (0.001, 0.004, 0.06), gain: 0.5),
+                // Splinters
+                Grains(at: 0.012, count: 34, over: 0.22, early: 1.7, each: (0.002, 0.010), hz: (700.0, 3000.0), gain: 0.55),
             ],
         ),
-        "Heavy": (
-            takes: 3, loose: 0.08, pitch: 0.05, gain: -13.0, reach: 55.0, echo: 0.16,
-            layers: [
-                Air(hz: [110.0, 330.0, 130.0], q: 1.2, shape: (0.17, 0.02, 0.28), gain: 1.0, flutter: (0.25, 16.0)),
-                Air(hz: [350.0, 1100.0, 400.0], q: 0.9, shape: (0.16, 0.0, 0.22), gain: 0.32),
-                Air(at: 0.05, hz: [1300.0], q: 0.7, shape: (0.06, 0.04, 0.15), gain: 0.08, flutter: (0.95, 35.0)),
-            ],
-        ),
-        "Bow": (
-            takes: 3, loose: 0.07, pitch: 0.05, gain: -15.0, reach: 55.0, echo: 0.16,
-            layers: [
-                // The string, the wood, and the arrow that leaves.
-                Strike(hz: 142.0, contact: 0.0022, gain: 1.0,
-                       rings: [(1.0, 1.0, 0.20), (2.01, 0.8, 0.14), (3.03, 0.55, 0.10), (4.07, 0.4, 0.07), (5.12, 0.25, 0.05)]),
-                Strike(hz: 390.0, contact: 0.0012, gain: 0.6, rings: [(1.0, 1.0, 0.055), (2.37, 0.7, 0.035), (4.1, 0.4, 0.02)]),
-                Air(hz: [1500.0], q: 0.6, shape: (0.001, 0.0, 0.03), gain: 0.35),
-                Air(at: 0.012, hz: [3200.0, 1500.0], q: 1.3, shape: (0.02, 0.0, 0.22), gain: 0.32),
-            ],
-        ),
-        "Water": (
-            takes: 3, loose: 0.09, pitch: 0.07, gain: -14.0, reach: 50.0, echo: 0.18,
-            layers: [
-                Air(hz: [500.0, 1500.0, 700.0], q: 0.7, shape: (0.03, 0.03, 0.28), gain: 0.45, is_soft: true, flutter: (0.5, 30.0)),
-                Drops(count: 55, over: 0.38, early: 1.3, each: (0.012, 0.06), hz: (380.0, 2600.0), climb: 0.45, gain: 0.55),
-                Drops(at: 0.12, count: 14, over: 0.45, early: 1.0, each: (0.02, 0.07), hz: (900.0, 3200.0), climb: 0.6, gain: 0.30),
-                Tone(hz: [210.0, 120.0], shape: (0.01, 0.0, 0.14), gain: 0.35),
-            ],
-        ),
-        "Spark": (
-            takes: 3, loose: 0.10, pitch: 0.08, gain: -16.0, reach: 50.0, echo: 0.16,
-            layers: [
-                Grains(count: 75, over: 0.34, early: 1.5, each: (0.0006, 0.004), hz: (1800.0, 9500.0), q: 0.6, gain: 1.0),
-                Throat(hz: [101.0], shape: (0.004, 0.10, 0.16), rough: 0.9, breath: 0.35, gain: 0.45, flutter: (0.9, 40.0),
-                       mouth: [([1300.0], 2.0, 1.0), ([3400.0], 2.0, 0.9), ([6200.0], 2.0, 0.6)]),
-                Air(hz: [2500.0, 900.0], q: 0.6, shape: (0.001, 0.0, 0.05), gain: 0.7),
-            ],
-        ),
-        "Hit": (
-            takes: 5, loose: 0.10, pitch: 0.07, gain: -11.0, reach: 55.0, echo: 0.16,
-            layers: [
-                Tone(hz: [175.0, 66.0], shape: (0.0015, 0.0, 0.22), gain: 1.0),
-                Air(hz: [950.0, 420.0], q: 0.6, shape: (0.001, 0.004, 0.11), gain: 1.1),
-                Air(hz: [2600.0, 1500.0], q: 0.6, shape: (0.001, 0.002, 0.045), gain: 0.6),
-                Grains(at: 0.01, count: 24, over: 0.17, each: (0.002, 0.010), hz: (900.0, 4200.0), gain: 0.45),
-            ],
-        ),
+        // A dull blow into the chest, and the breath that it takes. Nothing bright: that is how the blows of the hero sound.
         "HeroHurt": (
-            takes: 3, loose: 0.08, pitch: 0.05, gain: -11.0, reach: 45.0, echo: 0.12,
+            takes: 4, loose: 0.08, pitch: 0.05, gain: -9.5, reach: 45.0, echo: 0.10, rate: 22050, drive: 1.8,
             layers: [
-                Tone(hz: [130.0, 60.0], shape: (0.002, 0.0, 0.18), gain: 0.8),
-                Air(hz: [700.0, 350.0], q: 0.6, shape: (0.002, 0.0, 0.07), gain: 0.6),
-                // The breath that is knocked out of the chest.
-                Throat(at: 0.035, hz: [190.0, 150.0], shape: (0.025, 0.06, 0.20), rough: 0.5, breath: 0.66, gain: 1.6,
-                       mouth: [([640.0, 520.0], 5.0, 1.0), ([1250.0, 1050.0], 7.0, 0.55), ([2600.0], 6.0, 0.3)]),
+                Tone(hz: [128.0, 52.0], shape: (0.002, 0.010, 0.20), gain: 0.8),
+                Air(hz: [560.0, 330.0], q: 1.6, shape: (0.003, 0.020, 0.14), gain: 1.9, is_soft: true),
+                Throat(at: 0.04, hz: [150.0, 112.0], shape: (0.030, 0.06, 0.24), rough: 0.5, breath: 0.30, gain: 3.0,
+                       mouth: [([560.0, 430.0], 5.0, 1.0), ([900.0, 760.0], 7.0, 0.30)]),
             ],
         ),
-        "EnemyDown": (
-            takes: 3, loose: 0.10, pitch: 0.05, gain: -11.0, reach: 60.0, echo: 0.22,
+        // The blow goes past: air, and a light as from glass.
+        "Evaded": (
+            takes: 2, loose: 0.05, pitch: 0.03, gain: -11.5, reach: 50.0, echo: 0.40, rate: 32000,
             layers: [
-                Tone(hz: [105.0, 42.0], shape: (0.003, 0.0, 0.30), gain: 1.0),
-                Air(hz: [500.0, 170.0], q: 0.6, shape: (0.004, 0.0, 0.25), gain: 0.55, is_soft: true),
-                Grains(at: 0.02, count: 130, over: 0.85, early: 1.8, each: (0.003, 0.020), hz: (700.0, 5000.0), q: 0.8, gain: 0.62),
-                // What was alive in it goes back into the forest.
-                Air(at: 0.22, hz: [650.0, 2600.0], q: 3.0, shape: (0.25, 0.05, 0.60), gain: 0.18, flutter: (0.6, 12.0)),
+                Air(hz: [420.0, 2000.0, 1200.0], q: 1.6, shape: (0.05, 0.01, 0.18), gain: 1.0),
+                Strike(at: 0.05, hz: 1174.7, contact: 0.00051, gain: 0.30, rings: [(1.0, 1.0, 0.55), (2.0, 0.2, 0.3)]),
+                Strike(at: 0.11, hz: 1760.0, contact: 0.00034, gain: 0.24, rings: [(1.0, 1.0, 0.60), (2.0, 0.15, 0.3)]),
             ],
         ),
         "Fallen": (
@@ -252,84 +231,386 @@
             ],
         ),
 
+        // ---- Weapons. `<key>`: a light blade when it starts to move, everything else at the moment when it lands or leaves, so its air
+        //      has to be there at once. Whoever hears nothing else has missed. `<key>-colpo` comes on top when it meets something.
+
+        "arco_di_ossidiana": (
+            takes: 3, loose: 0.07, pitch: 0.04, gain: -11.5, reach: 55.0, echo: 0.16, rate: 32000, drive: 1.2,
+            layers: [
+                // The string, the wood, and the arrow that leaves.
+                Strike(hz: 142.0, contact: 0.0022, gain: 1.0,
+                       rings: [(1.0, 1.0, 0.24), (2.01, 0.8, 0.17), (3.03, 0.6, 0.12), (4.07, 0.4, 0.08), (5.12, 0.25, 0.05)]),
+                Strike(hz: 390.0, contact: 0.0012, gain: 0.9, rings: [(1.0, 1.0, 0.070), (2.37, 0.7, 0.045), (4.1, 0.4, 0.02)]),
+                Air(at: 0.004, hz: [2600.0, 1300.0], q: 1.6, shape: (0.012, 0.0, 0.20), gain: 0.55),
+            ],
+        ),
+        "arco_di_ossidiana-colpo": (
+            takes: 3, loose: 0.08, pitch: 0.06, gain: -8.0, reach: 55.0, echo: 0.14, rate: 32000, drive: 2.0,
+            layers: [
+                // A point that goes in, and a shaft that trembles.
+                Strike(hz: 640.0, contact: 0.0005, gain: 1.0, rings: [(1.0, 1.0, 0.045), (2.4, 0.9, 0.034), (4.3, 0.45, 0.018)]),
+                Tone(hz: [230.0, 120.0], shape: (0.001, 0.0, 0.07), gain: 0.5),
+                Throat(at: 0.012, hz: [58.0, 64.0], shape: (0.004, 0.03, 0.18), rough: 0.2, breath: 0.05, gain: 0.45,
+                       mouth: [([760.0], 5.0, 1.0), ([1500.0], 6.0, 0.4)]),
+            ],
+        ),
+        "lame_gemelle": (
+            takes: 4, loose: 0.08, pitch: 0.07, gain: -16.0, reach: 45.0, echo: 0.10, rate: 32000, drive: 0.4,
+            layers: [
+                // Two short blades, one right after the other.
+                Air(hz: [1300.0, 2700.0, 1700.0], q: 2.2, shape: (0.040, 0.0, 0.10), gain: 1.0),
+                Air(at: 0.060, hz: [1600.0, 3000.0, 2000.0], q: 2.4, shape: (0.030, 0.0, 0.09), gain: 0.65),
+                Air(hz: [500.0, 1000.0, 600.0], q: 1.0, shape: (0.045, 0.0, 0.11), gain: 0.35),
+            ],
+        ),
+        "lame_gemelle-colpo": (
+            takes: 4, loose: 0.08, pitch: 0.06, gain: -12.0, reach: 50.0, echo: 0.12, rate: 32000, drive: 2.0,
+            layers: [
+                // Two cuts
+                Air(hz: [1800.0, 900.0], q: 1.3, shape: (0.001, 0.004, 0.045), gain: 1.0),
+                Air(at: 0.055, hz: [1600.0, 800.0], q: 1.3, shape: (0.001, 0.003, 0.050), gain: 0.7),
+                Tone(hz: [260.0, 130.0], shape: (0.001, 0.0, 0.07), gain: 0.7),
+                Tone(at: 0.055, hz: [230.0, 120.0], shape: (0.001, 0.0, 0.07), gain: 0.5),
+                Strike(hz: 2050.0, contact: 0.0012, gain: 0.14, rings: [(1.0, 1.0, 0.16), (1.47, 0.7, 0.11)]),
+            ],
+        ),
+        "martello_sismico": (
+            takes: 3, loose: 0.07, pitch: 0.04, gain: -6.5, reach: 75.0, echo: 0.24, rate: 22050, drive: 1.4,
+            layers: [
+                // It always strikes the ground: a dull thud, stones that jump, and the head that hums.
+                Tone(hz: [98.0, 42.0, 34.0], shape: (0.003, 0.02, 0.42), gain: 1.0),
+                Air(hz: [1100.0, 420.0, 260.0], q: 0.6, shape: (0.001, 0.015, 0.20), gain: 1.1),
+                Strike(hz: 148.0, contact: 0.003, gain: 0.7, rings: [(1.0, 1.0, 0.24), (1.94, 0.8, 0.16), (3.35, 0.6, 0.09)]),
+                Grains(at: 0.05, count: 60, over: 0.60, early: 1.6, each: (0.003, 0.020), hz: (280.0, 2600.0), q: 0.9, gain: 0.55),
+            ],
+        ),
+        "martello_sismico-colpo": (
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -8.5, reach: 65.0, echo: 0.20, rate: 22050, drive: 1.2,
+            layers: [
+                Strike(hz: 282.0, contact: 0.0006, gain: 1.2, rings: [(1.0, 1.0, 0.30), (2.32, 0.8, 0.20), (3.9, 0.9, 0.14), (5.7, 0.8, 0.10)]),
+                Tone(hz: [140.0, 44.0], shape: (0.002, 0.015, 0.20), gain: 0.6),
+                Air(hz: [900.0, 350.0], q: 0.6, shape: (0.001, 0.010, 0.09), gain: 0.8, is_soft: true),
+            ],
+        ),
+        "ascia_bipenne": (
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -11.5, reach: 55.0, echo: 0.16, rate: 22050, drive: 0.5,
+            layers: [
+                // The whole weight comes round: the air gives way at once and sinks.
+                Air(hz: [430.0, 260.0, 130.0], q: 1.1, shape: (0.030, 0.02, 0.32), gain: 1.0, flutter: (0.25, 16.0)),
+                Air(hz: [950.0, 380.0], q: 0.9, shape: (0.022, 0.0, 0.12), gain: 0.25),
+                Tone(hz: [92.0, 52.0], shape: (0.02, 0.02, 0.20), gain: 0.5),
+            ],
+        ),
+        "ascia_bipenne-colpo": (
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -7.5, reach: 60.0, echo: 0.16, rate: 32000, drive: 1.8,
+            layers: [
+                // It splits.
+                Strike(hz: 205.0, contact: 0.0016, gain: 1.0, rings: [(1.0, 1.0, 0.12), (2.13, 1.0, 0.09), (3.6, 0.8, 0.05), (5.9, 0.3, 0.02)]),
+                Air(hz: [1500.0, 420.0], q: 0.6, shape: (0.001, 0.008, 0.09), gain: 1.3),
+                Tone(hz: [125.0, 46.0], shape: (0.002, 0.01, 0.22), gain: 1.0),
+                Grains(at: 0.01, count: 26, over: 0.16, each: (0.002, 0.012), hz: (500.0, 2800.0), gain: 0.4),
+                Strike(hz: 690.0, contact: 0.001, gain: 0.2, rings: [(1.0, 1.0, 0.14), (1.7, 0.6, 0.09)]),
+            ],
+        ),
+        "bastone_delle_maree": (
+            takes: 3, loose: 0.09, pitch: 0.07, gain: -11.0, reach: 50.0, echo: 0.18, rate: 22050,
+            layers: [
+                // A fist of water flies off.
+                Air(hz: [500.0, 1500.0, 700.0], q: 0.7, shape: (0.02, 0.03, 0.26), gain: 0.45, is_soft: true, flutter: (0.5, 30.0)),
+                Drops(count: 50, over: 0.34, early: 1.5, each: (0.012, 0.06), hz: (380.0, 2200.0), climb: 0.45, gain: 0.55),
+                Tone(hz: [150.0, 290.0, 180.0], shape: (0.012, 0.02, 0.16), gain: 0.45),
+            ],
+        ),
+        "bastone_delle_maree-colpo": (
+            takes: 3, loose: 0.09, pitch: 0.06, gain: -13.0, reach: 55.0, echo: 0.20, rate: 22050, drive: 1.0,
+            layers: [
+                // It bursts.
+                Air(hz: [2200.0, 700.0, 400.0], q: 0.6, shape: (0.003, 0.02, 0.32), gain: 1.0, is_soft: true, flutter: (0.5, 32.0)),
+                Drops(at: 0.02, count: 45, over: 0.45, early: 1.4, each: (0.012, 0.05), hz: (420.0, 2400.0), climb: 0.5, gain: 0.45),
+                Tone(hz: [190.0, 75.0], shape: (0.002, 0.0, 0.16), gain: 0.8),
+            ],
+        ),
+        "falce_di_luna": (
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -12.0, reach: 50.0, echo: 0.18, rate: 32000,
+            layers: [
+                // A long arc, and an edge that sings.
+                Air(hz: [520.0, 1500.0, 800.0], q: 2.2, shape: (0.060, 0.03, 0.26), gain: 1.0),
+                Air(hz: [240.0, 520.0, 300.0], q: 1.2, shape: (0.060, 0.02, 0.22), gain: 0.25),
+                Tone(at: 0.02, hz: [1046.0, 1318.0, 1174.0], shape: (0.07, 0.02, 0.42), overtones: [1.0, 0.0, 0.2], vibrato: (0.01, 14.0), gain: 0.24),
+            ],
+        ),
+        "falce_di_luna-colpo": (
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -12.5, reach: 55.0, echo: 0.22, rate: 32000, drive: 1.5,
+            layers: [
+                // It goes right through, and the blade rings on.
+                Air(hz: [950.0, 330.0], q: 1.0, shape: (0.002, 0.02, 0.13), gain: 0.9),
+                Strike(hz: 1318.0, contact: 0.00046, gain: 0.60, rings: [(1.0, 1.0, 0.55), (1.505, 0.6, 0.40), (2.51, 0.25, 0.22)]),
+                Tone(hz: [190.0, 85.0], shape: (0.0015, 0.0, 0.13), gain: 0.8),
+            ],
+        ),
+        "guanto_voltaico": (
+            takes: 4, loose: 0.10, pitch: 0.06, gain: -12.0, reach: 50.0, echo: 0.14, rate: 32000, drive: 0.8,
+            layers: [
+                // A fist with lightning around it.
+                Throat(hz: [100.0], shape: (0.003, 0.09, 0.14), rough: 0.9, breath: 0.22, gain: 1.1, flutter: (0.9, 42.0),
+                       mouth: [([240.0], 2.0, 0.4), ([1250.0, 1000.0], 4.0, 1.8), ([2500.0], 4.0, 0.4)]),
+                Grains(count: 55, over: 0.26, early: 1.6, each: (0.0008, 0.004), hz: (900.0, 2600.0), q: 1.6, gain: 0.30),
+                Air(hz: [1200.0, 900.0], q: 2.0, shape: (0.008, 0.0, 0.08), gain: 0.3),
+            ],
+        ),
+        "guanto_voltaico-colpo": (
+            takes: 4, loose: 0.08, pitch: 0.06, gain: -10.5, reach: 55.0, echo: 0.18, rate: 32000, drive: 1.5,
+            layers: [
+                // The charge jumps over.
+                Throat(hz: [240.0, 90.0], shape: (0.001, 0.03, 0.17), rough: 0.7, breath: 0.25, gain: 1.6, flutter: (0.7, 60.0),
+                       mouth: [([950.0, 560.0], 2.5, 1.0), ([2200.0, 1300.0], 3.0, 0.7)]),
+                Tone(hz: [170.0, 62.0], shape: (0.001, 0.0, 0.11), gain: 0.5),
+                Grains(at: 0.01, count: 40, over: 0.30, early: 1.8, each: (0.0008, 0.004), hz: (1100.0, 4200.0), q: 0.7, gain: 0.5),
+            ],
+        ),
+        "balestra_a_rampino": (
+            takes: 3, loose: 0.06, pitch: 0.04, gain: -7.0, reach: 60.0, echo: 0.18, rate: 32000, drive: 1.4,
+            layers: [
+                // The trigger, the heavy string on its stop, and the rope that runs out.
+                Strike(hz: 1750.0, contact: 0.0006, gain: 0.25, rings: [(1.0, 1.0, 0.018), (2.3, 0.5, 0.010)]),
+                Strike(at: 0.010, hz: 88.0, contact: 0.0028, gain: 1.0, rings: [(1.0, 1.0, 0.17), (2.02, 0.9, 0.12), (3.1, 0.7, 0.08), (4.6, 0.4, 0.05)]),
+                Strike(at: 0.010, hz: 265.0, contact: 0.0012, gain: 1.9, rings: [(1.0, 1.0, 0.08), (1.9, 0.8, 0.05), (3.3, 0.5, 0.03)]),
+                Air(at: 0.012, hz: [950.0, 480.0], q: 0.8, shape: (0.002, 0.004, 0.09), gain: 0.9),
+                Throat(at: 0.05, hz: [95.0, 130.0, 70.0], shape: (0.03, 0.10, 0.22), rough: 0.6, breath: 0.5, gain: 0.30, mouth: [([1500.0, 2100.0, 1300.0], 3.0, 1.0)]),
+            ],
+        ),
+        "balestra_a_rampino-colpo": (
+            takes: 3, loose: 0.07, pitch: 0.05, gain: -8.5, reach: 60.0, echo: 0.18, rate: 32000, drive: 1.8,
+            layers: [
+                // A hook of iron that bites.
+                Strike(hz: 930.0, contact: 0.0007, gain: 0.7, rings: [(1.0, 1.0, 0.16), (1.62, 0.7, 0.12), (2.71, 0.45, 0.07)]),
+                Strike(hz: 310.0, contact: 0.0014, gain: 0.8, rings: [(1.0, 1.0, 0.06), (2.2, 0.6, 0.035)]),
+                Tone(hz: [165.0, 70.0], shape: (0.0015, 0.0, 0.12), gain: 0.6),
+                Air(hz: [1400.0, 600.0], q: 0.7, shape: (0.001, 0.003, 0.05), gain: 0.6),
+            ],
+        ),
+
         // ---- Superpowers
 
         "Cast": (
-            takes: 2, loose: 0.04, pitch: 0.03, gain: -14.0, reach: 60.0, echo: 0.30,
+            takes: 1, loose: 0.04, pitch: 0.05, gain: -14.0, reach: 60.0, echo: 0.30, rate: 32000,
             layers: [
                 Air(hz: [320.0, 1900.0], q: 1.4, shape: (0.26, 0.02, 0.40), gain: 0.6, flutter: (0.4, 18.0)),
                 Tone(hz: [98.0, 147.0], shape: (0.24, 0.02, 0.45), overtones: [1.0, 0.5, 0.2, 0.1], choir: (3, 0.008), gain: 0.55),
-                Strike(at: 0.16, hz: 587.3, contact: 0.003, gain: 0.30, rings: [(1.0, 1.0, 1.0), (2.0, 0.3, 0.6), (3.01, 0.12, 0.35)]),
-                Strike(at: 0.22, hz: 880.0, contact: 0.003, gain: 0.26, rings: [(1.0, 1.0, 0.9), (2.0, 0.3, 0.5), (3.01, 0.12, 0.3)]),
-                Grains(at: 0.18, count: 40, over: 0.5, early: 1.0, each: (0.004, 0.012), hz: (3000.0, 8000.0), q: 3.0, gain: 0.12),
+                Strike(at: 0.16, hz: 587.3, contact: 0.00102, gain: 0.30, rings: [(1.0, 1.0, 1.0), (2.0, 0.3, 0.6), (3.01, 0.12, 0.35)]),
+                Strike(at: 0.22, hz: 880.0, contact: 0.00068, gain: 0.26, rings: [(1.0, 1.0, 0.9), (2.0, 0.3, 0.5), (3.01, 0.12, 0.3)]),
             ],
         ),
-        "CannotCast": (
-            takes: 2, loose: 0.04, pitch: 0.03, gain: -18.0, echo: 0.10,
+        // There is energy for it again: two quiet notes that climb.
+        "PowerReady": (
+            gain: -17.5, echo: 0.35, rate: 32000,
             layers: [
-                Strike(hz: 233.0, contact: 0.004, gain: 1.0, times: (2, 0.11), rings: [(1.0, 1.0, 0.10), (2.7, 0.45, 0.05), (5.2, 0.15, 0.03)]),
+                Strike(hz: 587.3, contact: 0.00102, gain: 0.8, rings: [(1.0, 1.0, 0.50), (2.0, 0.3, 0.3), (3.0, 0.1, 0.15)]),
+                Strike(at: 0.10, hz: 880.0, contact: 0.00068, gain: 1.0, rings: [(1.0, 1.0, 0.75), (2.0, 0.25, 0.4), (3.0, 0.08, 0.2)]),
+                Tone(at: 0.05, hz: [293.7], shape: (0.12, 0.05, 0.55), overtones: [1.0, 0.4, 0.15], choir: (3, 0.006), gain: 0.35),
+            ],
+        ),
+        // Too little energy: a dull knock on hollow wood, twice.
+        "CannotCast": (
+            takes: 2, loose: 0.04, pitch: 0.03, gain: -8.5, echo: 0.10, rate: 22050,
+            layers: [
+                Strike(hz: 311.0, contact: 0.0018, gain: 1.0, times: (2, 0.12), rings: [(1.0, 1.0, 0.11), (2.4, 0.7, 0.07), (5.2, 0.15, 0.03)]),
                 Air(hz: [380.0], q: 0.8, shape: (0.003, 0.0, 0.05), gain: 0.3, is_soft: true),
             ],
         ),
-        "Shockwave": (
-            takes: 2, loose: 0.06, pitch: 0.04, gain: -5.0, reach: 110.0, echo: 0.35, drive: 0.8,
+        "pioggia_di_spine": (
+            loose: 0.03, pitch: 0.04, gain: -13.0, reach: 70.0, echo: 0.28, rate: 32000, drive: 1.0,
+            layers: [
+                // They whistle up together, and come down for a second and a half.
+                Air(hz: [900.0, 2300.0, 1500.0], q: 2.6, shape: (0.05, 0.02, 0.32), gain: 0.7, flutter: (0.8, 50.0)),
+                Air(at: 0.06, hz: [1200.0, 2900.0, 1700.0], q: 3.0, shape: (0.05, 0.02, 0.30), gain: 0.4, flutter: (0.8, 38.0)),
+                Strike(at: 0.35, hz: 720.0, contact: 0.0007, gain: 0.6, times: (16, 0.088), rings: [(1.0, 1.0, 0.045), (1.9, 0.7, 0.03), (3.4, 0.4, 0.016)]),
+                Strike(at: 0.41, hz: 980.0, contact: 0.0007, gain: 0.5, times: (13, 0.107), rings: [(1.0, 1.0, 0.045), (1.9, 0.7, 0.03), (3.4, 0.4, 0.016)]),
+                Grains(at: 0.35, count: 130, over: 1.40, early: 1.0, each: (0.002, 0.012), hz: (1400.0, 4200.0), q: 1.0, gain: 0.8),
+            ],
+        ),
+        "balzo_del_giaguaro": (
+            takes: 2, loose: 0.05, pitch: 0.05, gain: -11.5, reach: 60.0, echo: 0.18, rate: 22050, drive: 0.6,
+            layers: [
+                // A growl from the chest, and the leap.
+                Throat(hz: [62.0, 104.0, 78.0], shape: (0.04, 0.16, 0.26), rough: 1.0, breath: 0.35, gain: 1.0, flutter: (0.3, 24.0),
+                       mouth: [([260.0, 520.0, 330.0], 3.0, 1.3), ([850.0, 1200.0, 900.0], 4.0, 0.6), ([130.0], 1.0, 0.4)]),
+                Air(at: 0.05, hz: [220.0, 800.0, 300.0], q: 1.1, shape: (0.10, 0.04, 0.34), gain: 0.40),
+            ],
+        ),
+        "scossa_tellurica": (
+            loose: 0.03, pitch: 0.04, gain: -5.5, reach: 110.0, echo: 0.35, rate: 22050, drive: 1.4,
             layers: [
                 Tone(hz: [105.0, 44.0, 31.0], shape: (0.004, 0.05, 0.95), gain: 1.0),
                 Air(hz: [900.0, 220.0, 90.0], q: 0.5, shape: (0.002, 0.02, 0.60), gain: 0.75, is_soft: true, pass: Low),
-                Air(hz: [2200.0, 900.0], q: 0.5, shape: (0.001, 0.0, 0.09), gain: 0.4),
+                Air(hz: [1500.0, 480.0, 300.0], q: 0.5, shape: (0.001, 0.02, 0.32), gain: 0.9),
                 // Earth and stones that come down again.
-                Grains(at: 0.06, count: 130, over: 1.0, early: 1.4, each: (0.004, 0.025), hz: (260.0, 3000.0), q: 0.9, gain: 0.30),
+                Grains(at: 0.06, count: 130, over: 1.0, early: 1.4, each: (0.004, 0.025), hz: (260.0, 3000.0), q: 0.9, gain: 0.50),
             ],
         ),
-        "Heal": (
-            gain: -14.0, reach: 60.0, echo: 0.40,
+        "corteccia_di_ferro": (
+            loose: 0.03, pitch: 0.03, gain: -11.0, reach: 60.0, echo: 0.25, rate: 22050, drive: 1.0,
             layers: [
-                Strike(hz: 440.0, contact: 0.004, gain: 0.55, rings: [(1.0, 1.0, 1.5), (2.0, 0.35, 0.8), (3.0, 0.1, 0.4)]),
-                Strike(at: 0.13, hz: 554.4, contact: 0.004, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.35, 0.8), (3.0, 0.1, 0.4)]),
-                Strike(at: 0.26, hz: 659.3, contact: 0.004, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.35, 0.8), (3.0, 0.1, 0.4)]),
-                Strike(at: 0.42, hz: 880.0, contact: 0.004, gain: 0.45, rings: [(1.0, 1.0, 1.3), (2.0, 0.35, 0.7), (3.0, 0.1, 0.3)]),
+                // Bark grows over the skin, and closes like iron.
+                Throat(hz: [18.0, 44.0, 30.0, 52.0], shape: (0.05, 0.40, 0.15), rough: 0.9, breath: 0.08, gain: 2.4,
+                       mouth: [([320.0, 420.0], 7.0, 1.0), ([830.0, 980.0], 9.0, 0.8), ([1700.0], 8.0, 0.35)]),
+                Grains(count: 60, over: 0.55, early: 0.9, each: (0.002, 0.014), hz: (420.0, 2400.0), gain: 0.8),
+                Strike(at: 0.52, hz: 156.0, contact: 0.003, gain: 0.7, rings: [(1.0, 0.7, 0.9), (2.76, 0.9, 0.60), (5.4, 0.35, 0.30)]),
+                Tone(at: 0.52, hz: [110.0, 62.0], shape: (0.003, 0.0, 0.26), gain: 0.5),
+            ],
+        ),
+        "marea_curativa": (
+            gain: -14.0, reach: 60.0, echo: 0.40, rate: 22050,
+            layers: [
+                Strike(hz: 440.0, contact: 0.00136, gain: 0.55, rings: [(1.0, 1.0, 1.5), (2.0, 0.35, 0.8), (3.0, 0.1, 0.4)]),
+                Strike(at: 0.13, hz: 554.4, contact: 0.00108, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.35, 0.8), (3.0, 0.1, 0.4)]),
+                Strike(at: 0.26, hz: 659.3, contact: 0.00091, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.35, 0.8), (3.0, 0.1, 0.4)]),
+                Strike(at: 0.42, hz: 880.0, contact: 0.00068, gain: 0.45, rings: [(1.0, 1.0, 1.3), (2.0, 0.35, 0.7), (3.0, 0.1, 0.3)]),
                 Tone(hz: [220.0], shape: (0.4, 0.3, 1.0), overtones: [1.0, 0.45, 0.2, 0.08], choir: (4, 0.006), gain: 0.30),
                 Drops(at: 0.1, count: 26, over: 1.0, early: 1.0, each: (0.02, 0.07), hz: (900.0, 2800.0), climb: 0.5, gain: 0.16),
                 Air(hz: [900.0, 1800.0], q: 0.8, shape: (0.3, 0.1, 0.9), gain: 0.06, is_soft: true),
             ],
         ),
-
-        // ---- Enemies
-
-        "SpiderHiss": (
-            takes: 3, loose: 0.10, pitch: 0.07, gain: -13.0, reach: 60.0, echo: 0.18,
+        "spirito_dell_anaconda": (
+            loose: 0.03, pitch: 0.03, gain: -6.0, reach: 90.0, echo: 0.30, rate: 22050, drive: 0.5,
             layers: [
-                Air(hz: [3600.0, 5200.0, 3900.0], q: 0.9, shape: (0.06, 0.22, 0.34), gain: 0.85, flutter: (0.75, 55.0)),
-                Air(hz: [1500.0, 1900.0], q: 1.6, shape: (0.07, 0.18, 0.28), gain: 0.32, flutter: (0.6, 38.0)),
-                // The jaws
-                Strike(at: 0.03, hz: 1650.0, contact: 0.0007, gain: 0.55, times: (7, 0.052), rings: [(1.0, 1.0, 0.016), (2.4, 0.7, 0.010), (3.9, 0.4, 0.007)]),
-                Throat(hz: [46.0, 38.0], shape: (0.05, 0.25, 0.25), rough: 0.8, breath: 0.4, gain: 0.30,
-                       mouth: [([420.0], 3.0, 1.0), ([1300.0], 4.0, 0.5)]),
+                // A river that stands up, and something in it that hisses.
+                Air(hz: [160.0, 520.0, 260.0], q: 0.5, shape: (0.16, 0.42, 0.65), gain: 1.0, is_soft: true, pass: Low, flutter: (0.35, 9.0)),
+                Air(hz: [420.0, 1100.0, 560.0], q: 0.7, shape: (0.18, 0.35, 0.60), gain: 0.9, is_soft: true, flutter: (0.5, 26.0)),
+                Drops(at: 0.08, count: 110, over: 1.1, early: 1.0, each: (0.015, 0.06), hz: (240.0, 1500.0), climb: 0.5, gain: 0.35),
+                Air(at: 0.10, hz: [2400.0, 3200.0, 2300.0], q: 1.6, shape: (0.10, 0.25, 0.35), gain: 0.20, flutter: (0.6, 48.0)),
+                Tone(hz: [58.0, 92.0, 50.0], shape: (0.15, 0.35, 0.60), gain: 0.4),
             ],
         ),
-        "DroneSaw": (
-            takes: 3, loose: 0.06, pitch: 0.05, gain: -14.0, reach: 65.0, echo: 0.18, drive: 1.2,
+        "impulso_emp": (
+            loose: 0.03, pitch: 0.03, gain: -8.0, reach: 90.0, echo: 0.35, rate: 32000,
             layers: [
-                Throat(hz: [82.0, 148.0, 156.0, 118.0], shape: (0.08, 0.50, 0.28), rough: 0.55, breath: 0.22, gain: 1.0,
-                       mouth: [([330.0, 420.0], 2.0, 1.0), ([980.0, 1250.0], 3.0, 0.9), ([2700.0, 3300.0], 3.0, 0.55), ([5200.0], 3.0, 0.25)]),
-                // The teeth of the blade
-                Air(hz: [2900.0, 4300.0, 3700.0], q: 5.0, shape: (0.12, 0.40, 0.25), gain: 0.20, flutter: (0.7, 70.0)),
-                Tone(hz: [610.0, 1090.0, 1150.0, 860.0], shape: (0.10, 0.42, 0.28), overtones: [1.0, 0.3, 0.4], vibrato: (0.012, 31.0), gain: 0.07),
+                // The charge falls, and for a moment everything hums.
+                Tone(hz: [480.0, 74.0, 38.0], shape: (0.002, 0.10, 0.60), overtones: [1.0, 0.3, 0.2], gain: 1.0),
+                Throat(hz: [190.0, 60.0, 34.0], shape: (0.002, 0.10, 0.75), rough: 0.3, breath: 0.12, gain: 0.7,
+                       mouth: [([1500.0, 420.0, 210.0], 3.0, 1.0), ([2900.0, 1100.0], 3.0, 0.3)]),
+                Air(hz: [3000.0, 500.0, 150.0], q: 0.6, shape: (0.001, 0.02, 0.35), gain: 0.6),
+                Grains(at: 0.15, count: 45, over: 0.9, early: 1.3, each: (0.0008, 0.004), hz: (1400.0, 5200.0), q: 0.7, gain: 0.28),
             ],
         ),
-        "TrollRoar": (
-            takes: 3, loose: 0.08, pitch: 0.05, gain: -8.0, reach: 90.0, echo: 0.28, drive: 1.6,
+        "sciame_di_lucciole": (
+            loose: 0.03, pitch: 0.03, gain: -17.0, reach: 60.0, echo: 0.45, rate: 32000,
             layers: [
-                Throat(hz: [58.0, 92.0, 84.0, 50.0], shape: (0.12, 0.55, 0.60), rough: 1.0, breath: 0.30, gain: 1.0, flutter: (0.35, 13.0),
-                       mouth: [([300.0, 620.0, 560.0, 320.0], 3.5, 1.0), ([850.0, 1250.0, 1100.0, 750.0], 4.5, 1.5),
-                               ([2300.0, 2600.0, 2200.0], 4.0, 1.3), ([110.0], 1.0, 0.16)]),
-                Throat(hz: [87.0, 139.0, 126.0, 74.0], shape: (0.16, 0.45, 0.50), rough: 0.9, breath: 0.35, gain: 0.45,
-                       mouth: [([420.0, 760.0, 640.0, 380.0], 3.0, 1.0), ([1500.0, 1800.0, 1400.0], 4.0, 1.2)]),
-                Air(hz: [500.0, 900.0, 400.0], q: 0.7, shape: (0.2, 0.4, 0.5), gain: 0.12, is_soft: true, flutter: (0.6, 25.0)),
+                // Small lights, and small wings.
+                Strike(hz: 1174.7, contact: 0.00051, gain: 0.34, rings: [(1.0, 1.0, 0.8), (2.0, 0.2, 0.4)]),
+                Strike(at: 0.10, hz: 1480.0, contact: 0.00041, gain: 0.36, rings: [(1.0, 1.0, 0.8), (2.0, 0.2, 0.4)]),
+                Strike(at: 0.19, hz: 1760.0, contact: 0.00034, gain: 0.30, rings: [(1.0, 1.0, 0.8), (2.0, 0.2, 0.4)]),
+                Strike(at: 0.31, hz: 1318.5, contact: 0.00046, gain: 0.32, rings: [(1.0, 1.0, 0.8), (2.0, 0.2, 0.4)]),
+                Strike(at: 0.43, hz: 1975.5, contact: 0.0003, gain: 0.22, rings: [(1.0, 1.0, 0.9), (2.0, 0.15, 0.4)]),
+                Throat(hz: [150.0, 205.0, 180.0, 215.0], shape: (0.20, 0.55, 0.60), rough: 0.5, breath: 0.25, gain: 0.20, flutter: (0.8, 13.0),
+                       mouth: [([900.0, 1400.0, 1100.0], 2.0, 1.0), ([2600.0], 2.5, 0.3)]),
+            ],
+        ),
+
+        // ---- Enemies. `<key>-voce` is heard from its side before it strikes, over the music.
+
+        // A shell that cracks, and what is soft in it.
+        "ragno_tessitore": (
+            takes: 4, loose: 0.10, pitch: 0.07, gain: -9.5, reach: 55.0, echo: 0.14, rate: 32000, drive: 1.8,
+            layers: [
+                Strike(hz: 470.0, contact: 0.0010, gain: 1.0, rings: [(1.0, 1.0, 0.050), (1.83, 0.8, 0.035), (3.1, 0.5, 0.020)]),
+                Grains(count: 26, over: 0.10, early: 2.0, each: (0.001, 0.006), hz: (900.0, 4000.0), q: 0.8, gain: 0.7),
+                Tone(hz: [165.0, 75.0], shape: (0.002, 0.0, 0.10), gain: 0.6),
+                Air(at: 0.02, hz: [800.0, 330.0], q: 1.6, shape: (0.012, 0.02, 0.14), gain: 0.8, is_soft: true, flutter: (0.8, 40.0)),
+                Drops(at: 0.02, count: 14, over: 0.16, each: (0.010, 0.03), hz: (350.0, 1300.0), gain: 0.4),
+            ],
+        ),
+        "ragno_tessitore-voce": (
+            takes: 3, loose: 0.08, pitch: 0.06, gain: -5.0, reach: 60.0, near: 16.0, speaks: true, echo: 0.18, rate: 32000,
+            layers: [
+                // The jaws, and a hiss that is not sharp.
+                Strike(at: 0.005, hz: 900.0, contact: 0.0007, gain: 1.6, times: (8, 0.055), rings: [(1.0, 1.0, 0.030), (2.1, 0.8, 0.018), (3.4, 0.3, 0.008)]),
+                Air(hz: [1700.0, 2400.0, 1800.0], q: 1.3, shape: (0.03, 0.24, 0.30), gain: 0.50, flutter: (0.75, 55.0)),
+                Air(hz: [800.0, 1200.0, 900.0], q: 1.5, shape: (0.03, 0.22, 0.28), gain: 0.55, flutter: (0.6, 38.0)),
+                Throat(hz: [52.0, 40.0], shape: (0.03, 0.28, 0.25), rough: 0.8, breath: 0.4, gain: 0.5, mouth: [([420.0], 3.0, 1.0), ([1250.0], 4.0, 0.5)]),
+            ],
+        ),
+        "ragno_tessitore-cade": (
+            takes: 2, loose: 0.08, pitch: 0.05, gain: -9.5, reach: 60.0, echo: 0.22, rate: 32000, drive: 1.0,
+            layers: [
+                // The hiss runs out, the shell breaks on the ground, and the legs curl up.
+                Throat(hz: [420.0, 260.0, 90.0], shape: (0.02, 0.10, 0.45), rough: 0.9, breath: 0.6, gain: 0.7, flutter: (0.5, 30.0),
+                       mouth: [([2100.0, 1300.0, 600.0], 2.5, 1.0), ([900.0, 500.0], 3.0, 0.7)]),
+                Tone(at: 0.22, hz: [120.0, 48.0], shape: (0.003, 0.01, 0.26), gain: 1.0),
+                Strike(at: 0.22, hz: 380.0, contact: 0.0012, gain: 1.3, times: (2, 0.09), rings: [(1.0, 1.0, 0.09), (1.83, 0.9, 0.06), (3.1, 0.6, 0.03)]),
+                Grains(at: 0.22, count: 60, over: 0.40, early: 1.8, each: (0.002, 0.010), hz: (700.0, 3800.0), q: 0.8, gain: 0.8),
+                Strike(at: 0.42, hz: 1250.0, contact: 0.0010, gain: 0.35, times: (7, 0.07), rings: [(1.0, 1.0, 0.018), (2.1, 0.6, 0.010)]),
+            ],
+        ),
+        // Sheet metal that rings out of tune, and sparks.
+        "drone_segatore": (
+            takes: 4, loose: 0.09, pitch: 0.05, gain: -10.5, reach: 60.0, echo: 0.20, rate: 32000, drive: 1.8,
+            layers: [
+                Strike(hz: 325.0, contact: 0.0006, gain: 1.0,
+                       rings: [(1.0, 1.0, 0.34), (1.47, 0.9, 0.30), (2.09, 0.7, 0.24), (2.76, 0.65, 0.20), (3.94, 0.65, 0.15), (5.3, 0.50, 0.11)]),
+                Tone(hz: [150.0, 70.0], shape: (0.0015, 0.0, 0.12), gain: 0.9),
+                Air(hz: [1900.0, 900.0], q: 0.7, shape: (0.001, 0.003, 0.05), gain: 0.6),
+                Grains(at: 0.02, count: 30, over: 0.24, early: 1.5, each: (0.001, 0.004), hz: (2200.0, 6000.0), q: 0.8, gain: 0.35),
+            ],
+        ),
+        "drone_segatore-voce": (
+            takes: 3, loose: 0.06, pitch: 0.05, gain: -12.0, reach: 65.0, near: 16.0, speaks: true, echo: 0.18, rate: 22050, drive: 1.2,
+            layers: [
+                // The motor races, and the blade goes with it.
+                Throat(hz: [82.0, 148.0, 156.0, 118.0], shape: (0.05, 0.50, 0.28), rough: 0.55, breath: 0.22, gain: 1.0,
+                       mouth: [([330.0, 420.0], 2.0, 1.0), ([980.0, 1250.0], 3.0, 0.9), ([2400.0, 2900.0], 3.0, 0.45)]),
+                Air(hz: [2500.0, 3600.0, 3100.0], q: 5.0, shape: (0.08, 0.42, 0.25), gain: 0.16, flutter: (0.7, 70.0)),
+                Tone(hz: [610.0, 1090.0, 1150.0, 860.0], shape: (0.06, 0.44, 0.28), overtones: [1.0, 0.3, 0.3], vibrato: (0.012, 31.0), gain: 0.10),
+            ],
+        ),
+        "drone_segatore-cade": (
+            takes: 2, loose: 0.06, pitch: 0.05, gain: -8.5, reach: 70.0, echo: 0.28, rate: 22050, drive: 0.6,
+            layers: [
+                // The motor dies, and the machine crashes and falls to pieces.
+                Throat(hz: [170.0, 120.0, 52.0, 24.0], shape: (0.004, 0.10, 0.75), rough: 0.6, breath: 0.2, gain: 0.8,
+                       mouth: [([900.0, 520.0, 260.0], 2.5, 1.0), ([2200.0, 1100.0], 3.0, 0.5)]),
+                Tone(at: 0.30, hz: [130.0, 44.0], shape: (0.002, 0.02, 0.32), gain: 1.0),
+                Strike(at: 0.30, hz: 232.0, contact: 0.0012, gain: 1.0,
+                       rings: [(1.0, 1.0, 0.60), (1.59, 0.9, 0.50), (2.33, 0.7, 0.40), (3.41, 0.5, 0.28), (4.9, 0.35, 0.18)]),
+                Strike(at: 0.46, hz: 415.0, contact: 0.0010, gain: 0.45, times: (3, 0.13), rings: [(1.0, 1.0, 0.22), (1.72, 0.7, 0.16), (2.9, 0.4, 0.09)]),
+                Grains(at: 0.30, count: 80, over: 0.70, early: 1.6, each: (0.001, 0.010), hz: (900.0, 5200.0), q: 0.8, gain: 0.45),
+            ],
+        ),
+        // Wet mud over something as hard as a trunk.
+        "troll_di_fango": (
+            takes: 4, loose: 0.10, pitch: 0.06, gain: -9.5, reach: 60.0, echo: 0.16, rate: 22050, drive: 1.2,
+            layers: [
+                Tone(hz: [115.0, 44.0], shape: (0.002, 0.015, 0.22), gain: 1.0),
+                Air(hz: [760.0, 300.0], q: 0.7, shape: (0.002, 0.020, 0.16), gain: 1.5, is_soft: true),
+                Drops(at: 0.01, count: 24, over: 0.24, early: 1.5, each: (0.015, 0.05), hz: (180.0, 850.0), climb: 0.5, gain: 0.8),
+                Grains(at: 0.03, count: 26, over: 0.28, each: (0.004, 0.020), hz: (300.0, 1900.0), gain: 0.5),
+            ],
+        ),
+        "troll_di_fango-voce": (
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -10.0, reach: 90.0, near: 18.0, speaks: true, echo: 0.26, rate: 22050, drive: 1.6,
+            layers: [
+                Throat(hz: [58.0, 92.0, 84.0, 50.0], shape: (0.06, 0.50, 0.55), rough: 1.0, breath: 0.30, gain: 1.0, flutter: (0.35, 13.0),
+                       mouth: [([300.0, 620.0, 560.0, 320.0], 3.5, 1.2), ([850.0, 1250.0, 1100.0, 750.0], 4.5, 1.3),
+                               ([2300.0, 2600.0, 2200.0], 4.0, 0.6), ([110.0], 1.0, 0.25)]),
+                Throat(hz: [87.0, 139.0, 126.0, 74.0], shape: (0.10, 0.42, 0.45), rough: 0.9, breath: 0.35, gain: 0.45,
+                       mouth: [([420.0, 760.0, 640.0, 380.0], 3.0, 1.0), ([1500.0, 1800.0, 1400.0], 4.0, 0.8)]),
+                Air(hz: [500.0, 900.0, 400.0], q: 0.7, shape: (0.12, 0.4, 0.5), gain: 0.12, is_soft: true, flutter: (0.6, 25.0)),
+            ],
+        ),
+        "troll_di_fango-cade": (
+            takes: 2, loose: 0.06, pitch: 0.05, gain: -7.5, reach: 80.0, echo: 0.28, rate: 22050, drive: 1.0,
+            layers: [
+                // A last groan, then the whole weight, and mud that rains down.
+                Throat(hz: [84.0, 60.0, 36.0], shape: (0.03, 0.22, 0.50), rough: 1.0, breath: 0.35, gain: 0.8, flutter: (0.3, 11.0),
+                       mouth: [([480.0, 380.0, 240.0], 3.5, 1.0), ([1050.0, 800.0, 600.0], 4.5, 0.8)]),
+                Tone(at: 0.40, hz: [84.0, 34.0], shape: (0.003, 0.03, 0.55), gain: 1.3),
+                Air(at: 0.40, hz: [800.0, 320.0], q: 0.6, shape: (0.003, 0.03, 0.36), gain: 1.3, is_soft: true),
+                Drops(at: 0.42, count: 50, over: 0.70, early: 1.4, each: (0.015, 0.05), hz: (170.0, 900.0), climb: 0.5, gain: 0.6),
+                Grains(at: 0.42, count: 60, over: 0.80, early: 1.5, each: (0.004, 0.022), hz: (260.0, 1900.0), gain: 0.45),
             ],
         ),
         "Ambush": (
-            takes: 2, loose: 0.03, gain: -9.0, echo: 0.35,
+            takes: 2, loose: 0.03, gain: -9.0, echo: 0.35, rate: 22050,
             layers: [
                 Tone(hz: [92.0, 46.0], shape: (0.003, 0.0, 0.65), gain: 1.0),
                 Air(hz: [700.0, 200.0], q: 0.5, shape: (0.002, 0.0, 0.22), gain: 0.5, is_soft: true),
@@ -345,42 +626,42 @@
         // ---- Story
 
         "Seed": (
-            gain: -11.0, echo: 0.45,
+            gain: -9.0, echo: 0.45, rate: 32000,
             layers: [
-                Strike(hz: 587.3, contact: 0.003, gain: 0.5, rings: [(1.0, 1.0, 2.0), (2.76, 0.25, 0.9), (5.4, 0.08, 0.4)]),
-                Strike(at: 0.16, hz: 740.0, contact: 0.003, gain: 0.5, rings: [(1.0, 1.0, 2.0), (2.76, 0.25, 0.9), (5.4, 0.08, 0.4)]),
-                Strike(at: 0.32, hz: 880.0, contact: 0.003, gain: 0.5, rings: [(1.0, 1.0, 2.0), (2.76, 0.25, 0.9), (5.4, 0.08, 0.4)]),
-                Strike(at: 0.52, hz: 1174.7, contact: 0.003, gain: 0.5, rings: [(1.0, 1.0, 2.2), (2.76, 0.22, 0.9), (5.4, 0.06, 0.4)]),
-                Strike(at: 0.78, hz: 1480.0, contact: 0.003, gain: 0.32, rings: [(1.0, 1.0, 2.2), (2.76, 0.2, 0.8)]),
+                Strike(hz: 587.3, contact: 0.00102, gain: 0.5, rings: [(1.0, 1.0, 2.0), (2.76, 0.25, 0.9), (5.4, 0.08, 0.4)]),
+                Strike(at: 0.16, hz: 740.0, contact: 0.00081, gain: 0.5, rings: [(1.0, 1.0, 2.0), (2.76, 0.25, 0.9), (5.4, 0.08, 0.4)]),
+                Strike(at: 0.32, hz: 880.0, contact: 0.00068, gain: 0.5, rings: [(1.0, 1.0, 2.0), (2.76, 0.25, 0.9), (5.4, 0.08, 0.4)]),
+                Strike(at: 0.52, hz: 1174.7, contact: 0.00051, gain: 0.5, rings: [(1.0, 1.0, 2.2), (2.76, 0.22, 0.9), (5.4, 0.06, 0.4)]),
+                Strike(at: 0.78, hz: 1480.0, contact: 0.00041, gain: 0.32, rings: [(1.0, 1.0, 2.2), (2.76, 0.2, 0.8)]),
                 Tone(at: 0.1, hz: [146.8], shape: (0.7, 0.6, 1.4), overtones: [1.0, 0.6, 0.3, 0.15, 0.07], choir: (4, 0.006), gain: 0.35),
                 Tone(at: 0.1, hz: [220.0], shape: (0.7, 0.6, 1.4), overtones: [1.0, 0.5, 0.25, 0.1], choir: (4, 0.006), gain: 0.28),
                 Grains(at: 0.3, count: 60, over: 1.6, early: 1.0, each: (0.006, 0.02), hz: (4000.0, 9000.0), q: 6.0, gain: 0.10),
             ],
         ),
         "LevelUp": (
-            gain: -11.0, echo: 0.40,
+            gain: -9.5, echo: 0.40, rate: 22050,
             layers: [
                 Tone(hz: [110.0, 73.4], shape: (0.003, 0.0, 0.45), gain: 0.8),
-                Strike(hz: 293.7, contact: 0.004, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.4, 0.8), (4.0, 0.12, 0.4), (5.8, 0.08, 0.2)]),
-                Strike(at: 0.11, hz: 370.0, contact: 0.004, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.4, 0.8), (4.0, 0.12, 0.4), (5.8, 0.08, 0.2)]),
-                Strike(at: 0.22, hz: 440.0, contact: 0.004, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.4, 0.8), (4.0, 0.12, 0.4), (5.8, 0.08, 0.2)]),
-                Strike(at: 0.36, hz: 587.3, contact: 0.004, gain: 0.6, rings: [(1.0, 1.0, 1.8), (2.0, 0.4, 1.0), (4.0, 0.12, 0.5), (5.8, 0.08, 0.2)]),
+                Strike(hz: 293.7, contact: 0.00204, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.4, 0.8), (4.0, 0.12, 0.4), (5.8, 0.08, 0.2)]),
+                Strike(at: 0.11, hz: 370.0, contact: 0.00162, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.4, 0.8), (4.0, 0.12, 0.4), (5.8, 0.08, 0.2)]),
+                Strike(at: 0.22, hz: 440.0, contact: 0.00136, gain: 0.5, rings: [(1.0, 1.0, 1.4), (2.0, 0.4, 0.8), (4.0, 0.12, 0.4), (5.8, 0.08, 0.2)]),
+                Strike(at: 0.36, hz: 587.3, contact: 0.00102, gain: 0.6, rings: [(1.0, 1.0, 1.8), (2.0, 0.4, 1.0), (4.0, 0.12, 0.5), (5.8, 0.08, 0.2)]),
                 Tone(at: 0.3, hz: [293.7], shape: (0.2, 0.4, 1.1), overtones: [1.0, 0.55, 0.3, 0.16, 0.08], choir: (4, 0.007), gain: 0.25),
                 Tone(at: 0.3, hz: [440.0], shape: (0.2, 0.4, 1.1), overtones: [1.0, 0.45, 0.2, 0.1], choir: (4, 0.007), gain: 0.18),
             ],
         ),
         "Altar": (
-            gain: -11.0, reach: 60.0, echo: 0.45, rate: 32000,
+            gain: -11.5, reach: 60.0, echo: 0.45, rate: 22050,
             layers: [
                 // A singing bowl
-                Strike(hz: 196.0, contact: 0.009, gain: 1.0,
+                Strike(hz: 196.0, contact: 0.0014, gain: 0.55,
                        rings: [(1.0, 1.0, 3.4), (1.008, 0.7, 3.2), (2.71, 0.5, 2.2), (2.735, 0.35, 2.0), (5.15, 0.2, 1.1), (8.2, 0.08, 0.5)]),
-                Tone(at: 0.3, hz: [293.7], shape: (0.8, 0.5, 1.4), overtones: [1.0, 0.4, 0.2, 0.08], choir: (4, 0.006), gain: 0.16),
-                Air(at: 0.1, hz: [500.0, 900.0], q: 0.8, shape: (0.6, 0.3, 1.2), gain: 0.05, is_soft: true),
+                Tone(at: 0.3, hz: [293.7], shape: (0.8, 0.5, 1.4), overtones: [1.0, 0.4, 0.2, 0.08], choir: (4, 0.006), gain: 0.5),
+                Air(at: 0.1, hz: [500.0, 900.0], q: 0.8, shape: (0.6, 0.3, 1.2), gain: 0.12, is_soft: true),
             ],
         ),
         "Victory": (
-            gain: -8.0, echo: 0.45, rate: 32000,
+            gain: -7.0, echo: 0.45, rate: 22050,
             layers: [
                 Tone(hz: [98.0, 73.4], shape: (0.003, 0.0, 0.6), gain: 0.9),
                 Tone(at: 0.56, hz: [98.0, 73.4], shape: (0.003, 0.0, 0.6), gain: 0.7),
@@ -391,11 +672,11 @@
                 Tone(at: 1.10, hz: [220.0], shape: (0.12, 1.2, 1.6), overtones: [1.0, 0.6, 0.35, 0.2, 0.1], choir: (4, 0.007), gain: 0.32),
                 Tone(at: 1.10, hz: [370.0], shape: (0.15, 1.2, 1.6), overtones: [1.0, 0.5, 0.25, 0.1], choir: (4, 0.007), gain: 0.28),
                 Tone(at: 1.10, hz: [587.3], shape: (0.2, 1.1, 1.6), overtones: [1.0, 0.35, 0.12], choir: (4, 0.007), gain: 0.16),
-                Strike(at: 0.0, hz: 587.3, contact: 0.003, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
-                Strike(at: 0.28, hz: 740.0, contact: 0.003, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
-                Strike(at: 0.56, hz: 880.0, contact: 0.003, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
-                Strike(at: 0.84, hz: 1174.7, contact: 0.003, gain: 0.32, rings: [(1.0, 1.0, 1.8), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
-                Strike(at: 1.12, hz: 1480.0, contact: 0.003, gain: 0.32, rings: [(1.0, 1.0, 2.2), (2.0, 0.3, 1.0), (4.0, 0.1, 0.4)]),
+                Strike(at: 0.0, hz: 587.3, contact: 0.00102, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
+                Strike(at: 0.28, hz: 740.0, contact: 0.00081, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
+                Strike(at: 0.56, hz: 880.0, contact: 0.00068, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
+                Strike(at: 0.84, hz: 1174.7, contact: 0.00051, gain: 0.32, rings: [(1.0, 1.0, 1.8), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
+                Strike(at: 1.12, hz: 1480.0, contact: 0.00041, gain: 0.32, rings: [(1.0, 1.0, 2.2), (2.0, 0.3, 1.0), (4.0, 0.1, 0.4)]),
             ],
         ),
 
@@ -426,18 +707,50 @@
         // ---- The forest
 
         "vento": (
-            takes: 2, loose: 0.05, gain: -27.0, echo: 0.0, rate: 22050, repeats: 7.0,
+            takes: 3, loose: 0.06, gain: -22.0, echo: 0.0, rate: 22050, repeats: 5.4,
             layers: [
-                // The air itself, the crowns, and single leaves close by.
-                Air(hz: [260.0, 340.0, 230.0, 300.0], q: 0.5, shape: (0.0, 9.0, 0.1), gain: 0.55, is_soft: true, flutter: (0.5, 0.6)),
-                Air(hz: [1500.0, 2100.0, 1300.0, 1800.0], q: 0.45, shape: (0.0, 9.0, 0.1), gain: 0.30, flutter: (0.7, 1.1)),
-                Air(hz: [3600.0, 4600.0, 3900.0], q: 0.6, shape: (0.0, 9.0, 0.1), gain: 0.16, flutter: (0.85, 2.3)),
-                Grains(count: 420, over: 8.0, early: 1.0, each: (0.004, 0.022), hz: (1800.0, 7000.0), q: 0.9, gain: 0.34),
+                // The air itself, the crowns far above, and single leaves close by.
+                Air(hz: [260.0, 340.0, 230.0, 300.0], q: 0.5, shape: (0.0, 7.0, 0.1), gain: 0.55, is_soft: true, flutter: (0.5, 0.6)),
+                Air(hz: [1500.0, 2100.0, 1300.0, 1800.0], q: 0.45, shape: (0.0, 7.0, 0.1), gain: 0.30, flutter: (0.7, 1.1)),
+                Grains(count: 330, over: 6.4, early: 1.0, each: (0.004, 0.022), hz: (1500.0, 6000.0), q: 0.9, gain: 0.34),
+            ],
+        ),
+        "chiome": (
+            takes: 2, loose: 0.06, gain: -17.5, echo: 0.0, rate: 22050, repeats: 5.4,
+            layers: [
+                // Leaves on all sides, that rub on each other.
+                Air(hz: [1100.0, 1700.0, 1200.0, 1500.0], q: 0.5, shape: (0.0, 7.0, 0.1), gain: 0.40, flutter: (0.8, 0.9)),
+                Grains(count: 700, over: 6.4, early: 1.0, each: (0.006, 0.030), hz: (900.0, 5200.0), q: 0.8, gain: 0.50),
+            ],
+        ),
+        "acqua": (
+            takes: 2, loose: 0.06, gain: -19.0, echo: 0.05, rate: 22050, repeats: 4.6,
+            layers: [
+                // It trickles out of the mud and runs off between stones.
+                Air(hz: [620.0, 800.0, 560.0], q: 0.7, shape: (0.0, 6.0, 0.1), gain: 0.22, is_soft: true, flutter: (0.5, 5.0)),
+                Drops(count: 230, over: 5.4, early: 1.0, each: (0.02, 0.09), hz: (320.0, 1500.0), climb: 0.35, gain: 0.55),
+            ],
+        ),
+        "generatore": (
+            loose: 0.04, gain: -22.0, echo: 0.05, rate: 22050, repeats: 4.6,
+            layers: [
+                // A motor that somebody has forgotten to switch off, and a sheet of metal that trembles with it.
+                Throat(hz: [49.0, 50.5, 48.0, 50.0], shape: (0.0, 6.0, 0.1), rough: 0.25, breath: 0.05, gain: 1.0, flutter: (0.3, 2.2),
+                       mouth: [([98.0], 2.0, 0.6), ([310.0], 5.0, 1.0), ([740.0], 7.0, 0.8), ([1250.0], 8.0, 0.4)]),
+                Air(hz: [420.0], q: 1.0, shape: (0.0, 6.0, 0.1), gain: 0.10, is_soft: true),
+            ],
+        ),
+        "cavita": (
+            loose: 0.05, gain: -21.0, echo: 0.10, rate: 22050, repeats: 5.4,
+            layers: [
+                // The den breathes.
+                Air(hz: [140.0, 190.0, 125.0, 170.0], q: 3.0, shape: (0.0, 7.0, 0.1), gain: 0.8, flutter: (0.75, 0.7)),
+                Air(hz: [390.0, 470.0, 370.0], q: 4.0, shape: (0.0, 7.0, 0.1), gain: 0.25, flutter: (0.85, 0.8)),
             ],
         ),
         // The air that rushes past the ears in a swing: it presses, tears and whistles.
         "corrente": (
-            loose: 0.05, gain: -12.0, echo: 0.0, rate: 22050, repeats: 4.0,
+            loose: 0.05, gain: -7.0, echo: 0.0, rate: 22050, repeats: 4.0,
             layers: [
                 Air(hz: [95.0, 130.0, 80.0, 115.0], q: 0.6, shape: (0.0, 6.0, 0.1), gain: 0.55, is_soft: true, flutter: (0.75, 6.5)),
                 Air(hz: [420.0, 600.0, 380.0, 540.0], q: 0.7, shape: (0.0, 6.0, 0.1), gain: 0.60, flutter: (0.45, 9.0)),
@@ -445,21 +758,21 @@
             ],
         ),
         "sibilo": (
-            loose: 0.05, gain: -16.5, echo: 0.0, rate: 32000, repeats: 3.6,
+            loose: 0.05, gain: -15.0, echo: 0.0, rate: 22050, repeats: 3.6,
             layers: [
-                Air(hz: [2300.0, 3000.0, 2100.0, 2700.0], q: 1.1, shape: (0.0, 6.0, 0.1), gain: 0.60, flutter: (0.55, 10.0)),
-                Air(hz: [4800.0, 6200.0, 5000.0], q: 0.9, shape: (0.0, 6.0, 0.1), gain: 0.25, flutter: (0.7, 17.0)),
+                Air(hz: [1900.0, 2500.0, 1800.0, 2300.0], q: 1.0, shape: (0.0, 6.0, 0.1), gain: 0.60, flutter: (0.55, 10.0)),
+                Air(hz: [3600.0, 4600.0, 3800.0], q: 0.9, shape: (0.0, 6.0, 0.1), gain: 0.18, flutter: (0.7, 17.0)),
             ],
         ),
         "cicale": (
-            gain: -30.0, echo: 0.10, rate: 32000, repeats: 5.0,
+            gain: -27.0, echo: 0.10, rate: 32000, repeats: 5.0,
             layers: [
                 Air(hz: [5300.0, 5600.0, 5250.0], q: 7.0, shape: (0.0, 7.0, 0.1), gain: 0.6, flutter: (0.85, 95.0)),
                 Air(hz: [6700.0, 6900.0, 6650.0], q: 9.0, shape: (0.0, 7.0, 0.1), gain: 0.35, flutter: (0.9, 120.0)),
             ],
         ),
         "grilli": (
-            gain: -34.0, echo: 0.10, rate: 32000, repeats: 5.6,
+            gain: -29.0, echo: 0.10, rate: 32000, repeats: 5.6,
             layers: [
                 // Three pulses, a pause, and again.
                 Song(notes: [([4150.0, 4250.0], 0.022, 0.016, 1.0), ([4150.0, 4250.0], 0.022, 0.016, 1.0), ([4150.0, 4250.0], 0.024, 0.33, 0.9)],
@@ -469,7 +782,7 @@
             ],
         ),
         "fischio": (
-            takes: 3, loose: 0.06, pitch: 0.05, gain: -15.0, reach: 90.0, echo: 0.45, rate: 32000,
+            takes: 3, loose: 0.06, pitch: 0.05, gain: -17.5, reach: 90.0, echo: 0.45, rate: 32000,
             layers: [
                 Song(notes: [([1750.0, 2150.0, 2100.0], 0.34, 0.12, 0.8), ([2500.0, 2420.0, 1980.0], 0.52, 0.0, 1.0)],
                      overtones: (0.05, 0.012), free: 0.03),
@@ -477,7 +790,7 @@
             ],
         ),
         "trillo": (
-            takes: 3, loose: 0.08, pitch: 0.05, gain: -19.0, reach: 80.0, echo: 0.35, rate: 32000,
+            takes: 3, loose: 0.08, pitch: 0.05, gain: -20.0, reach: 80.0, echo: 0.35, rate: 32000,
             layers: [
                 Song(notes: [([3500.0, 4300.0, 3700.0], 0.038, 0.022, 1.0)], times: (17, 1.02), overtones: (0.06, 0.02), free: 0.03),
                 Song(at: 1.15, notes: [([4600.0, 3100.0], 0.09, 0.03, 0.9)], times: (2, 1.0), overtones: (0.05, 0.01), free: 0.04),
@@ -492,7 +805,7 @@
             ],
         ),
         "colomba": (
-            takes: 2, loose: 0.05, pitch: 0.04, gain: -17.0, reach: 100.0, echo: 0.50, rate: 22050,
+            takes: 2, loose: 0.05, pitch: 0.04, gain: -18.5, reach: 100.0, echo: 0.50, rate: 22050,
             layers: [
                 Song(notes: [([430.0, 480.0, 465.0], 0.26, 0.10, 0.7), ([470.0, 520.0, 440.0], 0.62, 0.26, 1.0), ([440.0, 470.0, 430.0], 0.34, 0.12, 0.8),
                              ([440.0, 470.0, 425.0], 0.36, 0.0, 0.7)],
@@ -500,7 +813,7 @@
             ],
         ),
         "tucano": (
-            takes: 2, loose: 0.07, pitch: 0.05, gain: -20.0, reach: 110.0, echo: 0.45, rate: 32000,
+            takes: 2, loose: 0.07, pitch: 0.05, gain: -18.0, reach: 110.0, echo: 0.45, rate: 32000,
             layers: [
                 Throat(at: 0.00, hz: [560.0, 1150.0, 820.0], shape: (0.03, 0.10, 0.09), rough: 0.35, breath: 0.10, gain: 1.0,
                        mouth: [([1250.0, 1700.0, 1300.0], 4.0, 1.0), ([2600.0, 3300.0, 2700.0], 5.0, 0.4)]),
@@ -511,19 +824,19 @@
             ],
         ),
         "picchio": (
-            takes: 2, loose: 0.06, pitch: 0.05, gain: -17.0, reach: 110.0, echo: 0.50, rate: 32000,
+            takes: 2, loose: 0.06, pitch: 0.05, gain: -12.0, reach: 110.0, echo: 0.50, rate: 32000,
             layers: [
                 Strike(hz: 980.0, contact: 0.0012, gain: 1.0, times: (13, 0.054), rings: [(1.0, 1.0, 0.035), (1.63, 0.7, 0.025), (2.9, 0.4, 0.014)]),
             ],
         ),
         "raganella": (
-            takes: 3, loose: 0.07, pitch: 0.06, gain: -21.0, reach: 60.0, echo: 0.25, rate: 32000,
+            takes: 3, loose: 0.07, pitch: 0.06, gain: -20.0, reach: 60.0, echo: 0.25, rate: 32000,
             layers: [
                 Song(notes: [([1230.0, 1260.0], 0.09, 0.05, 0.6), ([1980.0, 2450.0], 0.17, 0.0, 1.0)], overtones: (0.10, 0.04), free: 0.03),
             ],
         ),
         "rana": (
-            takes: 4, loose: 0.10, pitch: 0.07, gain: -14.0, reach: 75.0, echo: 0.25, rate: 22050,
+            takes: 4, loose: 0.10, pitch: 0.07, gain: -11.0, reach: 75.0, echo: 0.25, rate: 22050,
             layers: [
                 Throat(hz: [48.0, 62.0, 55.0], shape: (0.05, 0.16, 0.12), rough: 0.35, breath: 0.08, gain: 1.0,
                        mouth: [([420.0, 640.0, 560.0], 6.0, 1.0), ([1150.0, 1500.0, 1350.0], 7.0, 1.6), ([210.0], 3.0, 0.12)]),
@@ -532,7 +845,7 @@
             ],
         ),
         "goccia": (
-            takes: 4, loose: 0.14, pitch: 0.12, gain: -24.0, reach: 40.0, echo: 0.45, rate: 32000,
+            takes: 4, loose: 0.14, pitch: 0.12, gain: -21.0, reach: 40.0, echo: 0.45, rate: 32000,
             layers: [
                 Drops(count: 1, over: 0.001, each: (0.05, 0.06), hz: (950.0, 1300.0), climb: 0.7, gain: 1.0),
                 Drops(at: 0.03, count: 2, over: 0.07, each: (0.02, 0.04), hz: (1500.0, 2600.0), climb: 0.5, gain: 0.45),
@@ -540,7 +853,7 @@
             ],
         ),
         "scricchiolio": (
-            takes: 2, loose: 0.10, pitch: 0.08, gain: -22.0, reach: 60.0, echo: 0.35, rate: 22050,
+            takes: 2, loose: 0.10, pitch: 0.08, gain: -17.0, reach: 60.0, echo: 0.35, rate: 22050,
             layers: [
                 // Wood that rubs on wood
                 Throat(hz: [16.0, 38.0, 24.0, 44.0, 12.0], shape: (0.20, 0.55, 0.35), rough: 0.9, breath: 0.05, gain: 1.0, flutter: (0.5, 6.0),
@@ -548,7 +861,7 @@
             ],
         ),
         "fronda": (
-            takes: 3, loose: 0.10, pitch: 0.08, gain: -24.0, reach: 45.0, echo: 0.18, rate: 32000,
+            takes: 3, loose: 0.10, pitch: 0.08, gain: -21.0, reach: 45.0, echo: 0.18, rate: 32000,
             layers: [
                 // Something small jumps from branch to branch.
                 Grains(count: 90, over: 0.50, early: 0.8, each: (0.004, 0.018), hz: (1600.0, 7500.0), q: 0.8, gain: 1.0),
@@ -556,19 +869,52 @@
             ],
         ),
         "gufo": (
-            takes: 2, loose: 0.05, pitch: 0.04, gain: -15.0, reach: 100.0, echo: 0.55, rate: 22050,
+            takes: 2, loose: 0.05, pitch: 0.04, gain: -17.5, reach: 100.0, echo: 0.55, rate: 22050,
             layers: [
                 Song(notes: [([300.0, 345.0, 335.0], 0.24, 0.24, 0.7), ([330.0, 360.0, 300.0], 0.85, 0.0, 1.0)], overtones: (0.12, 0.05), tremble: (0.10, 9.0), free: 0.02),
                 Air(hz: [340.0], q: 3.0, shape: (0.2, 0.8, 0.3), gain: 0.03),
             ],
         ),
         "lamiera": (
-            takes: 3, loose: 0.12, pitch: 0.10, gain: -19.0, reach: 90.0, echo: 0.50, rate: 32000,
+            takes: 3, loose: 0.12, pitch: 0.10, gain: -16.0, reach: 90.0, echo: 0.50, rate: 32000,
             layers: [
                 // Loose metal swings against an old machine.
                 Strike(hz: 187.0, contact: 0.002, gain: 0.8, times: (2, 0.37),
                        rings: [(1.0, 1.0, 1.0), (1.59, 0.8, 0.8), (2.83, 0.7, 0.6), (4.21, 0.5, 0.45), (6.37, 0.35, 0.3), (9.1, 0.2, 0.2)]),
                 Air(hz: [1400.0], q: 0.7, shape: (0.001, 0.0, 0.03), gain: 0.25),
+            ],
+        ),
+        "rapace": (
+            takes: 2, loose: 0.06, pitch: 0.05, gain: -22.0, reach: 120.0, echo: 0.55, rate: 32000,
+            layers: [
+                Song(notes: [([2050.0, 2350.0, 2150.0, 1500.0], 0.85, 0.25, 1.0), ([2000.0, 2200.0, 1650.0], 0.42, 0.0, 0.6)], overtones: (0.20, 0.08), tremble: (0.25, 38.0), free: 0.03),
+            ],
+        ),
+        "bolla": (
+            takes: 4, loose: 0.12, pitch: 0.12, gain: -15.0, reach: 50.0, echo: 0.10, rate: 22050,
+            layers: [
+                // Mud lets go of a bubble.
+                Drops(count: 1, over: 0.001, each: (0.10, 0.12), hz: (130.0, 210.0), climb: 1.4, gain: 1.0),
+                Drops(at: 0.08, count: 3, over: 0.12, each: (0.02, 0.05), hz: (300.0, 720.0), climb: 0.8, gain: 0.45),
+                Air(at: 0.075, hz: [520.0, 300.0], q: 0.9, shape: (0.002, 0.0, 0.05), gain: 0.30, is_soft: true),
+            ],
+        ),
+        "sfiato": (
+            takes: 2, loose: 0.08, pitch: 0.08, gain: -22.0, reach: 80.0, echo: 0.35, rate: 22050,
+            layers: [
+                // A valve that lets off steam.
+                Air(hz: [2100.0, 2700.0, 1500.0], q: 0.9, shape: (0.03, 0.25, 0.70), gain: 1.0, flutter: (0.35, 24.0)),
+                Strike(hz: 610.0, contact: 0.0015, gain: 0.5, rings: [(1.0, 1.0, 0.09), (2.4, 0.6, 0.05)]),
+            ],
+        ),
+        "legni": (
+            takes: 3, loose: 0.08, pitch: 0.02, gain: -13.0, reach: 70.0, echo: 0.40, rate: 22050,
+            layers: [
+                // Pieces of bamboo that hang in the wind of the village, tuned like the music.
+                Strike(hz: 587.3, contact: 0.0022, gain: 0.8, rings: [(1.0, 1.0, 0.16), (2.7, 0.35, 0.07), (5.1, 0.12, 0.03)]),
+                Strike(at: 0.21, hz: 440.0, contact: 0.0022, gain: 0.6, rings: [(1.0, 1.0, 0.18), (2.7, 0.35, 0.07), (5.1, 0.12, 0.03)]),
+                Strike(at: 0.36, hz: 740.0, contact: 0.0022, gain: 0.5, rings: [(1.0, 1.0, 0.14), (2.7, 0.35, 0.06)]),
+                Strike(at: 0.74, hz: 659.3, contact: 0.0022, gain: 0.35, rings: [(1.0, 1.0, 0.15), (2.7, 0.35, 0.06)]),
             ],
         ),
 

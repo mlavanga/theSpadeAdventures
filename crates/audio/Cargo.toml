@@ -16,6 +16,7 @@ glam.workspace = true
 libm.workspace = true
 ron.workspace = true
 serde.workspace = true
+ts_arsenal.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
 
