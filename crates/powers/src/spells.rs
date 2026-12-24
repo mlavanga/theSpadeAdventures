@@ -157,8 +157,7 @@ impl Spells {
                 Some((Effect::Bark, feet, Vec3::Y * hero.mover.shape.height))
             }
             Spell::Tide { share, seconds } => {
-                conditions.healing = seconds;
-                conditions.healing_rate = share / seconds;
+                heal(conditions, share, seconds);
                 (conditions.stunned, conditions.slowed, conditions.exposed) = (0.0, 0.0, 0.0);
                 Some((Effect::Healing, feet, Vec3::Y * hero.mover.shape.height))
             }
@@ -506,4 +505,28 @@ impl Running {
 
 fn is_alive((_, _, _, life, _): &(Entity, &Enemy, &Body, &Life, Mut<Conditions>)) -> bool {
     life.now > 0.0
+}
+
+/// Gives back this share of the life within so many seconds, and what is left of an earlier healing on top: whoever drinks a flask and then
+/// calls the tide loses nothing of it.
+fn heal(conditions: &mut Conditions, share: f32, seconds: f32) {
+    let left = conditions.healing * conditions.healing_rate;
+    (conditions.healing, conditions.healing_rate) = (seconds, (left + share) / seconds);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tide_keeps_what_is_left_of_a_flask() {
+        let mut conditions = Conditions::default();
+        heal(&mut conditions, 0.35, 5.0);
+        assert!((conditions.healing * conditions.healing_rate - 0.35).abs() < 1e-6);
+        // A flask that has given a quarter of its 40 %
+        (conditions.healing, conditions.healing_rate) = (1.5, 0.2);
+        heal(&mut conditions, 0.35, 5.0);
+        assert_eq!(conditions.healing, 5.0);
+        assert!((conditions.healing * conditions.healing_rate - 0.65).abs() < 1e-6);
+    }
 }
