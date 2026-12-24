@@ -1277,7 +1277,7 @@ The query below started the work on 23 December 2026. The owner's later decision
 3. Start the executor in this directory and confirm the model with `/model`:
 
    ```
-   cd /home/mea/Documents/amazing_game
+   cd <the folder of this project>
    claude --model opus --effort max --permission-mode auto
    ```
 

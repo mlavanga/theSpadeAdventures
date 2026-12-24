@@ -93,6 +93,8 @@ SE QUALCOSA NON VA
 
 - Non succede niente: aspetta un minuto e riprova. Se il gioco è già aperto, forse la sua finestra è
   dietro alle altre.
+- La finestra è più grande dello schermo: premi F. Il gioco passa a schermo intero e si vede tutto.
+  Con un altro F torna nella finestra.
 - Il browser non si apre da solo: aprilo tu e copia l'indirizzo che la finestra del server mostra.
 - Il server non trova il gioco: accanto a "thespade-server" deve esserci la cartella "web". Copia di
   nuovo la cartella intera.

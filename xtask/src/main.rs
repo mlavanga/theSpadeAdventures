@@ -4,6 +4,7 @@
 //! The next command is one more variant of [`Command`] with a module of its own. The next system to build for is one more
 //! variant of `native::System`; the compiler then names every place that has to know about it.
 
+mod archive;
 mod ci;
 mod denylist;
 mod deps;
@@ -17,6 +18,7 @@ mod native;
 mod platforms;
 mod play;
 mod proc;
+mod screen;
 mod site;
 mod trial;
 mod web;
@@ -40,7 +42,7 @@ enum Command {
     Serve(play::Serve),
     /// Play in a window: build the desktop program and start it
     Desktop,
-    /// Make the package for players: dist/TheSpade-<system>/
+    /// Make the package for players: dist/TheSpade-<system>/, with --archive also as one file
     Dist(dist::Args),
     /// Run the quality gates G1 to G5 of plan section 7.1
     Ci(ci::Args),

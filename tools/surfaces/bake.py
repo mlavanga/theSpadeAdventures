@@ -1,11 +1,14 @@
 """Makes the pictures of the surfaces and the plants from photographs, all of them CC0 (assets/LICENSES.md).
 
     python3 -I tools/surfaces/fetch.py
-    python3 -I tools/surfaces/bake.py assets/vendor/surfaces assets/textures [plants moss bark ground stone mud metal planks]
+    python3 -I tools/surfaces/bake.py assets/vendor/surfaces assets/textures [plants outlines moss bark ground stone mud metal planks]
 
 It needs Python with numpy and Pillow, and only whoever changes the pictures needs it: the results are versioned. Every result is one
 JPEG: the colours in the upper half, and below them, in grey, the height of the relief or the outline of the leaves. Colours are brought
 to the brightness that the light of the game (assets/data/graphics.ron) was tuned for.
+
+`outlines` needs no photographs, only the finished plants.jpg. It finds the smallest cards that hold every pixel of the leaves, checks them
+and writes them into crates/flora/src/geometry/outlines.rs. After `plants` this happens by itself.
 """
 import copy
 import os
@@ -406,6 +409,178 @@ def save(name, color, below, quality):
     Image.fromarray(np.concatenate([top, low], 0)).save(path, quality=quality, subsampling=2, optimize=True)
     print(path, top.shape, os.path.getsize(path) // 1024, 'kB')
 
+# -------------------------------------------------------------------------------------------------------------------- outlines
+
+# The pictures in the order of ts_worldgen::Leaf, and where the drawn part of each begins, as a share of its height from above. Plants are
+# as high as their card, so another number here makes a plant of the game larger or smaller.
+TOPS = dict(Ficus=0.05, Fern=0.165, Calathea=0.15, Grass=0.04, RoundTwig=0.115, FeatherTwig=0.06, LongTwig=0.16, HandTwig=0.005,
+            Bracken=0.25, Rosette=0.095, Dock=0.26, Nettle=0.05, Seedling=0.005, Clover=0.565, Reed=0.18, Tall=0.19)
+STALK = 0.945                  # where all cards begin, a little above the foot of the plant
+SIZES, CUT_OFF = 6, 128        # like PLANT_LEVELS and CUT_OFF in crates/materials/src/photos.rs
+FINE = 1024                    # places per side of a picture at which it is checked
+ROOM = 0.0015                  # share of the card that stays free around the leaves, more than what rounding takes away
+
+def smaller(coverage):
+    """All sizes in which the game shows the plants: small ones are made as dense as the large one. Like photos.rs."""
+    sizes = [coverage.astype(np.uint32)]; each = coverage.shape[0] // 4
+    wanted = [(coverage[y:y + each, x:x + each] >= CUT_OFF).mean(dtype=np.float32) for y in range(0, 4 * each, each) for x in range(0, 4 * each, each)]
+    while len(sizes) < SIZES:
+        side = sizes[-1].shape[0] // 2; sizes.append((sizes[-1].reshape(side, 2, side, 2).sum((1, 3)) + 2) // 4)
+    for size in sizes[1:]:
+        each = size.shape[0] // 4
+        for number, share in enumerate(wanted):
+            row, column = divmod(number, 4); part = size[row * each:(row + 1) * each, column * each:(column + 1) * each]
+            covered = np.cumsum(np.bincount(part.ravel(), minlength=256)[:0:-1])
+            least = 255 - np.argmax(covered >= int(share * part.size + 0.5))
+            part[:] = np.minimum((part * np.float32(CUT_OFF / least)).astype(np.uint32), 255)
+    return sizes
+
+def leaves_on(sizes, number, top):
+    """The places on the whole card that at least one size shows as leaf: across and upwards from its foot, from 0 to 1. Beyond 40 m the
+    shader also draws faint rims of the smallest sizes (`turned` in surface.wesl). They are not counted: to keep these few pixels, far cards
+    would have to be as large as they were."""
+    solid = np.zeros((FINE, FINE), bool); row, column = divmod(number, 4); at = (np.arange(FINE) + 0.5) / FINE
+    for size in sizes:
+        side = size.shape[0]; plane = np.pad(size.astype(np.float32), 1, 'wrap')
+        x, y = (at + column) * side / 4 + 0.5, (at + row) * side / 4 + 0.5
+        x0, y0 = x.astype(int), y.astype(int); fx, fy = x - x0, (y - y0)[:, None]
+        blend = lambda rows: plane[np.ix_(rows, x0)] * (1 - fx) + plane[np.ix_(rows, x0 + 1)] * fx
+        solid |= blend(y0) * (1 - fy) + blend(y0 + 1) * fy >= CUT_OFF - 0.5
+    up = (STALK - at / (1 - BORDER)) / (STALK - top)
+    above = int((solid & (up > 1)[:, None]).sum())
+    if above: sys.exit(f'{list(TOPS)[number]}: {above} places of leaf lie above its card, its number in TOPS is too large')
+    rows, columns = np.nonzero(solid & ((up >= 0) & (up <= 1))[:, None])
+    return np.stack([at[columns], up[rows]], 1)
+
+def hull(points):
+    """The corners of the smallest convex shape around all points, anticlockwise."""
+    # Of every row only its two ends matter.
+    points = points[np.lexsort(points.T)]; is_new = np.diff(points[:, 1], prepend=-1) > 0; is_last = np.append(is_new[1:], True)
+    points = sorted(set(map(tuple, points[is_new | is_last].tolist())))
+    def side(points):
+        line = []
+        for x, y in points:
+            while len(line) > 1 and (line[-1][0] - line[-2][0]) * (y - line[-2][1]) <= (line[-1][1] - line[-2][1]) * (x - line[-2][0]): line.pop()
+            line.append((x, y))
+        return line[:-1]
+    return np.array(side(points) + side(points[::-1]))
+
+def around(places):
+    """The hull of these places with some room around each, as far as the card reaches."""
+    corners = hull(places); reach = ROOM + 0.5 / FINE
+    return hull(np.concatenate([corners + np.array([x, y]) * reach for x in (-1, 1) for y in (-1, 1)]).clip(0, 1))
+
+def area(corners):
+    x, y = np.moveaxis(corners, -1, 0)
+    return 0.5 * (x * np.roll(y, -1, -1) - y * np.roll(x, -1, -1)).sum(-1)
+
+def flat(shape, count):
+    """The smallest polygon with so many corners, all of them on the whole card, that holds a convex shape. Its sides touch the shape, so every
+    corner costs what lies between it and the shape, whatever the others do: the best polygon is the cheapest way around."""
+    edges = np.roll(shape, -1, 0) - shape
+    turns = np.unique(np.concatenate([np.linspace(0, 2 * np.pi, 360, endpoint=False), np.arctan2(-edges[:, 0], edges[:, 1]) % (2 * np.pi)]))
+    out = np.stack([np.cos(turns), np.sin(turns)], 1); reach = shape @ out.T; touch, far = reach.argmax(0), reach.max(0)
+    swept = np.concatenate([[0], np.cumsum(0.5 * (shape[:, 0] * edges[:, 1] - shape[:, 1] * edges[:, 0]))])
+    # From one side (row) to the next one (column)
+    sine = out[:, None, 0] * out[None, :, 1] - out[:, None, 1] * out[None, :, 0]; is_next = sine > 1e-6
+    corner = np.stack([far[:, None] * out[None, :, 1] - far[None] * out[:, None, 1], out[:, None, 0] * far[None] - out[None, :, 0] * far[:, None]], -1) / np.where(is_next, sine, 1)[..., None]
+    a, b = shape[touch][:, None], shape[touch][None]
+    cost = 0.5 * (a[..., 0] * corner[..., 1] - a[..., 1] * corner[..., 0] + corner[..., 0] * b[..., 1] - corner[..., 1] * b[..., 0])
+    cost -= swept[touch][None] - swept[touch][:, None] + np.where(touch[None] < touch[:, None], swept[-1], 0)
+    cost = np.where(is_next & (np.abs(corner - 0.5) <= 0.5 + 1e-9).all(-1), cost, np.inf)
+    best, before = cost, []
+    for _ in range(count - 2):
+        ways = [(row[:, None] + cost).argmin(0) for row in best]; before.append(ways)
+        best = np.stack([row[way] + cost[way, np.arange(len(turns))] for row, way in zip(best, ways)])
+    first, last = np.unravel_index((best + cost.T).argmin(), cost.shape); sides = [last]
+    for ways in before[::-1]: sides.append(ways[first][sides[-1]])
+    sides.append(first); sides = sides[::-1]
+    corners = np.array([corner[one, other] for one, other in zip(sides, sides[1:] + sides[:1])])
+    # All triangles share the first corner. The shorter their common sides, the fewer pixels are drawn twice.
+    lengths = [np.hypot(*(np.roll(corners, -first, 0)[2:-1] - corners[first]).T).sum() for first in range(count)]
+    return np.roll(corners, -int(np.argmin(lengths)), 0)
+
+def bent(places):
+    """The same for a card with a knee in the middle: two corners each at the foot, on the line of the knee and at the tips, the left one
+    first. The knee is as wide as is best for both halves together."""
+    wide = np.linspace(0, 1, 129); slope = np.linspace(-1.5, 1.5, 121); halves = []
+    for turned in (False, True):
+        half = np.abs(places - [0, turned]); half = half[half[:, 1] <= 0.5]; at_knee = half[half[:, 1] == half[:, 1].max()]
+        shape = around(half); shape = shape[shape[:, 1] < 0.5]; x, y = shape.T; left = 0.5 - y
+        # How far the sides spread for every metre from the knee, for every place of its two corners
+        spread = [((sign * (edge[:, None] - x)) / left).max(1) for sign, edge in ((1, wide), (-1, wide))]
+        low = (y - slope[:, None] * x).min(1)
+        ends = []
+        for sign, spread in zip((-1, 1), spread):
+            tilt = sign * slope[:, None] * spread
+            up = (low[:, None] + slope[:, None] * wide + 0.5 * tilt) / np.where(np.abs(1 + tilt) > 1e-6, 1 + tilt, 1e-6)
+            ends.append(np.stack([wide + sign * spread * (0.5 - up), up], -1))
+        is_whole = [((end >= -1e-9) & (end <= [1 + 1e-9, 0.5])).all(-1) for end in ends]
+        is_whole[0] &= wide <= at_knee[:, 0].min() - ROOM; is_whole[1] &= wide >= at_knee[:, 0].max() + ROOM
+        a, b = ends[0][:, :, None], ends[1][:, None, :]; c, d = wide[None, None, :], wide[None, :, None]
+        size = 0.5 * (a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0] + b[..., 0] * 0.5 - b[..., 1] * c + 0.5 * c - 0.5 * d + d * a[..., 1] - 0.5 * a[..., 0])
+        size = np.where(is_whole[0][:, :, None] & is_whole[1][:, None, :] & (a[..., 0] <= b[..., 0]), size, np.inf)
+        halves.append((size.min(0), size.argmin(0), ends))
+    knee = np.unravel_index((halves[0][0] + halves[1][0]).argmin(), halves[0][0].shape)
+    foot, tips = [[end[best[knee], at] for end, at in zip(ends, knee)] for _, best, ends in halves]
+    return np.array(foot + [[wide[at], 0.5] for at in knee] + [np.abs(end - [0, 1]) for end in tips])
+
+def outside(corners, places):
+    """How many places lie outside a polygon, or outside both halves of a card with a knee."""
+    inside = np.zeros(len(places), bool)
+    for part in (corners[[0, 1, 3, 2]], corners[[2, 3, 5, 4]]) if len(corners) == 6 else (corners,):
+        x, y = places.T; is_in = np.ones(len(places), bool)
+        for (ax, ay), (bx, by) in zip(part, np.roll(part, -1, 0)): is_in &= (bx - ax) * (y - ay) >= (by - ay) * (x - ax) - 1e-9
+        inside |= is_in
+    return int((~inside).sum())
+
+def share_of_leaves(coverage, number, top):
+    """How much of the whole card is leaf."""
+    each = coverage.shape[0] // 4; row, column = divmod(number, 4); first, last = (int(round((row + v * (1 - BORDER)) * each)) for v in (top, STALK))
+    return float((coverage[first:last, column * each:(column + 1) * each] >= CUT_OFF).mean())
+
+def outlines(target='crates/flora/src/geometry/outlines.rs'):
+    photo = f'{OUT}/plants.jpg'; pixels = np.asarray(Image.open(photo).convert('RGB')); sizes = smaller(pixels[pixels.shape[1]:, :, 0])
+    entries, shapes, shares = [], [], []
+    for number, (name, top) in enumerate(TOPS.items()):
+        places = leaves_on(sizes, number, top); shape = around(places)
+        cuts = [np.round(cut, 3) + 0.0 for cut in (flat(shape, 4), flat(shape, 5), bent(places))]
+        size = [area(cuts[0]), area(cuts[1]), area(cuts[2][[0, 1, 3, 2]]) + area(cuts[2][[2, 3, 5, 4]])]; shares.append([share_of_leaves(sizes[0], number, top)] + size)
+        lost = [outside(cut, places) for cut in cuts]
+        print(f'{name}: {shares[-1][0]:.0%} of the whole card are leaf; four corners {size[0]:.0%}, five {size[1]:.0%}, with a knee {size[2]:.0%}; leaf outside: {lost}')
+        if any(lost) or any((cut < 0).any() or (cut > 1).any() for cut in cuts): sys.exit(f'the outline of {name} is wrong')
+        list_of = lambda corners: '[' + ', '.join(f'[{x:.3f}, {y:.3f}]' for x, y in corners) + ']'
+        entries.append(f'    // {name}: leaves on {shares[-1][0]:.0%} of the whole card, whose cut ones have {size[0]:.0%}, {size[1]:.0%} and {size[2]:.0%}.\n    Outline {{\n        top: {top},\n' + ''.join(f'        {key}: {list_of(cut)},\n' for key, cut in zip(('four', 'five', 'bent'), cuts)) + '    },\n')
+        shapes.append(f'    // {name}\n    &{list_of(hull(np.round(hull(places), 3)))},\n')
+    print('on average', np.round(np.mean(shares, 0), 3))
+    # FNV-1a
+    mark = 0xcbf29ce484222325
+    for byte in open(photo, 'rb').read(): mark = (mark ^ byte) * 0x100000001b3 % 2 ** 64
+    text = f'''//! What the leaves cover on their pictures. Written by `tools/surfaces/bake.py` with the option `outlines`: do not edit it by hand.
+#![allow(clippy::approx_constant, reason = "a corner may lie at 0.318 without meaning 1 / pi")]
+
+use super::Outline;
+
+/// Where all cards begin, as a share of the height of the picture from above: a little above the foot of the plant.
+pub(super) const FOOT: f32 = {STALK};
+
+/// In the order of [`Leaf`](ts_worldgen::Leaf).
+#[rustfmt::skip]
+pub(super) const OUTLINES: [Outline; {len(TOPS)}] = [
+{"".join(entries)}];
+
+/// The FNV-1a hash of the file `assets/textures/plants.jpg` for which all this holds.
+#[cfg(test)]
+pub(super) const PICTURE: u64 = 0x{mark:016x};
+
+/// The outermost places of the leaves, in all sizes of the picture.
+#[cfg(test)]
+#[rustfmt::skip]
+pub(super) const LEAVES: [&[[f32; 2]]; {len(TOPS)}] = [
+{"".join(shapes)}];
+'''
+    open(target, 'w').write(text); print(target, len(text) // 1024, 'kB')
+
 # -------------------------------------------------------------------------------------------------------------------- surfaces
 
 def surface(name, asset, mean, hue=0.5, size='1k', diffuse='Diffuse', height='Displacement', contrast=1.0, quality=88, squeeze=(1, 99), hills=0.35):
@@ -458,6 +633,7 @@ def moss():
 
 if __name__ == '__main__':
     if not ONLY or 'plants' in ONLY: plants()
+    if not ONLY or 'plants' in ONLY or 'outlines' in ONLY: outlines()
     if not ONLY or 'moss' in ONLY: moss()
     # Name, photograph, mean colour in linear light, and how much of the hue of that mean replaces the own one
     for args in [

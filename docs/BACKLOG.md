@@ -24,5 +24,4 @@ from playing. Whoever works on a crate in a later milestone takes its lines alon
 | `net`, `ui` | Firefox takes 8.7 s to the title at the second start, 0.7 s more than Chrome may take | round 2 |
 | `app` | The window on Wayland has no icon of its own in the task bar | round 2 |
 | `thespade-server` | The test `of_two_starts_at_once_one_serves` waits for a fixed 200 ms | platforms |
-| `xtask` | `cargo xtask e2e` could use `tools/invisible.sh` itself; `LEGGIMI` could say "La finestra è più grande dello schermo: premi F" | platforms |
-| root | The lint for unused dependencies is off; `spikes/` can go once its last code has moved (tools for the characters, the page for the trackpad); `crates/render/examples/light.rs` should use the covers of `ts_flora` | integrator |
+| root | The lint for unused dependencies is off; `spikes/` can go once its last code has moved (tools for the characters, the page for the trackpad) | integrator |

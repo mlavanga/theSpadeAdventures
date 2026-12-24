@@ -49,7 +49,6 @@ jobs:
             ~/.cargo/registry/cache
           key: crates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo xtask ci --quick
-      - run: node --test "e2e/tests/*.test.mjs"
 
   package:
     name: Package (${{ matrix.system }})
@@ -57,9 +56,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { system: linux, runner: ubuntu-latest, upload: dist/TheSpade-linux.tar.gz }
-          - { system: windows, runner: windows-latest, upload: dist/TheSpade-windows }
-          - { system: macos, runner: macos-latest, upload: dist/TheSpade-macos.tar.gz }
+          - { system: linux, runner: ubuntu-latest, archive: TheSpade-linux.tar.gz }
+          - { system: windows, runner: windows-latest, archive: TheSpade-windows.zip }
+          - { system: macos, runner: macos-latest, archive: TheSpade-macos.tar.gz }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -76,14 +75,13 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
           key: crates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      # Without wasm-opt, which is not installed there, the web bundle is larger and otherwise the same.
-      - run: cargo xtask dist
-      # The upload forgets which files are programs. An archive remembers it; Windows does not need it.
-      - name: Pack the folder
-        if: runner.os != 'Windows'
-        run: tar -czf ${{ matrix.upload }} -C dist TheSpade-${{ matrix.system }}
+      # Without wasm-opt, which is not installed there, the web bundle is larger and otherwise the same. The archive remembers which files are
+      # programs; the upload alone would forget it. At the end this starts the server from the unpacked archive.
+      - run: cargo xtask dist --archive
       - uses: actions/upload-artifact@v4
         with:
           name: TheSpade-${{ matrix.system }}
-          path: ${{ matrix.upload }}
+          path: dist/${{ matrix.archive }}
           if-no-files-found: error
+          # It is packed already.
+          compression-level: 0

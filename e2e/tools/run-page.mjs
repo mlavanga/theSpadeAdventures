@@ -4,6 +4,8 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { BROWSERS, openBrowser, serveFolder } from './browser.mjs'
+import { finish } from './report.mjs'
+import { hide } from './screen.mjs'
 
 const HELP = `node e2e/tools/run-page.mjs [options]
   --serve <dir>       serve this folder on a free port and open it
@@ -19,6 +21,8 @@ const HELP = `node e2e/tools/run-page.mjs [options]
   --fullscreen        use the whole screen
   --flag <switch>     extra browser switch, repeatable
   --timeout <ms>      limit for loading and waiting (default 60000)
+  --visible           on the screen of this computer. Without it nobody sees the browser where that is possible, on Linux with KDE Plasma.
+                      --frames measures time and always needs the real screen: flock target/browser.lock node e2e/tools/run-page.mjs ...
 Exit code 0 only when the page loaded, the wait succeeded and the page threw no error.`
 
 const { values: opt } = parseArgs({
@@ -28,13 +32,14 @@ const { values: opt } = parseArgs({
     frames: { type: 'string' }, shot: { type: 'string' }, browser: { type: 'string', default: 'chrome' },
     window: { type: 'string', default: '1280x720' }, density: { type: 'string' }, fullscreen: { type: 'boolean', default: false },
     flag: { type: 'string', multiple: true, default: [] }, timeout: { type: 'string', default: '60000' },
-    help: { type: 'boolean', default: false },
+    visible: { type: 'boolean', default: false }, help: { type: 'boolean', default: false },
   },
 })
 if (opt.help || (!opt.serve && !opt.url)) {
   console.log(HELP)
   process.exit(opt.help ? 0 : 2)
 }
+if (!opt.visible && !opt.frames) hide()
 
 const server = opt.serve ? await serveFolder(opt.serve) : null
 const url = opt.url ?? `http://localhost:${server.address().port}${opt.path}`
@@ -73,8 +78,7 @@ try {
   server?.close()
 }
 report.console = report.console.slice(-60)
-console.log(JSON.stringify(report, null, 2))
-process.exit(report.ok ? 0 : 1)
+finish(report)
 
 // Runs in the page: intervals between animation frames, independent of anything the game reports about itself.
 function sampleFrames(duration) {

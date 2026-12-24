@@ -165,7 +165,7 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
             std::fs::remove_dir_all(&out).with_context(|| format!("remove {}", out.display()))?;
         }
         files::create_folder(&out)?;
-        let mut bind = Command::new(std::env::current_exe()?);
+        let mut bind = proc::myself()?;
         let is_nameless = care != Care::Plain;
         bind.arg("bind").arg(&input).arg(&out);
         proc::run(bind.args(is_nameless.then_some("--nameless")))?;

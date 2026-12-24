@@ -52,12 +52,14 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
   by skipping a check, by overloading the machine, or by making a result less reliable.
 - Long builds: use a long timeout or a background run, never a sleep loop.
 - `wasm-opt` takes three minutes on all cores. Run it only for packages (`build-web --opt`), once, with `nice`, never while trying things out.
-- One screen for everybody: from the repository root, start every headed browser, game window and timing run as
-  `flock target/browser.lock <command>`, for about two minutes at most.
-  `cargo xtask e2e` takes this lock itself: do not start it through `flock`.
-- **For pictures and for playing through, do not queue for that screen:** `tools/invisible.sh <command>` runs a browser or the desktop
-  program on a screen of its own, with the real graphics chip and without the lock, for example
-  `tools/invisible.sh node e2e/play.mjs --help`. Only timing needs the real screen and the lock.
+- **Pictures and play-throughs need no screen:** `tools/invisible.sh <command>` runs a browser or the desktop program on a screen of its own,
+  with the real graphics chip, several at a time, for example `tools/invisible.sh node e2e/play.mjs --help`. `cargo xtask e2e` and
+  `node e2e/tools/run-page.mjs` go there by themselves; `--visible` shows the window. Nothing started there outlives the command, not even a server
+  in the background.
+- **Timing needs the real screen**, and there is one for everybody: from the repository root, start every timing run and every visible window as
+  `flock target/browser.lock <command>`, for about two minutes at most. `cargo xtask bench` takes this lock itself: do not start it through `flock`.
+- Bundling the web program needs 4 GB of memory for half a minute. While others work, start it with `choom -n 900 --`, so that the kernel ends the
+  build and not the work of somebody else if memory runs out.
 - Cargo takes `.cargo/config.toml`, and with it the build folder, from the **current folder**, not from `--manifest-path`: stay in the
   repository root, or the engine is compiled again somewhere else.
 - Open browsers with `openBrowser` of `e2e/tools/browser.mjs`: it is silent and closes the page before the browser.

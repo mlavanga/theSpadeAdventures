@@ -1,4 +1,4 @@
-// The installed browsers, opened on the real screen, and a small server for a folder. Used by run-page.mjs and play.mjs.
+// The installed browsers, opened in a window like that of any player, and a small server for a folder. Used by run-page.mjs and play.mjs.
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'

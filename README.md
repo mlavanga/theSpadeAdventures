@@ -4,42 +4,105 @@ A third-person adventure across the canopy of a giant forest: swing from vine to
 bring three ancient seeds back to the heart of the forest. The game speaks Italian. It is written in Rust with
 [Bevy](https://bevy.org) and runs in the browser, on every device of the home network, and as a desktop program.
 
-**Just want to play?** Take the folder `TheSpade-<system>` that `cargo xtask dist` makes (see [Packages](#packages-for-players)), and read
-`LEGGIMI.txt` in it. Nothing has to be installed. How to play is in [GUIDA.md](GUIDA.md) (Italian).
+How to play is in [GUIDA.md](GUIDA.md) (Italian).
 
-## Quick start: build it on your computer
+| You want to | Go to |
+|---|---|
+| play, without building anything | [Just play](#just-play-copy-a-package): copy one file to the laptop and unpack it |
+| build the game yourself | [Build it](#build-it-yourself): what to install, and three commands |
 
-1. Install [Git](https://git-scm.com), [Rust through rustup](https://rustup.rs), and the few things that [the table below](#what-to-install) names for
-   your system. Have 15 GB of disk space to spare.
-2. Get the project (without an SSH key: `git clone https://github.com/mlavanga/theSpadeAdventures.git`):
+## Just play: copy a package
 
-   ```
-   git clone git@github.com:mlavanga/theSpadeAdventures.git
-   cd theSpadeAdventures
-   ```
+A package holds the whole game. The laptop on which you play needs **neither Rust nor this project, and nothing has to be installed**.
 
-3. Start it with one of these commands. They are the same on Windows, macOS and Linux:
+1. Take the file for the laptop on which you want to play. The files lie in the folder `dist/` of the computer that has built the game:
+
+   | That laptop has | Copy this file |
+   |---|---|
+   | Windows 10 or 11 | `TheSpade-windows.zip` |
+   | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
+   | macOS | `TheSpade-macos.tar.gz` |
+
+2. Copy it there: with a USB stick, a cloud folder or over the network. It has about 95 MB.
+3. Unpack it. Windows: right click, *Extract All*. macOS: double click. Linux: *Extract*, or `tar -xf TheSpade-linux.tar.gz`.
+4. Open the new folder and double-click
+
+   - `thespade` for the game in a window of its own (on a Mac *TheSpade Adventures*), or
+   - `thespade-server` for the game in the browser (on Linux *Gioca nel browser*). While its window is open, every other computer at home can play as well: it shows
+     the address to type there.
+
+Windows and macOS warn at the first start, because no registered developer has signed the programs. `LEGGIMI.txt` in the folder says where to click.
+
+**No file in `dist/`?** They are not on GitHub, because they are large and can be made at any time: `cargo xtask dist --archive` makes the one for the
+computer on which it runs, and on Linux also the one for Windows (see [Packages](#packages-for-players)). Only a Mac can make the one for macOS.
+
+## Build it yourself
+
+**What is Cargo?** The build tool of Rust, the language in which the game is written. One command fetches the libraries that the game uses, compiles
+everything and starts it. Cargo comes with **rustup**, the installer of Rust. Commands that begin with `cargo xtask` are those of this project: they
+work the same on every system, and `cargo xtask --help` lists them.
+
+### 1. Install the tools
+
+Copy the lines for your system into a terminal, one after the other.
+
+**Windows 10 or 11**, in *PowerShell*: Git, the C++ tools of Microsoft, which Rust needs to put programs together, and Rust.
+
+```powershell
+winget install --id Git.Git --source winget
+winget install --id Microsoft.VisualStudio.Community --source winget --force --override "--add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.28000 --addProductLang En-us"
+winget install --id Rustlang.Rustup --source winget
+```
+
+**macOS**, in *Terminal*: the tools of Apple, with Git, and Rust.
+
+```bash
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+**Fedora**
+
+```bash
+sudo dnf install git curl gcc pkgconf-pkg-config alsa-lib-devel wayland-devel libxkbcommon-devel
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+**Debian, Ubuntu**
+
+```bash
+sudo apt install git curl build-essential pkg-config libasound2-dev libwayland-dev libxkbcommon-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+The installer of Rust asks one question; press Enter. Then open a **new** terminal and check that it answers with a version:
+
+```
+cargo --version
+```
+
+### 2. Get the project
+
+You need 15 GB of free disk space, and a folder that OneDrive, iCloud or Dropbox does not copy to the internet, as `Documents` on a Mac may be: a build
+writes thousands of files.
+
+```
+git clone git@github.com:mlavanga/theSpadeAdventures.git
+cd theSpadeAdventures
+```
+
+Without an SSH key at GitHub: `git clone https://github.com/mlavanga/theSpadeAdventures.git`
+
+### 3. Build and play
 
 | You want | Command | What happens |
 |---|---|---|
 | **A desktop app** | `cargo xtask desktop` | Builds the game and opens it in a window of its own. This is the fastest way to play on this computer |
-| **The game in the browser**, on this computer and on every other one at home | `cargo xtask play` | Builds the game and its server, then opens `http://localhost:8080`. The terminal also shows the address for the other computers, for example `http://192.168.1.20:8080`: type it into their browser. The server runs until you press Ctrl+C |
-| **A folder to copy to other computers**, with the app and the server in it | `cargo xtask dist` | Makes `dist/TheSpade-<system>`. Whoever gets it has to install nothing and needs neither Rust nor this project |
+| **The game in the browser**, here and on every other computer at home | `cargo xtask play` | Builds the game and its server, then opens `http://localhost:8080`. The terminal also shows the address for the other computers, for example `http://192.168.1.20:8080`. Ctrl+C ends the server |
+| **A file to copy to another laptop** | `cargo xtask dist --archive` | Makes the file of [Just play](#just-play-copy-a-package) in `dist/` |
 
-The first build compiles the whole engine and takes from ten minutes to more than half an hour. After that only what has changed is built again.
-If something does not go as described, see [the first start, step by step](#the-first-start-step-by-step).
-
-## What to install
-
-Rust is enough, through [rustup](https://rustup.rs): the right version and the target for the browser install themselves the first time you
-run a command below. Each system also needs a linker, and Linux a few libraries:
-
-| System | Install |
-|---|---|
-| Windows 10 or 11 | rustup. Its installer offers the **Visual Studio C++ Build Tools**; accept them (workload "Desktop development with C++"). |
-| macOS | `xcode-select --install`, then rustup |
-| Fedora | `sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel wayland-devel libxkbcommon-devel`, then rustup |
-| Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwayland-dev libxkbcommon-dev`, then rustup |
+The first build fetches the right version of Rust by itself and compiles the whole engine: from ten minutes to more than half an hour. After that only what
+has changed is built again.
 
 Not required, but useful:
 
@@ -47,28 +110,17 @@ Not required, but useful:
   browser a sixth smaller and somewhat faster, and takes a few minutes. Over the network the game is 16 MB with it and without it.
 - Node 22 or newer and Chrome, Brave or Firefox, only for the script that plays the game (see [Checks](#checks)).
 
-## The first start, step by step
-
-1. Put the project on a drive of this computer with 15 GB to spare (60 GB for everything below), and not into a folder that OneDrive, iCloud
-   or Dropbox copies to the internet, as `Documents` on a Mac may be: a build writes thousands of files.
-2. Install what the table names, then open a **new** terminal, because an old one does not know `cargo` yet: *Terminal* or *PowerShell* on Windows,
-   *Terminal* on a Mac.
-3. Go to the folder of the project: type `cd` and a space, drag the folder into the window, press Enter.
-4. Type `cargo xtask play` and press Enter. The first time this compiles the whole engine, which takes from ten minutes to more than half an
-   hour, with one line `Compiling …` after the other. Later builds only compile what has changed.
-5. The browser opens by itself. The terminal shows the address of the game, also the one for other computers, and ends the server with Ctrl+C.
-   The window stays open while you play.
-
-If it does not go like that:
+### If the build does not work
 
 | What you see | What to do |
 |---|---|
 | `cargo` is not found | Open a new terminal. If that is not enough, sign out and in again |
 | Windows: `linker link.exe not found` | The C++ Build Tools are missing. Start the *Visual Studio Installer* and choose "Desktop development with C++" |
 | macOS: `linker cc not found`, or `xcrun: error` | `xcode-select --install` |
-| Linux: `alsa.pc`, `wayland-client.pc` or `xkbcommon.pc` is not found | The libraries of the table are missing |
+| Linux: `alsa.pc`, `wayland-client.pc` or `xkbcommon.pc` is not found | The libraries of [the first step](#1-install-the-tools) are missing |
 | `can't find crate for core` | This Rust does not come from rustup, so it cannot fetch what is missing. Remove it and take the one from rustup |
 | The computer comes to a halt, or a build is `killed` | Its memory is full. Close other programs and set `CARGO_BUILD_JOBS=2`, then start again: what is done stays done |
+| A build says `Compiling …` for a long time | That is normal the first time. At the end of `cargo xtask desktop` nothing seems to happen for minutes |
 | The browser does not open | Open it yourself, with the address in the terminal |
 | The page says that the browser cannot show the game | It also says what to change. A computer without a graphics card cannot show it: play from another one |
 | Windows: `STATUS_CONTROL_C_EXIT` after Ctrl+C | Nothing is wrong. That is how a program ends there, and the game is saved |
@@ -81,7 +133,7 @@ The commands are the same on all three systems. Run them in the folder of the pr
 |---|---|
 | `cargo xtask play` | Builds whatever is missing or out of date, starts the server and opens the game in the browser. `--fast` skips `wasm-opt`. |
 | `cargo xtask serve` | The same without building anything |
-| `cargo xtask desktop` | Builds the desktop program and starts it in a window. This build takes longest: at the end the game is optimised as a whole, and for minutes nothing seems to happen. |
+| `cargo xtask desktop` | Builds the desktop program and starts it in a window. This build takes longest, because at the end the game is optimised as a whole. |
 
 `play` and `serve` take `--port 9000` for another port and `--no-browser` if you only want the server. Ctrl+C ends it.
 
@@ -131,25 +183,77 @@ Copy the folder to keep a game; delete it to start from nothing. `THESPADE_STORA
 ## Packages for players
 
 ```
-cargo xtask dist                                    # for the system of this computer
-cargo xtask dist --target x86_64-pc-windows-gnu     # for Windows, on Linux
+cargo xtask dist --archive                                    # for the system of this computer
+cargo xtask dist --archive --target x86_64-pc-windows-gnu     # for Windows, on Linux
 ```
 
 This makes `dist/TheSpade-<system>/`, with the desktop program, the server, the website, an example of the configuration, a readme
-(`LEGGIMI.txt`), the guide and all licences. Copy the whole folder to another computer and double-click a program in it. An archive has to be
-unpacked there first: Windows shows the content of a ZIP file as if it were a folder, but no program in it finds its files. For Linux and macOS
-use a `.tar.gz`, which remembers which files are programs.
+(`LEGGIMI.txt`), the guide and all licences. With `--archive` the same also lies beside it as one file of about 95 MB: `TheSpade-linux.tar.gz`,
+`TheSpade-macos.tar.gz` or `TheSpade-windows.zip`. **Pass on that file, not the folder.** It remembers which files are programs, which a mail, a
+cloud or a USB stick forgets. And it holds nothing of a player, neither a saved game nor settings, even if somebody has played from the folder.
 
-The server always has a window, which shows its address and ends it when it is closed; Linux opens a terminal for that. A second double click finds
-the server that runs and only opens the browser. A package that exists is renewed; a saved game in it stays.
+Before anybody can play, the file has to be unpacked:
 
-For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu` and MinGW (Fedora: `sudo dnf install mingw64-gcc`, Ubuntu:
-`sudo apt install gcc-mingw-w64-x86-64`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
+| System | How |
+|---|---|
+| Windows | Right click, *Extract All* (*Estrai tutto*). Windows also shows the content of a ZIP file as if it were a folder, but no program in it finds its files |
+| macOS | Double click |
+| Linux | *Extract* in the file manager, or `tar -xf TheSpade-linux.tar.gz` |
+
+Then a double click on a program in the folder starts it. The server always has a window, which shows its address and ends it when it is closed; Linux
+opens a terminal for that. A second double click finds the server that runs and only opens the browser. A package that exists is renewed; a saved
+game in it stays.
+
+At the end `dist` starts the programs as a computer does that has never seen them: from the unpacked archive, in an empty home folder, where they
+find nothing but what the package brings along. The server has to give out the game. On Linux with KDE Plasma the desktop program has to run for 20
+seconds as well, on a screen that nobody sees. If one of them ends too early or reports an error, the command fails.
+
+For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu`, MinGW and `zip` (Fedora: `sudo dnf install mingw64-gcc zip`, Ubuntu:
+`sudo apt install gcc-mingw-w64-x86-64 zip`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
 
 No registered developer has signed the programs. Windows and macOS warn at the first start; `LEGGIMI.txt` says where to click. A Windows with *Smart
 App Control* does not start them at all: play in the browser there, with the server on another computer. A package for Linux (x86-64) starts on
 every system with glibc 2.35 or newer, for example Ubuntu 22.04, Debian 12 and Fedora 36: `cargo xtask dist` looks at the finished programs and
 fails if they ask for more.
+
+### Five minutes on a computer that nobody has tried
+
+Nobody has tried Windows, macOS and Safari yet (see [the table](#what-has-been-tried-on-which-system)). If you have one of them, go through its list.
+Write down the version of the system or the browser and, for every step, whether it went as described. If something fails, take a photograph of the
+screen: the exact words help most. Then the table can say *played* instead of *not tried yet*, or what does not work.
+
+**Windows 10 or 11**
+
+1. Unpack `TheSpade-windows.zip` as shown above and open the folder that appears.
+2. Double-click `thespade`. If Windows warns, choose *More info*, then *Run anyway* (*Ulteriori informazioni*, *Esegui comunque*). The title appears
+   within a minute, with music.
+3. Press Enter, choose *Nuova partita*, a hero and *Facile*. Play for two minutes: click on the ground, on a ladder, on a vine; turn the view with the
+   right button held down; press F twice, for the whole screen and back.
+4. Close the window, start the game again and choose *Continua*. The hero has the same level and stands where he was, or nearly.
+5. Double-click `thespade-server`. If Windows asks, allow private networks. A window shows two addresses and the browser opens the game.
+6. Type the second address, with its `http://`, on another computer at home. The title appears there, too. Close the window of the server: it ends.
+
+**macOS**
+
+There is no package for macOS yet. Make one on a Mac with `cargo xtask dist --archive`, or let the [workflow](.github/workflows/ci.yml) make it, for
+Macs with an Apple processor. Without a package go on with Safari.
+
+1. Double-click `TheSpade-macos.tar.gz` and open the folder that appears.
+2. Double-click *TheSpade Adventures*. macOS blocks it. Close the message, open *System Settings*, *Privacy & Security* and choose *Open Anyway* at
+   the bottom (*Impostazioni di Sistema*, *Privacy e sicurezza*, *Apri comunque*). The title appears, with music.
+3. Steps 3 to 6 of the list for Windows. On a trackpad a click with two fingers is the right button, and two fingers bring the view nearer. For
+   `thespade-server` you have to choose *Open Anyway* once more.
+
+**Safari 16.4 or newer**
+
+Nothing has to be installed on the Mac. Any computer at home runs the server, from a package or with `cargo xtask play`.
+
+1. Type the address for other devices, for example `http://192.168.1.20:8080`, with the `http://`. The title appears within a minute.
+2. Press Enter. From now on there is music: no browser plays any before the first key or click.
+3. Step 3 of the list for Windows. Is the picture smooth? In the low power mode Safari draws 30 pictures a second at most, so plug the Mac in.
+4. Press F, then run with W, A, S and D for ten seconds. Does the hero obey, or does Safari show a message over the game? Leave with Esc.
+5. Load the page again and choose *Continua*: the same level, nearly the same place. Then switch to another tab and back: the game waits in its
+   pause. Choose *Riprendi*. Does the sound return?
 
 ## Checks
 
@@ -159,11 +263,12 @@ fails if they ask for more.
 | `cargo xtask ci` | The same, plus the release and web builds |
 | `cargo xtask platforms` | Checks on Linux that everything compiles for Windows and macOS |
 | `npm --prefix e2e ci` | Once, for the next command: what the script needs to drive a browser |
-| `cargo xtask e2e --browser all` | A script plays the game in Chrome, Brave and Firefox with real keys and clicks. With `--desktop` it plays the desktop program, with `--lan` as another device in the network, with `--browser webkit` in the engine of Safari, with `--size 1920x1080 --density 2` on a screen of 4K at 200 %. `cargo xtask e2e -- --help` lists everything. |
-| `cargo xtask bench` | Measures how fast the game loads and runs, against the limits of the plan. With `--desktop` the desktop program. The result only counts on a quiet computer on mains power. On Linux it also shows how long the processor and the graphics card work for one picture. That can be compared on a busy computer as well, if the clock beside it was about the same: a hot laptop lowers it. |
+| `cargo xtask e2e --browser all` | A script plays the game in Chrome, Brave and Firefox with real keys and clicks. With `--desktop` it plays the desktop program, with `--lan` as another device in the network, with `--browser webkit` in the engine of Safari, with `--size 1920x1080 --density 2` on a screen of 4K at 200 %. On Linux with KDE Plasma all this happens on a screen that nobody sees, so you can go on working; `--visible` shows it. `cargo xtask e2e -- --help` lists everything else. |
+| `cargo xtask bench` | Measures how fast the game loads and runs, against the limits of the plan. With `--desktop` the desktop program. It needs the real screen, so leave the computer alone meanwhile. The result only counts on a quiet computer on mains power. On Linux it also shows how long the processor and the graphics card work for one picture. That can be compared on a busy computer as well, if the clock beside it was about the same: a hot laptop lowers it. |
 
-`.github/workflows/ci.yml` runs the quick checks and makes the packages on Windows, macOS and Linux. It starts only by hand, on GitHub under
-*Actions*, *CI*, *Run workflow*, because it uses up the free minutes of the account.
+`.github/workflows/ci.yml` runs the quick checks on Windows, macOS and Linux and makes the three packages, each as one file to pass on; GitHub wraps
+it in one more ZIP file for the download. It starts only by hand, on GitHub under *Actions*, *CI*, *Run workflow*, because it uses up the free minutes
+of the account. It has not run yet.
 
 ### What has been tried on which system
 
@@ -172,7 +277,7 @@ seed to the saved game, and found the same place, level and seeds after a restar
 
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
-| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (once on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, copied into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending (test commands brought the hero to the last two seeds and to the Ceiba); also started from the package, copied in the same way. In a small Debian the server starts as well |
+| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (once on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending (test commands brought the hero to the last two seeds and to the Ceiba); also started from the same unpacked file, where it ran for 20 seconds without an error. In a small Debian 13 the server starts as well |
 | Windows | Not tried yet | Built on Linux, needs only libraries that every Windows has. Never started | The same as the server |
 | macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
 
@@ -180,7 +285,7 @@ The script moves the pointer by itself. No hand has tried the trackpad yet: `nod
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDA.md` says where to change that.
 
 Edge has not been tried either; it is built on the same engine as Chrome. The game needs a keyboard and a mouse or trackpad, so phones and tablets
-cannot play it yet. An app for Android with controls on the screen is being built.
+cannot play it yet. An app for Android, with controls on the screen, is being built.
 
 ## Where things are
 

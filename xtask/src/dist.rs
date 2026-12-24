@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{files, guide, licences, linux, proc, site, trial, web, windows};
+use crate::{archive, files, guide, licences, linux, proc, site, trial, web, windows};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -17,6 +17,9 @@ pub struct Args {
     /// Folder in which the folder TheSpade-<system> is made, and the website that goes into it
     #[arg(long, default_value = "dist")]
     out: PathBuf,
+    /// Also put the folder into one file to pass on: TheSpade-<system>.tar.gz, for Windows .zip
+    #[arg(long)]
+    archive: bool,
     /// Skip wasm-opt: ready minutes sooner, but the game runs a little slower in the browser
     #[arg(long)]
     fast: bool,
@@ -33,6 +36,9 @@ struct Built {
 pub fn run(args: &Args) -> Result<()> {
     let root = proc::root();
     let target = Target::named(args.target.as_deref())?;
+    if args.archive {
+        archive::require_packer(target.system)?;
+    }
     // In the usual place this is the folder that `cargo xtask play` serves.
     let web = args.out.join("web");
     site::build(&web::Args::game(
@@ -65,11 +71,21 @@ pub fn run(args: &Args) -> Result<()> {
     }
     let count = licences::write(&folder.join(LICENCES).join("librerie.txt"), target.triple())?;
     println!("licences of {count} libraries");
+    let archive = args
+        .archive
+        .then(|| archive::pack(&folder, &parts(target.system), target.system));
+    let archive = archive.transpose()?;
     if target.is_this_computer() {
-        trial::server(&folder.join(target.system.program(SERVER)))?;
-        println!("the server runs from this folder and gives out the game");
+        match &archive {
+            Some(archive) => trial::archive(archive, target.system)?,
+            None => trial::package(&folder, target.system)?,
+        }
     }
     println!("ready to be copied: {}", folder.display());
+    if let Some(archive) = archive {
+        let size = std::fs::metadata(&archive)?.len() as f64 / 1e6;
+        println!("the same as one file to pass on: {} ({size:.0} MB)", archive.display());
+    }
     Ok(())
 }
 
@@ -86,6 +102,27 @@ const STARTER: (&str, &str) = (
     "Gioca nel browser.desktop",
     include_str!("../package/gioca-nel-browser.desktop"),
 );
+
+/// Everything that [`pack`] puts into a package. Whatever else lies in the folder is there because somebody has played, above all a saved
+/// game, and is nobody else's business.
+fn parts(system: System) -> Vec<String> {
+    let server = system.program(SERVER);
+    let mut parts = vec![
+        server.as_str(),
+        "web",
+        "config/thespade.example.toml",
+        "LEGGIMI.txt",
+        "GUIDA.txt",
+        LICENCES,
+    ];
+    let game = system.program(GAME);
+    match system {
+        System::Linux => parts.extend([&game, "assets", STARTER.0]),
+        System::Windows => parts.extend([&game, "assets"]),
+        System::Macos => parts.push(APP),
+    }
+    parts.into_iter().map(str::to_owned).collect()
+}
 
 /// Puts the package together, over an older one if there is one. What a player has added meanwhile stays, above all the saved
 /// game and `config/thespade.toml`.
@@ -199,11 +236,13 @@ mod tests {
             "LICENSE-NOTICE.md",
             "assets/LICENSES.md",
             "assets/characters/ambra.glb",
+            "assets/data/hero.ron",
             "assets/vendor/raw.zip",
             "config/thespade.example.toml",
             "dist/web/index.html",
             "dist/web/.gl",
             "dist/web/gl/thespade.js",
+            "dist/web/gl/thespade.js.gz",
             "dist/web/gpu/thespade.js",
             "target/game",
             "target/server",
@@ -211,6 +250,15 @@ mod tests {
             let path = root.join(file);
             files::create_folder(path.parent().unwrap()).unwrap();
             files::write(&path, file).unwrap();
+        }
+        // In the same second, or nearly.
+        for (file, millis) in [("thespade.js", 900), ("thespade.js.gz", 1100)] {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(root.join("dist/web/gl").join(file))
+                .unwrap();
+            let time = std::time::Duration::from_secs(1_000_000_000) + std::time::Duration::from_millis(millis);
+            file.set_modified(std::time::SystemTime::UNIX_EPOCH + time).unwrap();
         }
         Built {
             game: root.join("target/game"),
@@ -277,6 +325,75 @@ mod tests {
                 assert!(text.contains(&format!("\"{name}\"")) && has(name), "{system:?}: {name}");
             }
             assert!(text.contains("\"config/thespade.toml\"") && has("config"));
+        }
+    }
+
+    /// Every file and link in a folder, and which of them are programs. Windows tells that only from the name.
+    fn content(folder: &Path) -> Vec<(PathBuf, bool)> {
+        let is_program = |file: &Path| {
+            #[cfg(unix)]
+            let is_program =
+                std::os::unix::fs::PermissionsExt::mode(&file.metadata().unwrap().permissions()) & 0o111 != 0;
+            #[cfg(not(unix))]
+            let is_program = file.extension() == Some("exe".as_ref());
+            is_program && !file.is_symlink()
+        };
+        let entries = walkdir::WalkDir::new(folder).sort_by_file_name().into_iter();
+        let files = entries.map(Result::unwrap).filter(|entry| !entry.file_type().is_dir());
+        files
+            .map(|file| {
+                (
+                    file.path().strip_prefix(folder).unwrap().to_owned(),
+                    is_program(file.path()),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_archive_holds_the_whole_package_and_nothing_of_a_player() {
+        let root = tempfile::tempdir().unwrap();
+        let built = project(root.path());
+        #[cfg(unix)]
+        for program in [&built.game, &built.server] {
+            std::fs::set_permissions(program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        for system in SYSTEMS {
+            if archive::require_packer(system).is_err() {
+                eprintln!("SKIPPED, this computer cannot pack for {system:?}");
+                continue;
+            }
+            let name = format!("TheSpade-{}", system.name());
+            let folder = root.path().join("dist").join(&name);
+            pack(root.path(), &built, system, &folder).unwrap();
+            #[cfg(unix)]
+            if system == System::Macos {
+                link_assets(&folder.join(APP)).unwrap();
+            }
+            let fresh = content(&folder);
+            // Somebody has played from this folder, and keeps the saved game somewhere else than usual.
+            for file in ["data/thespade.db", "config/thespade.toml", "partite/thespade.db"] {
+                let file = folder.join(file);
+                files::create_folder(file.parent().unwrap()).unwrap();
+                files::write(&file, "mine").unwrap();
+            }
+            let elsewhere = root.path().join("elsewhere").join(system.name());
+            files::create_folder(&elsewhere).unwrap();
+            let archive = archive::pack(&folder, &parts(system), system).unwrap();
+            archive::unpack(&archive, &elsewhere).unwrap();
+            let unpacked = elsewhere.join(name);
+            assert_eq!(content(&unpacked), fresh, "{system:?}");
+            if cfg!(unix) {
+                let programs = fresh.iter().filter(|(_, can_run)| *can_run).count();
+                let is_linux = system == System::Linux;
+                assert_eq!(programs, if is_linux { 3 } else { 2 }, "{system:?}: {fresh:?}");
+            }
+            // The server gives out a packed copy only if it is not older than its file, and an archive knows no parts of a second.
+            let time = |file: &str| std::fs::metadata(unpacked.join(file)).unwrap().modified().unwrap();
+            assert!(
+                time("web/gl/thespade.js.gz") >= time("web/gl/thespade.js"),
+                "{system:?}"
+            );
         }
     }
 
@@ -381,9 +498,16 @@ mod tests {
             ];
             let places = titles.map(|title| text.find(title).unwrap_or_else(|| panic!("{system:?}: {title}")));
             assert!(places.is_sorted(), "{system:?}: {places:?}");
-            for answer in ["http://192.168.1.20:8080", "Non succede niente", "driver"] {
+            for answer in [
+                "http://192.168.1.20:8080",
+                "Non succede niente",
+                "più grande dello schermo: premi F",
+                "driver",
+            ] {
                 assert!(text.contains(answer), "{system:?}: {answer}");
             }
         }
+        // The guide names the same key.
+        assert!(include_str!("../../GUIDA.md").contains("| F | Schermo intero |"));
     }
 }

@@ -4,7 +4,7 @@
   "recheck": false,
   "maxParallel": 6,
   "maxFixRounds": 1,
-  "note": "This is round 4 of the full game (M2 to M6 on top of the finished base game). Before anything else read docs/workflow/full/README.md and docs/design/README.md in full: they say where you work (the git worktree /home/mea/Documents/amazing_game/artifacts/wt, never the folder above it), what already exists, which design is yours, the time limits (90 minutes to build, 20 to review, 35 to repair, less where your design says so) and how to build without holding up the five others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins. Write pictures and logs to artifacts/full/<item>/.",
+  "note": "This is round 4 of the full game (M2 to M6 on top of the finished base game). Before anything else read docs/workflow/full/README.md and docs/design/README.md in full: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours, the time limits (90 minutes to build, 20 to review, 35 to repair, less where your design says so) and how to build without holding up the five others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins. Write pictures and logs to artifacts/full/<item>/.",
   "plan": [
     {
       "id": "W9",

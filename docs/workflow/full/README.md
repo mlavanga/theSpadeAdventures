@@ -4,8 +4,8 @@ The base game is finished (tag `base`) and in the owner's hands. Now it becomes 
 enemies, three lords, a village with people and quests, a map, better light, water. The owner asks for an "extremely realistic" picture, for a
 game that is fluid and nice to play, and for one that runs on many computers. Judge your own work as a demanding player would.
 
-- **Where.** The repository root of this work is `/home/mea/Documents/amazing_game/artifacts/wt`, a git worktree on the branch `full-game`. Your
-  shell starts there (look with `pwd`; if not, begin every command with `cd /home/mea/Documents/amazing_game/artifacts/wt;`, with a semicolon).
+- **Where.** The repository root of this work is the folder `artifacts/wt` of the project, a git worktree on the branch `full-game`. Your
+  shell starts there (look with `pwd`: it ends in `artifacts/wt`; if not, begin every command with `cd <that folder>;`, with a semicolon).
   Stay there and write only there, because cargo takes the build folder from the current folder. The folder two levels up holds the finished
   base game, which the owner plays: read there if you must, never write.
 - **What to read.** First `docs/design/README.md`; where a design says something else, that page wins. Then your design: the row of your item and

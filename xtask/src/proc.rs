@@ -29,11 +29,24 @@ pub fn cargo() -> Command {
     command
 }
 
+/// Under this name Linux finds the program that runs, even if its file is gone.
+const THIS_PROGRAM: &str = "/proc/self/exe";
+
+/// This very program once more, as a process of its own. A long build may outlive its file, because whoever changes xtask and calls it meanwhile
+/// replaces that.
+pub fn myself() -> Result<Command> {
+    if cfg!(target_os = "linux") {
+        return Ok(Command::new(THIS_PROGRAM));
+    }
+    Ok(Command::new(std::env::current_exe()?))
+}
+
 /// A command as somebody would type it.
 fn spell(command: &Command) -> String {
-    let program = Path::new(command.get_program())
-        .file_stem()
-        .unwrap_or(command.get_program());
+    let program = match command.get_program() {
+        program if program == THIS_PROGRAM => env!("CARGO_PKG_NAME").as_ref(),
+        program => Path::new(program).file_stem().unwrap_or(program),
+    };
     let words = std::iter::once(program).chain(command.get_args());
     words.map(|word| word.to_string_lossy()).collect::<Vec<_>>().join(" ")
 }
@@ -144,6 +157,26 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_long_build_goes_on_when_somebody_replaces_the_tool() {
+        const IS_COPY: &str = "XTASK_TEST_IS_COPY";
+        let this = std::env::current_exe().unwrap();
+        if std::env::var_os(IS_COPY).is_some() {
+            std::fs::remove_file(this).unwrap();
+            capture(myself().unwrap().arg("--list")).unwrap();
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let copy = folder.path().join("xtask");
+        // Another process writes it: Linux does not run a file that somebody has open for writing, and whatever another test starts meanwhile
+        // would keep it open for a moment.
+        capture(Command::new("cp").arg(this).arg(&copy)).unwrap();
+        let name = "proc::tests::a_long_build_goes_on_when_somebody_replaces_the_tool";
+        capture(Command::new(&copy).args(["--exact", name]).env(IS_COPY, "1")).unwrap();
+        assert!(!copy.exists(), "the copy has run this test");
+    }
+
     #[test]
     fn a_command_that_fails_is_named_as_somebody_would_type_it() {
         let failed = run(cargo()
@@ -156,6 +189,13 @@ mod tests {
         );
         let missing = capture(&mut Command::new("no-such-program")).unwrap_err().to_string();
         assert_eq!(missing, "cannot start no-such-program");
+        #[cfg(target_os = "linux")]
+        {
+            let failed = capture(myself().unwrap().arg("--no-such-option"))
+                .unwrap_err()
+                .to_string();
+            assert!(failed.starts_with("xtask --no-such-option failed with"), "{failed}");
+        }
     }
 
     #[test]
