@@ -162,6 +162,31 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
             .count(),
         1
     );
+    // Whoever stays in the forest cannot end the story again.
+    assert!(test.game().is_won);
+    test.0
+        .world_mut()
+        .resource_mut::<NextState<Phase>>()
+        .set(Phase::Running);
+    test.play(0.1);
+    test.press(MainAction::Rekindle);
+    test.play(TALE.ending.seconds + 1.0);
+    assert_eq!(test.phase(), Phase::Running);
+    assert_eq!(test.heard().keeps, keeps + 1);
+}
+
+#[test]
+fn a_place_is_remembered_once_when_the_hero_has_been_there() {
+    let mut test = Test::begin();
+    assert!(test.game().places_found.is_empty(), "the hero starts outside");
+    let village = test.places().landmarks[0].clone();
+    test.stand(village.center + Vec3::X * (village.radius + 1.0));
+    assert!(test.game().places_found.is_empty());
+    for _ in 0..2 {
+        test.stand(village.center + Vec3::X * (village.radius - 1.0));
+        assert_eq!(test.game().places_found, [village.name]);
+        test.stand(village.center + Vec3::X * (village.radius + 1.0));
+    }
 }
 
 #[test]

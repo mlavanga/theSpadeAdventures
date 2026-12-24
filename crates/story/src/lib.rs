@@ -47,7 +47,15 @@ impl Plugin for StoryPlugin {
             .add_systems(OnEnter(AppState::InGame), begin)
             .add_systems(
                 FixedUpdate,
-                (begin_again, tell, take_seed, reward_fights, rest_at_altars, rekindle)
+                (
+                    begin_again,
+                    tell,
+                    discover,
+                    take_seed,
+                    reward_fights,
+                    rest_at_altars,
+                    rekindle,
+                )
                     .chain()
                     .in_set(SimSet::Outcome),
             );
@@ -78,6 +86,22 @@ fn tell(time: Res<Time>, mut course: ResMut<Course>, mut banners: MessageWriter<
             course.said += 1;
             banners.write(Banner { text: line.name() });
         }
+    }
+}
+
+/// Remembers every place where the hero has been. `ts_hud` names the new ones.
+fn discover(realm: Option<Res<Realm>>, heroes: Query<&Body, With<Hero>>, game: Option<ResMut<Game>>) {
+    let (Some(realm), Some(hero), Some(mut game)) = (realm, heroes.iter().next(), game) else {
+        return;
+    };
+    let feet = hero.mover.feet;
+    let is_new = |name: &str| !game.0.places_found.iter().any(|found| found == name);
+    let here =
+        realm.places.landmarks.iter().find(|place| {
+            (feet - place.center).with_y(0.0).length_squared() < place.radius.powi(2) && is_new(place.name)
+        });
+    if let Some(place) = here {
+        game.0.places_found.push(place.name.into());
     }
 }
 
@@ -221,8 +245,13 @@ fn rekindle(
             course.ending = None;
             next.set(Phase::Won);
         }
-    } else if intent.main && *action == MainAction::Rekindle && reward.game.0.seed_count() == SEEDS {
+    } else if intent.main
+        && *action == MainAction::Rekindle
+        && reward.game.0.seed_count() == SEEDS
+        && !reward.game.0.is_won
+    {
         course.ending = Some(0.0);
+        reward.game.0.is_won = true;
         // Nobody disturbs the end.
         for (_, mut conditions) in &mut reward.heroes {
             conditions.untouchable = conditions.untouchable.max(TALE.ending.seconds + 1.0);

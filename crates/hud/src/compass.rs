@@ -254,13 +254,15 @@ fn mark(commands: &mut Commands, strip: Entity, index: i32) {
 }
 
 /// The next thing to do: the nearest seed that is missing, then the heart of the forest. Nothing after the end.
-fn goal(game: &Progress, realm: &Realm, from: Vec3) -> (Key, Vec3) {
+fn goal(game: &Progress, realm: &Realm, from: Vec3) -> Option<(Key, Vec3)> {
+    if game.is_won {
+        return None;
+    }
     let missing = (0..SEEDS).filter(|seed| !game.has_seed(*seed));
     let seeds = missing.map(|seed| realm.places.seeds[usize::from(seed)]);
     let nearest = seeds.min_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from)));
-    nearest.map_or((key!("meta-cuore"), realm.places.heart), |seed| {
-        (key!("meta-seme"), seed)
-    })
+    let heart = (key!("meta-cuore"), realm.places.heart);
+    Some(nearest.map_or(heart, |seed| (key!("meta-seme"), seed)))
 }
 
 /// Angle of a direction, clockwise from north.
@@ -284,7 +286,8 @@ pub fn show(
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<&Transform, With<Hero>>,
     mut brush: Brush,
-    mut shown: Local<Option<(Key, u32)>>,
+    // What stands there before the first goal is known is the specimen of the loading screen.
+    mut shown: Local<Option<Option<(Key, u32)>>>,
 ) {
     let (Some(camera), Some(hero)) = (cameras.iter().next(), heroes.iter().next()) else {
         return;
@@ -294,13 +297,21 @@ pub fn show(
     let (Some(game), Some(realm)) = (game, realm) else {
         return;
     };
-    let (name, place) = goal(&game.0, &realm, hero.translation);
+    let goal = goal(&game.0, &realm, hero.translation);
+    brush.show(compass.marker, goal.is_some());
+    let Some((name, place)) = goal else {
+        if shown.replace(None) != Some(None) {
+            brush.write(compass.goal, "");
+            brush.write(compass.distance, "");
+        }
+        return;
+    };
     let way = place - hero.translation;
     let aside = (bearing(way) - heading + PI).rem_euclid(TAU) - PI;
     let x = (aside * PIXELS_PER_RADIAN).clamp(-HALF + 10.0, HALF - 10.0);
     brush.shift(compass.marker, x.round(), 0.0);
     let metres = rounded(way.length());
-    let before = shown.replace((name, metres));
+    let before = shown.replace(Some((name, metres))).flatten();
     if before.map(|(name, _)| name) != Some(name) {
         brush.write(compass.goal, text(name));
     }
@@ -370,11 +381,11 @@ mod tests {
         let (realm, _) = ts_contracts::course();
         let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
         let from = realm.places.seeds[1];
-        assert_eq!(goal(&game, &realm, from).1, realm.places.seeds[1]);
+        assert_eq!(goal(&game, &realm, from).unwrap().1, realm.places.seeds[1]);
         game.seeds_found = 0b010;
-        assert_ne!(goal(&game, &realm, from).1, realm.places.seeds[1]);
+        assert_ne!(goal(&game, &realm, from).unwrap().1, realm.places.seeds[1]);
         game.seeds_found = 0b111;
-        assert_eq!(goal(&game, &realm, from).1, realm.places.heart);
+        assert_eq!(goal(&game, &realm, from).unwrap().1, realm.places.heart);
     }
 
     #[test]

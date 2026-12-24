@@ -214,6 +214,33 @@ fn at_full_speed_there_is_never_a_hole() {
 }
 
 #[test]
+fn after_a_jump_the_surroundings_are_there_within_two_seconds() {
+    let mut app = game();
+    let surroundings = |app: &App| app.world().resource::<Surroundings>().0;
+    settle(&mut app);
+    assert_eq!(surroundings(&app), 1.0);
+    let altars = app.world().resource::<Realm>().places.altars.clone();
+    for altar in altars.iter().skip(1) {
+        let eye = *altar + Vec3::Y * 3.0;
+        look(&mut app, eye, eye + Vec3::X);
+        app.update();
+        assert!(surroundings(&app) < 1.0, "what is missing is known at once");
+        let mut frames = 1;
+        while surroundings(&app) < 1.0 {
+            app.update();
+            frames += 1;
+            assert!(frames < 120, "{} after two seconds", surroundings(&app));
+        }
+        println!("complete after {frames} frames");
+        (0..DELIVERY).for_each(|_| app.update());
+        assert_whole(&app);
+        let streamer = app.world().resource::<Streamer>();
+        assert_eq!(streamer.blocks[streamer.below()].shown, Some(0));
+        assert!(!streamer.has_jumped, "from now on it takes its time");
+    }
+}
+
+#[test]
 fn weak_and_strong_machines_get_less_and_more() {
     let mut app = game();
     let eye = Vec3::new(30.0, 6.0, 40.0);

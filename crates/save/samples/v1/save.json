@@ -1,7 +1,7 @@
 {
   "version": 1,
   "revision": 1,
-  "saved_at": 1798071126,
-  "checksum": "584d2fc12842b2f2",
-  "content": {"hero":"iara","weapon":1,"difficulty":"medio","seed":16045690984503098046,"level":7,"experience":42,"life":0.625,"energy":0.3,"place":[-31.25,12.5,88.0],"seeds_found":6,"enemies_defeated":23,"seconds_played":1874.5}
+  "saved_at": 1798076379,
+  "checksum": "fd4b010e8d4ba0d6",
+  "content": {"hero":"iara","weapon":1,"difficulty":"medio","seed":16045690984503098046,"level":7,"experience":42,"life":0.625,"energy":0.3,"place":[-31.25,12.5,88.0],"seeds_found":6,"places_found":["luogo-villaggio","luogo-tana"],"is_won":true,"enemies_defeated":23,"seconds_played":1874.5}
 }

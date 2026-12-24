@@ -24,6 +24,8 @@ fn game() -> Progress {
         energy: 0.3,
         place: Some([-31.25, 12.5, 88.0]),
         seeds_found: 0b110,
+        places_found: vec!["luogo-villaggio".into(), "luogo-tana".into()],
+        is_won: true,
         enemies_defeated: 23,
         seconds_played: 1874.5,
         ..Progress::new(HeroId::Iara, Difficulty::Medio, 16_045_690_984_503_098_046)

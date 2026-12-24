@@ -37,6 +37,10 @@ pub struct Progress {
     pub place: Option<[f32; 3]>,
     /// Bit `n` is set once the ancient seed `n` has been found.
     pub seeds_found: u8,
+    /// Keys of the places where the hero has been, the first one first, for example `luogo-fangaia`.
+    pub places_found: Vec<String>,
+    /// The seeds are planted and the heart of the forest burns again. The hero may stay in the forest.
+    pub is_won: bool,
     pub enemies_defeated: u32,
     pub seconds_played: f32,
 }
@@ -54,6 +58,8 @@ impl Progress {
             energy: 1.0,
             place: None,
             seeds_found: 0,
+            places_found: Vec::new(),
+            is_won: false,
             enemies_defeated: 0,
             seconds_played: 0.0,
         }

@@ -72,6 +72,18 @@ impl Default for Detail {
     }
 }
 
+/// How much of the forest around the camera is built, from 0 to 1. Written by `ts_world` in every frame, after the camera has
+/// moved. When the camera has jumped, `ts_ui` keeps the picture dark until everything is there, though not for ever.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Surroundings(pub f32);
+
+impl Default for Surroundings {
+    /// Without a forest nothing is missing.
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// A part of the forest with a name. The game shows the name when the hero enters it for the first time.
 #[derive(Clone, Debug)]
 pub struct Landmark {
@@ -128,6 +140,7 @@ impl Vine {
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<Vines>()
         .init_resource::<Detail>()
+        .init_resource::<Surroundings>()
         .add_systems(FixedFirst, remember.run_if(in_state(Phase::Running)))
         .add_systems(
             RunFixedMainLoop,

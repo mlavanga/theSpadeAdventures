@@ -1,6 +1,7 @@
 //! Screens of the game and the order of its systems.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use bevy::prelude::*;
 
@@ -85,6 +86,9 @@ pub enum ShowSet {
     Interface,
 }
 
+/// When one frame takes longer than this, the game becomes slower for a moment instead of leaping ahead: six steps at most.
+const LONGEST_FRAME: Duration = Duration::from_millis(100);
+
 pub(crate) fn build(app: &mut App) {
     let steps = (
         SimSet::Intent,
@@ -100,6 +104,7 @@ pub(crate) fn build(app: &mut App) {
         ShowSet::Interface,
     );
     app.insert_resource(Time::<Fixed>::from_hz(60.0))
+        .insert_resource(Time::<Virtual>::from_max_delta(LONGEST_FRAME))
         .init_state::<AppState>()
         .add_sub_state::<Phase>()
         .init_resource::<Loading>()

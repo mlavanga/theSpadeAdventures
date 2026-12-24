@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Banner, Game, Hero, Realm, Saving};
+use ts_contracts::{Banner, Game, Saving};
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
@@ -36,8 +36,8 @@ pub struct Notes {
     left: f32,
     /// How clearly it is seen
     share: f32,
-    /// Bit `n` is set once the hero has been at the landmark `n` in this game.
-    visited: u64,
+    /// How many of the places that the hero has found have got their note.
+    named: usize,
 }
 
 #[derive(Resource)]
@@ -133,31 +133,28 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     });
 }
 
-/// Another game begins or goes on.
-pub fn forget(mut notes: ResMut<Notes>, mut banners: ResMut<Messages<Banner>>) {
-    *notes = Notes::default();
+/// Another game begins or goes on. Whoever goes on knows the places that this game has found so far.
+pub fn forget(game: Option<Res<Game>>, mut notes: ResMut<Notes>, mut banners: ResMut<Messages<Banner>>) {
+    *notes = Notes {
+        named: game.map_or(0, |game| game.0.places_found.len()),
+        ..default()
+    };
     banners.clear();
 }
 
-/// The hero sees a part of the forest for the first time.
-pub fn discover(realm: Option<Res<Realm>>, heroes: Query<&Transform, With<Hero>>, mut notes: ResMut<Notes>) {
-    let (Some(realm), Some(hero)) = (realm, heroes.iter().next()) else {
-        return;
-    };
-    for (index, landmark) in realm.places.landmarks.iter().enumerate().take(64) {
-        let bit = 1 << index;
-        let is_here = (hero.translation - landmark.center).with_y(0.0).length_squared() < landmark.radius.powi(2);
-        if is_here && notes.visited & bit == 0 {
-            notes.visited |= bit;
-            let Some(name) = Key::find(landmark.name) else {
-                warn!("no text {}", landmark.name);
-                continue;
-            };
-            notes.waiting.push_back(Note {
-                above: Some(key!("scoperta")),
-                text: text(name),
-            });
-        }
+/// Names every place that the hero sees for the first time.
+pub fn name_places(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
+    let Some(game) = game else { return };
+    while let Some(place) = game.0.places_found.get(notes.named) {
+        notes.named += 1;
+        let Some(name) = Key::find(place) else {
+            warn!("no text {place}");
+            continue;
+        };
+        notes.waiting.push_back(Note {
+            above: Some(key!("scoperta")),
+            text: text(name),
+        });
     }
 }
 

@@ -52,7 +52,7 @@ impl Plugin for HudPlugin {
             )
                 .chain(),
             (compass::show, compass::show_target, compass::show_seeds).chain(),
-            (notes::discover, notes::show_banners).chain(),
+            (notes::name_places, notes::show_banners).chain(),
         );
         app.add_systems(Startup, hang)
             .add_systems(OnEnter(AppState::InGame), notes::forget)

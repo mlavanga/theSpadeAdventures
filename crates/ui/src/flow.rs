@@ -3,9 +3,7 @@
 use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use ts_contracts::{
-    AppState, FrameInput, Game, Keep, Options, Overwrite, Phase, PlaySound, Respawn, SavedGame, Saving, Sound,
-};
+use ts_contracts::{AppState, FrameInput, Game, Keep, Options, Overwrite, Phase, PlaySound, SavedGame, Saving, Sound};
 use ts_core::{Difficulty, HeroId, Progress};
 
 use crate::curtain::{Behind, Curtain};
@@ -199,7 +197,6 @@ pub struct Reach<'w> {
     saved: Res<'w, SavedGame>,
     options: ResMut<'w, Options>,
     keep: MessageWriter<'w, Keep>,
-    respawn: MessageWriter<'w, Respawn>,
     overwrite: MessageWriter<'w, Overwrite>,
     exit: MessageWriter<'w, AppExit>,
     sounds: MessageWriter<'w, PlaySound>,
@@ -252,10 +249,7 @@ impl Reach<'_> {
                 self.keep.write(Keep);
             }
             Action::Leave => self.curtain.close(Behind::Menu),
-            Action::Rise => {
-                self.respawn.write(Respawn);
-                self.next_phase.set(Phase::Running);
-            }
+            Action::Rise => self.curtain.close(Behind::Altar),
             Action::Overwrite => {
                 self.overwrite.write(Overwrite);
                 self.pages.close();

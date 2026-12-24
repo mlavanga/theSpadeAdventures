@@ -10,7 +10,7 @@ use bevy::camera::primitives::MeshAabb;
 use bevy::light::NotShadowCaster;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use ts_contracts::{AppState, Detail, MainCamera};
+use ts_contracts::{AppState, Detail, MainCamera, Surroundings};
 use ts_flora::{Forest, Layer, Parts, STEPS};
 use ts_worldgen::{CELL, CELLS, Grid, Level, Stream};
 
@@ -23,6 +23,8 @@ const FAR: usize = LEVELS - 1;
 const DELIVERY: u32 = 3;
 /// A block changes back to a coarser level only when it is this much farther away.
 const HYSTERESIS: f32 = 3.0;
+/// Metres in one frame that only a cut to another scene can be. Then the new surroundings are built as fast as while loading.
+const JUMP: f32 = 15.0;
 
 /// One mesh of the forest.
 #[derive(Component)]
@@ -72,6 +74,8 @@ pub struct Streamer {
     bytes: usize,
     /// Blocks and levels that were missing at first.
     missing: usize,
+    /// The camera has jumped, and something is still missing around it.
+    has_jumped: bool,
 }
 
 /// How far the forest is drawn at the moment.
@@ -99,6 +103,7 @@ impl Streamer {
             frame: 0,
             bytes: 0,
             missing: 1,
+            has_jumped: false,
         };
         streamer.missing = streamer.count_missing().max(1);
         streamer
@@ -313,6 +318,7 @@ pub(crate) fn stream(
     state: Option<Res<State<AppState>>>,
     camera: Query<&Transform, With<MainCamera>>,
     mut chunks: Query<&mut Visibility, With<Chunk>>,
+    mut surroundings: ResMut<Surroundings>,
 ) {
     let (Some(woods), Some(mut streamer)) = (woods, streamer) else {
         return;
@@ -325,7 +331,9 @@ pub(crate) fn stream(
     streamer.save_memory();
     // While loading, the surroundings of the start count, wherever the camera is.
     if !is_loading && let Ok(camera) = camera.single() {
-        streamer.eye = camera.translation.xz();
+        let eye = camera.translation.xz();
+        streamer.has_jumped |= eye.distance(streamer.eye) > JUMP;
+        streamer.eye = eye;
     }
     for block in 0..streamer.blocks.len() {
         let best = streamer.best(block);
@@ -357,7 +365,7 @@ pub(crate) fn stream(
             }
         }
     }
-    let budget = if is_loading {
+    let budget = if is_loading || streamer.has_jumped {
         streamer.rules.loading
     } else if streamer.is_missing(streamer.below(), 0) {
         streamer.rules.urgent
@@ -366,6 +374,9 @@ pub(crate) fn stream(
     };
     let budget = Duration::from_secs_f32(budget / 1000.0);
     while began.elapsed() < budget && streamer.work(&woods.0, &mut commands, &mut meshes) {}
+    let share = streamer.share();
+    streamer.has_jumped &= share < 1.0;
+    surroundings.set_if_neq(Surroundings(share));
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ pub use battle::{Conditions, Defeat, Enemy, Harm, Life, Strike, Wound};
 pub use body::{Act, Body, Deed, pick};
 pub use flow::{AppState, Loading, Phase, ShowSet, SimSet};
 pub use player::{Dash, Energy, Figure, FrameInput, Hero, Intent, MainAction, Recharge, Target, Way};
-pub use realm::{Detail, Landmark, Places, Realm, Surface, Vine, Vines};
+pub use realm::{Detail, Landmark, Places, Realm, Surface, Surroundings, Vine, Vines};
 pub use session::{Game, Keep, Options, Overwrite, Respawn, SaveNow, SavedGame, Saving, SeedFound};
 pub use show::{Banner, Burst, Effect, MainCamera, PlaySound, Shake, Sound};
 #[cfg(not(target_arch = "wasm32"))]

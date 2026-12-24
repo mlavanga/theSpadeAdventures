@@ -4,8 +4,8 @@ use bevy::prelude::*;
 use ts_core::{Progress, Settings};
 
 /// The game that is being played. `ts_ui` creates it when the player starts or continues a game. Afterwards everybody keeps
-/// its own part up to date: `ts_story` seeds, level and experience, `ts_combat` weapon and defeated enemies, and `ts_player`
-/// place, life, energy and time when it reads a [`Keep`].
+/// its own part up to date: `ts_story` seeds, places, ending, level and experience, `ts_combat` weapon and defeated enemies, and
+/// `ts_player` place, life, energy and time when it reads a [`Keep`].
 #[derive(Resource, Clone, Debug)]
 pub struct Game(pub Progress);
 
@@ -13,7 +13,9 @@ pub struct Game(pub Progress);
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Options(pub Settings);
 
-/// What *Continua* would load. Written by `ts_net`: read at the start, replaced after every successful save.
+/// What *Continua* would load. Written by `ts_net`: read at the start, replaced after every successful save. While
+/// [`Saving::Failed`] it holds the state that could not be stored. It can change while the menu is open, because `ts_net` reads
+/// it again when the player comes back to the page.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SavedGame(pub Option<Progress>);
 

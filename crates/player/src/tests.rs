@@ -776,4 +776,6 @@ fn enter_means_the_seed_and_then_the_heart_where_no_vine_is_in_reach() {
         MainAction::Attack,
         "nobody takes a seed twice"
     );
+    play.0.world_mut().resource_mut::<Game>().0.is_won = true;
+    assert_eq!(put(&mut play, places.heart), MainAction::Attack, "it burns already");
 }

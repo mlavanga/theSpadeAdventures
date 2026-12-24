@@ -33,7 +33,8 @@ pub fn choose(
         let place = realm.places.seeds[usize::from(*seed)];
         !game.0.has_seed(*seed) && soles.distance(place) <= near.seed
     });
-    let is_at_heart = game.0.seed_count() >= SEEDS && soles.distance(realm.places.heart) <= near.heart;
+    let is_ready = game.0.seed_count() >= SEEDS && !game.0.is_won;
+    let is_at_heart = is_ready && soles.distance(realm.places.heart) <= near.heart;
     // Enter means the enemy or the seed right here, unless the pointer shows a vine.
     let is_fighting = target.0.is_some_and(|target| {
         const FIGHT: f32 = 6.0;

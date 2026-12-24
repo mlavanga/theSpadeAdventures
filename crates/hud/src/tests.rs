@@ -5,7 +5,7 @@ use bevy::image::ImagePlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_contracts::{
-    Banner, ContractsPlugin, Enemy, Energy, Game, Hero, Life, MainAction, MainCamera, Realm, Recharge, Saving, Target,
+    Banner, ContractsPlugin, Enemy, Energy, Game, Hero, Life, MainAction, MainCamera, Recharge, Saving, Target,
     course,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
@@ -141,12 +141,13 @@ fn it_says_what_enter_does_and_whom_the_hero_aims_at() {
 #[test]
 fn notes_wait_for_each_other_and_places_are_named_once() {
     let mut test = Test::new();
+    let find = |test: &mut Test| {
+        let mut game = test.0.world_mut().resource_mut::<Game>();
+        game.0.places_found.push("luogo-villaggio".into());
+        test.play(0.5);
+    };
     test.0.world_mut().write_message(Banner { text: "storia-compito" });
-    let start = test.0.world().resource::<Realm>().places.start;
-    let world = test.0.world_mut();
-    let mut heroes = world.query_filtered::<&mut Transform, With<Hero>>();
-    heroes.single_mut(world).unwrap().translation = start;
-    test.play(0.5);
+    find(&mut test);
     let story = "Ritrova i tre Semi Antichi e riportali alla Grande Ceiba.";
     let is_first = test.shows(story);
     assert_ne!(is_first, test.shows("Villaggio Sospeso"), "one after the other");
@@ -154,8 +155,35 @@ fn notes_wait_for_each_other_and_places_are_named_once() {
     assert_ne!(is_first, test.shows(story));
     test.play(8.0);
     assert!(!test.shows(story) && !test.shows("Villaggio Sospeso"));
-    // Another game names the places again.
+    // Whoever goes on with this game knows the place.
     test.go(AppState::MainMenu);
     test.go(AppState::InGame);
+    test.play(0.5);
+    assert!(!test.shows("Villaggio Sospeso"));
+    // Another game names it again.
+    test.go(AppState::MainMenu);
+    test.0.world_mut().resource_mut::<Game>().0.places_found.clear();
+    test.go(AppState::InGame);
+    find(&mut test);
     assert!(test.shows("Villaggio Sospeso"));
+}
+
+#[test]
+fn the_compass_leads_to_the_seeds_then_to_the_heart_and_then_nowhere() {
+    let mut test = Test::new();
+    for (seeds, is_won, seed, heart) in [
+        (0b011, false, true, false),
+        (0b111, false, false, true),
+        (0b111, true, false, false),
+        (0b000, false, true, false),
+    ] {
+        let mut game = test.0.world_mut().resource_mut::<Game>();
+        (game.0.seeds_found, game.0.is_won) = (seeds, is_won);
+        test.play(0.1);
+        assert_eq!(
+            (test.shows("Seme Antico"), test.shows("La Grande Ceiba")),
+            (seed, heart),
+            "{seeds:b}, {is_won}"
+        );
+    }
 }
