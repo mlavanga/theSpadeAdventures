@@ -24,11 +24,32 @@ pub enum Backend {
     Both,
 }
 
+/// How much work goes into a bundle.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Care {
+    /// For whoever works on the game: the messages of the browser name every function.
+    Plain,
+    /// Without names, and packed for the network.
+    Packed,
+    /// The same, and wasm-opt goes over it for some minutes: a little smaller and faster.
+    Best,
+}
+
+impl Care {
+    /// What a player gets.
+    pub fn of_players(is_in_a_hurry: bool) -> Self {
+        if is_in_a_hurry { Self::Packed } else { Self::Best }
+    }
+}
+
 #[derive(clap::Args)]
 pub struct Args {
     /// Package whose binary becomes the bundle
     #[arg(short, long, default_value = "thespade")]
     pub package: String,
+    /// An example of the package instead of its binary
+    #[arg(long)]
+    pub example: Option<String>,
     #[arg(long, value_enum, default_value_t = Backend::Gl)]
     pub backend: Backend,
     /// Extra cargo features, comma separated
@@ -37,20 +58,42 @@ pub struct Args {
     /// Output folder; each backend gets its own subfolder
     #[arg(long, default_value = "dist/web")]
     pub out: PathBuf,
-    /// Shipping build: drop names, run wasm-opt and compress for the network
+    /// As players get it: without names, packed for the network, and gone over by wasm-opt, which takes some minutes
     #[arg(long)]
     pub opt: bool,
+    /// The same without wasm-opt
+    #[arg(long, conflicts_with = "opt")]
+    pub packed: bool,
 }
 
 impl Args {
     /// The game for WebGL2, which runs in every browser.
-    pub fn game(out: PathBuf, features: Vec<String>, opt: bool) -> Self {
+    pub fn game(out: PathBuf, features: Vec<String>, care: Care) -> Self {
         Self {
             package: "thespade".into(),
+            example: None,
             backend: Backend::Gl,
             features,
             out,
-            opt,
+            opt: care == Care::Best,
+            packed: care == Care::Packed,
+        }
+    }
+
+    fn care(&self) -> Care {
+        match (self.opt, self.packed) {
+            (true, _) => Care::Best,
+            (_, true) => Care::Packed,
+            _ => Care::Plain,
+        }
+    }
+
+    /// The compiled program and the name of its bundle.
+    fn program(&self) -> (PathBuf, &str) {
+        let built = proc::root().join("target/wasm32-unknown-unknown/web");
+        match &self.example {
+            Some(example) => (built.join("examples").join(format!("{example}.wasm")), example),
+            None => (built.join(format!("{}.wasm", self.package)), &self.package),
         }
     }
 }
@@ -68,8 +111,8 @@ pub fn run(args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Builds one bundle and returns the size of its WebAssembly file. Leaves the bundle alone if it is up to date.
-pub fn build(args: &Args, backend: &str) -> Result<u64> {
+/// The long part of [`build`]: everything that rustc does. Nothing outside of `target/` changes.
+pub fn compile(args: &Args, backend: &str) -> Result<()> {
     let mut features = args.features.clone();
     if backend == "gpu" {
         features.push("webgpu".into());
@@ -84,20 +127,27 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
         "--package",
         &args.package,
     ]);
+    if let Some(example) = &args.example {
+        cargo.args(["--example", example]);
+    }
     if !features.is_empty() {
         cargo.args(["--features", &features.join(",")]);
     }
-    proc::run(&mut cargo)?;
+    proc::run(&mut cargo)
+}
 
+/// Builds one bundle and returns the size of its WebAssembly file. Leaves the bundle alone if it is up to date.
+pub fn build(args: &Args, backend: &str) -> Result<u64> {
+    compile(args, backend)?;
     let root = proc::root();
-    let input = root
-        .join("target/wasm32-unknown-unknown/web")
-        .join(format!("{}.wasm", args.package));
+    let (input, name) = args.program();
     let out = root.join(&args.out).join(backend);
-    let wasm = out.join(format!("{}_bg.wasm", args.package));
+    let wasm = out.join(format!("{name}_bg.wasm"));
+    let care = args.care();
+    let optimiser = optimiser(care);
     // Says what the bundle was made from. Hidden files are neither served nor packed.
     let stamp = root.join(&args.out).join(format!(".{backend}"));
-    let made_from = describe(&input, args.opt)?;
+    let made_from = describe(&input, care, optimiser.as_deref())?;
     if !wasm.exists() || std::fs::read_to_string(&stamp).ok().as_ref() != Some(&made_from) {
         // Nothing old may stay beside the new bundle, above all no compressed copy.
         if out.exists() {
@@ -105,13 +155,17 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
         }
         files::create_folder(&out)?;
         let mut bind = Command::new(std::env::current_exe()?);
-        bind.arg("bind").arg(&input).arg(&out).args(args.opt.then_some("--opt"));
-        proc::run(&mut bind)?;
-        if args.opt {
-            optimise(&wasm);
+        let is_nameless = care != Care::Plain;
+        bind.arg("bind").arg(&input).arg(&out);
+        proc::run(bind.args(is_nameless.then_some("--nameless")))?;
+        let is_complete = optimiser.is_none() || optimise(&wasm);
+        if is_nameless {
             compress(&out)?;
         }
-        files::write(&stamp, &made_from)?;
+        // Without its stamp the bundle works, and the next build tries again.
+        if is_complete {
+            files::write(&stamp, &made_from)?;
+        }
     }
     Ok(std::fs::metadata(&wasm)
         .with_context(|| wasm.display().to_string())?
@@ -119,10 +173,11 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
 }
 
 /// Tells one build of the program from the next one.
-fn describe(input: &Path, opt: bool) -> Result<String> {
+fn describe(input: &Path, care: Care, optimiser: Option<&str>) -> Result<String> {
     let about = std::fs::metadata(input).with_context(|| input.display().to_string())?;
     let (name, size, time) = (input.display(), about.len(), about.modified()?);
-    Ok(format!("{name}\n{size} bytes\n{time:?}\noptimised: {opt}\n"))
+    let optimiser = optimiser.unwrap_or("no wasm-opt");
+    Ok(format!("{name}\n{size} bytes\n{time:?}\n{care:?}\n{optimiser}\n"))
 }
 
 /// wasm-bindgen as a process of its own. It takes more than 3 GB for the game, and the system gets them back only when the process
@@ -132,25 +187,25 @@ pub struct Bind {
     input: PathBuf,
     out: PathBuf,
     #[arg(long)]
-    opt: bool,
+    nameless: bool,
 }
 
 impl Bind {
     pub fn run(&self) -> Result<()> {
-        bind(&self.input, &self.out, self.opt).with_context(|| format!("wasm-bindgen on {}", self.input.display()))
+        bind(&self.input, &self.out, self.nameless).with_context(|| format!("wasm-bindgen on {}", self.input.display()))
     }
 }
 
 /// Turns a compiled program into a module and its JavaScript glue, both named after the program.
-fn bind(input: &Path, out: &Path, opt: bool) -> Result<()> {
+fn bind(input: &Path, out: &Path, is_nameless: bool) -> Result<()> {
     let name = input.file_stem().context("a file name")?.to_string_lossy();
     let wasm = without_unused_references(std::fs::read(input)?);
     Bindgen::new()
         .input_bytes(&name, wasm)
         .web(true)?
         .typescript(false)
-        .remove_name_section(opt)
-        .remove_producers_section(opt)
+        .remove_name_section(is_nameless)
+        .remove_producers_section(is_nameless)
         .generate(out)
 }
 
@@ -167,20 +222,34 @@ fn without_unused_references(mut wasm: Vec<u8>) -> Vec<u8> {
     wasm
 }
 
-/// Makes the program about a third of its size. An old wasm-opt may not know everything that rustc uses, and the game runs without it.
-fn optimise(wasm: &Path) {
-    println!("wasm-opt makes the bundle smaller: a few minutes");
+/// Name and version of the installed wasm-opt, if this bundle needs it.
+fn optimiser(care: Care) -> Option<String> {
+    if care != Care::Best {
+        return None;
+    }
+    let answer = Command::new("wasm-opt").arg("--version").output();
+    let Ok(answer) = answer.map_err(|error| {
+        println!("warning: wasm-opt cannot be started ({error}). The game works without it, a little slower");
+    }) else {
+        return None;
+    };
+    Some(String::from_utf8_lossy(&answer.stdout).trim().to_owned())
+}
+
+/// Makes the program a sixth smaller and somewhat faster. An old wasm-opt may not know everything that rustc uses, and the game runs without.
+fn optimise(wasm: &Path) -> bool {
+    println!("wasm-opt improves the bundle: a few minutes");
     let result = Command::new("wasm-opt")
         .args(["-O2", "--all-features", "-o"])
         .arg(wasm)
         .arg(wasm)
         .status();
-    let problem = match result {
-        Ok(status) if status.success() => return,
-        Ok(status) => format!("wasm-opt failed with {status}"),
-        Err(error) => format!("wasm-opt is not available ({error})"),
-    };
-    println!("warning: {problem}; the bundle is larger than it needs to be");
+    match result {
+        Ok(status) if status.success() => return true,
+        Ok(status) => println!("warning: wasm-opt failed with {status}. The game works without it, a little slower"),
+        Err(error) => println!("warning: wasm-opt cannot be started ({error})"),
+    }
+    false
 }
 
 /// Puts a compressed copy beside every file, which the server sends instead. Over plain http no browser takes more than gzip.
@@ -228,11 +297,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let input = folder.path().join("shell.wasm");
         std::fs::write(&input, "one").unwrap();
-        let first = describe(&input, false).unwrap();
-        assert_eq!(first, describe(&input, false).unwrap());
-        assert_ne!(first, describe(&input, true).unwrap());
+        let first = describe(&input, Care::Best, None).unwrap();
+        assert_eq!(first, describe(&input, Care::Best, None).unwrap());
+        assert_ne!(first, describe(&input, Care::Packed, None).unwrap());
+        let optimised = describe(&input, Care::Best, Some("wasm-opt version 123")).unwrap();
+        assert_ne!(first, optimised, "somebody has installed wasm-opt meanwhile");
         std::fs::write(&input, "two and more").unwrap();
-        assert_ne!(first, describe(&input, false).unwrap());
+        assert_ne!(first, describe(&input, Care::Best, None).unwrap());
     }
 
     #[test]

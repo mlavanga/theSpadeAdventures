@@ -11,7 +11,7 @@ use cargo_metadata::Message;
 use crate::deps::{GROUPS, Group};
 use crate::native::{GAME, SERVER, Target};
 use crate::proc::{self, Step};
-use crate::{denylist, deps, site, web};
+use crate::{denylist, deps, web};
 
 /// Test programs running at the same time. Each one is multi-threaded, so a few already fill the machine.
 const TEST_PROGRAMS: usize = 3;
@@ -87,6 +87,9 @@ fn test_build(group: Group) -> Result<Command> {
     Ok(cargo)
 }
 
+/// Kept apart from the folder that is played and packed.
+const BUNDLES: &str = "dist/ci";
+
 /// Tests of what is written in JavaScript. Nobody needs Node to build or play the game, so it may be missing.
 fn scripts() -> Result<String> {
     if Command::new("node").arg("--version").output().is_err() {
@@ -107,7 +110,7 @@ fn quiet(command: &mut Command) -> Result<String> {
 }
 
 fn web_bundles() -> Result<String> {
-    let args = web::Args::game(site::FOLDER.into(), Vec::new(), false);
+    let args = web::Args::game(BUNDLES.into(), Vec::new(), web::Care::Plain);
     let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let gl = web::build(&args, "gl")?;
     let gpu = web::build(&args, "gpu")?;

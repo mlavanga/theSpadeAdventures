@@ -16,7 +16,7 @@ pub struct Args {
     /// Folder in which the folder TheSpade-<system> is made, and the website that goes into it
     #[arg(long, default_value = "dist")]
     out: PathBuf,
-    /// Skip wasm-opt: ready minutes sooner, but the browser has to load three times as much
+    /// Skip wasm-opt: ready minutes sooner, but the game runs a little slower in the browser
     #[arg(long)]
     fast: bool,
 }
@@ -34,7 +34,11 @@ pub fn run(args: &Args) -> Result<()> {
     let target = Target::named(args.target.as_deref())?;
     // In the usual place this is the folder that `cargo xtask play` serves.
     let web = args.out.join("web");
-    site::build(&web::Args::game(web.clone(), Vec::new(), !args.fast))?;
+    site::build(&web::Args::game(
+        web.clone(),
+        Vec::new(),
+        web::Care::of_players(args.fast),
+    ))?;
     let built = Built {
         server: target.build(SERVER)?,
         game: target.build(GAME)?,

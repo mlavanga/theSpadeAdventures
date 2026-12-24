@@ -1,11 +1,12 @@
 // Plays the game with real keys and pointer events and says step by step what works (plan section 9 B, exit criterion 2).
 //
-//   node e2e/play.mjs --browser chrome|brave|firefox|edge|all [--desktop]
+//   node e2e/play.mjs --browser chrome|brave|firefox|edge|webkit|all [--desktop] [--lan]
 //
 // Usually started by `cargo xtask e2e`, which builds what it needs. A picture and the state after every step, and one report.json,
 // go to artifacts/B/play/<browser>/. Assertions look only at the state of the game, never at pixels. A run has not passed either if the
 // game reports an error in its log.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -19,7 +20,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const exe = process.platform === 'win32' ? '.exe' : ''
 const USAGE = `Usage: node e2e/play.mjs [options]
   --browser NAME      ${BROWSERS.join(', ')} or all: chrome, brave and firefox (default: chrome)
+                      webkit: the engine of Safari, on Linux from an installed snap (e2e/play/webkit.mjs)
   --desktop           play the desktop program instead, started with --remote
+  --lan               open the page as another device in the home network does: a browser trusts plain http less there
   --hero ID           ambra, toro, iara or zeno (default: another one for every browser)
   --web FOLDER        website with the test hooks (default: dist/e2e)
   --server PROGRAM    thespade-server; "none": a plain file server, where nothing can be saved (default: the release build)
@@ -33,6 +36,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
 const { values: options } = parseArgs({
   options: {
     browser: { type: 'string', default: 'chrome' }, desktop: { type: 'boolean', default: false }, hero: { type: 'string' },
+    lan: { type: 'boolean', default: false },
     web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
@@ -55,12 +59,19 @@ const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file
   .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
 
 /** Every hero gets played by somebody. */
-const HEROES = { chrome: 'ambra', brave: 'toro', firefox: 'iara', edge: 'ambra', desktop: 'zeno' }
+const HEROES = { chrome: 'ambra', brave: 'toro', firefox: 'iara', edge: 'ambra', webkit: 'iara', desktop: 'zeno' }
+
+/** An address of this computer in its network, as another device would open it. */
+function lanAddress(url) {
+  const own = Object.values(networkInterfaces()).flat().find(({ family, internal }) => family === 'IPv4' && !internal)
+  if (!own) throw new Error('--lan: this computer is in no network')
+  return Object.assign(new URL(url), { hostname: own.address }).href
+}
 
 async function open(name, folder) {
   if (name === 'desktop') return { driver: await playOnDesktop({ program: options.program, data: join(folder, 'data') }), stop: () => {} }
   if (!existsSync(join(options.web, 'index.html'))) {
-    throw new Error(`${options.web} has no website. Build it: cargo xtask build-web --features testhooks --out dist/e2e`)
+    throw new Error(`${options.web} has no website. cargo xtask e2e builds it`)
   }
   const window = { width, height }
   if (options.server === 'none') {
@@ -74,7 +85,8 @@ async function open(name, folder) {
   }
   const server = await startServer({ program: options.server, web: options.web, folder })
   try {
-    return { driver: await playInBrowser({ name, url: server.url, window }), stop: server.stop }
+    const driver = await playInBrowser({ name, url: options.lan ? lanAddress(server.url) : server.url, window })
+    return { driver, stop: server.stop, saveElsewhere: server.saveElsewhere }
   } catch (error) {
     await server.stop()
     throw error
@@ -82,7 +94,7 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), name)
+  const folder = join(resolve(options.out), options.lan ? `${name}-lan` : name)
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const hero = options.hero ?? HEROES[name]
@@ -93,10 +105,11 @@ async function play(name) {
     opened = await open(name, folder)
     const { driver } = opened
     report.version = driver.version
+    if (options.lan && (await driver.isSecure?.())) throw new Error('--lan: the browser trusts this address, so this run proves nothing')
     const player = new Player(driver, texts, patience)
     let isStopped = false
     for (const [index, step] of STEPS.entries()) {
-      if (step.isExtra && !options.ending) continue
+      if ((step.isExtra && !options.ending) || (step.needsServer && !opened.saveElsewhere)) continue
       const entry = { name: step.name, about: step.about, result: 'not reached', seconds: null, reason: null, notes: [] }
       report.steps.push(entry)
       const state = isStopped ? null : await player.look().catch(() => player.state)
@@ -108,7 +121,7 @@ async function play(name) {
       const start = Date.now()
       player.notes = entry.notes
       try {
-        await step.play(player, { hero })
+        await step.play(player, { hero, saveElsewhere: opened.saveElsewhere })
         entry.result = 'passed'
       } catch (error) {
         entry.result = 'failed'

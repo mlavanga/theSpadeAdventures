@@ -26,14 +26,18 @@ pub struct Serve {
 pub struct Play {
     #[command(flatten)]
     serve: Serve,
-    /// Skip wasm-opt: ready minutes sooner, but the browser has to load three times as much
+    /// Skip wasm-opt: ready minutes sooner, but the game runs a little slower
     #[arg(long)]
     fast: bool,
 }
 
 pub fn play(args: &Play) -> Result<()> {
     Target::this_computer()?.build(SERVER)?;
-    site::build(&web::Args::game(args.serve.web.clone(), Vec::new(), !args.fast))?;
+    site::build(&web::Args::game(
+        args.serve.web.clone(),
+        Vec::new(),
+        web::Care::of_players(args.fast),
+    ))?;
     serve(&args.serve)
 }
 

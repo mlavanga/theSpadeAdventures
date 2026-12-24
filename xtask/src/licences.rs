@@ -17,6 +17,13 @@ licenza indicata accanto al nome. I testi delle licenze seguono l'elenco.
 ";
 /// Beginnings of the names of files that say something about rights.
 const NAMES: [&str; 6] = ["LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE"];
+/// The common licences word for word, for the libraries that only name theirs.
+const STANDARD: [(&str, &str); 4] = [
+    ("MIT", include_str!("../package/licences/MIT.txt")),
+    ("Apache-2.0", include_str!("../package/licences/Apache-2.0.txt")),
+    ("MIT-0", include_str!("../package/licences/MIT-0.txt")),
+    ("BSL-1.0", include_str!("../package/licences/BSL-1.0.txt")),
+];
 
 /// Lists the libraries of the programs for `triple` and of the bundle for the browser, with the texts of their licences.
 /// Returns how many there are.
@@ -29,7 +36,10 @@ pub fn write(file: &Path, triple: &str) -> Result<usize> {
             .exec()
             .context("cargo metadata")?;
         for package in shipped(&metadata)? {
-            let texts = texts(package)?;
+            let mut texts = texts(package)?;
+            if texts.is_empty() {
+                texts.insert(standard(package)?);
+            }
             let name = format!("{} {}", package.name, package.version);
             libraries.insert(name, (package.license.clone(), package.repository.clone(), texts));
         }
@@ -96,6 +106,23 @@ fn texts(package: &Package) -> Result<BTreeSet<String>> {
     Ok(texts)
 }
 
+/// The text of a licence that a library offers without a file of its own.
+fn standard(package: &Package) -> Result<String> {
+    let licence = package.license.as_deref().unwrap_or_default();
+    let known = |word: &str| STANDARD.iter().find(|(name, _)| *name == word);
+    let (_, text) = licence.split([' ', '/']).find_map(known).with_context(|| {
+        format!(
+            "{} says nothing about its licence but \"{licence}\". Put the text into xtask/package/licences",
+            package.name
+        )
+    })?;
+    let owner = match package.authors.as_slice() {
+        [] => format!("the authors of {}", package.name),
+        authors => authors.join(", "),
+    };
+    Ok(text.trim().replace("{owner}", &owner))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +131,10 @@ mod tests {
     fn the_libraries_of_both_programs_are_listed_with_their_texts() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("librerie.txt");
+        // Everywhere every library has a text, or this fails.
+        for system in ["x86_64-pc-windows-gnu", "aarch64-apple-darwin"] {
+            write(&file, system).unwrap();
+        }
         let count = write(&file, "x86_64-unknown-linux-gnu").unwrap();
         let page = std::fs::read_to_string(&file).unwrap();
         // The engine, the server, the storage and the bridge to the browser. The tools that only build are not inside.
@@ -120,5 +151,7 @@ mod tests {
             page.contains("Permission is hereby granted, free of charge"),
             "no text of a licence"
         );
+        // It brings no file of its own.
+        assert!(page.matches("taffy 0.").count() > 1, "the text for taffy is missing");
     }
 }

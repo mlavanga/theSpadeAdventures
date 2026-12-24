@@ -28,6 +28,24 @@ export const turnBetween = (from, to) => ((((to - from + 180) % 360) + 360) % 36
 
 export const along = (a, direction) => a[0] * direction[0] + a[1] * direction[1] + a[2] * direction[2]
 
+/** The one that crates/save/src/document.rs writes: FNV-1a over the version, as four bytes, and the text of the content. */
+export function checksum(version, content) {
+  const bytes = [...[0, 8, 16, 24].map(shift => (version >>> shift) & 255), ...new TextEncoder().encode(content)]
+  const sum = bytes.reduce((sum, byte) => BigInt.asUintN(64, (sum ^ BigInt(byte)) * 0x100000001b3n), 0xcbf29ce484222325n)
+  return sum.toString(16).padStart(16, '0')
+}
+
+/** What many times between frames say, in milliseconds: how many, how fast, and how bad the bad ones are. */
+export function summary(times) {
+  const sorted = times.toSorted((a, b) => a - b)
+  const share = part => Number((sorted[Math.round((sorted.length - 1) * part)] ?? NaN).toFixed(1))
+  const seconds = times.reduce((sum, time) => sum + time, 0) / 1000
+  return {
+    seconds: Number(seconds.toFixed(1)), frames: times.length, rate: Number((times.length / seconds).toFixed(1)),
+    p95: share(0.95), p99: share(0.99), longest: share(1),
+  }
+}
+
 /** Texts of the game by their names. Reads what the files need of the Fluent format: `name = text`, no selections, no `{ }`. */
 export function readTexts(...files) {
   const entries = files.flatMap(file => [...file.matchAll(/^([a-z][\w-]*) = (.+)$/gm)])

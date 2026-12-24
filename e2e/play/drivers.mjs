@@ -1,8 +1,10 @@
-// Two ways to hold the same game: a page in a real browser, with real events of keyboard and pointer, and the desktop program, which
-// takes the same things as commands on its standard input (crates/app/src/hooks.rs lists them). A driver knows nothing about the game.
+// Ways to hold the same game: a page in a real browser, with real events of keyboard and pointer, and the desktop program, which takes the
+// same things as commands on its standard input (crates/app/src/hooks.rs lists them). webkit.mjs has a third one for a browser that takes no
+// orders from outside. A driver knows nothing about the game.
 //
 //   state()            what the game says about itself, or null while it cannot answer
 //   send(...orders)    commands of the test hooks, answered in the same order
+//   sound()            states of the page's sound: ['running'] once it can be heard. Only in browsers, like isSecure
 //   key(code, isDown)  a key by its position: Enter, Tab, ShiftLeft, KeyW ...
 //   pointer(x, y), button('left' | 'right', isDown), wheel(notches)
 //   picture(file), restart(), close(), version, errors
@@ -13,6 +15,8 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openBrowser } from '../tools/browser.mjs'
+import { checksum } from './helpers.mjs'
+import { playInWebKit } from './webkit.mjs'
 
 /** Whatever was started here ends with this script, even if somebody stops it. The browser takes care of itself. */
 const started = new Set()
@@ -32,8 +36,23 @@ const plain = line => line.replace(/\x1b\[[\d;]*m/g, '')
 /** Longest time for one answer. A game that says nothing for so long hangs, even on a slow computer that does other things as well. */
 const ANSWER_MS = 60_000
 
+/** Runs in the page before the game and remembers its sound, because nobody can listen from outside. */
+function watch() {
+  const contexts = []
+  window.AudioContext = class extends window.AudioContext {
+    constructor(...options) {
+      super(...options)
+      contexts.push(this)
+    }
+  }
+  Object.defineProperty(window, '__sound', { get: () => contexts.map(({ state }) => state) })
+}
+
 export async function playInBrowser({ name, url, window }) {
-  const { page, isFirefox, version, close } = await openBrowser(name, window)
+  if (name === 'webkit') return playInWebKit({ url, window, watch })
+  // Sound has to wait for a key or a click of the player, as it does for everybody.
+  const { page, isFirefox, version, close } = await openBrowser(name, { ...window, isSoundFree: false })
+  await (isFirefox ? page.evaluateOnNewDocument(watch) : page.addInitScript(watch))
   const errors = []
   const messages = []
   page.on('pageerror', error => errors.push(String(error)))
@@ -45,6 +64,8 @@ export async function playInBrowser({ name, url, window }) {
     state: () => page.evaluate(() => window.__thespade?.state() ?? null).catch(() => null),
     send: (...orders) => page.evaluate(
       orders => orders.map(order => JSON.parse(window.__thespade.command(JSON.stringify(order)))), orders),
+    sound: () => page.evaluate(() => window.__sound),
+    isSecure: () => page.evaluate(() => window.isSecureContext),
     key: (code, isDown) => page.keyboard[isDown ? 'down' : 'up'](code),
     pointer: (x, y) => page.mouse.move(x, y),
     button: (button, isDown) => page.mouse[isDown ? 'down' : 'up']({ button }),
@@ -160,6 +181,16 @@ export async function startServer({ program, web, folder }) {
     child.kill('SIGINT') // Ctrl+C. Windows ends the program at once instead.
     if (await Promise.race([ended.then(() => false), sleep(10_000, true)])) child.kill('SIGKILL')
   }
+  /** What another device does while somebody plays here: it saves a game, made by `change` from the one that is there. */
+  async function saveElsewhere(change) {
+    const slot = new URL('api/save', url)
+    const answer = await fetch(slot)
+    const { version, content } = await answer.json()
+    const game = JSON.stringify(change(content))
+    const body = `{"version":${version},"checksum":"${checksum(version, game)}","content":${game}}`
+    const { ok, status } = await fetch(slot, { method: 'PUT', headers: { 'if-match': answer.headers.get('etag') }, body })
+    if (!ok) throw new Error(`the server refuses the game of the other device: ${status}`)
+  }
   await start()
-  return { url, messages, stop, restart: async () => { await stop(); await start() } }
+  return { url, messages, stop, saveElsewhere, restart: async () => { await stop(); await start() } }
 }

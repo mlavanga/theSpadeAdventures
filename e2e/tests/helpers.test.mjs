@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  angleOf, brief, complaintsOf, flatDistance, heading, lostBetween, nextVine, readTexts, turnBetween, turned, viewAngle,
+  angleOf, brief, checksum, complaintsOf, flatDistance, heading, lostBetween, nextVine, readTexts, summary, turnBetween, turned, viewAngle,
 } from '../play/helpers.mjs'
 import { Player } from '../play/player.mjs'
 
@@ -102,4 +103,18 @@ test('a game that has stopped ends the step at once with the reason, whoever not
     assert.equal(player.state, state)
     assert.ok(brief(state).endsWith(`failure: ${reason}`), brief(state))
   }
+})
+
+test('the checksum is the one of the game', () => {
+  for (const name of ['save', 'settings']) {
+    const text = readFileSync(new URL(`../../crates/save/samples/v1/${name}.json`, import.meta.url), 'utf8')
+    const content = text.slice(text.indexOf('"content":') + 10).trim().slice(0, -1).trim()
+    const { version, checksum: written } = JSON.parse(text)
+    assert.equal(checksum(version, content), written)
+  }
+})
+
+test('frames are summed up', () => {
+  const times = Array.from({ length: 101 }, (_, i) => 101 - i)
+  assert.deepEqual(summary(times), { seconds: 5.2, frames: 101, rate: 19.6, p95: 96, p99: 100, longest: 101 })
 })

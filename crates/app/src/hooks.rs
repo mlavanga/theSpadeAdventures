@@ -15,6 +15,7 @@
 //! | `{"strike":30}` | The nearest enemy takes this damage |
 //! | `{"hurt":30}` | The hero takes this damage |
 //! | `{"measure":15}` | Measures the frames of the next 15 seconds; then `state().measured` has the result |
+//! | `{"frames":true}` | `"frames":[...]` are the times between the frames since the last such command, in milliseconds. `false` stops counting |
 //! | `{"state":true}` | Desktop: `"state"` is what `state()` returns in the browser |
 //! | `{"key":["Enter",true]}` | Desktop: presses (`true`) or releases a key, by the names of `KeyboardEvent.code` |
 //! | `{"pointer":[x,y]}` | Desktop: moves the pointer |
@@ -153,6 +154,7 @@ enum Command {
     Strike(f32),
     Hurt(f32),
     Measure(f32),
+    Frames(bool),
     State(bool),
     Key(String, bool),
     Pointer([f32; 2]),
@@ -168,6 +170,8 @@ struct Exchange {
     is_ready: bool,
     failure: Option<String>,
     orders: Vec<Command>,
+    /// Milliseconds between the frames, as long as somebody wants to know them.
+    frames: Option<Vec<f32>>,
     /// Clip space from world space, and the size of the canvas.
     view: Option<(Mat4, Vec2)>,
 }
@@ -177,6 +181,7 @@ static EXCHANGE: Mutex<Exchange> = Mutex::new(Exchange {
     is_ready: false,
     failure: None,
     orders: Vec::new(),
+    frames: None,
     view: None,
 });
 
@@ -215,6 +220,11 @@ pub fn command(json: &str) -> String {
                 .and_then(|(clip_from_world, size)| project(clip_from_world, size, point.into()));
             serde_json::json!({ "ok": true, "at": at.map(|at| at.to_array()) })
         }
+        Ok(Command::Frames(goes_on)) => {
+            let next = goes_on.then(|| Vec::with_capacity(20_000));
+            let frames = std::mem::replace(&mut exchange().frames, next).unwrap_or_default();
+            serde_json::json!({ "ok": true, "frames": frames })
+        }
         Ok(Command::State(_)) => serde_json::json!({ "ok": true, "state": current() }),
         Ok(order) => {
             exchange().orders.push(order);
@@ -252,6 +262,9 @@ impl Plugin for HooksPlugin {
 }
 
 fn measure(time: Res<Time<Real>>, mut measurement: ResMut<Measurement>) {
+    if let Some(frames) = &mut exchange().frames {
+        frames.push((time.delta_secs() * 1e5).round() / 100.0);
+    }
     if measurement.seconds_left <= 0.0 {
         return;
     }

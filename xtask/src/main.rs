@@ -45,6 +45,8 @@ enum Command {
     Platforms,
     /// Let a script play the game with real keys and pointer events (G6; needs Node)
     E2e(e2e::Args),
+    /// Measure how fast the game loads and runs (G7). Only on a quiet computer on mains power
+    Bench(e2e::Bench),
     /// Build the WebAssembly bundles (WebGL2 and WebGPU)
     BuildWeb(web::Args),
     /// One step of `build-web`
@@ -61,6 +63,7 @@ fn main() -> Result<()> {
         Command::Ci(args) => ci::run(&args),
         Command::Platforms => platforms::run(),
         Command::E2e(args) => e2e::run(&args),
+        Command::Bench(args) => e2e::bench(&args),
         Command::BuildWeb(args) => web::run(&args),
         Command::Bind(args) => args.run(),
     }

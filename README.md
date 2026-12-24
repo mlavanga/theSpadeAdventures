@@ -16,14 +16,13 @@ run a command below. Each system also needs a linker, and Linux a few libraries:
 |---|---|
 | Windows 10 or 11 | rustup. Its installer offers the **Visual Studio C++ Build Tools**; accept them (workload "Desktop development with C++"). |
 | macOS | `xcode-select --install`, then rustup |
-| Fedora | `sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel systemd-devel wayland-devel libxkbcommon-devel`, then rustup |
-| Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`, then rustup |
+| Fedora | `sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel wayland-devel libxkbcommon-devel`, then rustup |
+| Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwayland-dev libxkbcommon-dev`, then rustup |
 
 Not required, but useful:
 
-- `wasm-opt` from [Binaryen](https://github.com/WebAssembly/binaryen/releases), version 126 or newer, on the `PATH`. It makes the game about a
-  third of the size for the browser (62 instead of 164 MB, 16 MB of them over the network). Without it everything works, only more slowly.
-- `gzip`, which Linux and macOS have, for the same reason.
+- `wasm-opt` from [Binaryen](https://github.com/WebAssembly/binaryen/releases), version 126 or newer, on the `PATH`. It makes the program for the
+  browser a sixth smaller and somewhat faster, and takes a few minutes. Over the network the game is 16 MB with it and without it.
 - Node 22 or newer and Chrome, Brave or Firefox, only for the script that plays the game (see [Checks](#checks)).
 
 The first build compiles the whole engine. That takes from ten minutes to more than half an hour and, with everything below, tens of
@@ -81,9 +80,9 @@ cargo xtask dist --target x86_64-pc-windows-gnu     # for Windows, on Linux
 ```
 
 This makes `dist/TheSpade-<system>/`, with the desktop program, the server, the website, an example of the configuration, a readme, the guide and
-all licences. Copy the folder to another computer and double-click a program in it. On Linux, double-click `Gioca nel browser` instead of the
-server: it opens a terminal window in which the server shows its address, and closing that window ends the server. A package that exists is
-renewed; a saved game in it stays.
+all licences. Copy the folder to another computer and double-click a program in it. The server always has a window, which shows its address and
+ends it when it is closed; Linux opens a terminal for that. A second double click finds the server that runs and only opens the browser. A
+package that exists is renewed; a saved game in it stays.
 
 For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu` and MinGW (Fedora: `sudo dnf install mingw64-gcc`, Ubuntu:
 `sudo apt install gcc-mingw-w64-x86-64`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
@@ -100,7 +99,8 @@ package from Fedora 44 needs glibc 2.43 and does not start on Ubuntu 24.04.
 | `cargo xtask ci` | The same, plus the release and web builds |
 | `cargo xtask platforms` | Checks on Linux that everything compiles for Windows and macOS |
 | `npm --prefix e2e ci` | Once, for the next command: what the script needs to drive a browser |
-| `cargo xtask e2e --browser all` | A script plays the game in Chrome, Brave and Firefox with real keys and clicks. With `--desktop` it plays the desktop program. |
+| `cargo xtask e2e --browser all` | A script plays the game in Chrome, Brave and Firefox with real keys and clicks. With `--desktop` it plays the desktop program, with `--lan` as another device in the network, with `--browser webkit` in the engine of Safari. `cargo xtask e2e -- --help` lists everything. |
+| `cargo xtask bench` | Measures how fast the game loads and runs, against the limits of the plan. With `--desktop` the desktop program. The result only counts on a quiet computer on mains power. |
 
 `.github/workflows/ci.yml` runs the quick checks and makes the packages on Windows, macOS and Linux.
 

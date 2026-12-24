@@ -45,10 +45,11 @@ export function serveFolder(folder) {
 }
 
 /**
- * Opens an installed browser, without sound, with one empty page and a new profile.
+ * Opens an installed browser, with one empty page and a new profile. Nobody hears it. `isSoundFree`: a page may start its sound before
+ * anybody has touched it.
  * @returns `page` (Playwright, or puppeteer for Firefox), `isFirefox`, `version` and `close()`
  */
-export async function openBrowser(name, { width = 1280, height = 720, isFullscreen = false, flags = [] } = {}) {
+export async function openBrowser(name, { width = 1280, height = 720, isFullscreen = false, isSoundFree = true, flags = [] } = {}) {
   if (!BROWSERS.includes(name)) throw new Error(`unknown browser ${name}; known: ${BROWSERS.join(', ')}`)
   const executablePath = PROGRAMS[name]?.find(existsSync)
   if (PROGRAMS[name] && !executablePath) throw new Error(`${name} is not installed in any of its usual places`)
@@ -61,7 +62,8 @@ export async function openBrowser(name, { width = 1280, height = 720, isFullscre
       })
     : await chromium.launch({
         headless: false,
-        args: [`--window-size=${width},${height}`, '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...flags],
+        args: [`--window-size=${width},${height}`, '--mute-audio',
+          ...(isSoundFree ? ['--autoplay-policy=no-user-gesture-required'] : []), ...flags],
         ...(executablePath ? { executablePath } : { channel: CHANNELS[name] }),
       })
   let page = null

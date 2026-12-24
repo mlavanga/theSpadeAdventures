@@ -48,6 +48,8 @@ export const STEPS = [
       const state = await player.runTo(beside, { near: 2, seconds: 30 })
       const distance = flatDistance(state.hero.at, start)
       if (distance < 5) throw new Error(`the hero ran only ${distance.toFixed(1)} m`)
+      const sound = await player.driver.sound?.()
+      if (sound && !sound.includes('running')) throw new Error(`the forest is silent: ${sound.join(', ') || 'no sound was made'}`)
       return state
     },
   },
@@ -62,8 +64,9 @@ export const STEPS = [
       const used = []
       while (used.length < 4) {
         const { hero, vines, places } = player.state
-        // Towards the seed on the platforms, so that the way goes on.
-        const vine = nextVine(vines, hero.at, places.seeds[1], new Set(used))
+        // Towards the highest seed, the one on the platforms, so that the way goes on.
+        const goal = places.seeds.toSorted((a, b) => b[1] - a[1])[0]
+        const vine = nextVine(vines, hero.at, goal, new Set(used))
         if (!vine) throw new Error(`no further vine near ${hero.at.map(value => value.toFixed(1))} after ${used.length} vines`)
         await player.swing(vine, { isHidden: used.length > 0 })
         used.push(vine.index)
@@ -118,6 +121,20 @@ export const STEPS = [
       const lost = lostBetween(saved, state.hero, state.game)
       if (lost.length) throw new Error(`the saved game is not the same: ${lost.join('; ')}`)
       return state
+    },
+  },
+  {
+    name: 'two-devices', about: 'a game that another device has saved meanwhile is not replaced without a question', screen: isRunning,
+    needsServer: true,
+    async play(player, { saveElsewhere }) {
+      const { level } = player.state.game
+      await saveElsewhere(game => ({ ...game, level: level + 3 }))
+      await player.pressUntil('Escape', 'the pause', isIn('InGame', 'Paused'))
+      const asked = await player.choose('pausa-salva', 'the question', state => player.find(state, 'conflitto'))
+      if (asked.saved?.level !== level + 3) throw new Error(`the question shows a game of level ${asked.saved?.level} and not ${level + 3}`)
+      await player.choose('conflitto-si', 'this game to be kept',
+        state => !player.find(state, 'conflitto') && state.saving === 'Idle' && state.saved?.level === level)
+      return player.pressUntil('Escape', 'the forest', isRunning)
     },
   },
   {
