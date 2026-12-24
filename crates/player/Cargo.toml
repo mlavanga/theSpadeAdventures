@@ -12,7 +12,8 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
-# These two only for examples/hero.rs, which looks through the camera of ts_camera. Engine crates have no dev-dependencies.
+# These two only for examples/hero.rs, which looks through the camera of ts_camera, and for a test that reads a saved game. Engine crates
+# have no dev-dependencies.
 ron.workspace = true
 serde.workspace = true
 ts_arsenal.workspace = true

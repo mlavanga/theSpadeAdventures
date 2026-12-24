@@ -20,7 +20,7 @@ use crate::vines::Ropes;
 
 /// The ways on foot through this forest.
 #[derive(Resource)]
-pub struct Paths(Ways);
+pub struct Paths(pub Ways);
 
 pub fn know_the_ways(mut commands: Commands, realm: Res<Realm>) {
     commands.insert_resource(Paths(Ways::new(&realm.solids, crate::hero::shape())));
@@ -467,7 +467,12 @@ pub fn advance(
             conditions.untouchable = conditions.untouchable.max(tuning.dodge.untouchable);
         }
     }
+    let velocity = step.body.mover.velocity;
     let climbing = step.go();
+    // Whoever runs into water only gets his feet wet. There his steps splash.
+    if !(was_on_ground && step.is_on_foot()) {
+        step.fall_in(soles, velocity);
+    }
     step.show_soles(soles, was_on_ground);
     let next = motion.way(climbing);
     way.set_if_neq(next);
@@ -538,6 +543,13 @@ impl Step<'_, '_> {
 
     fn is_on_ground(&self) -> bool {
         self.body.mover.ground.is_some()
+    }
+
+    /// The surface of the water or the mud above his soles. Nothing where it is dry, as on a stone or a platform.
+    fn surface(&self) -> Option<Vec3> {
+        let soles = self.soles();
+        let surface = soles.with_y(self.solids.water(soles.x, soles.z)?);
+        (surface.y - soles.y > self.tuning.wade.wet).then_some(surface)
     }
 
     /// Whether he can run now.
@@ -1292,9 +1304,11 @@ impl Step<'_, '_> {
         };
         // Whoever has turned to another key meanwhile rolls there.
         let way = self.keys().map_or(wish.way, |keys| keys.normalize_or(wish.way));
-        self.rush(way * dodge.length / dodge.seconds, dodge.seconds, true);
+        let way = way * dodge.length / dodge.seconds;
+        self.rush(way, dodge.seconds, true);
         self.motion.rest = dodge.seconds + dodge.pause;
         self.out.sound(Sound::Whoosh, self.soles());
+        self.splash(way);
         true
     }
 
@@ -1381,7 +1395,8 @@ impl Step<'_, '_> {
 
     fn run(&mut self) {
         let run = &self.tuning.run;
-        let top = run.speed * self.vigour;
+        let depth = self.surface().map_or(0.0, |surface| surface.y - self.soles().y);
+        let top = run.speed * self.vigour * self.tuning.wade.pace(depth);
         let wish = match self.keys() {
             _ if self.motion.halt > 0.0 => Vec3::ZERO,
             Some(go) => {
@@ -1428,6 +1443,7 @@ impl Step<'_, '_> {
             if self.motion.stride > run.stride {
                 self.motion.stride = 0.0;
                 self.out.sound(Sound::Step, self.soles());
+                self.splash(Vec3::NEG_Y * self.tuning.wade.foot);
             }
         }
     }
@@ -1488,8 +1504,6 @@ impl Step<'_, '_> {
     fn follow_way(&mut self, top: f32) -> Vec3 {
         /// Closer than this is there.
         const THERE: f32 = 0.02;
-        /// Before a person he stops at this share of the distance from which he can talk to her.
-        const BESIDE: f32 = 0.6;
         /// Without any progress for this long something is in the way.
         const PATIENCE: f32 = 0.5;
         let soles = self.soles();
@@ -1519,7 +1533,7 @@ impl Step<'_, '_> {
         if let (Some(person), None) = (self.person, vine) {
             // By the way that is left, too: if that is longer, something stands between the two.
             let gap = left.max(flat(person - soles).length());
-            left = left.min(gap - BESIDE * self.tuning.near.talk);
+            left = left.min(gap - self.tuning.near.beside);
         }
         // Around a trunk the way to somebody who moves also gets longer for a moment.
         let patience = if self.motion.pursues() {
@@ -1684,8 +1698,11 @@ impl Step<'_, '_> {
         self.motion.stride = 0.0;
         if fall > 0.4 {
             self.out.sound(Sound::Land, soles);
-            self.out
-                .burst(Effect::Dust, soles, Vec3::Y * (0.3 + 0.15 * fall).min(1.5));
+            // Under water there is no dust. It has splashed already.
+            if self.surface().is_none() {
+                self.out
+                    .burst(Effect::Dust, soles, Vec3::Y * (0.3 + 0.15 * fall).min(1.5));
+            }
         }
         if fall > 3.0 {
             self.out.shakes.write(Shake((0.05 * fall).min(0.6)));
@@ -1701,6 +1718,21 @@ impl Step<'_, '_> {
                 push: Vec3::ZERO,
                 stun: 0.0,
             });
+        }
+    }
+
+    /// Throws up the water in which he is. Whatever gets into it there has this velocity.
+    fn splash(&mut self, velocity: Vec3) {
+        if let Some(surface) = self.surface() {
+            self.out.burst(Effect::Splash, surface, velocity);
+        }
+    }
+
+    /// In the air or in a roll he has got from `before` to where he is now. If that was into water, it splashes.
+    fn fall_in(&mut self, before: Vec3, velocity: Vec3) {
+        let wet = self.tuning.wade.wet;
+        if self.surface().is_some_and(|surface| surface.y - before.y <= wet) {
+            self.splash(velocity);
         }
     }
 

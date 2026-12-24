@@ -21,6 +21,10 @@
         // Seconds without getting on after which he steers to the free side of what stands in his way.
         caught: 0.2,
     ),
+    // Water and mud. Up to `from` metres above his soles he runs as on land, from `deep` on he wades with this share of his speed, and in
+    // between it changes little by little. A roll is as fast as on land: the fights count on it. From `wet` metres on it splashes: under
+    // every step, whose foot comes down with `foot` metres per second, and where he rolls or falls into it, as fast as he is then.
+    wade: (from: 0.25, deep: 0.35, speed: 0.65, wet: 0.05, foot: 0.6),
     // A press that comes too early counts for `patience` seconds: he rolls as soon as he can.
     dodge: (length: 4.0, seconds: 0.42, untouchable: 0.35, pause: 0.2, patience: 0.5),
     // A leap from the ground to a vine.
@@ -90,6 +94,6 @@
     fall: (free: 6.0, damage: 9.0),
     // How close the hero has to be to an ancient seed and to the heart of the forest, and to an enemy so that Enter strikes at it
     // instead of leaping to a vine. If the pointer rests on the enemy, the reach of the weapon counts as well. And to a person of the
-    // village, so that Enter talks to her: whoever clicks on her is led up to 0.6 of that distance.
-    near: (seed: 2.5, heart: 5.0, fight: 6.0, talk: 2.4),
+    // village, so that Enter talks to her. Whoever clicks on her stops `beside` metres before her.
+    near: (seed: 2.5, heart: 5.0, fight: 6.0, talk: 2.4, beside: 1.45),
 )

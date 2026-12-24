@@ -117,6 +117,11 @@ fn a_click_on_a_person_leads_there_and_ends_before_her() {
             click(&mut play, place + Vec3::Y * height);
             let what = format!("{far} m on side {side}");
             longest = longest.max(arrives(&mut play, MIRTA, place, 6.0, &what) - (far - 1.5) / 6.0);
+            let gap = apart(&mut play, place);
+            assert!(
+                (gap - tuning().near.beside).abs() < 0.05,
+                "{what}: stands {gap} m before her"
+            );
             assert_eq!(asked(&play), [], "a click on somebody far away only leads there");
         }
     }

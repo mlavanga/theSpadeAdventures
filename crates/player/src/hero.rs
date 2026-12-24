@@ -5,11 +5,11 @@ use ts_collision::Shape;
 use ts_contracts::{
     AppState, Body, Energy, Figure, Game, Hero, Keep, Life, Places, Realm, Recharge, Respawn, SaveNow, Way,
 };
-use ts_core::Progress;
+use ts_core::{MAP, Progress};
 use ts_rules::{energy_of, life_of};
 use ts_traversal::tuning;
 
-use crate::motion::Motion;
+use crate::motion::{Motion, Paths};
 
 pub fn shape() -> Shape {
     Shape {
@@ -66,14 +66,39 @@ fn create(commands: &mut Commands, progress: &Progress, place: Option<Vec3>, pla
     ));
 }
 
-pub fn enter(mut commands: Commands, game: Option<Res<Game>>, realm: Option<Res<Realm>>) {
-    match (game, realm) {
-        (Some(game), Some(realm)) => {
-            let place = game.0.place.map(Vec3::from_array);
-            create(&mut commands, &game.0, place, &realm.places);
-        }
-        _ => error!("the game began without a game or a forest"),
+pub fn enter(mut commands: Commands, game: Option<ResMut<Game>>, realm: Option<Res<Realm>>, paths: Option<Res<Paths>>) {
+    let (Some(mut game), Some(realm)) = (game, realm) else {
+        error!("the game began without a game or a forest");
+        return;
+    };
+    if game.0.map != MAP {
+        wake_at_an_altar(&mut game.0, &realm, paths.as_deref());
     }
+    let place = game.0.place.map(Vec3::from_array);
+    create(&mut commands, &game.0, place, &realm.places);
+}
+
+/// The game was kept on another map, and its places mean nothing here: a tree may stand there now. The hero has rested at an altar of
+/// this one. Everything that he has done and found stays.
+fn wake_at_an_altar(progress: &mut Progress, realm: &Realm, paths: Option<&Paths>) {
+    let heart = realm.places.heart;
+    // Beside whatever stands in its middle, and never inside of that.
+    let free = |altar: Vec3| paths.map_or(altar, |Paths(ways)| ways.beyond(&realm.solids, altar, heart - altar));
+    let altar = altar_found_last(&progress.places_found, &realm.places).map(free);
+    progress.place = altar.map(|altar| altar.to_array());
+    progress.altar = progress.place;
+    (progress.life, progress.energy) = (1.0, 1.0);
+    progress.map = MAP;
+}
+
+/// The altar in the heart of the part of the forest that was found last. Nothing if this forest has none of those parts: then the hero
+/// begins in the village, like everybody.
+fn altar_found_last(found: &[String], places: &Places) -> Option<Vec3> {
+    let known = |name: &String| places.landmarks.iter().find(|mark| mark.name == name);
+    let middle = found.iter().rev().find_map(known)?.center;
+    let apart = |altar: &Vec3| altar.distance_squared(middle);
+    let altars = places.altars.iter().copied();
+    altars.min_by(|one, other| apart(one).total_cmp(&apart(other)))
 }
 
 /// The time of play in [`Game`] grows every second. The rest of a second waits until the next one is full.

@@ -1,4 +1,4 @@
-//! `ts_player` (engine): the hero of the running game. It runs, leaps, swings, climbs, dodges and falls. The rules are in
+//! `ts_player` (engine): the hero of the running game. It runs, wades, leaps, swings, climbs, dodges and falls. The rules are in
 //! `ts_traversal` (vines, flights) and `ts_nav` (ways on foot), the numbers in `assets/data/hero.ron`.
 //!
 //! The next way to move is one more variant of [`motion::Mode`] with its own function there. The next meaning of Enter is one

@@ -10,6 +10,7 @@ use ts_core::Difficulty;
 pub struct Tuning {
     pub gravity: f32,
     pub run: Run,
+    pub wade: Wade,
     pub dodge: Dodge,
     pub leap: Leap,
     pub swing: Swing,
@@ -48,6 +49,18 @@ pub struct Glide {
     /// Down and up, in m/s2.
     pub bend: (f32, f32),
     pub ahead: f32,
+}
+
+/// How water and mud slow down whoever runs through them, and when they splash.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wade {
+    from: f32,
+    deep: f32,
+    speed: f32,
+    pub wet: f32,
+    /// In metres per second.
+    pub foot: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -172,6 +185,16 @@ pub struct Near {
     pub fight: f32,
     /// To somebody of the village, to talk.
     pub talk: f32,
+    /// To somebody of the village, for whoever was sent to her.
+    pub beside: f32,
+}
+
+impl Wade {
+    /// Share of the usual speed that is left where the water is this many metres deep. Dry land may have a negative depth.
+    pub fn pace(&self, depth: f32) -> f32 {
+        let share = ((depth - self.from) / (self.deep - self.from)).clamp(0.0, 1.0);
+        1.0 - share * (1.0 - self.speed)
+    }
 }
 
 impl Tuning {
@@ -208,5 +231,40 @@ mod tests {
         assert!(tuning.dodge.untouchable <= tuning.dodge.seconds);
         assert!((0.0..1.0).contains(&tuning.swing.widest), "a rope cannot push");
         assert!((0.0..1.0).contains(&tuning.chase.near), "nobody stops out of reach");
+    }
+
+    #[test]
+    fn whoever_stops_before_a_person_can_talk_to_her_and_does_not_touch_her() {
+        let near = &tuning().near;
+        let touch = 2.0 * ts_collision::Shape::HERO.radius;
+        assert!(near.beside > touch + 0.5, "{} m apart is too close", near.beside);
+        assert!(near.beside < near.talk - 0.5, "{} m apart is too far", near.beside);
+    }
+
+    #[test]
+    fn deep_water_slows_him_down_and_a_puddle_does_not() {
+        let wade = &tuning().wade;
+        for dry in [f32::NEG_INFINITY, -3.0, 0.0, 0.1, 0.2] {
+            assert_eq!(wade.pace(dry), 1.0, "at {dry} m");
+        }
+        for deep in [0.35, 0.5, 0.85, 3.0] {
+            assert!((wade.pace(deep) - 0.65).abs() < 1e-6, "{} at {deep} m", wade.pace(deep));
+        }
+    }
+
+    /// The bottom is uneven. Where he gets into deeper water he slows down little by little, and never stops and goes.
+    #[test]
+    fn the_water_slows_him_down_little_by_little() {
+        let wade = &tuning().wade;
+        let paces: Vec<f32> = (0..=100).map(|cm| wade.pace(0.01 * cm as f32)).collect();
+        for pair in paces.windows(2) {
+            assert!(pair[1] <= pair[0], "faster in deeper water");
+            assert!(
+                pair[0] - pair[1] < 0.05,
+                "from {} to {} within a centimetre",
+                pair[0],
+                pair[1]
+            );
+        }
     }
 }

@@ -16,6 +16,8 @@ use crate::PlayerPlugin;
 mod chase;
 mod feel;
 mod people;
+mod waking;
+mod water;
 
 struct Play(App);
 
