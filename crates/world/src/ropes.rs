@@ -16,6 +16,10 @@ pub(crate) struct Rope {
     vine: GrabVine,
     /// Where its lower end is drawn at the moment.
     drawn: Vec3,
+    /// The points of its triangles, since it has moved for the first time: see [`bend`].
+    corners: Vec<usize>,
+    /// All points after the last bend.
+    points: Vec<[f32; 3]>,
 }
 
 /// Share of the view distance up to which vines are drawn. Farther away they are thinner than a pixel.
@@ -36,6 +40,8 @@ pub(crate) fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, forest: 
                 index,
                 vine: shape,
                 drawn: vine.anchor - Vec3::Y * vine.length,
+                corners: Vec::new(),
+                points: Vec::new(),
             },
         ));
     }
@@ -71,13 +77,80 @@ pub(crate) fn hang(
         let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
             continue;
         };
-        let frames = rope.vine.frames(vine.anchor, tip);
-        if let Some(VertexAttributeValues::Float32x3(positions)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
-            rope.vine.bend_positions(&frames, positions);
-        }
-        if let Some(VertexAttributeValues::Float32x3(normals)) = mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
-            rope.vine.bend_normals(&frames, normals);
-        }
+        bend(&mut rope, &mut mesh, vine.anchor, tip);
         rope.drawn = tip;
+    }
+}
+
+/// Bends the mesh of a vine to its lower end.
+///
+/// The first time it takes the list of corners away from the mesh, so that every triangle has points of its own. In a browser all meshes
+/// share one buffer for their lists of corners, and a mesh that changes is written there again. After every such change Firefox checks the
+/// lists of the whole forest: 18 ms for every frame, from the first swing on. Without a list nothing is written there.
+fn bend(rope: &mut Rope, mesh: &mut Mesh, anchor: Vec3, tip: Vec3) {
+    let Rope {
+        vine, corners, points, ..
+    } = rope;
+    if let Some(indices) = mesh.indices() {
+        *corners = indices.iter().collect();
+        points.resize(mesh.count_vertices(), [0.0; 3]);
+        mesh.duplicate_vertices();
+    }
+    let frames = vine.frames(anchor, tip);
+    let write = |values: Option<&mut VertexAttributeValues>, points: &[[f32; 3]]| {
+        if let Some(VertexAttributeValues::Float32x3(values)) = values {
+            for (value, corner) in values.iter_mut().zip(&*corners) {
+                *value = points[*corner];
+            }
+        }
+    };
+    vine.bend_positions(&frames, points);
+    write(mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION), points);
+    vine.bend_normals(&frames, points);
+    write(mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL), points);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vine_that_moves_leaves_the_buffer_of_all_corners_alone() {
+        let vine = GrabVine::new(9.0, None, 7, 0);
+        let still = mesh_of(&vine.geometry);
+        let (anchor, tip) = (Vec3::new(3.0, 20.0, 1.0), Vec3::new(8.0, 12.6, 1.0));
+        let mut expected = vine.geometry.positions.clone();
+        vine.bend_positions(&vine.frames(anchor, tip), &mut expected);
+        let corners: Vec<usize> = still
+            .indices()
+            .expect("a vine at rest shares its points")
+            .iter()
+            .collect();
+        let mut mesh = still.clone();
+        let mut rope = Rope {
+            index: 0,
+            vine,
+            drawn: anchor,
+            corners: Vec::new(),
+            points: Vec::new(),
+        };
+        let places = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
+            Some(VertexAttributeValues::Float32x3(places)) => places.clone(),
+            _ => panic!("a mesh without places"),
+        };
+        // Twice, because the first time is special.
+        for tip in [tip + Vec3::Z, tip] {
+            bend(&mut rope, &mut mesh, anchor, tip);
+            assert!(mesh.indices().is_none());
+            assert_eq!(mesh.count_vertices(), corners.len());
+        }
+        let shown = places(&mesh);
+        for (place, corner) in shown.iter().zip(&corners) {
+            assert_eq!(*place, expected[*corner]);
+        }
+        let before = places(&still);
+        let far = |(place, corner): (&[f32; 3], &usize)| Vec3::from(*place).distance(before[*corner].into());
+        let farthest = shown.iter().zip(&corners).map(far).fold(0.0, f32::max);
+        assert!(farthest > 3.0, "its lower end moved by {farthest} m only");
     }
 }

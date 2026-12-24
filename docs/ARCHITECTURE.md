@@ -57,7 +57,8 @@ change of world.ron, hero.ron or the forest crates.**
 
 ## 4. Pictures at 60 per second
 
-WebGL2 is the floor: one sun, one shadow map, no compute shaders. The budget is 250 draw calls with shadows and 3 ms of rules per step.
+WebGL2 is the floor: one sun, one shadow map, no compute shaders. The budget is 250 draw calls for the
+forest with its shadows, up to 60 more for everybody in it, and 3 ms of rules per step (ADR-001).
 
 - One material per `Surface`, one mesh per cell and surface, colours and light of the leaves baked into the vertices.
 - Surfaces come from photographs (CC0, `assets/LICENSES.md`). `tools/surfaces/bake.py` turns the files named in its `sources.json` into
@@ -67,6 +68,8 @@ WebGL2 is the floor: one sun, one shadow map, no compute shaders. The budget is 
 - A leaf card says by the alpha of its colour which of the 16 pictures it shows (`ts_flora::Leaf`), so one draw call holds all plants of a cell.
 - `ts_quality` holds the steps of quality, `ts_render::pace` watches the time per frame and moves between them; the interface always has the
   full resolution.
+- Leaves between the camera and the hero open around him: `ts_render::sight` tells the shader where he is, with two numbers of the camera
+  that this game does not use otherwise, so no material changes from frame to frame.
 - Everything that will be seen is shown once behind the loading screen, so that no shader is prepared during the game.
 - TAA, volumetric fog, contact shadows and ambient occlusion do not exist on WebGL2. They belong to the WebGPU bundle (M2, M6), which
   exists as a build (`--backend gpu`) and has no steps of its own yet.
