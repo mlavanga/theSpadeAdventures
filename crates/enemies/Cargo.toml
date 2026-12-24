@@ -13,8 +13,7 @@ workspace = true
 [dependencies]
 bevy.workspace = true
 ts_ai.workspace = true
-ts_contracts.workspace = true
 ts_collision.workspace = true
+ts_contracts.workspace = true
 ts_core.workspace = true
-ts_nav.workspace = true
 ts_rules.workspace = true

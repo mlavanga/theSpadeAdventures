@@ -1,0 +1,54 @@
+// The enemies (plan 5.5), one entry per kind of `ts_core::EnemyKind`. Read by crates/ai (`species.rs` explains every field).
+// Metres, seconds, radians. These are the numbers for Medio: assets/data/rules.ron says what the difficulty changes.
+{
+    ragno_tessitore: (
+        life: 75, radius: 0.55, height: 1.15, eyes: 0.7,
+        gait: Walks, speed: 6.6, stroll: 2.6, haste: 26.0, turn: 7.0,
+        sight: 34.0, notices: 21.0, hearing: 12.0, memory: 9.0,
+        circle: 5.0, retreat: 0.8, poise: 0.12, weight: 0.8,
+        attacks: [
+            // Jumps at the hero.
+            (form: Leap(rise: 1.0), harm: Venom, damage: 15, reach: (2.8, 7.5), chance: 3.0,
+             warning: 0.6, lasts: 0.8, recovery: 0.55, pause: 2.0, push: 4.5),
+            // Bites at close quarters.
+            (form: Swipe(arc: 1.2), harm: Venom, damage: 10, reach: (0.0, 2.2), chance: 2.0,
+             warning: 0.5, lasts: 0.45, recovery: 0.4, pause: 1.6, push: 2.0),
+            // The web hardly hurts, but it slows.
+            (form: Throw(speed: 15.0, gravity: 7.0, size: 0.3, splash: 0.0, lead: 0.8), harm: Venom, damage: 4,
+             reach: (4.5, 17.0), chance: 1.4,
+             warning: 0.65, lasts: 0.6, recovery: 0.4, pause: 2.4, push: 0.0, slow: 3.0),
+        ],
+    ),
+    drone_segatore: (
+        life: 65, radius: 0.5, height: 1.0, eyes: 0.5,
+        gait: Flies(height: 1.15), speed: 8.0, stroll: 4.2, haste: 13.0, turn: 5.0,
+        sight: 42.0, notices: 26.0, hearing: 14.0, memory: 10.0,
+        circle: 5.4, retreat: 1.0, poise: 0.14, weight: 1.0,
+        attacks: [
+            // Dives with its saw and flies past.
+            (form: Dive(speed: 12.5), harm: Blade, damage: 16, reach: (3.0, 13.0), chance: 3.0,
+             warning: 0.75, lasts: 1.0, recovery: 0.5, pause: 2.3, push: 4.0),
+            // Swings the saw at whoever comes too close.
+            (form: Swipe(arc: 1.4), harm: Blade, damage: 11, reach: (0.0, 2.4), chance: 2.0,
+             warning: 0.5, lasts: 0.5, recovery: 0.4, pause: 1.6, push: 2.5),
+        ],
+    ),
+    troll_di_fango: (
+        life: 160, radius: 0.75, height: 2.8, eyes: 2.3,
+        gait: Walks, speed: 3.6, stroll: 1.6, haste: 7.0, turn: 2.6,
+        sight: 36.0, notices: 21.0, hearing: 12.0, memory: 12.0,
+        circle: 4.0, retreat: 0.0, poise: 0.2, weight: 0.25,
+        attacks: [
+            // A wide swing with one fist.
+            (form: Swipe(arc: 1.3), harm: Blunt, damage: 22, reach: (0.0, 3.2), chance: 3.0,
+             warning: 0.9, lasts: 0.8, recovery: 0.8, pause: 1.6, push: 8.0),
+            // Both fists on the ground: hits all around.
+            (form: Swipe(arc: 3.2), harm: Blunt, damage: 26, reach: (0.0, 3.4), chance: 1.2,
+             warning: 1.15, lasts: 0.9, recovery: 1.1, pause: 2.2, push: 6.0, stun: 0.5),
+            // Mud from afar, also up into the trees.
+            (form: Throw(speed: 15.5, gravity: 9.81, size: 0.32, splash: 1.7, lead: 0.85), harm: Mud, damage: 14,
+             reach: (5.5, 30.0), chance: 2.0,
+             warning: 0.95, lasts: 0.9, recovery: 0.6, pause: 2.6, push: 3.0),
+        ],
+    ),
+}

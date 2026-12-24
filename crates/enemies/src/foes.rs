@@ -1,0 +1,388 @@
+//! The enemies as bodies in the game: they think, move, strike, suffer and fall.
+
+use bevy::prelude::*;
+use ts_ai::{Brain, Field, Harm as Nature, Mood, Neighbour, Plan, Scene, Turns, species};
+use ts_collision::{Nearby, STEP_SECONDS};
+use ts_contracts::{
+    Act, AppState, Body, Burst, Conditions, Deed, Defeat, Effect, Enemy, Harm, Hero, Life, PlaySound, Realm, Respawn,
+    Shake, SimSet, Sound, Strike, Wound,
+};
+use ts_core::EnemyKind;
+use ts_rules::Trial;
+
+use crate::{kinds, shots};
+
+/// How long the defeated lie on the ground, and how long they take to dissolve.
+pub const LIES: f32 = 2.0;
+pub const DISSOLVES: f32 = 0.9;
+const STAGGERS: f32 = 0.45;
+/// Companions within this distance hear an alarm, in metres.
+const CALL: f32 = 16.0;
+/// Share of a push that is left after a second.
+const PUSH_LEFT: f32 = 0.004;
+
+/// An enemy of the running game. What everybody else has to know about it is in `Enemy`, `Body`, `Life`, `Act` and `Conditions`.
+#[derive(Component)]
+pub struct Foe {
+    pub kind: EnemyKind,
+    pub id: u32,
+    pub brain: Brain,
+    /// What it does in this step.
+    pub plan: Plan,
+    /// The difficulty when it appeared.
+    trial: &'static Trial,
+    /// Velocity from blows. It fades.
+    push: Vec3,
+    /// 1 right after a blow, then fading, and the direction of the blow.
+    pub hurt: f32,
+    pub blow: Vec3,
+    /// Seconds since its defeat.
+    pub down: Option<f32>,
+    /// The ancient seed that it guards.
+    pub guards: Option<usize>,
+    /// For how long the hero has been too far away.
+    pub lost: f32,
+}
+
+/// What the enemies share.
+#[derive(Resource, Default)]
+pub struct Arena {
+    pub field: Field,
+    pub nearby: Nearby,
+    pub turns: Turns,
+    others: Vec<Neighbour>,
+    next: u32,
+}
+
+impl Foe {
+    pub fn is_down(&self) -> bool {
+        self.down.is_some()
+    }
+}
+
+/// Puts an enemy into the forest. A guard has a post and the number of its seed.
+pub fn appear(
+    commands: &mut Commands,
+    arena: &mut Arena,
+    (kind, seed): (EnemyKind, u64),
+    trial: &'static Trial,
+    feet: Vec3,
+    look: Vec3,
+    guards: Option<usize>,
+) -> Entity {
+    let species = species(kind);
+    let id = arena.next;
+    arena.next += 1;
+    let mut brain = Brain::new(kind, id, seed, guards.map(|_| feet));
+    if guards.is_none() {
+        brain.alarm(feet + look);
+    }
+    let full = (species.life * trial.enemy_life).round();
+    let mut body = Body::new(species.shape(), feet, 0.0);
+    body.turn_to(look, std::f32::consts::PI);
+    let foe = Foe {
+        kind,
+        id,
+        brain,
+        plan: Plan::default(),
+        trial,
+        push: Vec3::ZERO,
+        hurt: 0.0,
+        blow: Vec3::ZERO,
+        down: None,
+        guards,
+        lost: 0.0,
+    };
+    let life = Life { now: full, full };
+    commands
+        .spawn((Enemy { kind }, life, body, foe, DespawnOnExit(AppState::InGame)))
+        .id()
+}
+
+pub fn build(app: &mut App) {
+    app.init_resource::<Arena>()
+        .add_systems(OnEnter(AppState::InGame), |mut arena: ResMut<Arena>| {
+            arena.turns = Turns::default()
+        })
+        .add_systems(
+            FixedUpdate,
+            (
+                think.in_set(SimSet::Intent),
+                go.in_set(SimSet::Movement),
+                strike.in_set(SimSet::Attack),
+                (suffer, fall).chain().in_set(SimSet::Outcome),
+            ),
+        )
+        .add_systems(PostUpdate, clear.run_if(on_message::<Respawn>));
+}
+
+/// The hero, as long as he can be fought.
+type Prey<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Life), (With<Hero>, Without<Foe>)>;
+
+fn think(
+    mut arena: ResMut<Arena>,
+    realm: Res<Realm>,
+    heroes: Prey,
+    mut foes: Query<(&mut Foe, &Body, &Conditions, &mut Act)>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    let arena = &mut *arena;
+    arena.field.step();
+    arena.turns.step();
+    arena.others.clear();
+    arena.others.extend(
+        foes.iter()
+            .filter(|(foe, ..)| !foe.is_down())
+            .map(|(foe, body, ..)| Neighbour {
+                id: foe.id,
+                feet: body.mover.feet,
+                radius: body.mover.shape.radius,
+            }),
+    );
+    let prey = heroes
+        .iter()
+        .find(|(_, _, life)| life.now > 0.0)
+        .map(|(_, body, _)| &body.mover);
+    let mut call = None;
+    for (mut foe, body, conditions, mut act) in &mut foes {
+        if foe.is_down() {
+            foe.plan = Plan::default();
+            continue;
+        }
+        let scene = Scene {
+            solids: &realm.solids,
+            body: &body.mover,
+            yaw: body.yaw,
+            prey,
+            others: &arena.others,
+            pace: conditions.pace(),
+            is_distracted: conditions.distracted > 0.0,
+            trial: foe.trial,
+        };
+        foe.plan = foe
+            .brain
+            .step(&scene, &mut arena.field, &mut arena.nearby, &mut arena.turns);
+        if foe.plan.notices {
+            call = Some(body.mover.feet);
+        }
+        let mut cries = foe.plan.notices;
+        match foe.plan.begins {
+            Some((Mood::Windup(_), lasts)) => {
+                act.begin(Deed::Windup, lasts);
+                cries = true;
+            }
+            Some((Mood::Strike(index), lasts)) => act.begin(Deed::Attack(index), lasts),
+            _ => {}
+        }
+        if conditions.stunned > 0.0 && matches!(act.deed, Some(Deed::Windup | Deed::Attack(_))) {
+            act.deed = None;
+        }
+        if cries {
+            sounds.write(PlaySound {
+                sound: kinds::voice(foe.kind),
+                at: Some(body.mover.head()),
+            });
+        }
+    }
+    if let (Some(at), Some(prey)) = (call, prey) {
+        alarm(&mut foes.iter_mut().map(|(foe, body, ..)| (foe, body)), at, prey.feet);
+    }
+}
+
+/// Everybody nearby learns where the hero is.
+fn alarm<'a>(foes: &mut dyn Iterator<Item = (Mut<'a, Foe>, &'a Body)>, at: Vec3, prey: Vec3) {
+    for (mut foe, body) in foes {
+        if !foe.is_down() && !foe.brain.is_alert() && body.mover.feet.distance(at) < CALL {
+            foe.brain.alarm(prey);
+        }
+    }
+}
+
+fn go(mut arena: ResMut<Arena>, realm: Res<Realm>, mut foes: Query<(&mut Foe, &mut Body, &Conditions)>) {
+    let nearby = &mut arena.nearby;
+    for (mut foe, mut body, conditions) in &mut foes {
+        let foe = &mut *foe;
+        let species = species(foe.kind);
+        body.turn_to(foe.plan.look, foe.plan.turn);
+        let push = foe.push;
+        foe.push *= PUSH_LEFT.powf(STEP_SECONDS);
+        if foe.push.length_squared() < 0.01 {
+            foe.push = Vec3::ZERO;
+        }
+        if let Some(leap) = foe.plan.leap.take() {
+            body.mover.launch(leap);
+        }
+        if species.flies() && !foe.is_down() {
+            let mut wish = foe.plan.wish + push;
+            let feet = body.mover.feet;
+            let height = feet.y - realm.solids.ground(feet.x, feet.z);
+            if conditions.stunned > 0.0 {
+                // Its motors fail, but it does not crash.
+                wish.y -= (1.2 * (height - 0.35)).clamp(0.0, 2.2);
+            }
+            // Not into the ground, not even in a dive.
+            wish.y = wish.y.max((0.25 - height) * 6.0);
+            body.mover.fly(&realm.solids, nearby, wish);
+        } else {
+            if push.y > 1.5 && body.mover.ground.is_some() {
+                let velocity = body.mover.velocity + push;
+                body.mover.launch(velocity);
+                foe.push = Vec3::ZERO;
+            }
+            let wish = (foe.plan.wish + push).with_y(0.0);
+            body.mover.walk(&realm.solids, nearby, wish);
+        }
+    }
+}
+
+pub fn harm(nature: Nature) -> Harm {
+    match nature {
+        Nature::Blade => Harm::Blade,
+        Nature::Blunt => Harm::Blunt,
+        Nature::Venom => Harm::Venom,
+        Nature::Mud => Harm::Mud,
+        Nature::Spark => Harm::Spark,
+        Nature::Thorn => Harm::Thorn,
+    }
+}
+
+fn strike(
+    mut commands: Commands,
+    mut foes: Query<(Entity, &mut Foe)>,
+    mut heroes: Query<(Entity, &mut Conditions), (With<Hero>, Without<Foe>)>,
+    mut strikes: MessageWriter<Strike>,
+) {
+    for (entity, mut foe) in &mut foes {
+        let kind = foe.kind;
+        if let Some(blow) = foe.plan.blow.take()
+            && let Ok((hero, mut conditions)) = heroes.single_mut()
+        {
+            let attack = &species(kind).attacks[usize::from(blow.attack)];
+            strikes.write(Strike {
+                to: hero,
+                by: Some(entity),
+                damage: attack.damage,
+                harm: harm(attack.harm),
+                at: blow.at,
+                push: blow.push,
+                stun: attack.stun,
+            });
+            slow(&mut conditions, attack.slow);
+        }
+        if let Some(throw) = foe.plan.throw.take() {
+            shots::leave(&mut commands, entity, kind, throw);
+        }
+    }
+}
+
+/// Slows the hero, unless nothing can hurt him.
+pub fn slow(conditions: &mut Conditions, seconds: f32) {
+    if conditions.untouchable <= 0.0 {
+        conditions.slowed = conditions.slowed.max(seconds);
+    }
+}
+
+/// Blows push, interrupt and alarm. The last one brings an enemy down.
+fn suffer(
+    mut commands: Commands,
+    mut arena: ResMut<Arena>,
+    mut wounds: MessageReader<Wound>,
+    mut defeats: MessageReader<Defeat>,
+    heroes: Prey,
+    mut foes: Query<(&mut Foe, &Body, &mut Act, &Life)>,
+) {
+    let prey = heroes.iter().next().map(|(_, body, _)| body.mover.feet);
+    for wound in wounds.read() {
+        let strike = &wound.strike;
+        let Ok((mut foe, body, mut act, life)) = foes.get_mut(strike.to) else {
+            continue;
+        };
+        let species = species(foe.kind);
+        let away = prey.map_or(Vec3::ZERO, |prey| body.mover.feet - prey);
+        foe.hurt = 1.0;
+        foe.blow = strike
+            .push
+            .with_y(0.0)
+            .try_normalize()
+            .unwrap_or(away.with_y(0.0).normalize_or(Vec3::Z));
+        foe.push += strike.push * species.weight;
+        let at = body.mover.feet;
+        if foe.is_down() {
+            continue;
+        }
+        if wound.lost >= species.poise * life.full {
+            foe.brain.stagger(STAGGERS, &mut arena.turns);
+            act.begin(Deed::Stagger, STAGGERS);
+        }
+        if let Some(prey) = prey {
+            foe.brain.alarm(prey);
+            alarm(&mut foes.iter_mut().map(|(foe, body, ..)| (foe, body)), at, prey);
+        }
+    }
+    for defeat in defeats.read() {
+        if let Ok((mut foe, _, mut act, _)) = foes.get_mut(defeat.who)
+            && !foe.is_down()
+        {
+            foe.down = Some(0.0);
+            arena.turns.give_back(foe.id);
+            act.begin(Deed::Down, LIES);
+            // From now on nobody aims at it, and it does not count any more.
+            commands.entity(defeat.who).remove::<Enemy>();
+        }
+    }
+}
+
+/// Lets blows fade, and takes the defeated away.
+fn fall(mut commands: Commands, mut foes: Query<(Entity, &mut Foe, &Body)>, mut bursts: MessageWriter<Burst>) {
+    for (entity, mut foe, body) in &mut foes {
+        foe.hurt = (foe.hurt - 3.5 * STEP_SECONDS).max(0.0);
+        let Some(down) = &mut foe.down else {
+            continue;
+        };
+        let before = *down;
+        *down += STEP_SECONDS;
+        if before < LIES && *down >= LIES {
+            bursts.write(Burst {
+                effect: Effect::Vanish,
+                at: body.mover.feet + Vec3::Y * 0.4,
+                toward: Vec3::Y * body.mover.shape.height,
+            });
+        }
+        if *down >= LIES + DISSOLVES {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// A heavy step, a fist on the ground, a body that falls.
+pub fn thud(
+    (at, force): (Vec3, f32),
+    hero: Option<Vec3>,
+    bursts: &mut MessageWriter<Burst>,
+    shakes: &mut MessageWriter<Shake>,
+    sounds: &mut MessageWriter<PlaySound>,
+) {
+    bursts.write(Burst {
+        effect: Effect::Dust,
+        at,
+        toward: Vec3::Y * force.clamp(0.2, 1.0),
+    });
+    let near = hero.map_or(0.0, |hero| 1.0 - (hero.distance(at) / 22.0).min(1.0));
+    if near * force > 0.03 {
+        shakes.write(Shake(near * force));
+    }
+    if force >= 0.3 {
+        sounds.write(PlaySound {
+            sound: Sound::Land,
+            at: Some(at),
+        });
+    }
+}
+
+/// The hero goes on from an altar: every enemy is gone.
+fn clear(mut commands: Commands, mut arena: ResMut<Arena>, foes: Query<Entity, With<Foe>>) {
+    arena.turns = Turns::default();
+    for foe in &foes {
+        commands.entity(foe).despawn();
+    }
+}

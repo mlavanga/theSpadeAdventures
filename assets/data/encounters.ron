@@ -1,0 +1,32 @@
+// When and where enemies come (plan 5.5). Read by crates/ai (`director.rs` explains every field). How often and how many they are
+// says the difficulty in assets/data/rules.ron. Metres and seconds.
+(
+    // Nobody attacks in the first seconds of a game and near an altar.
+    first_quiet: 45.0,
+    altar_quiet: 25.0,
+    // Time to an ambush, as factors of the mean time that belongs to the difficulty.
+    spread: (0.5, 1.5),
+    // At most so many enemies at the same time, guards included.
+    most: 6,
+    // Distance at which an ambush comes out of hiding.
+    hidden: (17.0, 30.0),
+    // An ambush gives up when the hero is farther away than this for some seconds.
+    lost: (55.0, 6.0),
+    // Who attacks: how often anywhere, and how much more often within `home_reach` of the ancient seed that this kind guards.
+    home_reach: 65.0,
+    ambushes: [
+        (kind: ragno_tessitore, weight: 3.0, home: 2, at_home: 5.0, most: 5),
+        (kind: drone_segatore, weight: 2.2, home: 1, at_home: 6.0, most: 3),
+        (kind: troll_di_fango, weight: 1.2, home: 0, at_home: 8.0, most: 2),
+    ],
+    // Who guards which ancient seed, fewest and most. They appear when the hero comes closer than `arrive` and are taken away
+    // beyond `leave`. They appear out of sight if there is such a place, and nearer than `unnoticed` they wait for one.
+    arrive: 48.0,
+    leave: 80.0,
+    unnoticed: 40.0,
+    guards: [
+        (seed: 0, kind: troll_di_fango, count: (2, 2), ring: (4.0, 8.0)),
+        (seed: 1, kind: drone_segatore, count: (2, 3), ring: (3.0, 7.0)),
+        (seed: 2, kind: ragno_tessitore, count: (2, 3), ring: (4.0, 8.0)),
+    ],
+)

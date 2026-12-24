@@ -1,1 +1,41 @@
-//! `ts_ai` (pure, no engine dependency): enemy state machines, perception, encounter director.
+//! `ts_ai` (pure, no engine dependency): what enemies perceive, decide and want to do, and when they come.
+//!
+//! - `species` reads `assets/data/enemies.ron`: body, senses and attacks of every kind.
+//! - `brain` decides for one enemy, step by step. It is the same for all kinds: they differ by their entry in the data.
+//! - `attack` holds one behaviour per form of attack: swipe, leap, dive, throw.
+//! - `field` knows where one can stand and finds the way around trunks; `way` follows it, on foot and in the air.
+//! - `turns` lets at most two attack at once.
+//! - `director` reads `assets/data/encounters.ron`: when an ambush comes, who takes part, where it hides, who guards what.
+//! - `shot` moves what was thrown.
+//!
+//! **The next kind of enemy** is a value in `ts_core::EnemyKind`, an entry in each of the two data files and, if none of the forms
+//! suits it, one more `Form` with its function in `attack`. Its model and its movements are one file in `ts_enemies`.
+
+mod attack;
+mod brain;
+mod director;
+mod field;
+mod shot;
+mod species;
+mod turns;
+mod way;
+
+pub use attack::{Blow, Throw};
+pub use brain::{Brain, LANDS, Mood, Neighbour, Plan, Scene};
+pub use director::{Attacker, Director, Encounters, Guard, Hiding, Moment, beside, encounters};
+pub use field::Field;
+pub use shot::{Landing, Shot};
+pub use species::{Attack, Form, Gait, Harm, Species, species};
+pub use turns::Turns;
+
+use glam::Vec3;
+
+/// The horizontal part of a direction.
+fn flat(direction: Vec3) -> Vec3 {
+    direction.with_y(0.0)
+}
+
+/// Horizontal direction in which a body with this yaw looks: anticlockwise from −Z, as in `ts_contracts::Body`.
+fn heading(yaw: f32) -> Vec3 {
+    Vec3::new(-libm::sinf(yaw), 0.0, -libm::cosf(yaw))
+}

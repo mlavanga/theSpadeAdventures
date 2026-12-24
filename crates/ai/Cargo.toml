@@ -12,13 +12,10 @@ workspace = true
 
 [dependencies]
 glam.workspace = true
+libm.workspace = true
+parry3d.workspace = true
 ron.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 ts_collision.workspace = true
 ts_core.workspace = true
-ts_nav.workspace = true
 ts_rules.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true
