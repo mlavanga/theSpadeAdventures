@@ -2,7 +2,8 @@
 //!
 //! - `species` reads `assets/data/enemies.ron`: body, senses and attacks of every kind.
 //! - `brain` decides for one enemy, step by step. It is the same for all kinds: they differ by their entry in the data.
-//! - `attack` holds one behaviour per form of attack: swipe, leap, dive, throw.
+//! - `attack` holds one behaviour per form of attack: swipe, leap, dive, throw, charge, eruption, ray. Whoever has missed with an attack
+//!   that `exposes` it stands open for a while, and longer if a charge has ended at a trunk.
 //! - `field` knows where one can stand and finds the way around trunks; `way` follows it, on foot and in the air.
 //! - `turns` lets only as many attack at once as the difficulty allows.
 //! - `director` reads `assets/data/encounters.ron`: when an ambush comes, who takes part, where it hides, who guards what.

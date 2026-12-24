@@ -92,6 +92,8 @@ const NEARBY: f32 = 3.5;
 pub(crate) const CLOSE: f32 = 0.72;
 /// From this height on, somebody on the ground sees a hero on a platform only from some distance.
 pub(crate) const HIGH: f32 = 2.5;
+/// What breaks out of the ground does not reach whoever stands higher above it than this.
+pub(crate) const SPARED: f32 = 2.0;
 /// The platforms in the trees are up to this high, with some reserve for the way there.
 const PLATFORM: f32 = 15.0;
 /// How far within the reach of an attack an enemy waits for its turn. The hero does not stand still.
@@ -132,7 +134,8 @@ pub struct Attack {
     /// For how long the hero is slowed.
     #[serde(default)]
     pub slow: f32,
-    /// For how long it stands open to every blow after this attack has missed.
+    /// For how long it stands open to every blow after this attack has missed. A throw has none: when it is over, nobody knows yet whether
+    /// it hits.
     #[serde(default)]
     pub exposes: f32,
     /// A boss has this attack from this phase on.
@@ -158,12 +161,20 @@ pub enum Form {
         splash: f32,
         lead: f32,
     },
-    /// Runs in a straight line through the hero, on foot. If something solid stops it, it stands open for `crash` seconds.
+    /// Runs in a straight line through the hero, on foot. If something solid stops it, it stands open for `crash` seconds, whether it has
+    /// hit or not.
     Charge { speed: f32, lead: f32, crash: f32 },
-    /// Something breaks out of the ground below the hero and hurts everybody within `radius` who does not stand far above it.
+    /// Something breaks out of the ground below the hero and hurts whoever has his feet within `radius` and does not stand far above it.
     Erupt { radius: f32, lead: f32 },
-    /// A straight ray of this width to where the hero was. Trunks stop it.
+    /// A straight ray of this width through the place where the hero was, as far as the attack reaches. Trunks and the ground stop it.
     Beam { width: f32 },
+}
+
+impl Form {
+    /// Whether it goes over the ground or through it, so that a slope between the two does not matter.
+    pub(crate) fn is_on_ground(&self) -> bool {
+        matches!(self, Self::Charge { .. } | Self::Erupt { .. })
+    }
 }
 
 /// Kind of a blow: the part of `ts_contracts::Harm` that enemies use.
@@ -216,7 +227,8 @@ impl Species {
         !is_barred && !self.is_rooted() && (self.flies() || rise.abs() < LEVEL)
     }
 
-    /// Nearest and farthest distance over the ground at which an attack makes sense against a hero who stands `rise` metres higher.
+    /// Nearest and farthest distance over the ground at which an attack makes sense against a hero who stands `rise` metres higher: than
+    /// its feet, or than the ground below him if the attack goes over the ground (`Form::is_on_ground`).
     pub fn span(&self, attack: &Attack, rise: f32, is_barred: bool) -> Option<(f32, f32)> {
         let (near, far) = attack.reach;
         match attack.form {
@@ -227,7 +239,7 @@ impl Species {
                 .then_some((0.0, CLOSE * far)),
             Form::Leap { .. } => (-4.0..=2.0).contains(&rise).then_some((near, far)),
             Form::Charge { .. } => (rise.abs() < LEVEL && !is_barred).then_some((near, far)),
-            Form::Erupt { .. } => (rise.abs() < HIGH).then_some((near, far)),
+            Form::Erupt { .. } => (rise < SPARED).then_some((near, far)),
             // The whole way counts, not only the part of it over the ground.
             Form::Dive { .. } | Form::Throw { .. } | Form::Beam { .. } => (rise.abs() < far).then(|| {
                 let over_ground = |reach: f32| (reach * reach - rise * rise).max(0.0).sqrt();
@@ -277,6 +289,11 @@ mod tests {
                     attack.reach.0 < attack.reach.1 && attack.chance > 0.0,
                     "{kind:?}: {attack:?}"
                 );
+                let is_thrown = matches!(attack.form, Form::Throw { .. });
+                assert!(attack.exposes == 0.0 || !is_thrown, "{kind:?}: {attack:?} never misses");
+                if let Form::Charge { crash, .. } = attack.form {
+                    assert!(crash > attack.exposes, "{kind:?}: a trunk is worth more than a miss");
+                }
                 // The warning has to be long enough for a human being, even on Difficile.
                 assert!(attack.warning >= 0.45 && attack.lasts > 0.0, "{kind:?}: {attack:?}");
                 assert!(attack.damage < 40.0, "{kind:?}: {attack:?} takes too much at once");

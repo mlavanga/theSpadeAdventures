@@ -1,4 +1,5 @@
-//! Loads the heroes while the loading screen is shown, and shows each of them once behind it.
+//! Loads the heroes while the loading screen is shown, and shows each of them once behind it. The people of the village who have a
+//! file of their own come later: nobody waits for them.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +8,7 @@ use bevy::gltf::{GltfLoaderSettings, GltfMaterial};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use ts_contracts::{AppState, Figure, Loading, MainCamera};
-use ts_core::HeroId;
+use ts_core::{HeroId, PersonId};
 
 use crate::clips::Clips;
 use crate::dress::Doll;
@@ -19,27 +20,43 @@ const FRAMES: u32 = 6;
 /// Seconds without any news after which the game begins without whatever is still missing.
 const PATIENCE: f32 = 60.0;
 
-/// The files of the heroes. They stay loaded, so a figure is dressed at once.
+/// The files of the heroes and of the village. They stay loaded, so a figure is dressed at once.
 #[derive(Resource)]
 pub(crate) struct Wardrobe {
-    models: BTreeMap<HeroId, Handle<Gltf>>,
+    models: BTreeMap<PersonId, Handle<Gltf>>,
+    /// Names of the files that nobody has asked for yet.
+    pub(crate) later: BTreeMap<PersonId, String>,
     clips: BTreeMap<&'static str, Handle<Clips>>,
 }
 
+/// What somebody can put on.
+pub(crate) struct Dress {
+    pub scene: Handle<WorldAsset>,
+    /// It is made for somebody else.
+    pub is_borrowed: bool,
+}
+
 impl Wardrobe {
-    /// What stands in the file of a hero, as soon as the file is there. Whoever asks the server for `x.glb#Scene0` while
-    /// `x.glb` is on its way gets the whole file twice.
-    pub(crate) fn scene(&self, models: &Assets<Gltf>, hero: HeroId) -> Option<Handle<WorldAsset>> {
-        models.get(&self.models[&hero])?.scenes.first().cloned()
+    /// The body of somebody, as soon as its file is there. Whoever has no file, or one that cannot be had, borrows the body of a hero.
+    pub(crate) fn dress(&self, models: &Assets<Gltf>, who: PersonId) -> Option<Dress> {
+        let has_own = self.models.contains_key(&who) || self.later.contains_key(&who);
+        let instead = looks().villagers.get(&who).filter(|_| !has_own);
+        let owner = instead.map_or(who, |villager| villager.instead.into());
+        // Whoever asks the server for `x.glb#Scene0` while `x.glb` is on its way gets the whole file twice.
+        let scene = models.get(self.models.get(&owner)?)?.scenes.first()?;
+        Some(Dress {
+            scene: scene.clone(),
+            is_borrowed: owner != who,
+        })
     }
 
-    pub(crate) fn clips(&self, hero: HeroId) -> &Handle<Clips> {
-        &self.clips[looks().of(hero).body.as_str()]
+    pub(crate) fn clips(&self, who: PersonId) -> &Handle<Clips> {
+        &self.clips[looks().of(who).body.as_str()]
     }
 }
 
-pub(crate) fn model_file(hero: HeroId) -> String {
-    format!("characters/{}.glb", hero.key())
+pub(crate) fn model_file(model: &str) -> String {
+    format!("characters/{model}.glb")
 }
 
 pub(crate) fn clips_file(body: &str) -> String {
@@ -49,22 +66,36 @@ pub(crate) fn clips_file(body: &str) -> String {
 impl FromWorld for Wardrobe {
     fn from_world(world: &mut World) -> Self {
         let files = world.resource::<AssetServer>();
-        // The pictures wait for their smaller copies before they go to the graphics chip.
-        let settings = |settings: &mut GltfLoaderSettings| {
-            settings.load_materials = RenderAssetUsages::MAIN_WORLD;
-            settings.load_animations = false;
-        };
-        let model = |hero: &HeroId| {
-            (
-                *hero,
-                files.load_builder().with_settings(settings).load(model_file(*hero)),
-            )
-        };
+        let model = |hero: &HeroId| ((*hero).into(), fetch(files, hero.key()));
         let bodies = looks().heroes.values().map(|look| look.body.as_str());
+        let later = looks().villagers.iter();
         Self {
             models: HeroId::ALL.iter().map(model).collect(),
+            later: later
+                .filter_map(|(who, villager)| Some((*who, villager.model.clone()?)))
+                .collect(),
             clips: bodies.map(|body| (body, files.load(clips_file(body)))).collect(),
         }
+    }
+}
+
+fn fetch(files: &AssetServer, model: &str) -> Handle<Gltf> {
+    // The pictures wait for their smaller copies before they go to the graphics chip.
+    let settings = |settings: &mut GltfLoaderSettings| {
+        settings.load_materials = RenderAssetUsages::MAIN_WORLD;
+        settings.load_animations = false;
+    };
+    files.load_builder().with_settings(settings).load(model_file(model))
+}
+
+/// Asks for the files of the village when the player leaves the title. Before that they would take the time of what the title needs.
+pub(crate) fn invite(state: Option<Res<State<AppState>>>, files: Res<AssetServer>, mut wardrobe: ResMut<Wardrobe>) {
+    let is_early = state.is_some_and(|state| matches!(state.get(), AppState::Loading | AppState::Title));
+    if is_early || wardrobe.later.is_empty() {
+        return;
+    }
+    for (who, model) in std::mem::take(&mut wardrobe.later) {
+        wardrobe.models.insert(who, fetch(&files, &model));
     }
 }
 
@@ -72,8 +103,8 @@ impl FromWorld for Wardrobe {
 pub(crate) struct Progress {
     /// Pictures that still need smaller copies.
     pictures: Vec<Handle<Image>>,
-    /// Heroes whose file is there or cannot be had.
-    heroes: Vec<HeroId>,
+    /// Heroes and other people whose file is there or cannot be had.
+    people: Vec<PersonId>,
     specimens: Vec<Entity>,
     frames: u32,
     /// Seconds since the last news.
@@ -89,7 +120,7 @@ pub(crate) fn prepare(
     mut loading: ResMut<Loading>,
     time: Res<Time>,
     state: Option<Res<State<AppState>>>,
-    wardrobe: Res<Wardrobe>,
+    mut wardrobe: ResMut<Wardrobe>,
     files: Res<AssetServer>,
     models: Res<Assets<Gltf>>,
     materials: Res<Assets<GltfMaterial>>,
@@ -99,13 +130,15 @@ pub(crate) fn prepare(
 ) {
     let progress = &mut *progress;
     progress.quiet += time.delta_secs();
-    for (hero, model) in &wardrobe.models {
-        if progress.heroes.contains(hero) {
+    let mut missing = None;
+    for (who, model) in &wardrobe.models {
+        if progress.people.contains(who) {
             continue;
         }
         if files.recursive_dependency_load_state(model).is_failed() {
-            error!("{:?} has no model", hero);
-            progress.heroes.push(*hero);
+            error!("{who:?} has no model");
+            missing = Some(*who);
+            progress.people.push(*who);
             progress.quiet = 0.0;
         } else if files.is_loaded_with_dependencies(model)
             && let Some(model) = models.get(model)
@@ -123,9 +156,13 @@ pub(crate) fn prepare(
                     ]
                 });
             progress.pictures.extend(pictures.flatten().cloned());
-            progress.heroes.push(*hero);
+            progress.people.push(*who);
             progress.quiet = 0.0;
         }
+    }
+    // Without a file somebody of the village borrows a body.
+    if let Some(who) = missing.filter(|who| who.hero().is_none()) {
+        wardrobe.models.remove(&who);
     }
     if let Some(mut image) = progress.pictures.pop().and_then(|picture| images.get_mut(&picture)) {
         add_smaller_copies(&mut image);
@@ -140,10 +177,11 @@ pub(crate) fn prepare(
         let state = files.load_state(clips);
         state.is_loaded() || state.is_failed()
     });
-    let count = wardrobe.models.len();
-    let is_complete = progress.heroes.len() == count && progress.pictures.is_empty() && have_clips;
+    let count = HeroId::ALL.len();
+    let ready = progress.people.iter().filter(|who| who.hero().is_some()).count();
+    let is_complete = ready == count && progress.pictures.is_empty() && have_clips;
     if !is_complete && is_patient {
-        loading.report(PART, 0.9 * progress.heroes.len() as f32 / count as f32);
+        loading.report(PART, 0.9 * ready as f32 / count as f32);
         return;
     }
     // Nobody waits for a specimen in a scene that has no loading screen or no camera, nor for a hero without a model.
@@ -153,7 +191,7 @@ pub(crate) fn prepare(
         && let Ok(eye) = camera.single()
     {
         for (i, hero) in HeroId::ALL.iter().enumerate() {
-            if wardrobe.scene(&models, *hero).is_none() {
+            if wardrobe.dress(&models, (*hero).into()).is_none() {
                 continue;
             }
             let place = eye.transform_point(Vec3::new(i as f32 - 1.5, -1.0, -7.0));
@@ -217,7 +255,7 @@ fn add_smaller_copies(image: &mut Image) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -261,8 +299,10 @@ mod tests {
 
     /// What is wrong with a file.
     #[derive(Clone)]
-    enum Fault {
+    pub(crate) enum Fault {
         Missing,
+        /// There is none in the folder, but this one serves instead.
+        Copy(&'static str),
         /// The same bytes, but with another name in the place of a name.
         Renamed(&'static str, &'static str),
         /// The answer comes when this turns true.
@@ -271,9 +311,9 @@ mod tests {
 
     /// The folder with the files, one of which has a fault, and the list of what was read.
     #[derive(Clone)]
-    struct Folder {
-        fault: Option<(&'static str, Fault)>,
-        reads: Arc<Mutex<Vec<String>>>,
+    pub(crate) struct Folder {
+        pub fault: Option<(&'static str, Fault)>,
+        pub reads: Arc<Mutex<Vec<String>>>,
     }
 
     impl AssetReader for Folder {
@@ -281,9 +321,13 @@ mod tests {
             let name = path.to_string_lossy().into_owned();
             let missing = || AssetReaderError::NotFound(path.to_owned());
             let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/");
-            let mut bytes = std::fs::read(format!("{folder}{name}")).map_err(|_| missing())?;
             let fault = self.fault.as_ref().filter(|(file, _)| *file == name);
-            self.reads.lock().expect("nobody panics here").push(name);
+            self.reads.lock().expect("nobody panics here").push(name.clone());
+            let source = match fault {
+                Some((_, Fault::Copy(source))) => source,
+                _ => name.as_str(),
+            };
+            let mut bytes = std::fs::read(format!("{folder}{source}")).map_err(|_| missing())?;
             match fault.map(|(_, fault)| fault) {
                 Some(Fault::Missing) => return Err(missing()),
                 Some(Fault::Renamed(from, to)) => {
@@ -296,7 +340,7 @@ mod tests {
                         yield_now().await;
                     }
                 }
-                None => {}
+                Some(Fault::Copy(_)) | None => {}
             }
             Ok(VecReader::new(bytes))
         }
@@ -315,7 +359,7 @@ mod tests {
     }
 
     /// The loading screen, without a window and without a graphics chip.
-    fn start(folder: &Folder) -> App {
+    pub(crate) fn start(folder: &Folder) -> App {
         let window = WindowPlugin {
             primary_window: None,
             exit_condition: ExitCondition::DontExit,
@@ -352,7 +396,7 @@ mod tests {
     }
 
     /// Goes on for half a minute at most, in which the game believes that hardly any time goes by.
-    fn play_until(app: &mut App, mut has_happened: impl FnMut(&mut World) -> bool) -> bool {
+    pub(crate) fn play_until(app: &mut App, mut has_happened: impl FnMut(&mut World) -> bool) -> bool {
         let start = std::time::Instant::now();
         while start.elapsed().as_secs() < 30 {
             app.update();
@@ -364,7 +408,7 @@ mod tests {
         false
     }
 
-    fn has_title(world: &mut World) -> bool {
+    pub(crate) fn has_title(world: &mut World) -> bool {
         *world.resource::<State<AppState>>().get() == AppState::Title
     }
 
@@ -430,7 +474,7 @@ mod tests {
     }
 
     /// Number of pictures of the heroes that stay in the main memory, although the graphics chip has them.
-    fn kept(app: &App) -> usize {
+    pub(crate) fn kept(app: &App) -> usize {
         let pictures = app.world().resource::<Assets<Image>>();
         let files = app.world().resource::<AssetServer>();
         let of_heroes: Vec<&Image> = pictures
@@ -465,7 +509,7 @@ mod tests {
         assert_eq!(kept(&app), 0);
         let mut reads = folder.reads.lock().expect("nobody panics here").clone();
         reads.sort();
-        let models = HeroId::ALL.iter().map(|hero| model_file(*hero));
+        let models = HeroId::ALL.iter().map(|hero| model_file(hero.key()));
         let mut wanted: Vec<String> = models.chain(["female", "male"].map(clips_file)).collect();
         wanted.sort();
         assert_eq!(reads, wanted);

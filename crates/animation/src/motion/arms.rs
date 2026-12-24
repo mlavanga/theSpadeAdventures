@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Act, Deed};
+use ts_contracts::{Act, Deed, Does};
 
 use super::{Base, Grasp, Motion, Now, holds_weapons, is_with_the_left, ramp, smooth};
 use crate::looks::{Carry, Handling, Second, Style, looks};
@@ -43,6 +43,16 @@ impl Motion {
     pub(super) fn hold(&mut self, rig: &Rig, now: &Now, handling: &Handling, pose: &mut Pose, moving: f32) {
         /// Whoever stretches out this far for a vine has put the weapon away.
         const AWAY: f32 = 0.4;
+        /// How far the fingers of a loose hand are bent, and how much of that is left of what a clip does with them.
+        const LOOSE: (f32, f32) = (0.3, 0.85);
+        let has_loose_hands = now.act.deed.is_none() && now.does() == Does::Stands;
+        if now.manner.is_some_and(|manner| !manner.is_armed) {
+            self.is_armed = false;
+            for side in Side::BOTH.into_iter().filter(|_| has_loose_hands) {
+                rig.curl(pose, side, LOOSE.0, LOOSE.1);
+            }
+            return;
+        }
         let is_free = matches!(self.scene.base, Base::Stand | Base::Air);
         self.is_armed = is_free && (self.reaching < AWAY || now.act.deed.is_some());
         if !holds_weapons(self.scene.base, now) {
@@ -58,8 +68,8 @@ impl Motion {
         }
         // An empty hand is loose, and nobody runs with fists of stone either.
         for side in Side::BOTH.into_iter().filter(|side| worn[*side as usize].is_none()) {
-            let share = if now.act.deed.is_none() { 0.85 } else { 0.0 };
-            rig.curl(pose, side, 0.3 + 0.25 * moving, share * (1.0 - self.reaching));
+            let share = if has_loose_hands { LOOSE.1 } else { 0.0 };
+            rig.curl(pose, side, LOOSE.0 + 0.25 * moving, share * (1.0 - self.reaching));
         }
         // At the end of a blow the weapon comes back to where it is carried.
         let ends = now.act.share() > 0.72;

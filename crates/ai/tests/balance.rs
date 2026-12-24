@@ -198,6 +198,9 @@ struct Fight {
     taken: f32,
     /// Factor for the blows of his weapons, for trying something out.
     might: f32,
+    /// How often the enemies have struck with each of their attacks, and how often one of them stood open.
+    used: [u32; 4],
+    openings: u32,
 }
 
 /// How well somebody plays.
@@ -278,6 +281,8 @@ enum Against {
     Ambush,
     /// Those who guard this ancient seed.
     Guards(usize),
+    /// One of these alone.
+    Duel(EnemyKind),
 }
 
 impl Against {
@@ -309,6 +314,7 @@ impl Against {
                     })
                     .collect()
             }
+            Self::Duel(kind) => vec![kind],
         }
     }
 }
@@ -370,6 +376,8 @@ impl Fight {
             player,
             taken: 0.0,
             might: number("MIGHT").unwrap_or(1.0),
+            used: [0; 4],
+            openings: 0,
         };
         let group = against.draw(difficulty, &trial, seed);
         // They come out of one hiding place.
@@ -777,16 +785,19 @@ impl Fight {
             .iter_mut()
             .filter(|foe| hit.contains(&foe.id) && foe.life > 0.0)
         {
+            let is_exposed = foe.now.exposed > 0.0;
             let blow = ts_rules::Blow {
                 origin: Origin::Hero { level: self.hero.level },
                 damage,
                 is_critical: damage > 0.0 && (self.rng.chance(ts_rules::critical_chance()) || is_eager),
-                is_exposed: foe.now.exposed > 0.0,
-                is_guarded: false,
+                is_exposed,
+                is_guarded: foe.brain.is_guarded() && !is_exposed,
             };
             let lost = ts_rules::lost_life(&blow, self.difficulty).min(foe.life);
             foe.life -= lost;
-            foe.now.stunned = foe.now.stunned.max(ts_rules::felt_stun(foe.kind, stun));
+            if !blow.is_guarded {
+                foe.now.stunned = foe.now.stunned.max(ts_rules::felt_stun(foe.kind, stun));
+            }
             let species = species(foe.kind);
             foe.push += push(level(foe.body.center() - from)) * species.weight;
             if lost > 0.0 && lost >= species.poise * self.trial.strength(self.hero.level) {
@@ -806,11 +817,11 @@ impl Fight {
         }
     }
 
-    /// A blow of an enemy hits the hero.
-    fn suffer(&mut self, damage: f32, push: Vec3, stun: f32, slow: f32) {
+    /// A blow of an enemy hits the hero. Returns whether he feels it: he may roll through it.
+    fn suffer(&mut self, damage: f32, push: Vec3, stun: f32, slow: f32) -> bool {
         let hero = &mut self.hero;
         if hero.life <= 0.0 || hero.now.untouchable > 0.0 {
-            return;
+            return false;
         }
         let is_guarded = hero.now.guarded > 0.0;
         let blow = ts_rules::Blow {
@@ -842,6 +853,7 @@ impl Fight {
         } else {
             hero.shove += flat(push);
         }
+        true
     }
 
     /// Bolts of the hero and missiles of the enemies on their way.
@@ -1190,6 +1202,11 @@ impl Fight {
             foe.plan = foe
                 .brain
                 .step(&scene, &mut self.field, &mut self.nearby, &mut self.turns);
+            foe.now.exposed = foe.now.exposed.max(foe.plan.opens);
+            self.openings += u32::from(foe.plan.opens > 0.0);
+            if let Some((Mood::Strike(index), _)) = foe.plan.begins {
+                self.used[usize::from(index)] += 1;
+            }
         }
     }
 
@@ -1231,7 +1248,9 @@ impl Fight {
             let kind = self.foes[i].kind;
             if let Some(blow) = self.foes[i].plan.blow.take() {
                 let attack = &species(kind).attacks[usize::from(blow.attack)];
-                self.suffer(attack.damage, blow.push, attack.stun, attack.slow);
+                if !self.suffer(attack.damage, blow.push, attack.stun, attack.slow) {
+                    self.foes[i].brain.dodged();
+                }
             }
             if let Some(throw) = self.foes[i].plan.throw.take() {
                 self.missiles.push(Missile {
@@ -1463,6 +1482,50 @@ fn how_every_hero_fares() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+#[ignore = "prints how every kind fares alone"]
+fn duels() {
+    let level = number("LEVEL").unwrap_or(4.0) as u32;
+    let count = number("COUNT").unwrap_or(12.0) as u64;
+    let only = std::env::var("KIND").unwrap_or_default();
+    for kind in EnemyKind::ALL.iter().filter(|kind| kind.key().contains(&only)) {
+        for (what, held) in [("near", true), ("far", false)] {
+            let who: Vec<_> = armed()
+                .into_iter()
+                .filter(|(id, slot)| weapon(id.weapons()[*slot]).is_ranged() != held)
+                .collect();
+            let (mut won, mut left, mut seconds, mut used, mut openings) = (0.0, 0.0, 0.0, [0; 4], 0);
+            let fights = (who.len() as u64 * count) as f32;
+            for who in &who {
+                for seed in 0..count {
+                    let mut fight = Fight::new(*who, level, Difficulty::Medio, USUAL, Against::Duel(*kind), seed);
+                    let mut time = 0.0;
+                    while time < LONGEST && fight.hero.life > 0.0 && !fight.foes.is_empty() {
+                        fight.step();
+                        time += STEP_SECONDS;
+                    }
+                    won += f32::from(u8::from(fight.hero.life > 0.0 && fight.foes.is_empty())) / fights;
+                    left += fight.hero.life / fight.hero.full / fights;
+                    seconds += time / fights;
+                    openings += fight.openings;
+                    for (sum, more) in used.iter_mut().zip(fight.used) {
+                        *sum += more;
+                    }
+                }
+            }
+            let used = used.map(|used| used as f32 / fights);
+            println!(
+                "{:22} {what:4}: {:3.0} % won, {:3.0} % life, {:3.0} s, strikes {used:4.1?}, {:.1} openings",
+                kind.key(),
+                100.0 * won,
+                100.0 * left,
+                seconds,
+                openings as f32 / fights
+            );
         }
     }
 }

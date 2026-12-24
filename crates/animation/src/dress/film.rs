@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use serde_json::Value;
-use ts_contracts::{Act, Deed, Vine};
-use ts_core::HeroId;
+use ts_contracts::{Act, Deed, Does, Vine};
+use ts_core::{HeroId, PersonId};
 
 use super::tests::{description, entity_at, list, numbers, read};
 use super::{Clips, Part, Parts, looks, vine_ahead};
 use crate::load::{clips_file, model_file};
-use crate::motion::{Footing, HANDS, Now, Rope};
+use crate::motion::{Footing, HANDS, Manner, Now, Rope};
 
 pub struct Node {
     pub name: String,
@@ -28,6 +28,8 @@ pub struct Face {
 
 pub struct Model {
     pub hero: HeroId,
+    /// Who wears the body of this hero.
+    pub who: PersonId,
     pub nodes: Vec<Node>,
     /// The joints that each corner follows: their shares, and its places seen from them.
     corners: Vec<[(usize, f32, Vec3); 4]>,
@@ -47,7 +49,23 @@ fn shorts(bytes: &[u8]) -> Vec<u16> {
 
 impl Model {
     pub fn load(hero: HeroId) -> Self {
-        let bytes = read(&model_file(hero));
+        Self::read(hero, &model_file(hero.key()))
+    }
+
+    /// Somebody of the village in his own body, or in that of a hero.
+    pub fn of(who: PersonId) -> Self {
+        let villager = looks().villagers.get(&who);
+        let hero = villager.map_or(who.hero(), |villager| Some(villager.instead));
+        let hero = hero.expect("everybody is a hero or described as a villager");
+        let own = villager.and_then(|villager| villager.model.as_deref());
+        Self {
+            who,
+            ..Self::read(hero, &model_file(own.unwrap_or(hero.key())))
+        }
+    }
+
+    fn read(hero: HeroId, file: &str) -> Self {
+        let bytes = read(file);
         let file = description(&bytes);
         let number = |value: &Value| value.as_u64().unwrap_or_default() as usize;
         // The numbers follow the description and the head of their own block.
@@ -72,6 +90,7 @@ impl Model {
         });
         let mut model = Self {
             hero,
+            who: hero.into(),
             nodes: nodes.collect(),
             corners: Vec::new(),
             faces: Vec::new(),
@@ -164,6 +183,7 @@ impl Model {
     ) {
         const BEFORE: usize = 48;
         let mut parts = self.parts();
+        let holds = looks().villagers.get(&self.who).and_then(|villager| villager.holds);
         for frame in 0..BEFORE + (seconds * 60.0) as usize {
             let seconds = (frame as f32 - BEFORE as f32) / 60.0;
             let mut moment = at(seconds.max(0.0));
@@ -176,7 +196,12 @@ impl Model {
             }
             let now = Now {
                 dt: 1.0 / 60.0,
+                who: self.who,
                 hero: self.hero,
+                manner: moment.manner.map(|manner| Manner {
+                    is_armed: holds.is_some(),
+                    ..manner
+                }),
                 held: moment.takes.unwrap_or(held),
                 footing: moment.footing,
                 velocity: moment.velocity,
@@ -293,6 +318,7 @@ pub struct Moment {
     pub takes: Option<u8>,
     /// Which way something hits it at this moment.
     pub hurt: Option<Vec3>,
+    pub manner: Option<Manner>,
 }
 
 /// A movement: its name, how many seconds it takes, and what the body does after some of them.
@@ -342,6 +368,40 @@ pub fn walk(x: f32, z: f32) -> Moment {
         ahead: None,
         takes: None,
         hurt: None,
+        manner: None,
+    }
+}
+
+/// What the people of the village do. They wear their weapons.
+pub const VILLAGE: [Scene; 6] = [
+    ("resting", 8.0, |_| person(Does::Stands, 0.0)),
+    ("talking", 3.5, |_| person(Does::Talks, 0.0)),
+    // All figures of the dance.
+    ("dancing", 12.5, |_| person(Does::Dances, 0.0)),
+    ("turning to the left", 1.7, |s| person(Does::Stands, turning(s))),
+    ("turning to the right", 1.7, |s| person(Does::Dances, -turning(s))),
+    ("one after the other", 3.0, |s| {
+        let does = [Does::Stands, Does::Talks, Does::Dances, Does::Talks, Does::Stands];
+        person(does[((s / 0.6) as usize).min(4)], 0.0)
+    }),
+];
+
+/// Half around and back to rest as quickly as anybody in the village turns.
+fn turning(seconds: f32) -> f32 {
+    let [most, gain] = looks().people.turn.to_array();
+    (gain * seconds).min(gain * (1.1 - seconds)).clamp(0.0, most)
+}
+
+fn person(does: Does, turning: f32) -> Moment {
+    let manner = Manner {
+        does,
+        is_armed: false,
+        sees: None,
+    };
+    Moment {
+        turning,
+        manner: Some(manner),
+        ..waiting(0.0)
     }
 }
 

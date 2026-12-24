@@ -95,10 +95,10 @@ const QUICK: f32 = 0.1;
 
 /// How far a place goes on its own from one frame to the next, beyond what it did in the frame before.
 #[derive(Default)]
-struct Jumps(BTreeMap<String, Vec<Vec3>>);
+pub struct Jumps(BTreeMap<String, Vec<Vec3>>);
 
 impl Jumps {
-    fn see(&mut self, what: String, place: Vec3) -> f32 {
+    pub fn see(&mut self, what: String, place: Vec3) -> f32 {
         let places = self.0.entry(what).or_default();
         places.push(place);
         match places[..] {

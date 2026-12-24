@@ -1,5 +1,6 @@
 #![enable(implicit_some)]
-// How the heroes look and move (plan 5.3 and 5.8). Read by crates/animation. Metres, seconds, metres per second, radians.
+// How the heroes and the people of the village look and move (plan 5.3 and 5.8, docs/design/adventure.md section 3). Read by
+// crates/animation. Metres, seconds, metres per second, radians.
 (
     // body: assets/characters/<body>.clips holds its movements. size: factor for the model.
     // soles: how far the lowest point of the model lies below its origin.
@@ -15,6 +16,37 @@
         zeno: (body: "male", size: 0.99, soles: 0.016,
             ease: (every: 3.4, shift: 0.032, roll: 0.05, glance: 0.7, breath: 0.022)),
     },
+    // Who else lives in the village. look: as for a hero. model: a file of his own, assets/characters/<model>.glb, for which nobody asks
+    // before the player leaves the title. instead: the hero whose body serves as long as there is no such file, and tint: colour over the
+    // clothes of that body. holds: the weapon of that hero, 0 or 1, that is always in the right hand; the other one is not seen.
+    villagers: {
+        mirta: (instead: iara, tint: (0.95, 0.62, 0.3), holds: 0,
+            look: (body: "female", size: 0.92, soles: 0.0084,
+                ease: (every: 7.5, shift: 0.03, roll: 0.06, glance: 0.5, breath: 0.032))),
+    },
+    // How the people of the village behave; the heroes among them wear both weapons.
+    // sees, forgets: from this distance on they look at the hero, and up to this one. waits: seconds until they turn back when he has
+    // left. patience: angle up to which the head alone follows him; then the whole body turns, and whoever talks faces him at once.
+    // turn: radians per second at most, and how much of that is gained in a second. eyes: height of the eyes for a body of size 1.
+    // widest: how far the head turns, and how far up or down it looks.
+    // step: whoever turns on the spot leaves his feet where they are until one of them is `late` by this angle. Then it steps to where
+    // the body will be `ahead` seconds later, in `seconds` and with this `lift`. A foot that is wide of its place by the `span` counts
+    // as one that is turned away by 1. Meanwhile the hips are lower by what `sinks` says.
+    // talking, dancing: seconds for one round of the clip. calm: seconds from one of these movements to the next.
+    // dance: what is added to the recorded dance. sway, roll: how far the hips swing over the foot that carries them, and how much they
+    // tilt. lift, ahead: how high and how far ahead the free foot goes. Every `round` rounds of the clip the same figures come again:
+    // `both` arms up, a `spin` on the spot and `one` arm up, each from one round to another. hand: place of a raised hand as seen from
+    // its shoulder (outwards, up, ahead). waves: how far it goes with the hips; the hand that comes over the head is higher by half of that.
+    // Limits: nobody is drawn beyond `hidden` metres from the camera. Beyond `sparse` metres only every `every`th picture shows him in a new
+    // pose. The `shadows` nearest ones have a shadow. room: half the width and the height of the box in which a body has room.
+    people: (
+        sees: 6.0, forgets: 7.5, waits: 0.8, patience: 0.6, turn: (4.0, 14.0), eyes: 1.6, widest: (1.0, 0.4),
+        step: (late: 0.3, span: 0.25, seconds: 0.2, lift: 0.055, ahead: 0.12, sinks: 0.03),
+        talking: 3.4, dancing: 1.36, calm: 0.4,
+        dance: (sway: 0.045, roll: 0.07, lift: 0.1, ahead: 0.08, round: 9.0, both: (1.0, 4.0), spin: (4.5, 6.5), one: (7.0, 9.0),
+            hand: (0.12, 0.46, 0.18), waves: 0.14),
+        hidden: 45.0, sparse: 20.0, every: 3, shadows: 2, room: (1.25, 2.5),
+    ),
     // From standing to the fastest run: the speed at which the feet of a clip stay where they touch the ground.
     steps: [
         (clip: Walk_Loop, speed: 1.0),

@@ -4,7 +4,8 @@
 //! `lineup` shows all four from the front and from behind, `slope` on steep ground, `close` each of them from near by, `clips` the
 //! recorded movements (to choose the numbers in `assets/data/looks.ron`), `moves` one hero after the other running, leaping,
 //! swinging, fighting and falling, and `worn` what they wear from behind: with either weapon in hand, and with both on the body on
-//! a vine and on a ladder. `moves:iara` shows one of them only.
+//! a vine and on a ladder. `people` shows the village: everybody standing, talking and dancing, and how each of them turns to a hero
+//! who comes from behind. `moves:iara` shows one of them only.
 
 use std::f32::consts::PI;
 use std::sync::OnceLock;
@@ -15,10 +16,10 @@ use bevy::time::TimeUpdateStrategy;
 use ts_animation::{AnimationPlugin, Clip, Still};
 use ts_collision::{Ground, Nearby, Shape};
 use ts_contracts::{
-    Act, Body, Course, Deed, Energy, Figure, Harm, Hero, Loading, MainCamera, Realm, SimSet, Stage, Strike, Vines, Way,
-    Wound,
+    Act, Body, Course, Deed, Does, Energy, Figure, Harm, Hero, Loading, MainCamera, Person, Realm, SimSet, Stage,
+    Strike, Vines, Way, Wound,
 };
-use ts_core::HeroId;
+use ts_core::{HeroId, PersonId};
 
 /// Where the pictures go.
 static FOLDER: OnceLock<String> = OnceLock::new();
@@ -50,6 +51,12 @@ fn main() {
             ("worn", only) => {
                 for hero in HeroId::ALL.iter().filter(|hero| only.is_empty() || hero.key() == only) {
                     worn(*hero);
+                }
+            }
+            ("people", only) => {
+                village();
+                for id in PersonId::ALL.iter().filter(|id| only.is_empty() || id.key() == only) {
+                    turn(*id);
                 }
             }
             _ => eprintln!("unknown: {wish}"),
@@ -103,10 +110,10 @@ fn look(stage: &mut Stage, eye: Vec3, at: Vec3) {
     }
 }
 
-/// Waits until every figure has its model.
+/// Waits until every figure and every person has a model.
 fn wait(stage: &mut Stage) {
     stage.play_until("the heroes", |world| {
-        let mut figures = world.query::<&Figure>();
+        let mut figures = world.query_filtered::<(), Or<(With<Figure>, With<Person>)>>();
         let count = figures.iter(world).count();
         let mut visible = world.query::<(&WorldAssetRoot, &Visibility)>();
         let is_loaded = world.resource::<Loading>().is_done();
@@ -138,6 +145,75 @@ fn lineup() {
             }
             stage.play(0.4);
             stage.picture(file(&format!("lineup_{side}{which}")));
+        }
+    }
+}
+
+/// Everybody of the village in a row, with the hero where the camera is.
+fn village() {
+    let mut stage = Stage::new(studio);
+    let mut people = Vec::new();
+    for (i, id) in PersonId::ALL.iter().enumerate() {
+        let person = Person {
+            id: *id,
+            does: Does::Stands,
+        };
+        let place = Transform::from_xyz(1.25 * (i as f32 - 2.0), 0.0, 0.0);
+        people.push(stage.world().spawn((person, place.looking_to(Vec3::Z, Vec3::Y))).id());
+    }
+    let hero = Hero {
+        id: HeroId::Ambra,
+        held: 0,
+    };
+    stage.world().spawn((hero, Transform::from_xyz(0.0, 0.0, 4.6)));
+    wait(&mut stage);
+    stage.play(1.2);
+    for (name, does) in [("stand", Does::Stands), ("talk", Does::Talks), ("dance", Does::Dances)] {
+        for person in &people {
+            let mut person = stage.world().entity_mut(*person);
+            person.get_mut::<Person>().expect("a person").does = does;
+        }
+        stage.play(0.9);
+        look(&mut stage, Vec3::new(0.0, 1.35, 6.4), Vec3::Y * 0.9);
+        for i in 0..if does == Does::Dances { 18 } else { 3 } {
+            stage.play(0.34);
+            stage.picture(file(&format!("people/{name}_{i:02}")));
+        }
+        for (i, id) in PersonId::ALL.iter().enumerate() {
+            let at = Vec3::new(1.25 * (i as f32 - 2.0), 0.95, 0.0);
+            for (side, from) in [
+                ("front", Vec3::new(0.9, 0.35, 3.2)),
+                ("back", Vec3::new(0.7, 0.5, -3.2)),
+            ] {
+                look(&mut stage, at + from, at);
+                stage.play(0.02);
+                stage.picture(file(&format!("people/{}_{name}_{side}", id.key())));
+            }
+        }
+    }
+}
+
+/// Somebody turns to a hero who appears behind him, and begins to talk.
+fn turn(id: PersonId) {
+    let mut stage = Stage::new(studio);
+    let person = Person { id, does: Does::Stands };
+    let person = stage
+        .world()
+        .spawn((person, Transform::default().looking_to(Vec3::NEG_Z, Vec3::Y)))
+        .id();
+    wait(&mut stage);
+    look(&mut stage, Vec3::new(1.6, 1.5, 4.0), Vec3::Y * 0.85);
+    let hero = Hero {
+        id: HeroId::Ambra,
+        held: 0,
+    };
+    stage.world().spawn((hero, Transform::from_xyz(1.6, 0.0, 4.0)));
+    for i in 0..12 {
+        stage.play(0.1);
+        stage.picture(file(&format!("people/turn/{}_{i:02}", id.key())));
+        if i == 8 {
+            let mut person = stage.world().entity_mut(person);
+            person.get_mut::<Person>().expect("a person").does = Does::Talks;
         }
     }
 }

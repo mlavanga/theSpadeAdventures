@@ -3,6 +3,7 @@
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
+use ts_contracts::Does;
 
 use super::{Footing, Motion, Now, Shown, ramp, smooth, towards, wrap};
 use crate::clips::{Clip, Clips};
@@ -53,7 +54,12 @@ impl Motion {
         self.stride += if self.is_backwards { -pace } else { pace } * now.dt;
         self.stride = self.stride.rem_euclid(1.0);
 
-        let mut pose = clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle));
+        let people = &looks().people;
+        let mut pose = match now.does() {
+            Does::Stands => clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle)),
+            Does::Talks => clips.around(Clip::Talking, self.clock / people.talking),
+            Does::Dances => clips.around(Clip::Dance, self.clock / people.dancing),
+        };
         let going = smooth(self.speed / steps[0].speed);
         if going > 0.001 {
             let mut run = clips.around(slow.clip, self.stride + self.starts[faster - 1]);
@@ -68,6 +74,9 @@ impl Motion {
         let level = self.levels[faster - 1] + share * (self.levels[faster] - self.levels[faster - 1]);
         self.weigh(rig, &mut pose, level);
         self.live(rig, now, &mut pose);
+        if now.does() == Does::Dances {
+            self.dance(rig, now, &mut pose);
+        }
         // The legs go where the body moves, the chest looks where the body looks.
         if self.heading.abs() > 0.01 {
             rig.turn(&mut pose, HIPS, Quat::from_rotation_y(self.heading));
@@ -136,8 +145,8 @@ impl Motion {
 
     /// The life of a body that only stands: its weight goes from one leg to the other, it breathes and looks around.
     fn live(&mut self, rig: &Rig, now: &Now, pose: &mut Pose) {
-        let ease = &looks().of(now.hero).ease;
-        let is_still = self.speed < 0.3 && now.act.deed.is_none() && self.aiming <= 0.0;
+        let ease = &looks().of(now.who).ease;
+        let is_still = self.speed < 0.3 && now.act.deed.is_none() && self.aiming <= 0.0 && now.does() == Does::Stands;
         let rate = if is_still { 0.8 } else { -5.0 };
         self.rest = (self.rest + rate * now.dt).clamp(0.0, 1.0);
         let share = smooth(self.rest);
@@ -191,7 +200,7 @@ impl Motion {
 }
 
 /// Height of the ground at a place, compared to the ground below the middle of the body.
-fn rise(floor: Vec3, place: Vec3) -> f32 {
+pub(super) fn rise(floor: Vec3, place: Vec3) -> f32 {
     -(floor.x * place.x + floor.z * place.z) / floor.y.max(0.6)
 }
 

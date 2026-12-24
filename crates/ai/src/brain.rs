@@ -36,6 +36,8 @@ const TOUCH: f32 = 0.35;
 /// Nobody leaps or dives when another enemy is closer to its way than this, and how far beyond the hero a dive leads.
 const LANE: f32 = 0.25;
 const BEYOND: f32 = 3.0;
+/// What is lower than this does not stop anybody on foot.
+const STEP: f32 = 0.35;
 /// Enemies within this distance of the hero share the place around him. One that has less than this part of its share hurries to a
 /// free side.
 const AROUND: f32 = 14.0;
@@ -161,6 +163,8 @@ pub struct Brain {
     stunned: f32,
     /// For how long a blow that has hit it still holds it up.
     flinch: f32,
+    /// For how long it still stands open after an attack that has missed.
+    open: f32,
     post: Option<Vec3>,
     /// Seconds since it last noticed the hero, where he was, and whether it sees him now.
     unseen: f32,
@@ -192,6 +196,7 @@ impl Brain {
             barred: 0.0,
             stunned: 0.0,
             flinch: 0.0,
+            open: 0.0,
             post,
             unseen: f32::INFINITY,
             place: Vec3::ZERO,
@@ -231,9 +236,10 @@ impl Brain {
         species(self.kind)
     }
 
-    /// Where its attack will land, as long as it warns or strikes: there the player sees a ring or the end of a ray.
+    /// Where its attack will land, as long as it warns or strikes: there the player sees a ring or the end of a ray. It goes with the hero
+    /// for the greater part of the warning and then stays where it is.
     pub fn mark(&self) -> Option<Vec3> {
-        matches!(self.mood, Mood::Windup(_) | Mood::Strike(_)).then_some(self.mark.feet)
+        matches!(self.mood, Mood::Windup(_) | Mood::Strike(_)).then_some(self.mark.lands)
     }
 
     fn attack(&self, index: u8) -> &'static Attack {
@@ -251,9 +257,22 @@ impl Brain {
         self.place = place;
     }
 
-    /// A blow that hurts, but does not make it stagger, holds up the one that it announces.
+    /// A blow that hurts, but does not make it stagger, holds up the one that it announces. It bounces off armour.
     pub fn flinch(&mut self) {
-        self.flinch = FLINCH;
+        if !self.is_guarded() {
+            self.flinch = FLINCH;
+        }
+    }
+
+    /// `Plan::blow` of this step has done nothing to the hero, because he has rolled through it. So it has missed, and whoever stands
+    /// open after a miss does so now.
+    pub fn dodged(&mut self) {
+        self.strike.has_hit = false;
+    }
+
+    /// Whether its armour holds: blows do little to it and nothing stuns it.
+    pub fn is_guarded(&self) -> bool {
+        self.species().armour && self.open <= 0.0
     }
 
     /// A hard blow interrupts it.
@@ -262,15 +281,37 @@ impl Brain {
         // It has to collect itself before it strikes again.
         self.pause = self.pause.max(seconds + 0.3);
         self.velocity = Vec3::ZERO;
-        self.enter(Mood::Reel, seconds);
+        if self.open > seconds {
+            self.stay_down();
+        } else {
+            self.enter(Mood::Reel, seconds);
+        }
     }
 
     /// Gives up what it was about to do, for example because it is stunned.
     fn break_off(&mut self, turns: &mut Turns) {
         turns.give_back(self.id);
         self.velocity = Vec3::ZERO;
-        if !matches!(self.mood, Mood::Guard | Mood::Return) {
+        if self.open > 0.0 {
+            self.stay_down();
+        } else if !matches!(self.mood, Mood::Guard | Mood::Return) {
             self.enter(Mood::Chase, 0.0);
+        }
+    }
+
+    /// No blow and no stun helps whoever stands open to his feet before the time is over.
+    fn stay_down(&mut self) {
+        if self.mood != Mood::Recover {
+            self.enter(Mood::Recover, self.open);
+        }
+    }
+
+    /// From now on it stands open for so many seconds, unless there are none.
+    fn open_up(&mut self, seconds: f32, plan: &mut Plan) {
+        if seconds > 0.0 {
+            plan.opens = seconds;
+            self.open = self.open.max(seconds);
+            self.lasts = self.lasts.max(self.seconds + seconds);
         }
     }
 
@@ -285,10 +326,14 @@ impl Brain {
         self.seconds += STEP_SECONDS;
         self.pause = (self.pause - STEP_SECONDS).max(0.0);
         self.barred = (self.barred - STEP_SECONDS).max(0.0);
+        self.open = (self.open - STEP_SECONDS).max(0.0);
         self.perceive(scene, nearby, &mut plan);
         if scene.pace <= 0.0 {
             // A short shock only makes it lose time, in a warning as in a strike. A longer one also ends what it was about to do.
-            self.seconds -= STEP_SECONDS;
+            // The time in which it stands open goes on.
+            if self.open <= 0.0 {
+                self.seconds -= STEP_SECONDS;
+            }
             self.stunned += STEP_SECONDS;
             if self.stunned > SHOCK {
                 self.break_off(turns);
@@ -303,7 +348,7 @@ impl Brain {
                 self.seconds -= STEP_SECONDS;
             }
         }
-        if scene.is_distracted {
+        if scene.is_distracted && self.open <= 0.0 {
             self.break_off(turns);
             // Snaps at what circles around its head.
             plan.look = heading(scene.yaw + 0.8 * self.side);
@@ -408,7 +453,7 @@ impl Brain {
                     return;
                 }
                 if self.pause <= 0.0
-                    && let Some(index) = self.choose(scene)
+                    && let Some(index) = self.choose(scene, field, nearby)
                     && turns.take(self.id, scene.trial)
                 {
                     self.enter(Mood::Close(index), 0.0);
@@ -437,6 +482,7 @@ impl Brain {
                 if is_near && is_ahead {
                     let warning = attack.warning * scene.trial.warning;
                     self.enter(Mood::Windup(index), warning);
+                    self.take_aim(attack, scene, nearby);
                     plan.begins = Some((self.mood, warning));
                 } else if !is_near {
                     self.go(scene, field, nearby, self.place, species.speed, plan);
@@ -448,11 +494,7 @@ impl Brain {
                 if self.seconds < FOLLOWS * self.lasts {
                     plan.look = flat(self.place - me);
                     plan.turn = turn;
-                    self.mark = Mark {
-                        feet: self.place,
-                        velocity: scene.prey.map_or(Vec3::ZERO, |prey| prey.velocity),
-                        age: 0.0,
-                    };
+                    self.take_aim(self.attack(index), scene, nearby);
                 }
                 if self.seconds >= self.lasts {
                     self.strike = Strike::new(index);
@@ -463,16 +505,11 @@ impl Brain {
             Mood::Strike(index) => {
                 let attack = self.attack(index);
                 self.mark.age += STEP_SECONDS;
-                let actor = Actor {
-                    body: scene.body,
-                    forward: heading(scene.yaw),
-                    prey: scene.prey,
-                    mark: self.mark,
-                    hand: species.eyes + 0.15,
-                    foresight: scene.trial.foresight,
-                };
-                let stroke = self.strike.step(attack, &actor);
+                let actor = self.actor(scene);
+                let stroke = self.strike.step(attack, &actor, nearby);
                 (plan.leap, plan.blow, plan.throw) = (stroke.leap, stroke.blow, stroke.throw);
+                let missed = self.strike.opens(attack, stroke.is_over);
+                self.open_up(stroke.crash.max(missed), plan);
                 match stroke.wish {
                     Some(wish) => {
                         self.velocity = wish;
@@ -486,13 +523,18 @@ impl Brain {
                 if stroke.is_over {
                     turns.give_back(self.id);
                     self.pause = attack.pause * scene.trial.cooldown * self.rng.range(0.85, 1.35);
-                    self.enter(Mood::Recover, attack.recovery);
+                    self.enter(Mood::Recover, attack.recovery.max(self.open));
                 }
             }
             Mood::Recover => {
                 self.hover(scene, plan);
-                plan.look = flat(self.place - me);
-                plan.turn = 0.4 * turn;
+                // The hero may have rolled through the last moment of the strike.
+                let missed = self.strike.opens(self.attack(self.strike.attack), true);
+                self.open_up(missed, plan);
+                if self.open <= 0.0 {
+                    plan.look = flat(self.place - me);
+                    plan.turn = 0.4 * turn;
+                }
                 if self.seconds >= self.lasts {
                     let next = if species.retreat > 0.0 {
                         Mood::Retreat
@@ -526,6 +568,31 @@ impl Brain {
         }
     }
 
+    fn actor<'a>(&self, scene: &Scene<'a>) -> Actor<'a> {
+        Actor {
+            solids: scene.solids,
+            body: scene.body,
+            forward: heading(scene.yaw),
+            prey: scene.prey,
+            mark: self.mark,
+            hand: self.species().eyes + 0.15,
+            foresight: scene.trial.foresight,
+        }
+    }
+
+    /// Follows the hero with the attack that it announces. Nothing that happens later changes where it lands.
+    fn take_aim(&mut self, attack: &Attack, scene: &Scene, nearby: &mut Nearby) {
+        self.mark = Mark {
+            feet: self.place,
+            velocity: scene.prey.map_or(Vec3::ZERO, |prey| prey.velocity),
+            age: 0.0,
+            lands: self.place,
+        };
+        // As if it stopped following him now.
+        let seconds = (1.0 - FOLLOWS) * self.lasts + LANDS * attack.lasts;
+        self.mark.lands = self.actor(scene).lands(attack, seconds, nearby);
+    }
+
     /// Horizontal distance between its middle and that of the hero.
     fn gap(&self, scene: &Scene) -> f32 {
         flat(self.place - scene.body.feet).length()
@@ -533,9 +600,13 @@ impl Brain {
 
     /// Whether an attack makes sense from here, perhaps after a run-up.
     fn suits(&self, attack: &Attack, scene: &Scene) -> bool {
-        let rise = self.place.y - scene.body.feet.y;
+        let below = if attack.form.is_on_ground() {
+            scene.solids.ground(self.place.x, self.place.z)
+        } else {
+            scene.body.feet.y
+        };
         self.species()
-            .span(attack, rise, self.barred > 0.0)
+            .span(attack, self.place.y - below, self.barred > 0.0)
             .is_some_and(|(near, far)| (near..=far).contains(&self.gap(scene)))
     }
 
@@ -561,15 +632,34 @@ impl Brain {
         })
     }
 
+    /// Whether somebody who attacks on foot fits through up to the hero. What stands behind him is another matter.
+    fn has_a_way(&self, attack: &Attack, scene: &Scene, field: &mut Field, nearby: &mut Nearby) -> bool {
+        if !matches!(attack.form, Form::Charge { .. }) {
+            return true;
+        }
+        let (me, radius) = (scene.body.feet, self.species().radius);
+        let way = self.place - me;
+        let apart = flat(way).length();
+        // Up to where it touches him.
+        let way = way * ((apart - radius - 0.6).max(0.0) / apart.max(radius));
+        // The field knows the slopes, but it is too coarse for a trunk that stands half in the way.
+        let from = me + Vec3::Y * (radius + STEP);
+        let trunk = scene.solids.cast(nearby, from, way, radius);
+        trunk.is_none_or(|hit| hit.capsule.is_none()) && field.is_open(scene.solids, me, me + way, radius)
+    }
+
     /// Draws one of the attacks that make sense now.
-    fn choose(&mut self, scene: &Scene) -> Option<u8> {
+    fn choose(&mut self, scene: &Scene, field: &mut Field, nearby: &mut Nearby) -> Option<u8> {
         if !self.sees || scene.prey.is_none() {
             return None;
         }
         let mut sum = 0.0;
         let mut chosen = None;
         for (index, attack) in self.species().attacks.iter().enumerate() {
-            if self.suits(attack, scene) && self.has_a_lane(attack, scene) {
+            if self.suits(attack, scene)
+                && self.has_a_lane(attack, scene)
+                && self.has_a_way(attack, scene, field, nearby)
+            {
                 sum += attack.chance;
                 if self.rng.unit() * sum < attack.chance {
                     chosen = Some(index as u8);
@@ -583,6 +673,12 @@ impl Brain {
     fn chase(&mut self, scene: &Scene, field: &mut Field, nearby: &mut Nearby, plan: &mut Plan) {
         let species = self.species();
         let me = scene.body.feet;
+        if species.is_rooted() {
+            self.hover(scene, plan);
+            plan.look = flat(self.place - me);
+            plan.turn = species.turn * STEP_SECONDS;
+            return;
+        }
         let out = flat(me - self.place);
         let gap = out.length();
         let rise = self.place.y - me.y;
@@ -690,6 +786,10 @@ impl Brain {
 
     /// Keeps a distance from the others and does not run into the hero.
     fn shove(&self, scene: &Scene, plan: &mut Plan) {
+        if self.species().is_rooted() {
+            plan.wish = Vec3::ZERO;
+            return;
+        }
         if matches!(self.mood, Mood::Strike(_)) {
             self.pass(scene, plan);
             return;
@@ -708,7 +808,10 @@ impl Brain {
                 plan.wish -= direction * plan.wish.dot(direction).min(0.0) * (1.0 - gap / ELBOW_ROOM).clamp(0.0, 1.0);
             }
         }
-        plan.wish += push * species.stroll;
+        // Whoever stands open does not step aside.
+        if self.open <= 0.0 {
+            plan.wish += push * species.stroll;
+        }
         if let Some(prey) = scene.prey {
             let way = flat(prey.feet - me);
             let gap = way.length() - species.radius - prey.shape.radius;
@@ -720,9 +823,10 @@ impl Brain {
         }
     }
 
-    /// In a dive or a leap nobody gives way, but it slides past whoever has come into its way.
+    /// In a dive, a leap or a charge nobody gives way, but it slides past whoever has come into its way.
     fn pass(&self, scene: &Scene, plan: &mut Plan) {
         let species = self.species();
+        let runs = matches!(self.attack(self.strike.attack).form, Form::Charge { .. });
         for other in scene.others.iter().filter(|other| other.id != self.id) {
             let (gap, away) = other.gap(species, scene.body.feet);
             if gap > TOUCH {
@@ -732,6 +836,10 @@ impl Brain {
             if species.flies() {
                 plan.wish -= direction * plan.wish.dot(direction).min(0.0);
                 plan.wish += direction * (4.0 * (TOUCH - gap));
+            } else if runs {
+                let aside = flat(direction).normalize_or(heading(self.id as f32));
+                plan.wish -= aside * plan.wish.dot(aside).min(0.0);
+                plan.wish += aside * (4.0 * (TOUCH - gap));
             } else if scene.body.ground.is_none() && plan.leap.is_none() {
                 let velocity = scene.body.velocity;
                 let toward = velocity.dot(flat(direction));
@@ -745,6 +853,8 @@ impl Brain {
 
 #[cfg(test)]
 mod tests {
+    mod forms;
+
     use glam::vec3;
     use ts_collision::Capsule;
     use ts_core::Difficulty;
@@ -754,11 +864,17 @@ mod tests {
     use crate::field::tests::{plain, trunk};
     use crate::shot::{Landing, Shot};
 
-    /// The kinds whose forms of attack exist.
-    const TRIED: [EnemyKind; 3] = [
+    /// Everybody but the lords, who still lack their phases.
+    const TRIED: [EnemyKind; 9] = [
         EnemyKind::RagnoTessitore,
         EnemyKind::DroneSegatore,
         EnemyKind::TrollDiFango,
+        EnemyKind::GiaguaroDOmbra,
+        EnemyKind::SentinellaTrivella,
+        EnemyKind::TrollDelleRadici,
+        EnemyKind::PiantaCarnivora,
+        EnemyKind::TorrettaLaser,
+        EnemyKind::TrollDiPietra,
     ];
 
     /// Some enemies and a hero on open ground, without an engine.
@@ -775,9 +891,13 @@ mod tests {
         told: Vec<(u32, u32, Mood)>,
         /// Step, who and damage of every blow.
         blows: Vec<(u32, u32, f32)>,
+        /// Step, who and for how many seconds he stands open from now on.
+        opened: Vec<(u32, u32, f32)>,
         steps: u32,
         /// Velocity of the hero.
         run_to: Vec3,
+        /// For how long no blow hurts him, as in a roll.
+        untouchable: f32,
         is_at_altar: bool,
     }
 
@@ -785,6 +905,8 @@ mod tests {
         brain: Brain,
         body: Mover,
         yaw: f32,
+        /// Velocity from blows.
+        push: Vec3,
         pace: f32,
         is_distracted: bool,
     }
@@ -802,8 +924,10 @@ mod tests {
                 difficulty: Difficulty::Medio,
                 told: Vec::new(),
                 blows: Vec::new(),
+                opened: Vec::new(),
                 steps: 0,
                 run_to: Vec3::ZERO,
+                untouchable: 0.0,
                 is_at_altar: false,
             }
         }
@@ -814,6 +938,7 @@ mod tests {
                 brain: Brain::new(kind, id, 1, post),
                 body: Mover::at(species(kind).shape(), at),
                 yaw: 0.0,
+                push: Vec3::ZERO,
                 pace: 1.0,
                 is_distracted: false,
             });
@@ -824,6 +949,7 @@ mod tests {
             self.steps += 1;
             self.field.step();
             self.turns.step();
+            self.untouchable -= STEP_SECONDS;
             self.hero.walk(&self.solids, &mut self.nearby, self.run_to);
             let others: Vec<Neighbour> = self
                 .foes
@@ -856,14 +982,21 @@ mod tests {
                     foe.body.launch(leap);
                 }
                 if species(foe.brain.kind).flies() {
-                    foe.body.fly(&self.solids, &mut self.nearby, plan.wish);
+                    foe.body.fly(&self.solids, &mut self.nearby, plan.wish + foe.push);
                 } else {
-                    foe.body.walk(&self.solids, &mut self.nearby, plan.wish);
+                    foe.body.walk(&self.solids, &mut self.nearby, plan.wish + foe.push);
                 }
                 let id = foe.brain.id;
                 self.told.extend(plan.begins.map(|(mood, _)| (self.steps, id, mood)));
                 if let Some(blow) = plan.blow {
-                    self.blows.push((self.steps, id, foe.brain.attack(blow.attack).damage));
+                    if self.untouchable > 0.0 {
+                        foe.brain.dodged();
+                    } else {
+                        self.blows.push((self.steps, id, foe.brain.attack(blow.attack).damage));
+                    }
+                }
+                if plan.opens > 0.0 {
+                    self.opened.push((self.steps, id, plan.opens));
                 }
                 self.shots.extend(plan.throw.map(|throw| throw.shot));
             }
@@ -932,6 +1065,13 @@ mod tests {
                 arena.hero = Mover::at(ts_collision::Shape::HERO, vec3([0.0, 13.0][place % 2], 0.02, 0.0));
                 arena.run(10.0);
             }
+            // The jaguar backs off again after its leap. It strikes with its claws at whoever runs after it.
+            if species(*kind).stalks {
+                for _ in 0..60 * 20 {
+                    arena.run_to = flat(arena.foes[0].body.feet - arena.hero.feet).normalize_or_zero() * 6.0;
+                    arena.step();
+                }
+            }
             for index in 0..species(*kind).attacks.len() as u8 {
                 let used = arena
                     .told
@@ -955,28 +1095,33 @@ mod tests {
 
     #[test]
     fn at_most_two_attack_at_once_and_nobody_stands_in_another() {
-        let mut arena = Arena::new(open(), Vec3::ZERO);
-        for i in 0..6 {
-            let kind = TRIED[i % TRIED.len()];
-            let at = vec3(12.0 + i as f32, 0.0, 3.0 * i as f32 - 8.0);
-            arena.add(kind, at, None).brain.alarm(Vec3::ZERO);
-        }
-        for step in 0..60 * 60 {
-            arena.step();
-            let attacks = |foe: &&Foe| matches!(foe.brain.mood, Mood::Windup(_) | Mood::Strike(_));
-            assert!(
-                arena.foes.iter().filter(attacks).count() <= 2,
-                "too many attack in step {step}"
-            );
-        }
-        let mut hits: Vec<u32> = arena.told.iter().map(|(_, id, _)| *id).collect();
-        hits.sort_unstable();
-        hits.dedup();
-        assert_eq!(hits.len(), 6, "everybody gets a turn: {hits:?}");
-        for (i, one) in arena.foes.iter().enumerate() {
-            for other in &arena.foes[i + 1..] {
-                let gap = one.body.center().distance(other.body.center());
-                assert!(gap > 0.7, "{gap} m between two enemies");
+        // Whoever is rooted would stand too far away for its attacks.
+        let walks = |kind: &EnemyKind| !species(*kind).is_rooted();
+        let new: Vec<EnemyKind> = TRIED[3..].iter().copied().filter(walks).collect();
+        for kinds in [&TRIED[..3], &new] {
+            let mut arena = Arena::new(open(), Vec3::ZERO);
+            for i in 0..6 {
+                let kind = kinds[i % kinds.len()];
+                let at = vec3(12.0 + i as f32, 0.0, 3.0 * i as f32 - 8.0);
+                arena.add(kind, at, None).brain.alarm(Vec3::ZERO);
+            }
+            for step in 0..60 * 60 {
+                arena.step();
+                let attacks = |foe: &&Foe| matches!(foe.brain.mood, Mood::Windup(_) | Mood::Strike(_));
+                assert!(
+                    arena.foes.iter().filter(attacks).count() <= 2,
+                    "too many attack in step {step}"
+                );
+            }
+            let mut hits: Vec<u32> = arena.told.iter().map(|(_, id, _)| *id).collect();
+            hits.sort_unstable();
+            hits.dedup();
+            assert_eq!(hits.len(), 6, "everybody gets a turn: {hits:?}");
+            for (i, one) in arena.foes.iter().enumerate() {
+                for other in &arena.foes[i + 1..] {
+                    let gap = one.body.center().distance(other.body.center());
+                    assert!(gap > 0.7, "{gap} m between two enemies");
+                }
             }
         }
     }
@@ -1110,8 +1255,10 @@ mod tests {
             let (usual, strikes) = warned(0.0, false);
             assert!(strikes);
             let (hit, strikes) = warned(0.0, true);
+            // Blows bounce off armour.
+            let held_up = if species(*kind).armour { 0.0 } else { FLINCH };
             assert!(
-                strikes && (hit - usual - FLINCH).abs() < 0.03,
+                strikes && (hit - usual - held_up).abs() < 0.03,
                 "{kind:?}: {usual} {hit}"
             );
             let (shocked, strikes) = warned(0.15, false);
@@ -1229,7 +1376,9 @@ mod tests {
     /// How often somebody strikes at a hero who stands still in this place.
     fn strikes(kind: EnemyKind, solids: Solids, hero: Vec3, seconds: f32) -> usize {
         let mut arena = Arena::new(solids, hero);
-        arena.add(kind, vec3(15.0, 0.0, 9.0), None).brain.alarm(hero);
+        // Whoever cannot come closer begins within its reach.
+        let share = if species(kind).is_rooted() { 0.5 } else { 1.0 };
+        arena.add(kind, vec3(15.0, 0.0, 9.0) * share, None).brain.alarm(hero);
         arena.run(seconds);
         assert!(
             arena.hero.feet.distance(hero) < 1.0,
@@ -1259,8 +1408,26 @@ mod tests {
     fn at_every_height_everybody_keeps_a_distance_from_which_it_can_strike() {
         let mut dead = Vec::new();
         for kind in &TRIED {
+            // Not everybody has an attack that needs no way up to the hero: the drill has none, the jaguar and the root troll have one
+            // for low places.
+            let species = species(*kind);
+            let reaches = |height: &f32| {
+                let mut attacks = species.attacks.iter();
+                attacks.any(|attack| {
+                    !matches!(attack.form, Form::Swipe { .. }) && species.span(attack, *height, true).is_some()
+                })
+            };
             // On the stump of a tree that nobody climbs, too broad for the arms of a troll.
-            for height in [0.6, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.2, 4.0] {
+            let heights = [0.6, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.2, 4.0];
+            let tried = heights.iter().filter(|height| reaches(height)).count();
+            let wanted = match kind {
+                EnemyKind::SentinellaTrivella => 0,
+                EnemyKind::GiaguaroDOmbra => 7,
+                EnemyKind::TrollDelleRadici => 6,
+                _ => heights.len(),
+            };
+            assert_eq!(tried, wanted, "{kind:?}");
+            for height in heights.into_iter().filter(reaches) {
                 let broad = 1.7;
                 let stump = Capsule::new(vec3(0.0, -4.0, 0.0), vec3(0.0, height - broad, 0.0), broad);
                 let strikes = strikes(*kind, plain(vec![stump]), vec3(0.0, height + 0.02, 0.0), 60.0);
@@ -1281,15 +1448,22 @@ mod tests {
 
     #[test]
     fn nobody_flies_leaps_or_walks_through_another() {
-        use EnemyKind::{DroneSegatore as Drone, RagnoTessitore as Spider, TrollDiFango as Troll};
+        use EnemyKind::{
+            DroneSegatore as Drone, GiaguaroDOmbra as Jaguar, PiantaCarnivora as Plant, RagnoTessitore as Spider,
+            SentinellaTrivella as Drill, TorrettaLaser as Turret, TrollDelleRadici as Roots, TrollDiFango as Troll,
+            TrollDiPietra as Stone,
+        };
         for (round, kinds) in [
             [Troll, Troll, Drone, Drone, Drone],
             [Spider, Spider, Spider, Spider, Troll],
             [Drone, Drone, Spider, Spider, Troll],
+            [Drill, Drill, Drill, Jaguar, Stone],
+            [Jaguar, Jaguar, Roots, Drill, Plant],
+            [Drill, Drone, Turret, Spider, Plant],
         ]
         .iter()
         .cycle()
-        .take(12)
+        .take(24)
         .enumerate()
         {
             let mut arena = Arena::new(open(), Vec3::ZERO);
@@ -1387,6 +1561,9 @@ mod tests {
     fn a_dodge_at_the_end_of_the_warning_saves_the_hero() {
         // The hero leaps aside with 9 m/s for a third of a second when the strike begins.
         for kind in &TRIED {
+            // The arms of the root troll are so long that he does not get out of their way. There it helps that nothing hurts him in a
+            // roll, for 0.35 s in `assets/data/hero.ron`.
+            let rolls = *kind == EnemyKind::TrollDelleRadici;
             let mut arena = Arena::new(open(), Vec3::ZERO);
             arena.add(*kind, vec3(7.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
             let (mut strikes, mut side, mut left) = (0, 1.0, 0.0);
@@ -1397,12 +1574,18 @@ mod tests {
                     strikes += 1;
                     side = -side;
                     left = 0.33;
+                    arena.untouchable = if rolls { 0.35 } else { 0.0 };
                     let away = flat(arena.hero.feet - arena.foes[0].body.feet).normalize_or(Vec3::X);
                     arena.run_to = (away.cross(Vec3::Y) * side + away * 0.6).normalize() * 9.0;
                 }
                 left -= STEP_SECONDS;
                 if left <= 0.0 {
                     arena.run_to = Vec3::ZERO;
+                    // Nobody who is rooted comes after him, so he comes back as soon as nothing flies any more.
+                    let is_quiet = arena.shots.is_empty() && arena.foes[0].brain.mood == Mood::Chase;
+                    if species(*kind).is_rooted() && is_quiet && flat(arena.hero.feet).length() > 5.0 {
+                        arena.hero = Mover::at(ts_collision::Shape::HERO, Vec3::ZERO);
+                    }
                 }
             }
             let share = arena.blows.len() as f32 / strikes as f32;

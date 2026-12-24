@@ -1,25 +1,33 @@
-//! Puts the model of the hero below every [`Figure`] and moves its joints.
+//! Puts a model below every [`Figure`] and every [`Person`] and moves its joints.
 
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::ecs::system::SystemParam;
+use bevy::gltf::GltfMaterialName;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
-use ts_contracts::{Act, Body, Figure, Harm, Hero, Phase, Target, Vine, Vines, Way, Wound};
-use ts_core::HeroId;
+use ts_contracts::{Act, Body, Figure, Harm, Hero, Person, Phase, Target, Vine, Vines, Way, Wound};
+use ts_core::PersonId;
 
 use crate::Wardrobe;
 use crate::clips::{Clip, Clips};
-use crate::looks::looks;
+use crate::looks::{Look, looks};
 use crate::motion::{Footing, HANDS, Motion, Now, Rope, recorded, smooth, wrap};
 use crate::pose::{COUNT, JOINTS, Pose, Rig, Side};
+
+pub(crate) mod people;
 
 /// The files look along +Z, the game along −Z.
 const TURNED: Quat = Quat::from_xyzw(0.0, 1.0, 0.0, 0.0);
 
-/// The model of a figure, on the entity with the [`Figure`].
+/// The model of a figure or a person, on the entity with the [`Figure`] or [`Person`].
 #[derive(Component)]
 pub(crate) struct Doll {
-    hero: HeroId,
+    who: PersonId,
     model: Entity,
+    /// It is the model of somebody else.
+    is_borrowed: bool,
+    /// What the graphics chip draws of it.
+    meshes: Vec<Entity>,
     /// Missing until the entities of the model exist.
     parts: Option<Box<Parts>>,
     /// The model lacks a joint, so it can never be shown.
@@ -49,6 +57,16 @@ pub(crate) struct Model;
 /// Every entity that the clips, the weapons or the cloth move.
 #[derive(Component)]
 pub(crate) struct Joint;
+
+type Joints<'w, 's> = Query<'w, 's, &'static mut Transform, (With<Joint>, Without<Model>)>;
+
+/// All models with everything in them that moves.
+#[derive(SystemParam)]
+pub(crate) struct Limbs<'w, 's> {
+    commands: Commands<'w, 's>,
+    models: Query<'w, 's, (&'static mut Transform, &'static mut Visibility), (With<Model>, Without<Joint>)>,
+    joints: Joints<'w, 's>,
+}
 
 struct Parts {
     rig: Rig,
@@ -125,29 +143,33 @@ impl Part {
     }
 }
 
-/// Gives every figure its model as soon as the file is there, and another one when the hero changes.
+/// Gives every figure and every person a model as soon as the file is there, and another one when the hero changes.
 pub(crate) fn dress(
     mut commands: Commands,
     wardrobe: Res<Wardrobe>,
     models: Res<Assets<Gltf>>,
-    figures: Query<(Entity, &Figure, Option<&Doll>)>,
+    wearers: Query<(Entity, AnyOf<(&Figure, &Person)>, Option<&Doll>)>,
 ) {
-    for (entity, figure, doll) in &figures {
-        if doll.is_some_and(|doll| doll.hero == figure.hero) {
+    for (entity, (figure, person), doll) in &wearers {
+        let hero = figure.map(|figure| figure.hero.into());
+        let Some(who) = hero.or(person.map(|person| person.id)) else {
+            continue;
+        };
+        if doll.is_some_and(|doll| doll.who == who) {
             continue;
         }
         if let Some(doll) = doll {
             commands.entity(doll.model).despawn();
-            commands.entity(entity).remove::<Doll>();
+            commands.entity(entity).remove::<(Doll, people::Facing)>();
         }
-        let Some(scene) = wardrobe.scene(&models, figure.hero) else {
+        let Some(dress) = wardrobe.dress(&models, who) else {
             continue;
         };
-        let look = looks().of(figure.hero);
+        let look = looks().of(who);
         let model = commands
             .spawn((
                 Model,
-                WorldAssetRoot(scene),
+                WorldAssetRoot(dress.scene),
                 Transform::from_rotation(TURNED).with_scale(Vec3::splat(look.size)),
                 // Nobody sees it before it has a pose.
                 Visibility::Hidden,
@@ -156,11 +178,16 @@ pub(crate) fn dress(
             .observe(assemble)
             .id();
         commands.entity(entity).insert(Doll {
-            hero: figure.hero,
+            who,
             model,
+            is_borrowed: dress.is_borrowed,
+            meshes: Vec::new(),
             parts: None,
             is_broken: false,
         });
+        if figure.is_none() {
+            commands.entity(entity).insert(people::Facing::default());
+        }
     }
 }
 
@@ -171,22 +198,38 @@ fn assemble(
     children: Query<&Children>,
     parents: Query<&ChildOf>,
     names: Query<(&Name, &Transform)>,
-    meshes: Query<(), With<Mesh3d>>,
+    meshes: Query<Option<&GltfMaterialName>, With<Mesh3d>>,
+    people: Query<(), With<Person>>,
     mut dolls: Query<&mut Doll>,
 ) {
     let model = ready.entity;
-    let Some(mut doll) = parents
-        .get(model)
-        .ok()
-        .and_then(|parent| dolls.get_mut(parent.parent()).ok())
-    else {
+    let Ok(wearer) = parents.get(model).map(ChildOf::parent) else {
+        return;
+    };
+    let Ok(mut doll) = dolls.get_mut(wearer) else {
         return;
     };
     let entities: Vec<Entity> = children.iter_descendants(model).collect();
-    for entity in &entities {
-        if meshes.contains(*entity) {
+    doll.meshes = entities
+        .iter()
+        .copied()
+        .filter(|entity| meshes.contains(*entity))
+        .collect();
+    if people.contains(wearer) {
+        let tint = looks().villagers.get(&doll.who).filter(|_| doll.is_borrowed);
+        for mesh in &doll.meshes {
+            commands.entity(*mesh).queue(people::settle);
+            let is_skin = meshes
+                .get(*mesh)
+                .is_ok_and(|name| name.is_some_and(|name| name.0 == "flesh"));
+            if let Some(villager) = tint.filter(|_| !is_skin) {
+                commands.entity(*mesh).queue(people::Dye(villager.tint));
+            }
+        }
+    } else {
+        for mesh in &doll.meshes {
             // It is always in front of the camera, and its shadow is seen even when it is not.
-            commands.entity(*entity).insert(NoFrustumCulling);
+            commands.entity(*mesh).insert(NoFrustumCulling);
         }
     }
     let find = |wanted: &str| {
@@ -211,10 +254,17 @@ fn assemble(
             for entity in parts.moved() {
                 commands.entity(entity).insert(Joint);
             }
+            if let Some(villager) = looks().villagers.get(&doll.who) {
+                // Of the weapons of the body that he borrows he shows only the one that he holds.
+                let unseen = parts.weapons.iter().filter(|part| Some(part.slot) != villager.holds);
+                for part in unseen {
+                    commands.entity(part.entity).insert(Transform::from_scale(Vec3::ZERO));
+                }
+            }
             doll.parts = Some(Box::new(parts));
         }
         Err(missing) => {
-            error!("the model of {:?} has no joint {missing}", doll.hero);
+            error!("the model of {:?} has no joint {missing}", doll.who);
             doll.is_broken = true;
         }
     }
@@ -282,9 +332,6 @@ impl Parts {
                     });
                 }
             }
-            if !weapons.iter().any(|part| part.slot == slot) {
-                return Err(format!("weapon_{slot}"));
-            }
         }
         let tails = ["front", "back"].map(|name| {
             let mut above = rig.at_rest(0);
@@ -321,7 +368,6 @@ impl Parts {
 
 /// Poses every figure for this frame.
 pub(crate) fn animate(
-    mut commands: Commands,
     time: Res<Time>,
     phase: Option<Res<State<Phase>>>,
     wardrobe: Res<Wardrobe>,
@@ -340,10 +386,9 @@ pub(crate) fn animate(
             Option<&Still>,
             &mut Doll,
         ),
-        Without<Joint>,
+        (Without<Model>, Without<Joint>),
     >,
-    mut models: Query<(&mut Transform, &mut Visibility), (With<Model>, Without<Joint>, Without<Figure>)>,
-    mut joints: Query<&mut Transform, With<Joint>>,
+    mut limbs: Limbs,
 ) {
     let phase = phase.map(|phase| *phase.get());
     let dt = if phase == Some(Phase::Paused) {
@@ -367,8 +412,8 @@ pub(crate) fn animate(
     }
     for (figure, at, body, way, is_hero, still, mut doll) in &mut figures {
         let doll = &mut *doll;
-        let look = looks().of(doll.hero);
-        let (Some(parts), Some(clips)) = (doll.parts.as_deref_mut(), clips.get(wardrobe.clips(doll.hero))) else {
+        let look = looks().of(doll.who);
+        let (Some(parts), Some(clips)) = (doll.parts.as_deref_mut(), clips.get(wardrobe.clips(doll.who))) else {
             continue;
         };
         // The frame of the model: turned, sized, with its soles on the ground.
@@ -414,7 +459,9 @@ pub(crate) fn animate(
         };
         let now = Now {
             dt,
-            hero: doll.hero,
+            who: doll.who,
+            hero: figure.hero,
+            manner: None,
             held: figure.held,
             footing,
             velocity: turn * speed / look.size,
@@ -431,34 +478,7 @@ pub(crate) fn animate(
         if let Some(Still(clip, seconds)) = still {
             parts.motion.shown = recorded(clips, *clip, *seconds);
         }
-
-        let shown = &parts.motion.shown;
-        if let Ok((mut model, mut visibility)) = models.get_mut(doll.model) {
-            model.rotation = TURNED * shown.turn;
-            model.translation = TURNED * shown.place * look.size + Vec3::Y * look.soles * look.size;
-            visibility.set_if_neq(Visibility::Inherited);
-        }
-        for (joint, turn) in parts.joints.iter().zip(&shown.pose.turns) {
-            if let Ok(mut place) = joints.get_mut(*joint) {
-                place.rotation = *turn;
-            }
-        }
-        if let Ok(mut hips) = joints.get_mut(parts.joints[0]) {
-            hips.translation = shown.pose.hips;
-        }
-        let motion = &parts.motion;
-        for part in &mut parts.weapons {
-            let is_in_hand = motion.is_armed && part.slot == motion.held;
-            if part.follow(&parts.rig, &motion.shown.pose, is_in_hand, dt) {
-                commands.entity(part.entity).insert(ChildOf(part.home()));
-            }
-            if let Ok(mut place) = joints.get_mut(part.entity) {
-                let at = part.place();
-                (place.translation, place.rotation) = (at.translation.into(), at.rotation);
-            }
-        }
-        parts.move_string(&mut joints);
-        parts.move_tails(&mut joints);
+        parts.show(doll.model, look, Quat::IDENTITY, dt, &mut limbs);
     }
 }
 
@@ -477,6 +497,39 @@ fn vine_ahead(vines: &[Vine], hands: Vec3, velocity: Vec3) -> Option<usize> {
 }
 
 impl Parts {
+    /// Moves the model and everything in it to where the motion has it. `facing` turns the whole body on its place.
+    fn show(&mut self, model: Entity, look: &Look, facing: Quat, dt: f32, limbs: &mut Limbs) {
+        let shown = &self.motion.shown;
+        let turned = facing * TURNED;
+        if let Ok((mut model, mut visibility)) = limbs.models.get_mut(model) {
+            model.rotation = turned * shown.turn;
+            model.translation = turned * shown.place * look.size + Vec3::Y * look.soles * look.size;
+            visibility.set_if_neq(Visibility::Inherited);
+        }
+        let joints = &mut limbs.joints;
+        for (joint, turn) in self.joints.iter().zip(&shown.pose.turns) {
+            if let Ok(mut place) = joints.get_mut(*joint) {
+                place.rotation = *turn;
+            }
+        }
+        if let Ok(mut hips) = joints.get_mut(self.joints[0]) {
+            hips.translation = shown.pose.hips;
+        }
+        let motion = &self.motion;
+        for part in &mut self.weapons {
+            let is_in_hand = motion.is_armed && part.slot == motion.held;
+            if part.follow(&self.rig, &motion.shown.pose, is_in_hand, dt) {
+                limbs.commands.entity(part.entity).insert(ChildOf(part.home()));
+            }
+            if let Ok(mut place) = joints.get_mut(part.entity) {
+                let at = part.place();
+                (place.translation, place.rotation) = (at.translation.into(), at.rotation);
+            }
+        }
+        self.move_string(joints);
+        self.move_tails(joints);
+    }
+
     /// How quickly the body turns to its left. `at` is its turn in the world.
     fn turning(&mut self, at: Quat, dt: f32) -> f32 {
         /// Whoever turns faster has been put there.
@@ -500,7 +553,7 @@ impl Parts {
         Some((pulled, pulled - rest))
     }
 
-    fn move_string(&self, joints: &mut Query<&mut Transform, With<Joint>>) {
+    fn move_string(&self, joints: &mut Joints) {
         let (Some((string, _)), Some((pulled, moved))) = (self.string, self.string_places()) else {
             return;
         };
@@ -530,7 +583,7 @@ impl Parts {
         })
     }
 
-    fn move_tails(&self, joints: &mut Query<&mut Transform, With<Joint>>) {
+    fn move_tails(&self, joints: &mut Joints) {
         for (entity, turn) in self.tail_turns() {
             if let Ok(mut place) = joints.get_mut(entity) {
                 place.rotation = turn;
@@ -546,12 +599,15 @@ mod held;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod village;
+#[cfg(test)]
 mod worn;
 
 #[cfg(test)]
 mod tests {
     use bevy::platform::collections::HashSet;
     use serde_json::Value;
+    use ts_core::HeroId;
 
     use super::*;
     use crate::load::{clips_file, model_file};
@@ -603,7 +659,7 @@ mod tests {
     fn every_hero_has_the_joints_and_weapons_that_the_code_names() {
         let mut together = 0;
         for hero in HeroId::ALL {
-            let bytes = read(&model_file(*hero));
+            let bytes = read(&model_file(hero.key()));
             together += bytes.len();
             let file = description(&bytes);
             let nodes = list(&file, "nodes");

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use bevy::math::{Mat3, Quat, Vec2, Vec3};
 use serde::Deserialize;
-use ts_core::{HeroId, PowerId, WeaponId};
+use ts_core::{HeroId, PersonId, PowerId, WeaponId};
 
 use crate::clips::Clip;
 use crate::pose::between;
@@ -14,6 +14,8 @@ use crate::pose::between;
 #[serde(deny_unknown_fields)]
 pub struct Looks {
     pub heroes: BTreeMap<HeroId, Look>,
+    pub villagers: BTreeMap<PersonId, Villager>,
+    pub people: People,
     pub steps: Vec<Step>,
     pub weapons: BTreeMap<WeaponId, Handling>,
     pub casts: BTreeMap<PowerId, Blow>,
@@ -44,6 +46,67 @@ pub struct Ease {
     pub roll: f32,
     pub glance: f32,
     pub breath: f32,
+}
+
+/// Somebody who is no hero.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Villager {
+    pub look: Look,
+    #[serde(default)]
+    pub model: Option<String>,
+    pub instead: HeroId,
+    pub tint: Vec3,
+    #[serde(default)]
+    pub holds: Option<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct People {
+    pub sees: f32,
+    pub forgets: f32,
+    pub waits: f32,
+    pub patience: f32,
+    pub turn: Vec2,
+    pub eyes: f32,
+    pub widest: Vec2,
+    pub step: Pivot,
+    pub talking: f32,
+    pub dancing: f32,
+    pub dance: Dance,
+    pub calm: f32,
+    pub hidden: f32,
+    pub sparse: f32,
+    pub every: usize,
+    pub shadows: usize,
+    pub room: Vec2,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dance {
+    pub sway: f32,
+    pub roll: f32,
+    pub lift: f32,
+    pub ahead: f32,
+    pub round: f32,
+    pub both: Vec2,
+    pub spin: Vec2,
+    pub one: Vec2,
+    pub hand: Vec3,
+    pub waves: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pivot {
+    pub late: f32,
+    pub span: f32,
+    pub seconds: f32,
+    pub lift: f32,
+    pub ahead: f32,
+    pub sinks: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,8 +313,12 @@ pub fn looks() -> &'static Looks {
 }
 
 impl Looks {
-    pub fn of(&self, hero: HeroId) -> &Look {
-        &self.heroes[&hero]
+    pub fn of(&self, who: impl Into<PersonId>) -> &Look {
+        let who = who.into();
+        match who.hero() {
+            Some(hero) => &self.heroes[&hero],
+            None => &self.villagers[&who].look,
+        }
     }
 
     pub fn handling(&self, weapon: WeaponId) -> &Handling {
@@ -312,6 +379,23 @@ mod tests {
             }
         }
         assert!(looks.steps.len() > 1 && looks.steps.is_sorted_by(|a, b| a.speed < b.speed));
+    }
+
+    #[test]
+    fn the_file_describes_everybody_in_the_village() {
+        let looks = looks();
+        for person in PersonId::ALL {
+            let look = looks.of(*person);
+            // The movements of the heroes are there anyway.
+            assert!(
+                looks.heroes.values().any(|hero| hero.body == look.body),
+                "{person:?} has the body of nobody"
+            );
+        }
+        assert!(looks.villagers.keys().all(|person| person.hero().is_none()));
+        let people = &looks.people;
+        assert!(people.sees < people.forgets && people.forgets < people.sparse && people.sparse < people.hidden);
+        assert!(people.patience < people.widest.x && people.every > 0);
     }
 
     #[test]

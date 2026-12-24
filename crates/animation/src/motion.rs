@@ -1,21 +1,27 @@
 //! Decides how a hero is posed: by its speed, its way through the forest and its deed. Pure: [`Now`] holds everything it has
 //! to know, in the frame of the model (left at +X, ahead at +Z, sizes of the file).
 //!
-//! `gait` stands, walks and runs, `vine` leaps, swings and climbs, `arms` holds the weapons, and here everything comes together.
+//! `gait` stands, walks and runs, `feet` turns on the spot, `dance` dances, `vine` leaps, swings and climbs, `arms` holds the weapons,
+//! and here everything comes together.
 
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
-use ts_contracts::{Act, Deed};
-use ts_core::HeroId;
+use ts_contracts::{Act, Deed, Does};
+use ts_core::{HeroId, PersonId};
 
 use crate::clips::{Clip, Clips};
 use crate::looks::{Blow, Handling, Style, looks};
 use crate::pose::{HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, between};
 
 mod arms;
+mod dance;
+mod feet;
 mod gait;
 mod vine;
+
+pub use dance::spin;
+pub use feet::Foot;
 
 /// Height at which the hands take hold of a vine, in the frame of the model.
 pub const HANDS: f32 = 1.9;
@@ -49,10 +55,24 @@ pub struct Rope {
     pub up: Vec3,
 }
 
+/// What somebody of the village is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Manner {
+    pub does: Does,
+    /// Whether there is a weapon in the hands. Otherwise all of them are worn.
+    pub is_armed: bool,
+    /// Where the eyes of the hero are, to the left and up, if somebody looks at him.
+    pub sees: Option<Vec2>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Now {
     pub dt: f32,
+    pub who: PersonId,
+    /// Whose body, weapons and powers these are.
     pub hero: HeroId,
+    /// Only for the people of the village.
+    pub manner: Option<Manner>,
     /// Which of its two weapons the hero wants in hand.
     pub held: u8,
     pub footing: Footing,
@@ -91,10 +111,17 @@ impl Shown {
     }
 }
 
+impl Now {
+    fn does(&self) -> Does {
+        self.manner.map_or(Does::Stands, |manner| manner.does)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Scene {
     base: Base,
     deed: Option<Deed>,
+    does: Does,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +144,13 @@ pub struct Motion {
     pub has_arrow: bool,
     /// Lean of the front and the back cloth, one angle for each piece from above.
     pub tails: [[f32; 3]; 2],
-    /// The same before the left hand took its place on the weapon.
+    /// Seconds that have passed for this body. The people of the village have the same time, so they dance to the same beat.
+    pub clock: f32,
+    /// The feet of somebody who turns on the spot, left and right.
+    pub feet: [Foot; 2],
+    /// How far a dancer lifts the free foot, as a share.
+    steps: f32,
+    /// The same before the feet and the left hand on the weapon took their places.
     open: Shown,
     /// Where the present movement began to blend from.
     from: Shown,
@@ -125,7 +158,6 @@ pub struct Motion {
     since: f32,
     scene: Scene,
     deed_seconds: f32,
-    clock: f32,
     /// Share of the present double step, and the shares at which the left foot is in front in the clips.
     stride: f32,
     starts: Vec<f32>,
@@ -269,6 +301,9 @@ impl Motion {
             drawn: 0.0,
             has_arrow: false,
             tails: [[0.0; 3]; 2],
+            clock: 0.0,
+            feet: [Foot::default(); 2],
+            steps: 0.0,
             open: shown,
             from: shown,
             fade: 0.0,
@@ -276,9 +311,9 @@ impl Motion {
             scene: Scene {
                 base: Base::Stand,
                 deed: None,
+                does: Does::Stands,
             },
             deed_seconds: 0.0,
-            clock: 0.0,
             stride: 0.0,
             starts: Vec::new(),
             levels: Vec::new(),
@@ -401,11 +436,15 @@ impl Motion {
                 gait::settle(rig, &mut next.pose, floor, self.sunk - self.dip);
             }
         }
+        let stand = now.manner.map(|_| rig.stand_of(&next.pose));
         if self.since < self.fade {
             next.blend(&self.from, 1.0 - smooth(self.since / self.fade));
         }
-        self.since += now.dt;
         self.open = next;
+        if let Some(stand) = stand {
+            self.plant(rig, now, &stand, &mut next.pose);
+        }
+        self.since += now.dt;
         self.take_with_both(rig, handling, &mut next.pose);
         self.shown = next;
         self.sway(rig, now);
@@ -435,6 +474,7 @@ impl Motion {
         let scene = Scene {
             base,
             deed: now.act.deed.filter(|_| !is_aimed),
+            does: now.does(),
         };
         let is_again = scene.deed.is_some() && now.act.seconds < self.deed_seconds;
         if scene != self.scene || is_again {
@@ -461,6 +501,7 @@ impl Motion {
             };
             self.since = 0.0;
             self.fade = match (scene.deed, self.scene.deed) {
+                _ if scene.does != self.scene.does => looks().people.calm,
                 (Some(Deed::Down), _) => blend.usual,
                 (Some(_), _) => blend.quick,
                 (None, Some(_)) => blend.slow,
@@ -504,14 +545,17 @@ impl Motion {
         self.clock % 1.0 > 0.5
     }
 
-    /// The eyes go ahead into a turn, and the head stays upright while the body below it leans and runs.
+    /// The eyes go ahead into a turn, and the head stays upright while the body below it leans and runs. Whoever sees the hero of the
+    /// player looks at him, but the head still nods to what he says or dances.
     fn face(&mut self, rig: &Rig, now: &Now, next: &mut Shown) {
         let gait = &looks().gait;
         let is_calm = now.act.deed.is_none() && matches!(self.scene.base, Base::Stand | Base::Air);
         let goal = f32::from(u8::from(is_calm)) * (1.0 - self.aiming.clamp(0.0, 1.0));
+        let goal = goal * if now.does() == Does::Stands { 1.0 } else { 0.65 };
         self.looks += (goal - self.looks) * towards(12.0, now.dt);
         let into = (now.turning * gait.look + 0.5 * self.heading).clamp(-gait.widest, gait.widest);
-        let goal = Vec2::new(into * ramp(0.3, 2.0, self.speed), 0.0) + self.glance;
+        let glance = Vec2::new(into * ramp(0.3, 2.0, self.speed), 0.0) + self.glance;
+        let goal = now.manner.and_then(|manner| manner.sees).unwrap_or(glance);
         self.look += (goal - self.look) * towards(9.0, now.dt);
         if self.looks < 0.01 {
             return;
