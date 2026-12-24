@@ -1,0 +1,26 @@
+// When the story speaks and what the places of the story do. The texts themselves are in assets/i18n/it/story.ftl.
+(
+    // The beginning of a new game: seconds after the start, and the line.
+    opening: [
+        (3.0, "storia-inizio"),
+        (8.5, "storia-compito"),
+        (15.0, "avviso-comandi"),
+    ],
+    // One line for every seed, in the order in which they are found.
+    seeds: ["storia-primo-seme", "storia-secondo-seme", "storia-terzo-seme"],
+    level_up: "avviso-livello",
+    altar: (
+        text: "avviso-altare",
+        // Metres from its middle in which it helps, and at which the hero has left it.
+        radius: 3.0,
+        left_at: 7.0,
+        // Seconds, and the share of full life that it gives back in each of them.
+        seconds: 2.5,
+        share_per_second: 0.45,
+    ),
+    ending: (
+        text: "storia-cuore",
+        // From planting the seeds until the epilogue appears.
+        seconds: 4.5,
+    ),
+)

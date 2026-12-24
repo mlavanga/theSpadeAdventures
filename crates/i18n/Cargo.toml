@@ -1,6 +1,6 @@
 [package]
 name = "ts_i18n"
-description = "Fluent loading, key registry, lint"
+description = "every text that the player reads, by typed keys"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,5 @@ workspace = true
 
 [dependencies]
 fluent-bundle.workspace = true
-fluent-syntax.workspace = true
-thiserror.workspace = true
+ts_core.workspace = true
 unic-langid.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true

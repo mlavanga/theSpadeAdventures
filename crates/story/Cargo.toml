@@ -1,6 +1,6 @@
 [package]
 name = "ts_story"
-description = "quests, dialogue, checkpoints, tutorial"
+description = "ancient seeds, experience and levels, altars, lines of story, ending"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,9 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+ron.workspace = true
+serde.workspace = true
+ts_collision.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
 ts_i18n.workspace = true

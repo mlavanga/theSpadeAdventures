@@ -1,0 +1,238 @@
+//! The whole story without a window: a hero that is put to the places by hand.
+
+use bevy::asset::AssetPlugin;
+use bevy::state::app::StatesPlugin;
+use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use ts_collision::Shape;
+use ts_contracts::{ContractsPlugin, Life, Loading, course};
+use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
+
+use super::*;
+use crate::glow::Waiting;
+
+#[derive(Resource, Default)]
+struct Heard {
+    banners: Vec<&'static str>,
+    sounds: Vec<Sound>,
+    seeds: Vec<u8>,
+    keeps: usize,
+}
+
+fn listen(
+    mut heard: ResMut<Heard>,
+    mut banners: MessageReader<Banner>,
+    mut sounds: MessageReader<PlaySound>,
+    mut seeds: MessageReader<SeedFound>,
+    mut keeps: MessageReader<Keep>,
+) {
+    heard.banners.extend(banners.read().map(|banner| banner.text));
+    heard.sounds.extend(sounds.read().map(|sound| sound.sound));
+    heard.seeds.extend(seeds.read().map(|seed| seed.0));
+    heard.keeps += keeps.read().count();
+}
+
+struct Test(App);
+
+impl Test {
+    /// Plays a game that has come this far.
+    fn new(progress: Progress) -> Self {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, StatesPlugin, AssetPlugin::default(), ContractsPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_plugins(StoryPlugin)
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .init_resource::<Heard>()
+            .add_systems(Update, listen);
+        let (realm, vines) = course();
+        let start = realm.places.start;
+        app.insert_resource(realm)
+            .insert_resource(vines)
+            .insert_resource(Game(progress));
+        app.finish();
+        app.cleanup();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.world_mut().spawn((
+            Hero {
+                id: HeroId::Ambra,
+                held: 0,
+            },
+            Life { now: 40.0, full: 100.0 },
+            Body::new(Shape::HERO, start + Vec3::X * 20.0, 0.0),
+        ));
+        let mut test = Self(app);
+        test.play(0.1);
+        test
+    }
+
+    fn begin() -> Self {
+        Self::new(Progress::new(HeroId::Ambra, Difficulty::Facile, 1))
+    }
+
+    fn play(&mut self, seconds: f32) {
+        for _ in 0..(seconds * 60.0).ceil() as u32 {
+            self.0.update();
+        }
+    }
+
+    fn game(&self) -> &Progress {
+        &self.0.world().resource::<Game>().0
+    }
+
+    fn heard(&self) -> &Heard {
+        self.0.world().resource::<Heard>()
+    }
+
+    fn places(&self) -> ts_contracts::Places {
+        self.0.world().resource::<Realm>().places.clone()
+    }
+
+    fn stand(&mut self, place: Vec3) {
+        let world = self.0.world_mut();
+        let mut heroes = world.query_filtered::<&mut Body, With<Hero>>();
+        heroes.single_mut(world).unwrap().teleport(place, 0.0);
+        self.play(0.1);
+    }
+
+    /// Enter goes down while it does this.
+    fn press(&mut self, action: MainAction) {
+        *self.0.world_mut().resource_mut::<MainAction>() = action;
+        self.0.world_mut().resource_mut::<Intent>().main = true;
+        self.play(1.0 / 60.0);
+        self.0.world_mut().resource_mut::<Intent>().main = false;
+        self.play(0.1);
+    }
+
+    fn waiting(&mut self) -> usize {
+        let world = self.0.world_mut();
+        world.query::<&Waiting>().iter(world).count()
+    }
+
+    fn healing(&mut self) -> f32 {
+        let world = self.0.world_mut();
+        world.query::<&Conditions>().single(world).unwrap().healing
+    }
+
+    fn phase(&self) -> Phase {
+        *self.0.world().resource::<State<Phase>>().get()
+    }
+}
+
+#[test]
+fn three_seeds_wake_the_heart_and_end_the_story() {
+    let mut test = Test::begin();
+    assert_eq!(test.waiting(), 3);
+    let places = test.places();
+    for (count, seed) in [2, 0, 1].into_iter().enumerate() {
+        test.stand(places.seeds[usize::from(seed)]);
+        // Without all seeds the heart does not answer, and a seed can be taken once.
+        test.press(MainAction::Rekindle);
+        test.press(MainAction::TakeSeed(seed));
+        test.press(MainAction::TakeSeed(seed));
+        assert_eq!(usize::from(test.game().seed_count()), count + 1);
+        assert_eq!(test.waiting(), 2 - count, "the seed is gone");
+    }
+    assert_eq!(test.heard().seeds, [2, 0, 1]);
+    for line in ["storia-primo-seme", "storia-secondo-seme", "storia-terzo-seme"] {
+        assert_eq!(test.heard().banners.iter().filter(|text| **text == line).count(), 1);
+    }
+    let mut expected = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
+    learn(&mut expected, 3 * seed_worth());
+    assert_eq!(
+        (test.game().level, test.game().experience),
+        (expected.level, expected.experience)
+    );
+
+    test.stand(places.heart);
+    let keeps = test.heard().keeps;
+    test.press(MainAction::Rekindle);
+    // Impatient players press it again.
+    test.press(MainAction::Rekindle);
+    assert_eq!(test.heard().keeps, keeps + 1);
+    assert_eq!(test.phase(), Phase::Running, "first the heart burns");
+    test.play(TALE.ending.seconds);
+    assert_eq!(test.phase(), Phase::Won);
+    assert_eq!(
+        test.heard()
+            .sounds
+            .iter()
+            .filter(|sound| **sound == Sound::Victory)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn altars_heal_and_save_once_per_visit() {
+    let mut test = Test::begin();
+    let altar = test.places().altars[0];
+    let visit = |test: &mut Test, away: f32| {
+        test.stand(altar + Vec3::X * away);
+        (test.heard().keeps, test.healing() > 0.0)
+    };
+    assert_eq!(visit(&mut test, 3.5), (0, false), "too far");
+    assert_eq!(visit(&mut test, 2.5), (1, true));
+    test.play(TALE.altar.seconds + 1.0);
+    assert_eq!(visit(&mut test, 4.0).0, 1, "still there");
+    assert_eq!(visit(&mut test, 1.0).0, 1, "still there");
+    assert_eq!(visit(&mut test, 9.0).0, 1);
+    assert_eq!(visit(&mut test, 1.0).0, 2, "the hero has come back");
+    // After a defeat the hero wakes up here.
+    test.stand(altar + Vec3::X * 30.0);
+    test.0.world_mut().write_message(Respawn);
+    test.stand(altar);
+    assert_eq!(test.heard().keeps, 2);
+}
+
+#[test]
+fn fights_bring_experience_and_levels() {
+    let mut test = Test::begin();
+    let needed = ts_rules::next_level(1).unwrap();
+    let fights = needed.div_ceil(worth(EnemyKind::TrollDiFango));
+    for _ in 0..fights {
+        test.0.world_mut().write_message(Defeat {
+            who: Entity::PLACEHOLDER,
+            enemy: Some(EnemyKind::TrollDiFango),
+            at: Vec3::ZERO,
+        });
+        test.play(0.05);
+    }
+    assert_eq!(test.game().level, 2);
+    assert!(test.heard().banners.contains(&"avviso-livello"));
+    assert!(test.heard().sounds.contains(&Sound::LevelUp));
+}
+
+#[test]
+fn a_new_game_begins_with_the_story_and_an_old_one_does_not() {
+    let mut test = Test::begin();
+    test.play(12.0);
+    assert_eq!(test.heard().banners, ["storia-inizio", "storia-compito"]);
+    test.play(6.0);
+    assert_eq!(test.heard().banners.len(), TALE.opening.len());
+    let mut old = test.game().clone();
+    old.place = Some([1.0, 2.0, 3.0]);
+    old.seconds_played = 300.0;
+    old.seeds_found = 0b101;
+    let mut test = Test::new(old);
+    test.play(12.0);
+    assert!(test.heard().banners.is_empty());
+    assert_eq!(test.waiting(), 1, "only the missing seed waits");
+}
+
+#[test]
+fn it_is_ready_soon() {
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, StatesPlugin, AssetPlugin::default(), ContractsPlugin))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .add_plugins(StoryPlugin);
+    app.finish();
+    app.cleanup();
+    assert!(!app.world().resource::<Loading>().is_done());
+    for _ in 0..12 {
+        app.update();
+    }
+    assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::Title);
+}

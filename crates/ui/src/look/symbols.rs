@@ -1,0 +1,405 @@
+//! Symbols of heroes, weapons, powers and hints, drawn once into a single image while the game starts, so that all of them share one
+//! draw call.
+//!
+//! The next symbol: a value in [`Symbol`] and its strokes in [`strokes`], on a square of 24 x 24 with y down.
+
+use bevy::asset::{RenderAssetUsages, uuid_handle};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use ts_core::{HeroId, PowerId, WeaponId};
+
+use super::raster::Shape::{Area, Curve, Disc, Line, Ring};
+use super::raster::Stroke::{self, Add, Cut, Twice};
+use super::raster::coverage;
+
+pub const ATLAS: Handle<Image> = uuid_handle!("5b0c7c0e-3f0b-4f6e-9a57-6d5f0b8c2a03");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbol {
+    Hero(HeroId),
+    Weapon(WeaponId),
+    Power(PowerId),
+    /// An ancient seed
+    Seed,
+    /// The company's sword between leaves
+    Emblem,
+    /// Points at a goal
+    Marker,
+    /// To the right. Turn it for the other directions.
+    Chevron,
+    /// Part of a ring, to be turned
+    Busy,
+    Done,
+    Failed,
+}
+
+const LAST: [Symbol; 7] = [
+    Symbol::Seed,
+    Symbol::Emblem,
+    Symbol::Marker,
+    Symbol::Chevron,
+    Symbol::Busy,
+    Symbol::Done,
+    Symbol::Failed,
+];
+
+/// Pixels of one symbol, and symbols in a row.
+const CELL: usize = 96;
+const COLUMNS: usize = 8;
+/// Units around the square of 24 that stay empty, so that no symbol touches its neighbour.
+const MARGIN: f32 = 1.0;
+
+fn all() -> impl Iterator<Item = Symbol> {
+    let heroes = HeroId::ALL.iter().map(|id| Symbol::Hero(*id));
+    let weapons = WeaponId::ALL.iter().map(|id| Symbol::Weapon(*id));
+    let powers = PowerId::ALL.iter().map(|id| Symbol::Power(*id));
+    heroes.chain(weapons).chain(powers).chain(LAST)
+}
+
+impl Symbol {
+    /// Where it is in the image.
+    pub fn area(self) -> Rect {
+        let index = all().position(|symbol| symbol == self).unwrap_or(0);
+        let corner = Vec2::new((index % COLUMNS) as f32, (index / COLUMNS) as f32) * CELL as f32;
+        Rect::from_corners(corner, corner + Vec2::splat(CELL as f32))
+    }
+}
+
+/// A picture of `size` in one colour. The pointer goes through.
+pub fn symbol(symbol: Symbol, size: f32, color: Color) -> impl Bundle {
+    (
+        ImageNode {
+            image: ATLAS,
+            color,
+            rect: Some(symbol.area()),
+            ..default()
+        },
+        Node {
+            width: px(size),
+            height: px(size),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        Pickable::IGNORE,
+    )
+}
+
+pub fn atlas() -> Image {
+    let rows = all().count().div_ceil(COLUMNS);
+    let width = COLUMNS * CELL;
+    let mut pixels = vec![255_u8; width * rows * CELL * 4];
+    pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 0);
+    let sharpness = CELL as f32 / (24.0 + 2.0 * MARGIN);
+    for (index, symbol) in all().enumerate() {
+        let strokes = strokes(symbol);
+        let corner = (index / COLUMNS * CELL) * width + index % COLUMNS * CELL;
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let at = (Vec2::new(x as f32, y as f32) + 0.5) / sharpness - MARGIN;
+                pixels[(corner + y * width + x) * 4 + 3] = (coverage(strokes, at, sharpness) * 255.0) as u8;
+            }
+        }
+    }
+    let size = Extent3d {
+        width: width as u32,
+        height: (rows * CELL) as u32,
+        depth_or_array_layers: 1,
+    };
+    Image::new(
+        size,
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
+const BLADE: Stroke = Add(Area(&[(21.5, 2.5), (20.6, 6.8), (9.6, 17.8), (6.2, 14.4), (17.2, 3.4)]));
+const BOLT: &[(f32, f32)] = &[
+    (13.8, 4.2),
+    (7.4, 13.2),
+    (11.3, 13.2),
+    (10.0, 20.0),
+    (16.7, 10.6),
+    (12.7, 10.6),
+];
+
+fn strokes(symbol: Symbol) -> &'static [Stroke] {
+    match symbol {
+        // An arrow that points up
+        Symbol::Hero(HeroId::Ambra) => &[
+            Add(Area(&[(12.0, 1.0), (18.0, 12.5), (12.0, 9.8), (6.0, 12.5)])),
+            Add(Line(&[(12.0, 9.0), (12.0, 22.5)], 1.7)),
+            Twice(Line(&[(12.0, 22.0), (7.6, 18.6)], 1.7)),
+            Twice(Line(&[(12.0, 18.0), (7.6, 14.6)], 1.7)),
+        ],
+        // The head of a bull
+        Symbol::Hero(HeroId::Toro) => &[
+            Twice(Curve([(2.6, 2.8), (1.4, 9.0), (5.0, 10.6), (9.0, 10.2)], 2.8)),
+            Add(Area(&[
+                (7.4, 8.8),
+                (16.6, 8.8),
+                (16.4, 14.0),
+                (14.6, 20.4),
+                (12.0, 22.2),
+                (9.4, 20.4),
+                (7.6, 14.0),
+            ])),
+            Twice(Line(&[(7.6, 12.2), (4.0, 13.8)], 2.2)),
+            Cut(Line(&[(9.4, 13.2), (10.6, 14.0)], 1.2), 0.0),
+            Cut(Line(&[(14.6, 13.2), (13.4, 14.0)], 1.2), 0.0),
+            Cut(Line(&[(11.0, 18.8), (13.0, 18.8)], 1.1), 0.0),
+        ],
+        // Waves
+        Symbol::Hero(HeroId::Iara) => &[
+            Add(Curve([(1.6, 8.6), (8.0, -1.0), (12.5, 15.0), (22.4, 5.0)], 2.3)),
+            Add(Curve([(1.6, 14.4), (8.0, 4.8), (12.5, 20.8), (22.4, 10.8)], 2.3)),
+            Add(Curve([(1.6, 20.2), (8.0, 10.6), (12.5, 26.6), (22.4, 16.6)], 2.3)),
+        ],
+        // A gear
+        Symbol::Hero(HeroId::Zeno) => &[
+            Add(Ring((12.0, 12.0), 5.9, 3.4)),
+            Add(Line(&[(12.0, 5.0), (12.0, 2.6)], 3.6)),
+            Add(Line(&[(12.0, 19.0), (12.0, 21.4)], 3.6)),
+            Twice(Line(&[(5.0, 12.0), (2.6, 12.0)], 3.6)),
+            Twice(Line(&[(7.0, 7.0), (5.3, 5.3)], 3.6)),
+            Twice(Line(&[(7.0, 17.0), (5.3, 18.7)], 3.6)),
+        ],
+        Symbol::Weapon(WeaponId::ArcoDiOssidiana) => &[
+            Add(Curve([(7.6, 1.8), (19.4, 6.4), (19.4, 17.6), (7.6, 22.2)], 1.9)),
+            Add(Line(&[(7.6, 1.8), (4.4, 12.0), (7.6, 22.2)], 0.8)),
+            Cut(Line(&[(4.4, 12.0), (19.0, 12.0)], 1.3), 0.8),
+            Add(Line(&[(2.6, 12.0), (20.0, 12.0)], 1.3)),
+            Add(Area(&[(23.6, 12.0), (18.4, 9.2), (19.6, 12.0), (18.4, 14.8)])),
+        ],
+        Symbol::Weapon(WeaponId::LameGemelle) => &[
+            BLADE,
+            Add(Line(&[(5.0, 13.4), (10.6, 19.0)], 1.7)),
+            Add(Line(&[(6.6, 17.4), (3.2, 20.8)], 2.3)),
+            Cut(
+                Area(&[(2.5, 2.5), (3.4, 6.8), (14.4, 17.8), (17.8, 14.4), (6.8, 3.4)]),
+                0.9,
+            ),
+            Add(Area(&[(2.5, 2.5), (3.4, 6.8), (14.4, 17.8), (17.8, 14.4), (6.8, 3.4)])),
+            Add(Line(&[(19.0, 13.4), (13.4, 19.0)], 1.7)),
+            Add(Line(&[(17.4, 17.4), (20.8, 20.8)], 2.3)),
+        ],
+        Symbol::Weapon(WeaponId::MartelloSismico) => &[
+            Add(Line(&[(4.0, 21.4), (14.0, 9.8)], 2.4)),
+            Cut(Area(&[(22.7, 9.6), (18.2, 14.8), (8.2, 6.2), (12.7, 1.0)]), 0.9),
+            Add(Area(&[(22.7, 9.6), (18.2, 14.8), (8.2, 6.2), (12.7, 1.0)])),
+            Cut(Line(&[(13.3, 10.4), (17.6, 5.4)], 0.9), 0.0),
+            Add(Line(&[(20.6, 17.6), (21.8, 20.0)], 1.3)),
+            Add(Line(&[(17.2, 18.4), (17.0, 21.2)], 1.3)),
+        ],
+        Symbol::Weapon(WeaponId::AsciaBipenne) => &[
+            Twice(Area(&[
+                (11.0, 7.2),
+                (7.4, 5.6),
+                (4.6, 2.2),
+                (2.4, 5.6),
+                (1.8, 9.0),
+                (2.4, 12.4),
+                (4.6, 15.8),
+                (7.4, 12.4),
+                (11.0, 10.8),
+            ])),
+            Cut(Line(&[(12.0, 2.0), (12.0, 22.6)], 2.0), 0.7),
+            Add(Line(&[(12.0, 2.4), (12.0, 22.4)], 2.0)),
+        ],
+        Symbol::Weapon(WeaponId::BastoneDelleMaree) => &[
+            Add(Line(&[(5.6, 22.4), (12.4, 10.0)], 2.0)),
+            Add(Disc((15.2, 6.4), 3.1)),
+            Add(Curve([(10.2, 10.6), (6.6, 2.4), (15.0, -2.4), (21.2, 3.6)], 1.7)),
+            Add(Curve([(21.2, 3.6), (22.6, 7.0), (20.4, 11.6), (16.0, 12.2)], 1.5)),
+            Add(Disc((19.0, 16.4), 1.5)),
+            Add(Disc((15.2, 19.4), 1.0)),
+        ],
+        Symbol::Weapon(WeaponId::FalceDiLuna) => &[
+            Add(Disc((12.6, 9.8), 8.8)),
+            Cut(Disc((9.4, 13.2), 8.4), 0.0),
+            Add(Line(&[(18.4, 15.0), (12.6, 22.6)], 2.2)),
+        ],
+        // A fist with sparks
+        Symbol::Weapon(WeaponId::GuantoVoltaico) => &[
+            Add(Area(&[
+                (5.0, 9.8),
+                (6.0, 8.8),
+                (16.0, 8.8),
+                (17.0, 9.8),
+                (17.0, 16.6),
+                (5.0, 16.6),
+            ])),
+            Add(Line(&[(17.0, 12.0), (19.4, 14.0), (16.4, 16.0)], 2.4)),
+            Cut(Line(&[(8.0, 8.0), (8.0, 12.8)], 0.8), 0.0),
+            Cut(Line(&[(11.0, 8.0), (11.0, 12.8)], 0.8), 0.0),
+            Cut(Line(&[(14.0, 8.0), (14.0, 12.8)], 0.8), 0.0),
+            Add(Area(&[(6.0, 18.0), (16.4, 18.0), (17.6, 22.8), (4.8, 22.8)])),
+            Add(Line(&[(12.4, 0.8), (9.6, 3.6), (12.6, 4.0), (10.4, 6.8)], 1.2)),
+            Add(Line(&[(4.6, 2.6), (3.6, 5.0), (5.4, 5.4), (4.4, 7.4)], 1.0)),
+            Add(Line(&[(19.4, 2.8), (18.0, 5.0), (20.2, 5.6), (18.8, 7.8)], 1.0)),
+        ],
+        Symbol::Weapon(WeaponId::BalestraARampino) => &[
+            Add(Line(&[(12.0, 6.0), (12.0, 22.6)], 2.4)),
+            Add(Curve([(2.0, 11.6), (5.0, 5.4), (19.0, 5.4), (22.0, 11.6)], 1.9)),
+            Add(Line(&[(2.0, 11.6), (12.0, 16.0), (22.0, 11.6)], 0.8)),
+            Add(Area(&[(12.0, 0.4), (9.6, 5.2), (14.4, 5.2)])),
+            Twice(Curve([(12.0, 4.6), (9.6, 5.0), (7.6, 4.0), (7.2, 1.6)], 1.2)),
+        ],
+        // Thorns come down on a circle
+        Symbol::Power(PowerId::PioggiaDiSpine) => &[
+            Add(Area(&[(9.8, 0.8), (12.0, 2.2), (6.0, 11.6)])),
+            Add(Area(&[(16.4, 1.6), (18.6, 3.0), (12.0, 14.6)])),
+            Add(Area(&[(21.2, 5.4), (23.2, 6.8), (17.6, 16.0)])),
+            Add(Area(&[(5.4, 5.4), (7.2, 6.6), (2.6, 14.0)])),
+            Add(Curve([(1.8, 18.4), (4.6, 23.6), (19.4, 23.6), (22.2, 18.4)], 1.6)),
+            Add(Curve([(6.0, 17.8), (8.0, 20.4), (16.0, 20.4), (18.0, 17.8)], 1.2)),
+        ],
+        // The paw of a jaguar
+        Symbol::Power(PowerId::BalzoDelGiaguaro) => &[
+            Add(Disc((12.0, 15.6), 4.2)),
+            Twice(Disc((8.8, 18.0), 2.8)),
+            Add(Line(&[(9.0, 19.4), (15.0, 19.4)], 2.8)),
+            Twice(Disc((4.2, 11.8), 2.3)),
+            Twice(Disc((8.8, 7.2), 2.5)),
+            Twice(Area(&[(7.4, 4.6), (9.8, 4.2), (8.0, 0.8)])),
+            Twice(Area(&[(2.6, 9.6), (4.8, 8.8), (2.4, 5.8)])),
+        ],
+        // The ground breaks and waves run outwards
+        Symbol::Power(PowerId::ScossaTellurica) => &[
+            Add(Ring((12.0, 17.6), 6.0, 1.8)),
+            Add(Ring((12.0, 17.6), 10.4, 1.8)),
+            Cut(Area(&[(-2.0, 16.6), (26.0, 16.6), (26.0, 30.0), (-2.0, 30.0)]), 0.0),
+            Add(Line(&[(1.6, 18.4), (22.4, 18.4)], 1.8)),
+            Add(Area(&[(12.0, 9.2), (14.8, 16.8), (9.2, 16.8)])),
+            Add(Line(&[(12.0, 18.4), (10.2, 20.4), (13.2, 21.4), (12.0, 23.4)], 1.4)),
+            Twice(Line(&[(6.4, 18.4), (4.8, 21.8)], 1.4)),
+        ],
+        // A shield of bark
+        Symbol::Power(PowerId::CortecciaDiFerro) => &[
+            Add(Area(&[
+                (12.0, 1.0),
+                (21.0, 4.4),
+                (20.8, 12.0),
+                (18.0, 18.0),
+                (12.0, 23.2),
+                (6.0, 18.0),
+                (3.2, 12.0),
+                (3.0, 4.4),
+            ])),
+            Cut(Curve([(8.0, 5.4), (6.4, 9.0), (9.4, 12.0), (8.2, 16.8)], 1.1), 0.0),
+            Cut(Curve([(12.2, 4.2), (10.6, 9.0), (13.8, 14.0), (12.0, 20.0)], 1.1), 0.0),
+            Cut(Curve([(16.4, 5.4), (15.0, 9.0), (17.6, 12.0), (15.8, 16.8)], 1.1), 0.0),
+        ],
+        // A drop that heals
+        Symbol::Power(PowerId::MareaCurativa) => &[
+            Add(Disc((12.0, 15.0), 7.8)),
+            Add(Area(&[(12.0, 0.4), (18.4, 10.6), (5.6, 10.6)])),
+            Cut(Line(&[(12.0, 11.4), (12.0, 18.8)], 2.3), 0.0),
+            Cut(Line(&[(8.3, 15.1), (15.7, 15.1)], 2.3), 0.0),
+        ],
+        // A serpent
+        Symbol::Power(PowerId::SpiritoDellAnaconda) => &[
+            Add(Curve([(2.4, 20.4), (10.0, 25.0), (22.0, 20.4), (13.0, 14.0)], 3.0)),
+            Add(Curve([(13.0, 14.0), (4.0, 8.6), (7.0, 2.2), (16.0, 4.6)], 3.4)),
+            Add(Area(&[(14.6, 1.6), (18.8, 1.8), (22.8, 5.4), (18.8, 8.4), (14.8, 7.6)])),
+            Cut(Disc((18.2, 4.2), 0.9), 0.0),
+            Add(Line(&[(22.0, 6.0), (23.6, 7.8)], 0.8)),
+        ],
+        Symbol::Power(PowerId::ImpulsoEmp) => &[
+            Add(Ring((12.0, 12.0), 10.2, 1.7)),
+            Cut(Area(BOLT), 1.4),
+            Add(Area(BOLT)),
+        ],
+        // Fireflies
+        Symbol::Power(PowerId::SciameDiLucciole) => &[
+            Add(Disc((11.8, 12.4), 2.7)),
+            Add(Ring((11.8, 12.4), 5.0, 0.9)),
+            Add(Disc((4.6, 5.6), 1.7)),
+            Add(Ring((4.6, 5.6), 3.4, 0.7)),
+            Add(Disc((19.0, 5.2), 1.9)),
+            Add(Ring((19.0, 5.2), 3.7, 0.7)),
+            Add(Disc((4.8, 19.0), 1.5)),
+            Add(Disc((19.0, 19.2), 1.8)),
+            Add(Ring((19.0, 19.2), 3.5, 0.7)),
+            Add(Disc((11.8, 21.6), 1.0)),
+            Add(Disc((11.4, 2.6), 0.9)),
+        ],
+        Symbol::Seed => &[
+            Add(Area(&[
+                (12.0, 5.4),
+                (15.0, 7.4),
+                (17.2, 10.4),
+                (18.0, 13.8),
+                (17.2, 17.2),
+                (15.0, 20.6),
+                (12.0, 23.0),
+                (9.0, 20.6),
+                (6.8, 17.2),
+                (6.0, 13.8),
+                (6.8, 10.4),
+                (9.0, 7.4),
+            ])),
+            Cut(Curve([(12.0, 8.6), (9.6, 12.4), (14.4, 15.6), (12.0, 19.8)], 1.2), 0.0),
+            Add(Curve([(12.0, 6.0), (11.8, 3.2), (13.4, 1.4), (16.6, 1.2)], 1.5)),
+        ],
+        Symbol::Emblem => &[
+            Add(Area(&[
+                (10.4, 8.4),
+                (13.6, 8.4),
+                (13.6, 19.4),
+                (12.0, 23.4),
+                (10.4, 19.4),
+            ])),
+            Cut(Line(&[(12.0, 9.8), (12.0, 19.6)], 0.5), 0.0),
+            Add(Line(&[(7.6, 7.6), (16.4, 7.6)], 1.7)),
+            Add(Line(&[(12.0, 7.0), (12.0, 3.4)], 1.9)),
+            Add(Disc((12.0, 2.2), 1.5)),
+            Twice(Curve([(9.4, 21.0), (3.6, 19.4), (1.8, 13.0), (4.6, 7.4)], 1.0)),
+            Twice(Area(&[(4.6, 7.4), (2.6, 5.4), (3.0, 2.4), (5.6, 4.4)])),
+            Twice(Area(&[(2.8, 12.4), (0.4, 11.4), (-0.6, 8.6), (2.4, 9.4)])),
+            Twice(Area(&[(3.0, 12.0), (5.4, 10.6), (7.6, 11.8), (5.2, 13.4)])),
+            Twice(Area(&[(4.2, 16.8), (1.6, 16.8), (-0.2, 14.6), (2.8, 14.2)])),
+            Twice(Area(&[(4.6, 17.0), (6.4, 14.8), (8.8, 15.4), (7.2, 17.8)])),
+        ],
+        Symbol::Marker => &[Add(Area(&[(12.0, 2.0), (19.0, 12.0), (12.0, 22.0), (5.0, 12.0)]))],
+        Symbol::Chevron => &[Add(Line(&[(8.4, 4.6), (15.8, 12.0), (8.4, 19.4)], 2.8))],
+        Symbol::Busy => &[
+            Add(Ring((12.0, 12.0), 9.0, 2.6)),
+            Cut(Area(&[(12.0, 12.0), (12.0, -4.0), (30.0, -4.0), (30.0, 12.0)]), 0.0),
+        ],
+        Symbol::Done => &[Add(Line(&[(4.6, 12.8), (10.0, 18.0), (19.6, 6.4)], 2.8))],
+        Symbol::Failed => &[
+            Add(Line(&[(12.0, 3.6), (12.0, 14.4)], 3.0)),
+            Add(Disc((12.0, 19.6), 1.9)),
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_symbol_has_its_own_picture_and_keeps_away_from_its_neighbours() {
+        let image = atlas();
+        let data = image.data.as_ref().expect("the image is in memory");
+        let width = COLUMNS * CELL;
+        let alpha = |x: usize, y: usize| data[(y * width + x) * 4 + 3];
+        for symbol in all() {
+            let area = symbol.area().as_urect();
+            let (left, top) = (area.min.x as usize, area.min.y as usize);
+            let inked = (0..CELL * CELL)
+                .filter(|at| alpha(left + at % CELL, top + at / CELL) > 128)
+                .count();
+            assert!(inked > CELL * CELL / 20, "{symbol:?} is nearly empty");
+            for at in 0..CELL {
+                let border = [(at, 0), (at, CELL - 1), (0, at), (CELL - 1, at)];
+                assert!(
+                    border.iter().all(|(x, y)| alpha(left + x, top + y) == 0),
+                    "{symbol:?} touches its neighbour"
+                );
+            }
+        }
+    }
+}

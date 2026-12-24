@@ -1,6 +1,6 @@
 [package]
 name = "ts_ui"
-description = "menus, options, codex, focus navigation"
+description = "loading screen, title, menus, choice of the hero, options, questions, ending"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,11 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+ts_arsenal.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
-ts_rules.workspace = true
 ts_i18n.workspace = true
+ts_rules.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys.workspace = true

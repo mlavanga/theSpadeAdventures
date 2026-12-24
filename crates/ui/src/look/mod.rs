@@ -1,0 +1,127 @@
+//! How the interface looks: colours, letters, pictures of keys, symbols. This folder is compiled into `ts_ui` and into `ts_hud`, because
+//! engine crates do not depend on each other.
+//!
+//! Sizes count for a screen of 1280 x 720. `ts_ui` scales everything with `UiScale`.
+
+mod raster;
+pub mod symbols;
+
+use bevy::asset::uuid_handle;
+use bevy::prelude::*;
+use ts_i18n::{Key, key};
+
+pub use symbols::{Symbol, symbol};
+
+pub const REGULAR: Handle<Font> = uuid_handle!("5b0c7c0e-3f0b-4f6e-9a57-6d5f0b8c2a01");
+pub const BOLD: Handle<Font> = uuid_handle!("5b0c7c0e-3f0b-4f6e-9a57-6d5f0b8c2a02");
+
+/// Accents and everything that is chosen.
+pub const GOLD: Color = Color::srgb(0.96, 0.78, 0.40);
+/// Text that has to be read.
+pub const IVORY: Color = Color::srgb(0.96, 0.94, 0.88);
+/// Text beside it.
+pub const MIST: Color = Color::srgb(0.72, 0.75, 0.69);
+/// Behind text.
+pub const NIGHT: Color = Color::srgb(0.016, 0.032, 0.024);
+pub const LIFE: Color = Color::srgb(0.80, 0.22, 0.17);
+pub const ENERGY: Color = Color::srgb(0.20, 0.63, 0.72);
+pub const DANGER: Color = Color::srgb(0.93, 0.36, 0.27);
+
+/// Adds the letters and the symbols to the assets. It does no harm to call it from several crates.
+pub fn build(app: &mut App) {
+    let world = app.world_mut();
+    if let Some(mut fonts) = world.get_resource_mut::<Assets<Font>>() {
+        for (handle, letters) in [(REGULAR, ts_i18n::FONT_REGULAR), (BOLD, ts_i18n::FONT_BOLD)] {
+            if !fonts.contains(&handle)
+                && let Err(error) = fonts.insert(&handle, Font::from_bytes(letters.to_vec()))
+            {
+                error!("no letters: {error}");
+            }
+        }
+    }
+    if let Some(mut images) = world.get_resource_mut::<Assets<Image>>()
+        && !images.contains(&symbols::ATLAS)
+        && let Err(error) = images.insert(&symbols::ATLAS, symbols::atlas())
+    {
+        error!("no symbols: {error}");
+    }
+}
+
+/// Words that only show and let the pointer through.
+pub fn words(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+    written(text.into(), REGULAR, size, color)
+}
+
+pub fn strong(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+    written(text.into(), BOLD, size, color)
+}
+
+fn written(text: String, font: Handle<Font>, size: f32, color: Color) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont {
+            font: font.into(),
+            font_size: FontSize::Px(size),
+            ..default()
+        },
+        TextColor(color),
+        Pickable::IGNORE,
+    )
+}
+
+/// Dark rim that keeps words readable on any background.
+pub fn rim() -> TextShadow {
+    TextShadow {
+        offset: Vec2::splat(1.5),
+        color: Color::BLACK.with_alpha(0.75),
+    }
+}
+
+/// A picture of a key with what is written on it.
+pub fn cap(label: Key, size: f32) -> impl Bundle {
+    (
+        Node {
+            min_width: px(size * 1.9),
+            height: px(size * 1.75),
+            padding: UiRect::axes(px(size * 0.5), Val::ZERO),
+            border: UiRect {
+                bottom: px(3),
+                ..UiRect::all(px(1.5))
+            },
+            border_radius: BorderRadius::all(px(size * 0.36)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.0,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.10, 0.12, 0.10, 0.92)),
+        BorderColor::all(Color::srgba(0.78, 0.74, 0.62, 0.85)),
+        Pickable::IGNORE,
+        children![strong(ts_i18n::text(label), size, IVORY)],
+    )
+}
+
+/// What is written on the keys of an Italian keyboard.
+pub mod keys {
+    use super::{Key, key};
+
+    pub const ENTER: Key = key!("tasto-invio");
+    pub const TAB: Key = key!("tasto-tab");
+    pub const SHIFT: Key = key!("tasto-maiusc");
+    pub const ESCAPE: Key = key!("tasto-esc");
+    pub const ONE: Key = key!("tasto-uno");
+    pub const TWO: Key = key!("tasto-due");
+    /// Those of the first and of the second superpower.
+    pub const POWERS: [Key; 2] = [TAB, SHIFT];
+    pub const WEAPONS: [Key; 2] = [ONE, TWO];
+}
+
+/// A colour between two others, both seen as light.
+pub fn blend(from: Color, to: Color, share: f32) -> Color {
+    from.mix(&to, share.clamp(0.0, 1.0))
+}
+
+/// Moves a value towards its goal, so that it takes `seconds` from 0 to 1.
+pub fn approach(value: f32, goal: f32, delta: f32, seconds: f32) -> f32 {
+    value + (goal - value).clamp(-delta / seconds, delta / seconds)
+}

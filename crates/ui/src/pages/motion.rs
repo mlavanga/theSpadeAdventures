@@ -1,0 +1,88 @@
+//! Small movements of a page: it slides in, words breathe, darkness rises.
+
+use bevy::prelude::*;
+
+use super::{Parent, full};
+use crate::look::approach;
+
+/// Comes in from the left while the page appears: the share of the way that is left.
+#[derive(Component)]
+#[require(UiTransform)]
+pub struct Slide(pub f32);
+
+/// Pixels and seconds of that way.
+const WAY: f32 = -34.0;
+const SLIDES: f32 = 0.24;
+
+/// Words that breathe slowly.
+#[derive(Component)]
+pub struct Pulse;
+
+/// Darkness that comes from the edges within so many seconds, for the two ends of a game.
+#[derive(Component)]
+pub struct Rise {
+    /// How dark each stop of the gradient becomes
+    full: [f32; 2],
+    share: f32,
+    seconds: f32,
+}
+
+/// Appears after so many seconds.
+#[derive(Component)]
+pub struct Later(f32);
+
+pub fn later(seconds: f32) -> impl Bundle {
+    (Later(seconds), Visibility::Hidden)
+}
+
+/// Colours in the middle and at the edge. A page that is only drawn again does not rise again.
+pub fn rise(sheet: &mut Parent, middle: Color, edge: Color, seconds: f32) {
+    let stops = [(middle, 5), (edge, 95)].map(|(color, place)| ColorStop::new(color.with_alpha(0.0), percent(place)));
+    let gradient = RadialGradient {
+        stops: stops.to_vec(),
+        ..default()
+    };
+    let rise = Rise {
+        full: [middle.alpha(), edge.alpha()],
+        share: 0.0,
+        seconds,
+    };
+    sheet.spawn((rise, full(), BackgroundGradient::from(gradient), Pickable::IGNORE));
+}
+
+pub fn play(
+    time: Res<Time<Real>>,
+    mut slides: Query<(&mut Slide, &mut UiTransform)>,
+    mut pulses: Query<&mut TextColor, With<Pulse>>,
+    mut rises: Query<(&mut Rise, &mut BackgroundGradient)>,
+    mut laters: Query<(&mut Later, &mut Visibility)>,
+) {
+    let delta = time.delta_secs();
+    for (mut slide, mut transform) in &mut slides {
+        if slide.0 > 0.0 {
+            slide.0 = (slide.0 - delta / SLIDES).max(0.0);
+            transform.translation = Val2::px(WAY * slide.0 * slide.0, 0.0);
+        }
+    }
+    for mut color in &mut pulses {
+        color.0.set_alpha(0.72 + 0.28 * (time.elapsed_secs() * 2.2).sin());
+    }
+    for (mut rise, mut gradient) in &mut rises {
+        if rise.share < 1.0 {
+            rise.share = approach(rise.share, 1.0, delta, rise.seconds);
+            if let Some(Gradient::Radial(gradient)) = gradient.0.first_mut() {
+                for (stop, full) in gradient.stops.iter_mut().zip(rise.full) {
+                    stop.color.set_alpha(full * rise.share);
+                }
+            }
+        }
+    }
+    for (mut later, mut visibility) in &mut laters {
+        if later.0 > 0.0 {
+            later.0 -= delta;
+            if later.0 <= 0.0 {
+                *visibility = Visibility::Inherited;
+            }
+        }
+    }
+}

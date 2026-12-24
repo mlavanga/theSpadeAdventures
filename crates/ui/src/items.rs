@@ -1,0 +1,246 @@
+//! What can be chosen on a page: which item is lit, and how keys and pointer reach it. There is one row of items per page. The arrows go
+//! through it, the pointer lights what it touches, Enter or a click chooses.
+
+use bevy::picking::cursor::{CursorIconPlugin, EntityCursor};
+use bevy::picking::pointer::PointerButton;
+use bevy::prelude::*;
+use bevy::window::SystemCursorIcon;
+use ts_contracts::{PlaySound, Sound};
+
+use crate::curtain::Curtain;
+use crate::flow::{Action, Chosen, Page, Pages};
+use crate::look::{approach, blend};
+use crate::options::Change;
+
+/// Counted from 0 on every page.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Item {
+    pub index: usize,
+    pub action: Action,
+}
+
+/// A smaller thing to click. The keys have another way to the same action.
+#[derive(Component, Clone, Copy, Debug)]
+#[require(EntityCursor = hand())]
+pub struct Press(pub Action);
+
+/// Colours of whatever changes with an item: at rest and lit.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Shine {
+    pub item: usize,
+    pub text: Option<[Color; 2]>,
+    pub ground: Option<[Color; 2]>,
+    pub edge: Option<[Color; 2]>,
+}
+
+impl Shine {
+    pub fn text(item: usize, rest: Color, lit: Color) -> Self {
+        Self {
+            item,
+            text: Some([rest, lit]),
+            ground: None,
+            edge: None,
+        }
+    }
+}
+
+/// How brightly each item of the page is lit.
+#[derive(Resource, Debug, Default)]
+pub struct Glow(Vec<f32>);
+
+/// Seconds until an item is lit.
+const LIGHTS_UP: f32 = 0.11;
+/// Seconds until a held key repeats, and from then on between two repetitions.
+const HOLD: f32 = 0.38;
+const REPEAT: f32 = 0.09;
+
+pub fn hand() -> EntityCursor {
+    EntityCursor::System(SystemCursorIcon::Pointer)
+}
+
+pub fn build(app: &mut App) {
+    if !app.is_plugin_added::<CursorIconPlugin>() {
+        app.add_plugins(CursorIconPlugin);
+    }
+    app.init_resource::<Glow>()
+        .add_observer(light_what_the_pointer_touches)
+        .add_observer(choose_what_is_clicked);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+const WAYS: [(Way, [KeyCode; 2]); 4] = [
+    (Way::Up, [KeyCode::ArrowUp, KeyCode::KeyW]),
+    (Way::Down, [KeyCode::ArrowDown, KeyCode::KeyS]),
+    (Way::Left, [KeyCode::ArrowLeft, KeyCode::KeyA]),
+    (Way::Right, [KeyCode::ArrowRight, KeyCode::KeyD]),
+];
+
+pub fn use_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time<Real>>,
+    curtain: Res<Curtain>,
+    items: Query<&Item>,
+    mut pages: ResMut<Pages>,
+    mut held: Local<f32>,
+    mut chosen: MessageWriter<Chosen>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    let Some(page) = pages.top().filter(|_| !curtain.is_closing()) else {
+        return;
+    };
+    let lit = pages.lit();
+    let action = items.iter().find(|item| item.index == lit).map(|item| item.action);
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) {
+        // A page without items is only read.
+        chosen.write(Chosen(action.unwrap_or(Action::Back)));
+        return;
+    }
+    let leaves = keys.just_pressed(KeyCode::Escape) || page == Page::Pause && keys.just_pressed(KeyCode::KeyP);
+    if leaves {
+        chosen.write(Chosen(Action::Back));
+        return;
+    }
+    let Some(way) = pushed(&keys, time.delta_secs(), &mut held) else {
+        return;
+    };
+    match (action, way) {
+        (Some(Action::Change(choice, _)), Way::Left) => {
+            chosen.write(Chosen(Action::Change(choice, Change::Less)));
+        }
+        (Some(Action::Change(choice, _)), Way::Right) => {
+            chosen.write(Chosen(Action::Change(choice, Change::More)));
+        }
+        _ => {
+            let count = items.iter().count();
+            if count > 1 {
+                let step = if matches!(way, Way::Up | Way::Left) {
+                    count - 1
+                } else {
+                    1
+                };
+                pages.light((lit + step) % count);
+                sounds.write(PlaySound {
+                    sound: Sound::MenuMove,
+                    at: None,
+                });
+            }
+        }
+    }
+}
+
+/// The direction of an arrow that has just gone down or is held long enough.
+fn pushed(keys: &ButtonInput<KeyCode>, delta: f32, held: &mut f32) -> Option<Way> {
+    let find =
+        |is_down: &dyn Fn([KeyCode; 2]) -> bool| WAYS.iter().find(|(_, keys)| is_down(*keys)).map(|(way, _)| *way);
+    if let Some(way) = find(&|pair| keys.any_just_pressed(pair)) {
+        *held = REPEAT - HOLD;
+        return Some(way);
+    }
+    let way = find(&|pair| keys.any_pressed(pair))?;
+    *held += delta;
+    if *held < REPEAT {
+        return None;
+    }
+    *held = 0.0;
+    Some(way)
+}
+
+/// Only when it moves: a pointer that rests somewhere does not disturb whoever uses the keys.
+fn light_what_the_pointer_touches(
+    moved: On<PointerMove>,
+    items: Query<&Item>,
+    mut pages: ResMut<Pages>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    if let Ok(item) = items.get(moved.entity)
+        && item.index != pages.lit()
+    {
+        pages.light(item.index);
+        sounds.write(PlaySound {
+            sound: Sound::MenuMove,
+            at: None,
+        });
+    }
+}
+
+fn choose_what_is_clicked(
+    mut click: On<PointerClick>,
+    items: Query<&Item>,
+    presses: Query<&Press>,
+    curtain: Res<Curtain>,
+    mut pages: ResMut<Pages>,
+    mut chosen: MessageWriter<Chosen>,
+) {
+    if click.button != PointerButton::Primary || curtain.is_closing() {
+        return;
+    }
+    if let Ok(item) = items.get(click.entity) {
+        pages.light(item.index);
+        chosen.write(Chosen(item.action));
+        click.propagate(false);
+    } else if let Ok(press) = presses.get(click.entity) {
+        chosen.write(Chosen(press.0));
+        click.propagate(false);
+    }
+}
+
+/// Lets the lit item light up and the others fade.
+pub fn shine(
+    time: Res<Time<Real>>,
+    pages: Res<Pages>,
+    items: Query<&Item>,
+    mut glow: ResMut<Glow>,
+    mut page: Local<Option<Page>>,
+    fresh: Query<(), Added<Shine>>,
+    mut shines: Query<(
+        &Shine,
+        Option<&mut TextColor>,
+        Option<&mut ImageNode>,
+        Option<&mut BackgroundColor>,
+        Option<&mut BorderColor>,
+    )>,
+) {
+    let is_new = *page != pages.top();
+    if is_new {
+        *page = pages.top();
+        glow.0.clear();
+    }
+    let count = items.iter().map(|item| item.index + 1).max().unwrap_or(0);
+    glow.0.resize(count, 0.0);
+    let mut has_changed = !fresh.is_empty();
+    for (index, share) in glow.0.iter_mut().enumerate() {
+        let goal = if index == pages.lit() { 1.0 } else { 0.0 };
+        if *share != goal {
+            *share = approach(*share, goal, time.delta_secs(), LIGHTS_UP);
+            has_changed = true;
+        }
+    }
+    if !has_changed {
+        return;
+    }
+    for (shine, text, image, ground, edge) in &mut shines {
+        let share = glow.0.get(shine.item).copied().unwrap_or(0.0);
+        let now = |[rest, lit]: [Color; 2]| blend(rest, lit, share);
+        if let Some(color) = shine.text.map(now) {
+            if let Some(mut text) = text {
+                text.0 = color;
+            }
+            if let Some(mut image) = image {
+                image.color = color;
+            }
+        }
+        if let (Some(color), Some(mut ground)) = (shine.ground.map(now), ground) {
+            ground.0 = color;
+        }
+        if let (Some(color), Some(mut edge)) = (shine.edge.map(now), edge) {
+            *edge = BorderColor::all(color);
+        }
+    }
+}

@@ -1,0 +1,88 @@
+# TheSpade Adventures: guida del giocatore
+
+Da mille anni la foresta gigante respira grazie al suo Cuore, una luce antica custodita ai piedi della Grande Ceiba. Ora il Cuore
+si sta spegnendo: il fango avanza, i ragni escono dalle tane e le macchine degli invasori abbattono gli alberi. La Compagnia delle
+Spade manda te. Ritrova i **tre Semi Antichi**, riportali alla Grande Ceiba e riaccendi il Cuore della Foresta.
+
+## Per iniziare
+
+1. Alla schermata del titolo premi **Invio**, oppure fai clic.
+2. Scegli **Nuova partita**, poi il tuo eroe e la difficoltà. **Facile** è già selezionata.
+3. Segui il segno dorato sulla bussola, in alto: ti porta al Seme Antico più vicino. Quando li hai tutti e tre, ti porta alla
+   Grande Ceiba.
+4. Accanto a un seme, o ai piedi della Grande Ceiba, premi **Invio**.
+
+Nei menu bastano le frecce, **Invio** ed **Esc**. Se preferisci, usa solo il mouse o il touchpad.
+
+## Gli eroi
+
+| Eroe | Ruolo | Vita | Energia | Prima arma (tasto 1) | Seconda arma (tasto 2) |
+|---|---|---|---|---|---|
+| Ambra | la Cacciatrice | 100 | 100 | **Arco di Ossidiana**: colpisce da lontano. Tieni premuto Invio per tenderlo: il tiro carico trapassa i nemici. | **Lame Gemelle**: tre colpi rapidi, uno dopo l'altro. Perfette da vicino. |
+| Toro | il Guardiano | 150 | 80 | **Martello Sismico**: lento e devastante. Colpisce tutto intorno, respinge e stordisce. | **Ascia Bipenne**: due larghi fendenti, ideali contro più nemici insieme. |
+| Iara | la Sciamana delle Acque | 90 | 130 | **Bastone delle Maree**: lancia sfere d'acqua che inseguono il bersaglio e bagnano chi gli sta accanto. | **Falce di Luna**: ampi colpi a media distanza. Il terzo è un giro completo. |
+| Zeno | l'Inventore | 110 | 110 | **Guanto Voltaico**: pugni elettrici. La scarica salta sul nemico più vicino. | **Balestra a Rampino**: un dardo potente, con un rampino che trascina verso di te i nemici leggeri. |
+
+## I superpoteri
+
+Ogni eroe ha due superpoteri. Costano Energia, che torna da sola un po' alla volta, e dopo l'uso hanno bisogno di tempo per
+ricaricarsi. Trovi questo elenco anche nel gioco, alla voce **Superpoteri** del menu e della pausa.
+
+| Eroe | Tasto | Superpotere | Effetto | Energia | Ricarica |
+|---|---|---|---|---|---|
+| Ambra | Tab | **Pioggia di Spine** | Una raffica di spine cade nel raggio di 6 m: ferisce i nemici e li rallenta. | 30 | 12 s |
+| Ambra | Maiusc | **Balzo del Giaguaro** | Uno scatto di 12 m attraverso i nemici. Sei intoccabile e il colpo successivo è critico. | 20 | 8 s |
+| Toro | Tab | **Scossa Tellurica** | Un'onda d'urto nel raggio di 7 m: ferisce i nemici e li stordisce per 1,5 s. | 35 | 14 s |
+| Toro | Maiusc | **Corteccia di Ferro** | Per 8 s subisci il 60% di danni in meno e attiri su di te i nemici vicini. | 30 | 20 s |
+| Iara | Tab | **Marea Curativa** | Recuperi il 35% della Vita in 5 s e ogni effetto nocivo svanisce. | 40 | 18 s |
+| Iara | Maiusc | **Spirito dell'Anaconda** | Un serpente d'acqua avanza per 15 m in linea retta: ferisce i nemici e li respinge. | 35 | 12 s |
+| Zeno | Tab | **Impulso EMP** | Una scarica nel raggio di 8 m: blocca i robot per 3 s e raddoppia i danni che subiscono. Gli altri prendono la scossa. | 35 | 15 s |
+| Zeno | Maiusc | **Sciame di Lucciole** | Per 10 s uno sciame di lucciole meccaniche distrae i nemici e li logora. | 30 | 20 s |
+
+Al posto di Tab puoi usare **Q**, al posto di Maiusc puoi usare **E**.
+
+## I comandi
+
+| Mouse o touchpad | Che cosa fa |
+|---|---|
+| Clic sul terreno | Corri fin lì. Se tieni premuto, segui il puntatore |
+| Clic su un nemico | Diventa il tuo bersaglio |
+| Clic su una liana | Corri, salti e la afferri |
+| Clic destro | Schivi |
+| Clic destro e trascina, oppure Alt e trascina | Giri la visuale |
+| Due dita o rotella | Avvicini o allontani la visuale |
+
+| Tastiera | Che cosa fa |
+|---|---|
+| Invio | Azione principale: attacchi, afferri una liana, ti lasci andare, raccogli un seme. In basso al centro leggi sempre che cosa fa in quel momento |
+| Tab, Maiusc | Primo e secondo superpotere |
+| 1, 2 | Cambi arma |
+| Spazio | Schivi |
+| W, A, S, D o frecce | Ti muovi senza puntatore |
+| Esc o P | Pausa |
+| F | Schermo intero |
+
+## La difficoltà
+
+| Livello | Per chi è |
+|---|---|
+| Facile | Per goderti la foresta. I nemici sono pochi e colpiscono piano, le cadute non fanno male e la Vita torna in fretta. |
+| Medio | Una vera sfida. Gruppi più numerosi, colpi più duri e cadute che lasciano il segno. |
+| Difficile | Solo per i più coraggiosi. Nemici forti e numerosi, e la Vita non torna mai da sola. |
+
+Puoi cambiarla in ogni momento nelle **Opzioni**: vale per i nemici che incontrerai da quel momento in poi.
+
+## Altari e salvataggio
+
+- Avvicinati a un **Altare**: cura le tue ferite e salva la partita.
+- Salvi anche quando vuoi, dalla pausa, e quando torni al menu.
+- Esiste **una sola** partita salvata. Prima di sovrascriverla, il gioco ti chiede conferma.
+- Se cadi, riparti dall'ultimo Altare con la Vita e l'Energia al massimo. Livello, esperienza e semi restano con te.
+
+## Consigli
+
+- In volo guarda in basso: quando leggi «Afferra la liana», premi Invio. Lo slancio non si perde.
+- Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con Spazio.
+- Sconfiggere i nemici e trovare i semi ti dà esperienza. A ogni livello la tua forza cresce.
+- Contro i robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.
+- Se il gioco va a scatti, nelle Opzioni imposta **Priorità** su Fluidità e abbassa la **Qualità grafica**.

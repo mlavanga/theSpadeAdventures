@@ -1,6 +1,6 @@
 [package]
 name = "ts_hud"
-description = "bars, power icons, Enter prompt, compass, banners"
+description = "life, energy, powers, compass, target, banners, hints during the game"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,9 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+ts_arsenal.workspace = true
+ts_collision.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
-ts_rules.workspace = true
 ts_i18n.workspace = true
+ts_rules.workspace = true

@@ -1,0 +1,80 @@
+//! What `assets/data/story.ron` says.
+
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+use ts_i18n::Key;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tale {
+    /// Seconds after the start of a new game, and what is said then. In that order.
+    pub opening: Vec<(f32, Line)>,
+    /// One for every seed, in the order in which they are found.
+    pub seeds: Vec<Line>,
+    pub level_up: Line,
+    pub altar: Altar,
+    pub ending: Ending,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Altar {
+    pub text: Line,
+    pub radius: f32,
+    pub left_at: f32,
+    pub seconds: f32,
+    pub share_per_second: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ending {
+    pub text: Line,
+    pub seconds: f32,
+}
+
+/// The name of a text that exists.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Line(Key);
+
+impl Line {
+    /// As a `Banner` wants it.
+    pub fn name(self) -> &'static str {
+        self.0.name()
+    }
+}
+
+impl TryFrom<String> for Line {
+    /// The name that no text has.
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        Key::find(&name).map(Self).ok_or(name)
+    }
+}
+
+pub static TALE: LazyLock<Tale> = LazyLock::new(|| {
+    let text = include_str!("../../../assets/data/story.ron");
+    ron::from_str(text).unwrap_or_else(|error| panic!("assets/data/story.ron: {error}"))
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_story_fits_together() {
+        let tale = &*TALE;
+        assert!(
+            tale.opening.is_sorted_by(|a, b| a.0 < b.0),
+            "the lines come one after the other"
+        );
+        assert_eq!(tale.seeds.len(), usize::from(ts_core::SEEDS), "one line for every seed");
+        let altar = &tale.altar;
+        assert!(altar.radius < altar.left_at, "else it would help without end");
+        assert!(altar.seconds * altar.share_per_second >= 1.0, "it heals completely");
+        assert!((2.0..8.0).contains(&tale.ending.seconds));
+    }
+}

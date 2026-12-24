@@ -6668,7 +6668,11 @@ name = "ts_audio"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "glam",
  "js-sys",
+ "libm",
+ "ron",
+ "serde",
  "ts_contracts",
  "ts_core",
  "wasm-bindgen",
