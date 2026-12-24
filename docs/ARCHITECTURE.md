@@ -47,7 +47,7 @@ every frame          bodies between two steps ▶ camera ▶ effects ▶ interfa
 
 ## 3. The forest
 
-`assets/data/world.ron` ▶ `ts_worldgen` land and places ▶ `ts_routes` platforms, vines, ladders ▶ `ts_flora` trees, plants, things ▶
+`assets/data/world.ron` (zones, places, streams, floods, things put down by hand) and `flora.ron` (looks and habits) ▶ `ts_worldgen` land, water and places ▶ `ts_routes` platforms, vines, ladders ▶ `ts_flora` trees, plants, things ▶
 **solids** (`Realm`) for the rules and **meshes** per cell for the eyes, both from the same plan, so what you see is what you touch.
 Meshes are made around the camera while it moves, a little in every frame. Nothing in the code knows how large the forest is or how many
 places it has.
@@ -82,7 +82,7 @@ forest with its shadows, up to 60 more for everybody in it, and 3 ms of rules pe
 | Weapon | `ts_core::WeaponId`, `weapons.ron`; new way to strike: `ts_arsenal::Form` and `ts_combat/attack.rs` |
 | Power | `ts_core::PowerId`, `powers.ron`; new behaviour: `ts_arsenal::Spell` and `ts_powers/spells.rs`; picture: `Effect` in `ts_combat` |
 | Enemy, also a boss | `ts_core::EnemyKind`, `enemies.ron`, `encounters.ron`, one file in `ts_enemies/kinds/`; new attack: `ts_ai::Form` |
-| Place, zone, larger forest | `places` and `looks` in `world.ron`; new things: `ts_worldgen::Kind` and `ts_flora/props.rs` |
+| Place, zone, water, larger forest | `places`, `zones`, `streams`, `floods`, `pieces` in `world.ron`, looks and habits in `flora.ron`; new things: `ts_worldgen::Kind` and `ts_flora/props.rs`. Whoever changes the map raises `ts_core::MAP` (a test says so) |
 | Way to move | a module in `ts_traversal`, a `Mode` in `ts_player` |
 | Quest, line, seed, altar | `story.ron`, `story.ftl`, `ts_contracts::Places` |
 | Screen, option | `ts_ui::flow::Page`, `options::Choice` |

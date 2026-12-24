@@ -144,9 +144,9 @@ x to the right (east), z down (south), one sign = 10 m x 25 m. `*` altar, `S` se
 | `zones: [Zone]` | `name, at, radius, look` | Look of a large area, blended over 30 m at its border. The look of a place lies on top. Zones do not overlap |
 | `streams: [Course]` | `points, width: 2.8, depth: 0.55` | Water that runs through the points and falls steadily into the flood |
 | `floods: [Flood]` | `at, radius, deepest: 0.85, islands: 0.3` | Standing water; share of it that is island |
-| `Place.altar: bool` | | An altar in any place, today only at Start, Seed and Heart |
+| `Role::Altar` (as built, instead of `Place.altar: bool`) | | An altar in any place, today only at Start, Seed and Heart |
 | `Role::Arena` | | Flat circle of 18 m without trees, pools and things; five pillars on a ring of 10 m; platform and ladder 28 m from the middle, altar 40 m, both on the side of the map's middle; no platform and no vine within 22 m (`enemies.md`, §13) |
-| `Place.pieces: [Piece]` | `kind, at, turn, size` | Things put down by hand, relative to the place. They come after the trees that carry platforms and before all random ones, which keep away from them |
+| `pieces: {place: [Piece]}` (as built, a map by the name of the place in the world data) | `kind, at, turn, size` | Things put down by hand, relative to the place. They come after the trees that carry platforms and before all random ones, which keep away from them |
 | `Place.name: ""` | | Allowed: the place has no landmark of its own |
 
 `looks` and `habits` move from `world.ron` to **new** `assets/data/flora.ron` (W2, `WorldData::read` joins the two), so that the picture and the map never edit the same file.

@@ -1,0 +1,194 @@
+{
+  "milestone": "FULL-4",
+  "buildOnly": true,
+  "recheck": false,
+  "maxParallel": 6,
+  "maxFixRounds": 1,
+  "note": "This is round 4 of the full game (M2 to M6 on top of the finished base game). Before anything else read docs/workflow/full/README.md and docs/design/README.md in full: they say where you work (the git worktree /home/mea/Documents/amazing_game/artifacts/wt, never the folder above it), what already exists, which design is yours, the time limits (90 minutes to build, 20 to review, 35 to repair, less where your design says so) and how to build without holding up the five others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins. Write pictures and logs to artifacts/full/<item>/.",
+  "plan": [
+    {
+      "id": "W9",
+      "title": "Second half of the things worth finding, and the looks of the zones",
+      "owns": [
+        "crates/flora",
+        "crates/worldgen",
+        "assets/data/world.ron",
+        "assets/data/flora.ron"
+      ],
+      "brief": "Item W9 of docs/design/world.md (sections 3, 4 and 9): `Monolith` (place 17), `Stilts` (2, 4, 7), and the numbers of trees, plants and things per zone in flora.ron, so that one knows by looking in which zone one is.",
+      "acceptance": [
+        "One picture per place and one in the middle of each zone in artifacts/full/W9, looked at in full size; the five zones differ at a glance",
+        "At most 250 draw calls and 600 000 triangles everywhere; everything can still be reached",
+        "cargo clippy and cargo test for ts_worldgen and ts_flora pass; cargo test -p thespade --test routes passes"
+      ]
+    },
+    {
+      "id": "E11",
+      "title": "Mapinguari",
+      "owns": [
+        "crates/enemies/src/kinds/mapinguari.rs",
+        "crates/enemies/examples/mapinguari.rs",
+        "assets/enemies/mapinguari.body"
+      ],
+      "brief": "Item E11 of docs/design/enemies.md (sections 3, 4 and 10): the lord of the Tana gets a body of his own: our own beast after the Brazilian legend, long red-brown fur in shags, one eye, a toothed mouth in the belly, claws. Built on the troll skeleton (`troll_frame.rs`). Registering him in `kinds::BODIES` is your last step: a few lines, at once complete. Two others build E12 and E13 in the same crate, each in files of their own: save only what compiles.",
+      "acceptance": [
+        "Size as in enemies.ron, at most 16 000 triangles, lies on the ground when beaten; the mouth opens when he breathes",
+        "Pictures at 6 m and 15 m from three sides and in each attack (artifacts/full/E11), looked at in full size and at least as good as the mud troll",
+        "The whole boss fight of the crate runs with him; cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "E12",
+      "title": "Colosso Disboscatore",
+      "owns": [
+        "crates/enemies/src/kinds/colossus.rs",
+        "crates/enemies/examples/colossus.rs",
+        "assets/enemies/colosso_disboscatore.body"
+      ],
+      "brief": "Item E12 of docs/design/enemies.md (sections 3, 4 and 10): the lord of the Cantiere gets a body of his own: a tree harvester on two legs, cabin with a searchlight, circular saw left, grapple right; parts of the drone and the legs of the Trivella. Registering him in `kinds::BODIES` is your last step: a few lines, at once complete. Two others build E11 and E13 in the same crate, each in files of their own: save only what compiles.",
+      "acceptance": [
+        "Size as in enemies.ron, at most 16 000 triangles, lies on the ground when beaten; the saw turns, the searchlight glows",
+        "Pictures at 6 m and 15 m from three sides and in each attack (artifacts/full/E12), looked at in full size and at least as good as the drone",
+        "The whole boss fight of the crate runs with him; cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "E13",
+      "title": "Re della Fangaia",
+      "owns": [
+        "crates/enemies/src/kinds/king.rs",
+        "crates/enemies/examples/king.rs",
+        "assets/enemies/re_della_fangaia.body"
+      ],
+      "brief": "Item E13 of docs/design/enemies.md (sections 3, 4 and 10): the lord of the Fangaia gets a body of his own: a mud troll with a crown of roots and shelf fungi, a trunk as club, always dripping. Registering him in `kinds::BODIES` is your last step: a few lines, at once complete. Two others build E11 and E12 in the same crate, each in files of their own: save only what compiles.",
+      "acceptance": [
+        "Size as in enemies.ron, at most 16 000 triangles, lies on the ground when beaten",
+        "Pictures at 6 m and 15 m from three sides and in each attack (artifacts/full/E13), looked at in full size and at least as good as the mud troll",
+        "The whole boss fight of the crate runs with him; cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "E8",
+      "title": "Pianta Carnivora, Torretta Laser",
+      "owns": [
+        "crates/enemies/src/kinds/plant.rs",
+        "crates/enemies/src/kinds/turret.rs",
+        "crates/enemies/examples/rooted.rs",
+        "assets/enemies/pianta_carnivora.body",
+        "assets/enemies/torretta_laser.body"
+      ],
+      "dependsOn": [
+        "E13"
+      ],
+      "brief": "Item E8 of docs/design/enemies.md (sections 3 and 10): two enemies that stay where they are: something sprouts, and a red line looks for him. Registering them in `kinds::BODIES` is your last step.",
+      "acceptance": [
+        "Sizes as in enemies.ron, 3 000 to 8 000 triangles each; pictures at 4 m and 12 m from three sides and in their attacks (artifacts/full/E8)",
+        "The whole fights of the crate also run with the two; cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "K5",
+      "title": "Living prompts",
+      "owns": [
+        "crates/hud",
+        "assets/i18n/it/hud.ftl"
+      ],
+      "brief": "Item K5 of docs/design/movement-and-shipping.md (sections 5, 8 and 11): prompts show the keys the player has chosen, the three causes of a failed save have words, a click on the compass sets out on the journey (its board gets a `Button`, so ts_input keeps the click from the forest), states of a sign differ in shape and not only in colour. Take the lines of `hud` in docs/BACKLOG.md along.",
+      "acceptance": [
+        "All caps are right one frame after a key was changed; the click gives `Travel`; every state of a sign differs in shape",
+        "Pictures at 1280 x 720 in artifacts/full/K5; cargo clippy and cargo test for ts_hud pass"
+      ]
+    },
+    {
+      "id": "A12",
+      "title": "The three lords in the story: quest, scenes, compass",
+      "owns": [
+        "crates/quests",
+        "crates/story",
+        "assets/data/quests.ron",
+        "assets/data/people.ron",
+        "assets/i18n/it/dialoghi.ftl",
+        "assets/i18n/it/story.ftl"
+      ],
+      "brief": "Item A12 of docs/design/adventure.md (sections 2, 3, 5 and 12): Mirta sends the hero to the three lords; the compass leads to the nearest arena whose lord lives; each lord has two or three lines before and after the fight. The arenas are in world.ron and the fights work (E10).",
+      "acceptance": [
+        "With two of three lords beaten it leads to the third arena; the random walk of A1 passes with the new quest; the ending still works without it",
+        "All new lines in correct, idiomatic Italian, each at most 140 characters",
+        "cargo clippy and cargo test for ts_quests and ts_i18n, then for ts_story pass"
+      ]
+    },
+    {
+      "id": "L1",
+      "title": "Effects light the ground, splash",
+      "owns": [
+        "crates/materials",
+        "crates/combat",
+        "crates/powers",
+        "assets/data/surfaces.ron"
+      ],
+      "brief": "Item L1 of docs/design/picture.md (sections 3 and 6): runes, seeds, fire and lightning throw light on ground, trunks and leaves near them. `Lantern` of ts_contracts carries the light; the shader reads at most eight. No material may need more than 11 uniform buffers in the fragment stage (WebGL2 promises only 12): put the lights into a buffer that is there already.",
+      "acceptance": [
+        "With more than eight lights the strongest near ones win; nothing is allocated per frame",
+        "Pictures by a seed, in a fight with fire and with lightning, before and after (artifacts/full/L1); the time of the chip is in the report (indicative)",
+        "cargo clippy and cargo test for ts_materials, ts_combat and ts_powers pass; clippy for wasm32 (profile web) passes"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "Prepass, cascades, occlusion in the forest shader",
+      "owns": [
+        "crates/materials",
+        "assets/data/surfaces.ron"
+      ],
+      "dependsOn": [
+        "L1"
+      ],
+      "brief": "Item M6 of docs/design/picture.md (sections 5 and 6, above all the five traps). Only the desktop program uses it. In your first minutes find out whether `WGPU_SETTINGS_PRIO=webgpu` really gives the limits of WebGPU, and write the answer into the report: item G1 depends on it. The picture of the browser must not change by a single bit.",
+      "acceptance": [
+        "The picture of WebGL2 is bit for bit the same as before; leaves have no holes with a prepass",
+        "The forest shader compiles with 1, 3 and 4 cascades, with and without occlusion and prepass",
+        "cargo clippy and cargo test for ts_materials pass, clippy for wasm32 (profile web) passes"
+      ]
+    },
+    {
+      "id": "R3",
+      "title": "T2 and T3 on the camera of the desktop program",
+      "owns": [
+        "crates/render",
+        "crates/quality",
+        "assets/data/graphics.ron",
+        "the file bins/thespade/examples/view.rs"
+      ],
+      "dependsOn": [
+        "M6"
+      ],
+      "brief": "Item R3 of docs/design/picture.md (sections 5 and 6): `Refinement::{Plain, Fine, Full}` and `Refinement::fitting`, chosen once before the first picture; the governor moves only the reach with fine and full; if the smallest reach is still too slow for five seconds, Automatica goes to plain once and stays there. The example `view` gets a third argument.",
+      "acceptance": [
+        "`view ... fine` and `full` run without an error of the renderer, also with WGPU_SETTINGS_PRIO=webgpu; eight pictures in a row of a swing without ghosts",
+        "`Refinement::fitting` is tested for WebGL2, for 4 and for 5 storage textures; this laptop keeps `plain` and its speed",
+        "Pictures of plain, fine and full side by side in artifacts/full/R3; cargo clippy and cargo test for ts_quality, then for ts_render pass"
+      ]
+    },
+    {
+      "id": "K12",
+      "title": "The whole way with everything in it; guide and films",
+      "owns": [
+        "the folder bins/thespade/tests",
+        "e2e/play",
+        "e2e/play.mjs",
+        "GUIDA.md"
+      ],
+      "dependsOn": [
+        "W9",
+        "E8",
+        "K5",
+        "A12"
+      ],
+      "brief": "Item K12 of docs/design/movement-and-shipping.md (section 11): steps `viaggio`, `tasti` and `ripresa` of the playing script (the graphics context is taken away with WEBGL_lose_context; 20 s later he stands within 8 m of the same place), one fight against a lord, all ladders with the beam in view (docs/BACKLOG.md), how long the models take to load, and the guide with travelling, keys, comfort and the lords.",
+      "acceptance": [
+        "The script passes in Chrome from the title to the end with all steps, pictures and log in artifacts/full/K12",
+        "cargo test -p thespade passes; the guide agrees with the game"
+      ]
+    }
+  ]
+}

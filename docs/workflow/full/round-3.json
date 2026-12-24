@@ -1,0 +1,297 @@
+{
+  "milestone": "FULL-3",
+  "buildOnly": true,
+  "recheck": false,
+  "maxParallel": 6,
+  "maxFixRounds": 1,
+  "note": "This is round 3 of the full game (M2 to M6 on top of the finished base game). Before anything else read docs/workflow/full/README.md and docs/design/README.md in full: they say where you work (the git worktree /home/mea/Documents/amazing_game/artifacts/wt, never the folder above it), what already exists, which design is yours, the time limits (90 minutes to build, 20 to review, 35 to repair, less where your design says so) and how to build without holding up the five others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins. Write pictures and logs to artifacts/full/<item>/.",
+  "plan": [
+    {
+      "id": "K2",
+      "title": "The hero travels: one far click is enough",
+      "owns": [
+        "crates/player",
+        "crates/traversal",
+        "assets/data/hero.ron",
+        "the new file bins/thespade/tests/journey.rs",
+        "two lines in assets/i18n/it/gioco.ftl"
+      ],
+      "brief": "Item K2 of docs/design/movement-and-shipping.md (sections 4 and 11) with line 19 of docs/design/README.md section 1: a journey keeps 5 m away from the circle of a living lord and ends as soon as `Hunted` says that an enemy is near who knows of him. crates/nav has the far map (K1). `Travel`, `Journey`, `Intent.travel` and `GoalAt` exist. Also look at the open question of docs/design/README.md section 5: is a chain of vines fast enough? Running is 6 m/s; below 4.4 m/s the waits in hero.ron get shorter, without making it look hurried.",
+      "acceptance": [
+        "In the real forest without a window: from the start to each seed with one `Travel`, no wound by falling; an enemy ends the journey in the same step; the place in `Game` is at most 1 s old",
+        "Any own key or click takes over at once; the average speed of a chain of vines is in the report",
+        "cargo clippy and cargo test for ts_traversal, then for ts_player, then cargo test -p thespade --test journey pass"
+      ]
+    },
+    {
+      "id": "F3",
+      "title": "Litter, roots, bark",
+      "owns": [
+        "crates/flora/src/tree",
+        "crates/flora/src/tree.rs",
+        "crates/flora/src/ground.rs",
+        "crates/flora/src/litter.rs",
+        "assets/data/flora.ron"
+      ],
+      "brief": "Item F3 of docs/design/picture.md (sections 2, 3 and 6): leaves and twigs on the ground, trunks that grow out of it with roots, bark with depth. It has to hold on the large map in every zone. Several people work in crates/flora at the same moment, each in his own files: save only what compiles, and wait a minute if a neighbour's file is broken. What you need in lib.rs, forest.rs or geometry is a few lines, written at once and complete.",
+      "acceptance": [
+        "For every tree of the game the lowest ring is below the ground on all sides; 600 000 triangles and 250 draw calls hold everywhere",
+        "Pictures before and after at six places in artifacts/full/F3, looked at in full size",
+        "cargo clippy and cargo test for ts_flora pass"
+      ]
+    },
+    {
+      "id": "F4",
+      "title": "Grab vines and lianas that look grown",
+      "owns": [
+        "crates/flora/src/vine.rs"
+      ],
+      "brief": "Item F4 of docs/design/picture.md (sections 2, 3 and 6). One sees from 40 m which vine can be grabbed, and close by it is a plant and not a rope. Several people work in crates/flora at the same moment, each in his own files: save only what compiles, and wait a minute if a neighbour's file is broken. What you need in lib.rs, forest.rs or geometry is a few lines, written at once and complete.",
+      "acceptance": [
+        "The wreath stays 0.6 to 1.0 m above the end; not more triangles than today",
+        "Pictures from 3, 15 and 40 m before and after in artifacts/full/F4",
+        "cargo clippy and cargo test for ts_flora pass, cargo clippy -p ts_world --all-targets passes"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "Water",
+      "owns": [
+        "crates/materials",
+        "crates/flora/src/water.rs",
+        "crates/world",
+        "assets/data/surfaces.ron"
+      ],
+      "brief": "Item M5 of docs/design/picture.md (sections 4 and 6): the flood and the stream get real water for WebGL2 with shores, depth, current and reflection of sky and trees. The surface itself is there since W4 and W7. Several people work in crates/flora at the same moment, each in his own files: save only what compiles, and wait a minute if a neighbour's file is broken. What you need in lib.rs, forest.rs or geometry is a few lines, written at once and complete.",
+      "acceptance": [
+        "No edge of the water above the ground around it, depth 0 at every shore (pure test)",
+        "Pictures from 1, 5 and 30 m at the flood, at the stream and against the sun in artifacts/full/M5, looked at in full size",
+        "The shader is made while the game loads; the time of the chip over water is in the report (indicative)",
+        "cargo clippy and cargo test for ts_flora, then for ts_materials and ts_world pass, clippy for wasm32 (profile web) passes"
+      ]
+    },
+    {
+      "id": "W8",
+      "title": "Things worth finding: ribs, arch, hollow giant, crane",
+      "owns": [
+        "crates/flora/src/props",
+        "crates/worldgen",
+        "assets/data/world.ron"
+      ],
+      "brief": "Item W8 of docs/design/world.md (sections 3, 4 and 9) with line 11 of docs/design/README.md section 1: `Ribs` (place 14), `Arch` (12), `Hollow` (20), `Crane` (9), each a kind of piece with shape and solids, put down in world.ron. They are what a player remembers of a place, so give each one a silhouette that one recognises from 60 m. Several people work in crates/flora at the same moment, each in his own files: save only what compiles, and wait a minute if a neighbour's file is broken. What you need in lib.rs, forest.rs or geometry is a few lines, written at once and complete.",
+      "acceptance": [
+        "The hero walks through arch and hollow with the real Mover; at most 1 500 triangles each; the budgets of the forest hold at these places",
+        "Pictures of each from 5, 20 and 60 m in artifacts/full/W8, looked at in full size",
+        "cargo clippy and cargo test for ts_worldgen and ts_flora pass; the fingerprint of the map is raised as its test asks"
+      ]
+    },
+    {
+      "id": "E7",
+      "title": "Troll delle Radici, Troll di Pietra",
+      "owns": [
+        "crates/enemies/src/kinds/troll_frame.rs",
+        "crates/enemies/src/kinds/roots.rs",
+        "crates/enemies/src/kinds/stone.rs",
+        "crates/enemies/src/kinds/troll.rs",
+        "crates/enemies/examples/trolls.rs",
+        "assets/enemies/troll_delle_radici.body",
+        "assets/enemies/troll_di_pietra.body",
+        "assets/enemies/troll_di_fango.body"
+      ],
+      "brief": "Item E7 of docs/design/enemies.md (sections 3 and 10): two bodies on one troll skeleton (`kinds/troll_frame.rs`), baked and registered in `kinds::BODIES` with their arms. The mud troll stays as he is. If time runs short, the root troll goes first. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. The arms of your kinds in kinds/mod.rs and the entry in `BODIES` are your last step: a few lines, at once complete.",
+      "acceptance": [
+        "Sizes as in enemies.ron, 3 000 to 8 000 triangles each, both lie on the ground when beaten; the mud troll looks exactly as before",
+        "Pictures at 4 m and 12 m from three sides and in their attacks, in artifacts/full/E7, looked at in full size",
+        "The whole fights of the crate also run with the two; cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "E6",
+      "title": "Sentinella Trivella",
+      "owns": [
+        "crates/enemies/src/kinds/drill.rs",
+        "crates/enemies/examples/drill.rs",
+        "assets/enemies/sentinella_trivella.body"
+      ],
+      "brief": "Item E6 of docs/design/enemies.md (sections 3 and 10): the machine that runs into trees. Worn metal, moss, a drill that turns; registered in `kinds::BODIES`. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. The arms of your kinds in kinds/mod.rs and the entry in `BODIES` are your last step: a few lines, at once complete.",
+      "acceptance": [
+        "Size as in enemies.ron, 3 000 to 8 000 triangles; pictures at 4 m and 12 m, in the charge and stuck in a trunk (artifacts/full/E6)",
+        "The whole fights of the crate also run with it; cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "E10",
+      "title": "The lords wake up: the boss fight",
+      "owns": [
+        "crates/enemies/src/boss.rs",
+        "crates/enemies/src/ambush.rs",
+        "crates/enemies/src/foes.rs",
+        "crates/enemies/src/trials.rs",
+        "crates/enemies/src/lib.rs",
+        "crates/enemies/examples/enemies.rs",
+        "assets/i18n/it/hud.ftl"
+      ],
+      "dependsOn": [
+        "E14"
+      ],
+      "brief": "Item E10 of docs/design/enemies.md (sections 4, 5 and 10) with lines 8, 14 and 17 of docs/design/README.md section 1. The three arenas are landmarks of the new map. Until their own bodies come (E11 to E13), the lords wear the bodies of their elders in the right size. Enemies who walk through water splash. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
+      "acceptance": [
+        "The fight begins at the rim, the lord heals when he is left, falls once, is saved (`Keep`), and does not come back after loading; without a landmark nothing happens",
+        "Every phase, every call for help and every opening happens in a whole fight without a window; ambushes and guards are quiet meanwhile",
+        "One film of a fight (artifacts/full/E10); cargo clippy and cargo test for ts_enemies pass"
+      ]
+    },
+    {
+      "id": "E14",
+      "title": "Bar of the lords, ranks, page of the superpowers, camera in a boss fight",
+      "owns": [
+        "crates/hud",
+        "crates/ui",
+        "crates/camera",
+        "assets/data/camera.ron",
+        "assets/i18n/it/ui.ftl",
+        "assets/i18n/it/hud.ftl"
+      ],
+      "brief": "Item E14 of docs/design/enemies.md (sections 4, 6, 7 and 10). `BossFight` says who fights. You may change ui/src/look (crates/hud compiles it too). Keep to 45 minutes: E10, K4 and K8 wait for you.",
+      "acceptance": [
+        "Pictures at 1280 x 720 and 2560 x 1440: bar with name, small bar of the target gives way, dots of the rank, page Superpoteri (artifacts/full/E14)",
+        "The bar goes when the lord is gone; the camera is 1.35 times as far away in the fight and comes back softly",
+        "cargo clippy and cargo test for ts_hud, ts_ui and ts_camera pass"
+      ]
+    },
+    {
+      "id": "E16",
+      "title": "Fair fights: balance of twelve kinds and three lords",
+      "owns": [
+        "crates/ai",
+        "assets/data/enemies.ron",
+        "assets/data/encounters.ron",
+        "assets/data/rules.ron",
+        "assets/data/powers.ron",
+        "crates/rules"
+      ],
+      "brief": "Item E16 of docs/design/enemies.md (sections 9 to 11). The simulation of crates/ai/tests/balance.rs learns the new kinds, the ranks of the powers and the lords with openings, pillars and flasks. Change numbers, not rules. Facile is for somebody who plays such a game for the first time.",
+      "acceptance": [
+        "The bands of section 9 hold for ambushes, guards, nine duels and three lords, for all four heroes and both weapons",
+        "The table of results is in the report; cargo clippy and cargo test for ts_ai and ts_rules pass"
+      ]
+    },
+    {
+      "id": "A10",
+      "title": "Bell and frame, lamps on ladders, higher lights of the altars, dance",
+      "owns": [
+        "crates/story",
+        "assets/data/story.ron"
+      ],
+      "brief": "Item A10 of docs/design/adventure.md (sections 5, 9 and 12) with lines 7 and 20 of docs/design/README.md section 1: what the quests change stays visible in the village. The bell warns of ambushes up to 70 m beyond the edge of the village.",
+      "acceptance": [
+        "After loading, the world shows what is finished; at most 3 more draw calls; only lamps within 60 m, in one mesh",
+        "Pictures of the village before and after all quests (artifacts/full/A10); cargo clippy and cargo test for ts_story pass"
+      ]
+    },
+    {
+      "id": "K4",
+      "title": "Options with sections, page of the keys, calm view, large texts",
+      "owns": [
+        "crates/ui",
+        "assets/i18n/it/ui.ftl",
+        "assets/i18n/it/gioco.ftl"
+      ],
+      "dependsOn": [
+        "E14"
+      ],
+      "brief": "Item K4 of docs/design/movement-and-shipping.md (sections 5, 7 and 11). `Listening` and `KeyHeard` (K3), the settings and `Resume` exist. You may change ui/src/look (crates/hud compiles it too).",
+      "acceptance": [
+        "One key is changed with the keys alone and one with the pointer alone; a key that is taken swaps; sections, calm view, large texts, three volumes work",
+        "No page leaves 1280 x 720 with large texts; with `Resume` the saved game opens at once; words for a damaged and for a newer saved game",
+        "Pictures of every new page in artifacts/full/K4; cargo clippy and cargo test for ts_ui, then for ts_i18n pass"
+      ]
+    },
+    {
+      "id": "K6",
+      "title": "Weight on the ground, hands on the rungs",
+      "owns": [
+        "crates/animation",
+        "assets/data/looks.ron"
+      ],
+      "brief": "Item K6 of docs/design/movement-and-shipping.md (sections 6 and 11). Starts, stops, turns on the spot, ladders. `Vine.rungs` says where the rungs are.",
+      "acceptance": [
+        "In a full turn on the spot one foot always rests within 2 cm; hands and feet are within 2 cm of a rung for all four heroes",
+        "Films `corsa`, `giro` and `scala` made with e2e/play.mjs or the example of the crate and looked at (artifacts/full/K6)",
+        "cargo clippy and cargo test for ts_animation pass"
+      ]
+    },
+    {
+      "id": "K7",
+      "title": "Weight in the air",
+      "owns": [
+        "crates/animation",
+        "assets/data/looks.ron"
+      ],
+      "dependsOn": [
+        "K6"
+      ],
+      "brief": "Item K7 of docs/design/movement-and-shipping.md (sections 6 and 11). Leap, catch, swing and landing.",
+      "acceptance": [
+        "The arms are up 0.25 s before the catch, no weapon is in a hand that holds the vine, the crossbow stays 8 cm away from the neck",
+        "A film of three swings and a landing (artifacts/full/K7); cargo clippy and cargo test for ts_animation pass"
+      ]
+    },
+    {
+      "id": "K8",
+      "title": "Calm view, three volumes",
+      "owns": [
+        "crates/camera",
+        "assets/data/camera.ron",
+        "crates/audio"
+      ],
+      "dependsOn": [
+        "E14"
+      ],
+      "brief": "Item K8 of docs/design/movement-and-shipping.md (sections 7 and 11).",
+      "acceptance": [
+        "Calm: the lens stays constant and the view turns at most 0.8 rad/s over 20 minutes; the hero is hidden in a fight for at most 0.35 s and there are not more jumps than today",
+        "Music at 0 leaves the effects as loud as before; the same for the other two",
+        "cargo clippy and cargo test for ts_camera and ts_audio pass"
+      ]
+    },
+    {
+      "id": "K9",
+      "title": "Nothing gets lost",
+      "owns": [
+        "crates/net",
+        "crates/save",
+        "bins/thespade-server",
+        "web",
+        "the files of crates/app that K9 needs: src/browser.rs, src/native.rs, src/notice.rs"
+      ],
+      "brief": "Item K9 of docs/design/movement-and-shipping.md (sections 10 and 11): lost graphics context, server gone, disk full, sleep of the computer. `Cause`, `Resume` exist.",
+      "acceptance": [
+        "boot.js: the first loss reloads the page with `?ripresa=1`, a second one within five minutes shows the page with an explanation; the game goes on where it was",
+        "The server is killed and started again: the game arrives; a database that may not grow gives 507 and keeps the old game; the words for each cause are right",
+        "cargo test for ts_save and thespade-server, then for ts_net pass; clippy natively and for wasm32 (profile web); node --test bins/thespade-server/page-tests/*.test.mjs"
+      ]
+    },
+    {
+      "id": "A11",
+      "title": "The whole way: new game, first lesson, quest, save, Continua; the guide",
+      "owns": [
+        "the folder bins/thespade/tests except journey.rs and routes.rs",
+        "e2e/play",
+        "e2e/play.mjs",
+        "GUIDA.md"
+      ],
+      "dependsOn": [
+        "K2",
+        "E10",
+        "A10",
+        "K4"
+      ],
+      "brief": "Item A11 of docs/design/adventure.md (sections 4 and 12). The playing script gets the step `village` after `hero`; the old steps still pass on the new map. Build the page with test hooks once (cargo xtask build-web --features testhooks --out artifacts/full/A11/web) and play it on the invisible screen in Chrome. GUIDA.md tells about village, quests, Linfa, map, sheet, new enemies, lords, journeys. Read all Italian texts of this round aloud and hand corrections in as a list.",
+      "acceptance": [
+        "The script plays from the title through the first lesson and one quest to the saved game and Continua without an error; pictures and log in artifacts/full/A11",
+        "cargo test -p thespade passes; the guide agrees with the game (test of xtask)"
+      ]
+    }
+  ]
+}

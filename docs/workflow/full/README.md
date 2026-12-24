@@ -26,11 +26,15 @@ game that is fluid and nice to play, and for one that runs on many computers. Ju
   3 ms of rules per step, 2 ms of building meshes per frame. Loading at most 20 s cold and 8 s warm; every part of the full game together may add
   1.5 s (world 1.0, all others 0.5). The program has 0.6 MB left. Nothing may be prepared after the loading screen that stops a picture.
   Timings while others work are indicative: say so, and spend no more than ten minutes on them.
-- **WebGL2 is the floor**, other devices use plain http, and Safari, Windows and macOS have to work as well (plan §0.3).
+- **WebGL2 is the floor**, other devices use plain http, and Safari, Windows and macOS have to work as well (plan §0.3). WebGL2 promises only
+  12 uniform buffers per shader stage and 16 textures: no material may need more than 11 and 15 in all, those of the engine included
+  (`WGPU_SETTINGS_PRIO=webgl2` makes a native example refuse to start otherwise).
 - **The next one is one entry more** (plan §0.4): the next enemy, place, quest, key or thing in the forest is a row in a data file wherever that is possible.
 - **Texts** come with the item that shows them, in correct Italian, in the words of the design; a test refuses texts that nobody asks for.
 - **Reviewers** read the code and the pictures, run the one test that counts, and name only what a player or the next builder would really
   suffer from. Blocker and major are for real defects. Do not repeat what the report shows with its result.
+- **Small debts.** `docs/BACKLOG.md` lists small defects of the base game by crate. Take those of your crate along if they fit your item and cost
+  little, and name them in your report; the integrator strikes them out.
 - Report honestly what you saw, ran and skipped.
 
 ## What the Ground has left for you
