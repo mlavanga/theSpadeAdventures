@@ -4,6 +4,7 @@
 //! The next way to get around (a slide down a branch, a rope that carries upwards) gets a module with its rules and tests here,
 //! a section in `hero.ron`, and a variant of `Mode` in `ts_player`.
 
+mod crowd;
 mod flight;
 mod moment;
 mod reach;
@@ -12,6 +13,7 @@ mod rope;
 mod settle;
 mod tuning;
 
+pub use crowd::around;
 pub use flight::{Flight, bend, is_free, leap, place_after, velocity_to};
 pub use moment::Moment;
 pub use reach::{distance_to_grip, from_the_air, from_the_ground};

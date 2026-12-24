@@ -23,7 +23,6 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vines::Ropes>()
-            .init_resource::<hero::Altar>()
             .add_systems(PreUpdate, motion::know_the_ways.run_if(resource_added::<Realm>))
             .add_systems(OnEnter(AppState::InGame), hero::enter)
             .add_systems(

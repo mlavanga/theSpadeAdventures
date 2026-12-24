@@ -2,7 +2,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use ts_collision::{Floor, Nearby, STEP_SECONDS, Solids};
+use ts_collision::{Floor, Mover, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
     Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, MainAction, MainCamera,
     PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
@@ -286,6 +286,7 @@ pub fn advance(
     mut out: Out,
     mut heroes: Query<(Entity, &mut Body, &mut Motion, &mut Way, &mut Act, &mut Conditions), With<Hero>>,
     enemies: Query<(Entity, &Body), (With<Enemy>, Without<Hero>)>,
+    mut others: Local<Vec<Mover>>,
     cameras: Query<&Transform, With<MainCamera>>,
 ) {
     let (Some(game), Ok((hero, mut body, mut motion, mut way, mut act, mut conditions))) = (game, heroes.single_mut())
@@ -306,6 +307,9 @@ pub fn advance(
     }
     // First the vines, so that a planned leap meets them where it expects them.
     ropes.sway(&mut vines, motion.vine());
+    others.clear();
+    let is_near = |(_, enemy): &(Entity, &Body)| enemy.mover.feet.distance_squared(body.mover.feet) < NEAR * NEAR;
+    others.extend(enemies.iter().filter(is_near).map(|(_, enemy)| enemy.mover.clone()));
     let tuning = tuning();
     let is_busy = matches!(act.deed, Some(Deed::Windup | Deed::Attack(_) | Deed::Cast(_)));
     let mut step = Step {
@@ -319,6 +323,7 @@ pub fn advance(
         intent: &intent,
         eye: cameras.single().ok().map(|camera| camera.rotation),
         solids: &realm.solids,
+        others: &others,
         vines: &mut vines,
         ropes: &mut ropes,
         ways: &mut paths.0,
@@ -382,6 +387,8 @@ struct Step<'a, 'w> {
     /// How the camera is turned, by which the pointer was read.
     eye: Option<Quat>,
     solids: &'a Solids,
+    /// Enemies near by
+    others: &'a [Mover],
     vines: &'a mut Vines,
     ropes: &'a mut Ropes,
     ways: &'a mut Ways,
@@ -391,6 +398,9 @@ struct Step<'a, 'w> {
     out: &'a mut Out<'w>,
     hero: Entity,
 }
+
+/// Whoever is farther away than this does not touch him in one step.
+const NEAR: f32 = 6.0;
 
 /// How the hero is grabbed by the arc of a planned leap: distance of the hands to the vine.
 const EXACT: f32 = 0.35;
@@ -1078,9 +1088,9 @@ impl Step<'_, '_> {
         let most = STEP_SECONDS * if is_slower { run.stop } else { run.start };
         self.motion.pace += (wish - self.motion.pace).clamp_length_max(most);
         let before = self.soles();
-        self.body
-            .mover
-            .walk(self.solids, self.nearby, self.motion.pace + self.motion.shove);
+        let wish = self.motion.pace + self.motion.shove;
+        let wish = ts_traversal::around(&self.body.mover, self.others, wish, run.yields);
+        self.body.mover.walk(self.solids, self.nearby, wish);
         if self.motion.pace.length_squared() > 0.09 {
             self.turn_to(self.motion.pace);
         }

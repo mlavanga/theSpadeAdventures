@@ -70,6 +70,53 @@ fn running_over_roots_and_stones_is_shown_without_a_jerk() {
     }
 }
 
+/// A troll is as solid as a tree. The hero slides along it, stays where he runs straight at it, and gives way when it walks at him.
+#[test]
+fn nobody_runs_through_an_enemy() {
+    let shape = ts_collision::Shape {
+        radius: 0.75,
+        height: 2.8,
+        ..ts_collision::Shape::HERO
+    };
+    let troll = |play: &mut Play, feet: Vec3| {
+        let enemy = Enemy {
+            kind: ts_core::EnemyKind::TrollDiFango,
+        };
+        play.0.world_mut().spawn((enemy, Body::new(shape, feet, 0.0))).id()
+    };
+    let room = shape.radius + ts_collision::Shape::HERO.radius;
+    for aside in [0.0, 0.05, 0.5] {
+        let mut play = plain(vec![], vec![]);
+        troll(&mut play, Vec3::X * aside);
+        for _ in 0..60 * 4 {
+            play.step(Intent {
+                go: Vec3::NEG_Z,
+                ..default()
+            });
+            let apart = flat(play.feet() - Vec3::X * aside).length();
+            assert!(
+                apart > room - 0.03,
+                "{apart} m from the middle of a troll {aside} m aside"
+            );
+        }
+        let has_passed = play.feet().z < -5.0;
+        assert_eq!(has_passed, aside > 0.0, "{aside} m aside he ends at {}", play.feet());
+    }
+    let mut play = plain(vec![], vec![]);
+    let feet = play.feet();
+    let troll = troll(&mut play, feet + Vec3::Z * 4.0);
+    for _ in 0..60 * 2 {
+        let world = play.0.world_mut();
+        let mut body = world.get_mut::<Body>(troll).unwrap();
+        body.mover.feet.z -= 3.0 / 60.0;
+        let at = body.mover.feet;
+        play.steps(1);
+        let apart = flat(play.feet() - at).length();
+        assert!(apart > room - 0.15, "{apart} m from the middle of a troll that walks");
+    }
+    assert!(play.feet().z < feet.z - 2.0, "makes room: {}", play.feet());
+}
+
 /// The vine takes the weight: neither the body nor its speed jump when the hands close around it.
 #[test]
 fn a_grab_takes_the_speed_over() {

@@ -33,6 +33,7 @@ pub struct Run {
     pub stop: f32,
     pub turn: f32,
     pub busy: f32,
+    pub yields: f32,
     pub stride: f32,
     pub glide: Glide,
     pub caught: f32,

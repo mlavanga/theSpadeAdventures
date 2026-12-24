@@ -10,6 +10,8 @@
         turn: 14.0,
         // Share of the speed while the hero strikes or casts.
         busy: 0.35,
+        // How fast an enemy that walks into him pushes him aside.
+        yields: 6.0,
         // How far the hero runs from one step that is heard to the next.
         stride: 2.0,
         // The body of the rules takes a step up or down at once. It is shown as a glide, most of which takes twice `settle` seconds. Its

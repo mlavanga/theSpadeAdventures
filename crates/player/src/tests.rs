@@ -787,15 +787,14 @@ fn after_a_defeat_the_hero_gets_up_at_the_last_altar() {
         let up = fall(&mut play);
         assert!(up.distance(rest) < 0.1, "{up} instead of {rest}");
     }
-    // The game that was saved on the way is loaded, and he is defeated then: near the altar that he knows
+    // The game that was saved on the way is loaded, and he is defeated then
     let on_the_way = keep_at(&mut play, altar + Vec3::new(8.0, 0.0, 3.0));
-    let mut progress = play.0.world().resource::<Game>().0.clone();
+    let progress = play.0.world().resource::<Game>().0.clone();
     let (realm, vines) = course();
-    progress.places_found = realm.places.landmarks.iter().map(|place| place.name.into()).collect();
     let mut again = Play::go_on(realm, vines, progress);
     assert!(again.feet().distance(on_the_way) < 0.1, "goes on where he was");
     let up = fall(&mut again);
-    assert!(flat(up - altar).length() < 0.5, "{up} instead of {altar}");
+    assert!(up.distance(rest) < 0.1, "{up} instead of {rest}");
 }
 
 #[test]

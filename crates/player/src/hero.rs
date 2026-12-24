@@ -7,7 +7,7 @@ use ts_contracts::{
 };
 use ts_core::Progress;
 use ts_rules::{full_energy, full_life};
-use ts_traversal::{flat, tuning};
+use ts_traversal::tuning;
 
 use crate::motion::Motion;
 
@@ -15,53 +15,6 @@ pub fn shape() -> Shape {
     Shape {
         gravity: tuning().gravity,
         ..Shape::HERO
-    }
-}
-
-/// Where the hero gets up after a defeat. The kept game has one place only, the one where he goes on after loading.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub enum Altar {
-    /// The game was kept at an altar last, or never: the place in the game is the right one.
-    #[default]
-    Kept,
-    /// It was kept somewhere on the way since then. This is the altar before, or nothing for the start of the forest.
-    Before(Option<Vec3>),
-}
-
-impl Altar {
-    /// The game is kept with the hero at `place`. `last` is where the game was kept before.
-    fn keep(&mut self, place: Vec3, last: Option<Vec3>, places: &Places) {
-        if is_at_altar(place, places) {
-            *self = Self::Kept;
-        } else if *self == Self::Kept {
-            *self = Self::Before(last);
-        }
-    }
-
-    /// For a game that is continued: whether it was kept at an altar, and if not, the nearest altar that the hero knows.
-    fn of(progress: &Progress, places: &Places) -> Self {
-        let Some(place) = progress.place.map(Vec3::from_array) else {
-            return Self::Kept;
-        };
-        if is_at_altar(place, places) {
-            return Self::Kept;
-        }
-        let is_known = |altar: &&Vec3| {
-            let mut around = places.landmarks.iter();
-            let place = around.find(|landmark| flat(landmark.center - **altar).length() < landmark.radius);
-            place.is_none_or(|landmark| progress.places_found.iter().any(|name| name == landmark.name))
-        };
-        let far = |altar: &Vec3| altar.distance_squared(place);
-        let known = places.altars.iter().filter(is_known);
-        let nearest = known.min_by(|one, other| far(one).total_cmp(&far(other))).copied();
-        Self::Before(nearest.filter(|altar| far(altar) < far(&places.start)))
-    }
-
-    fn place(self, progress: &Progress) -> Option<Vec3> {
-        match self {
-            Self::Kept => progress.place.map(Vec3::from_array),
-            Self::Before(altar) => altar,
-        }
     }
 }
 
@@ -116,10 +69,9 @@ fn create(commands: &mut Commands, progress: &Progress, place: Option<Vec3>, pla
     ));
 }
 
-pub fn enter(mut commands: Commands, mut altar: ResMut<Altar>, game: Option<Res<Game>>, realm: Option<Res<Realm>>) {
+pub fn enter(mut commands: Commands, game: Option<Res<Game>>, realm: Option<Res<Realm>>) {
     match (game, realm) {
         (Some(game), Some(realm)) => {
-            *altar = Altar::of(&game.0, &realm.places);
             let place = game.0.place.map(Vec3::from_array);
             create(&mut commands, &game.0, place, &realm.places);
         }
@@ -143,7 +95,6 @@ pub fn count_time(game: Option<ResMut<Game>>, mut heroes: Query<&mut Motion, Wit
 pub fn keep(
     mut asked: MessageReader<Keep>,
     mut save: MessageWriter<SaveNow>,
-    mut altar: ResMut<Altar>,
     game: Option<ResMut<Game>>,
     realm: Option<Res<Realm>>,
     mut heroes: Query<(&Life, &Energy, &mut Motion), With<Hero>>,
@@ -155,11 +106,13 @@ pub fn keep(
     let (Some(mut game), Some(realm), Ok((life, energy, mut motion))) = (game, realm, heroes.single_mut()) else {
         return;
     };
-    altar.keep(motion.firm, game.0.place.map(Vec3::from_array), &realm.places);
     let progress = &mut game.0;
     progress.life = life.share();
     progress.energy = (energy.now / energy.full).clamp(0.0, 1.0);
     progress.place = Some(motion.firm.to_array());
+    if is_at_altar(motion.firm, &realm.places) {
+        progress.altar = progress.place;
+    }
     progress.seconds_played += std::mem::take(&mut motion.seconds);
     save.write(SaveNow);
 }
@@ -168,7 +121,6 @@ pub fn keep(
 pub fn respawn(
     mut commands: Commands,
     mut asked: MessageReader<Respawn>,
-    altar: Res<Altar>,
     game: Option<ResMut<Game>>,
     realm: Option<Res<Realm>>,
     heroes: Query<(Entity, &Motion), With<Hero>>,
@@ -186,5 +138,6 @@ pub fn respawn(
     }
     game.0.life = 1.0;
     game.0.energy = 1.0;
-    create(&mut commands, &game.0, altar.place(&game.0), &realm.places);
+    let altar = game.0.altar.map(Vec3::from_array);
+    create(&mut commands, &game.0, altar, &realm.places);
 }
