@@ -132,15 +132,9 @@ fn show_specimens(commands: &mut Commands, meshes: &mut Assets<Mesh>, eye: &Tran
     for (index, surface) in surfaces.enumerate() {
         let mut geometry = Geometry::default();
         let (right, up) = (*eye.right() * 0.05, *eye.up() * 0.05);
-        geometry.card(
-            Vec3::ZERO,
-            right,
-            up,
-            *eye.back(),
-            [255; 4],
-            [255; 4],
-            ts_flora::Leaf::Ficus,
-        );
+        geometry.card(Vec3::ZERO, right, up, ts_flora::Leaf::Ficus, |_| {
+            (*eye.back(), [255; 4])
+        });
         let place = eye.translation + *eye.forward() * 2.0 + right * (2.4 * (index as f32 - 3.5));
         commands.spawn((
             Specimen,

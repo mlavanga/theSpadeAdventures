@@ -139,17 +139,17 @@
     levels: (
         (
             reach: 16.0, ground: 14, trunk: (18, 14), branch: (8, 7), liana: (5, 11), lianas: 1.0,
-            leaf: 0.58, crown: 1.0, plants: 1.0, plant_size: 1.0, cards: 3, fronds: 9, perched: 5,
+            leaf: 0.95, crown: 1.45, plants: 1.0, plant_size: 1.0, cards: 3, fronds: 9, perched: 5,
             wood_casts: true, small_casts: true, shade: None,
         ),
         (
             reach: 60.0, ground: 7, trunk: (12, 9), branch: (6, 5), liana: (4, 8), lianas: 1.0,
-            leaf: 0.72, crown: 1.25, plants: 1.0, plant_size: 1.0, cards: 3, fronds: 9, perched: 5,
-            wood_casts: true, small_casts: true, shade: Some((1.2, 1.9)),
+            leaf: 1.1, crown: 1.75, plants: 1.0, plant_size: 1.0, cards: 3, fronds: 9, perched: 5,
+            wood_casts: true, small_casts: true, shade: Some((1.5, 2.3)),
         ),
         (
             reach: 120.0, ground: 4, trunk: (8, 6), branch: (4, 4), liana: (3, 5), lianas: 0.5,
-            leaf: 1.05, crown: 1.7, plants: 0.26, plant_size: 1.9, cards: 2, fronds: 5, perched: 1,
+            leaf: 1.5, crown: 2.3, plants: 0.26, plant_size: 1.9, cards: 2, fronds: 5, perched: 1,
             wood_casts: false, small_casts: false, shade: None,
         ),
     ),

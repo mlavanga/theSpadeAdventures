@@ -271,14 +271,16 @@ impl Geometry {
         self.weave(first, sides as u32 + 1, rings as u32 + 1);
     }
 
-    /// A flat card from its centre and half axes. `normal` is only for lighting: leaves are lit as part of their clump.
-    #[expect(clippy::too_many_arguments, reason = "a card is nothing but these")]
-    pub fn card(&mut self, center: Vec3, right: Vec3, up: Vec3, normal: Vec3, bottom: Tint, top: Tint, leaf: Leaf) {
-        let [bottom, top] = [bottom, top].map(|color| leaf.dye(color));
-        let a = self.vertex(center - right - up, normal, vec2(0.0, 1.0), bottom);
-        let b = self.vertex(center + right - up, normal, vec2(1.0, 1.0), bottom);
-        let c = self.vertex(center + right + up, normal, vec2(1.0, 0.0), top);
-        let d = self.vertex(center - right + up, normal, vec2(0.0, 0.0), top);
+    /// A flat card from its centre and half axes. `look` says the normal and the colour of a corner from its place relative to the
+    /// centre. The normal is only for lighting: leaves are lit as part of their clump.
+    pub fn card(&mut self, center: Vec3, right: Vec3, up: Vec3, leaf: Leaf, look: impl Fn(Vec3) -> (Vec3, Tint)) {
+        let mut corner = |across: f32, upwards: f32| {
+            let offset = right * across + up * upwards;
+            let (normal, color) = look(offset);
+            let uv = vec2(0.5 + 0.5 * across, 0.5 - 0.5 * upwards);
+            self.vertex(center + offset, normal, uv, leaf.dye(color))
+        };
+        let [a, b, c, d] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| corner(x, y));
         self.indices.extend([a, b, c, a, c, d]);
     }
 
@@ -351,16 +353,12 @@ mod tests {
     #[test]
     fn cards_carry_their_plant_as_alpha() {
         let mut geometry = Geometry::default();
-        geometry.card(
-            Vec3::ZERO,
-            Vec3::X,
-            Vec3::Y,
-            Vec3::Z,
-            tint(Vec3::ONE, 0.5),
-            WHITE,
-            Leaf::Nettle,
-        );
+        geometry.card(Vec3::ZERO, Vec3::X, Vec3::Y, Leaf::Nettle, |corner| {
+            let shade = if corner.y < 0.0 { 0.5 } else { 1.0 };
+            (Vec3::Z, tint(Vec3::ONE, shade))
+        });
         assert_eq!(geometry.uvs, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
         assert_eq!(geometry.colors[0], [127, 127, 127, 11]);
+        assert_eq!(geometry.colors[2], [255, 255, 255, 11]);
     }
 }

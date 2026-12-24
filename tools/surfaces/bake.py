@@ -223,38 +223,29 @@ def warm(rng, amount=0.12):
     way = rng.uniform(-1, 1) * amount
     return (1 + way, 1, 1 - 1.4 * way)
 
-def twig(leaves, rng, kind, length, narrow=1.0, gap=0.060, spread=0.80, mains=3, bare=0.05, middle=4, pairs=1):
-    """Branches of a tree seen from above: a few that leave the middle, each with smaller ones, and leaves on all of them."""
-    card = Card(); laid = []; ways = []
-    begin = rng.uniform(0, 2 * np.pi)
-    for m in range(mains):
-        angle = begin + 2 * np.pi * (m + rng.uniform(-0.16, 0.16)) / mains; far = (0.5 - 0.62 * length) * rng.uniform(0.80, 1.0)
-        ways.append((np.array([0.5, 0.5]), angle, far, 0.0055, 0.0))
-        for number in range(2 * pairs):
-            side = number % 2 * 2 - 1; at = (number // 2 + rng.uniform(0.25, 0.55)) / (pairs + 0.15 * (pairs - 1))
-            start = np.array([0.5, 0.5]) + far * at * np.array([np.sin(angle), -np.cos(angle)])
-            ways.append((start, angle + side * rng.uniform(0.75, 1.05), far * (1 - at) * rng.uniform(0.85, 1.15) + 0.03 * (pairs - 1), 0.0038, at))
-    for start, angle, far, thick, begun in ways:
-        way = np.array([np.sin(angle), -np.cos(angle)]); end = start + way * far
-        card.stem(start, end, thick, WOOD * 1.3, bend=rng.uniform(-0.05, 0.05))
-        count = max(2, int(far / gap)); turn = rng.integers(0, 2) * 2 - 1
-        for k in range(count):
-            share = (k + 0.5) / count
-            if share * far < bare: continue
-            turn = -turn; lean = angle + turn * spread * rng.uniform(0.75, 1.25) * (1.15 - 0.45 * share)
-            laid.append((begun + share + rng.uniform(-0.1, 0.1), start + way * far * share, lean))
-        laid.append((begun + 1.1, end, angle + rng.uniform(-0.2, 0.2)))
-    # Leaves that stand up in the middle hide where the branches meet.
-    for k in range(middle):
-        turn = begin + 2 * np.pi * (k + rng.uniform(-0.3, 0.3)) / middle
-        laid.append((rng.uniform(-0.2, 0.0), np.array([0.5, 0.5]) + 0.02 * np.array([np.sin(turn), -np.cos(turn)]), turn))
-    laid.sort(key=lambda entry: -entry[0])
-    for share, place, lean in laid:
-        leaf = leaves.cut(kind, int(rng.integers(0, 99)), length * rng.uniform(0.80, 1.15), narrow * rng.uniform(0.88, 1.08))
-        card.lay(leaf, place, lean, shade=rng.uniform(0.76, 1.16) * (1.05 - 0.10 * min(share, 1)), tint=warm(rng), curve=rng.uniform(-0.16, 0.16))
-    return card.finish(False)
-
 FOOT = np.array([0.5, 1 - BORDER])
+
+def shoot(leaves, rng, kind, length, narrow=1.0, gap=0.038, spread=0.85, sides=10, tall=0.82, wide=0.52, tips=(0.0, -0.55, 0.55)):
+    """The end of a branch, which grows from the lower edge: a stem with smaller ones at both sides, and leaves on all of them. Some hang
+    in the dark behind, others reach into the light: that is what remains of the leaves when the picture becomes small."""
+    card = Card(); lean = rng.uniform(-0.08, 0.08); way = np.array([np.sin(lean), -np.cos(lean)])
+    ways = [(1.0, FOOT, lean, tall, 0.0065, 0.30)]
+    for k in range(sides):
+        share = 0.12 + 0.74 * (k + rng.uniform(-0.3, 0.3)) / (sides - 1); side = k % 2 * 2 - 1
+        far = wide * (1.05 - 0.72 * share) * rng.uniform(0.62, 1.10)
+        ways.append(([0.42, 1.25, 1.10, 0.45, 0.70, 1.20, 0.50, 0.80, 1.25, 0.60][k % 10] * rng.uniform(0.9, 1.1), FOOT + way * tall * share, lean + side * rng.uniform(0.70, 1.15), far, 0.0045, 0.12))
+    for light, start, angle, far, thick, bare in sorted(ways, key=lambda entry: entry[0]):
+        along = np.array([np.sin(angle), -np.cos(angle)]); bend = rng.uniform(-0.06, 0.06)
+        card.stem(start, start + along * far, thick, WOOD * 1.4 * light, bend=0)
+        count = max(2, int(far * (1 - bare) / gap)); turn = rng.integers(0, 2) * 2 - 1
+        for k in range(count):
+            share = bare + (1 - bare) * (k + 0.5) / count; turn = -turn
+            leaf = leaves.cut(kind, int(rng.integers(0, 99)), length * rng.uniform(0.78, 1.12), narrow * rng.uniform(0.88, 1.08))
+            card.lay(leaf, start + along * far * share, angle + turn * spread * rng.uniform(0.75, 1.25) * (1.15 - 0.45 * share), shade=light * rng.uniform(0.70, 1.22), tint=warm(rng), curve=rng.uniform(-0.18, 0.18), depth=0.60, reach=0.012)
+        for turn in tips:
+            leaf = leaves.cut(kind, int(rng.integers(0, 99)), length * rng.uniform(0.80, 1.05), narrow * rng.uniform(0.88, 1.08))
+            card.lay(leaf, start + along * far, angle + turn + rng.uniform(-0.15, 0.15), shade=light * rng.uniform(0.95, 1.30), tint=warm(rng), curve=rng.uniform(-0.12, 0.12), depth=0.60, reach=0.012)
+    return card.finish(True)
 
 def fan(card, leaves, rng, kind, fronds, narrow=1.0):
     """Leaves that rise from one foot and hang over. `fronds`: (lean, length, curve)."""
@@ -361,10 +352,12 @@ def plants():
     leaves = Leaves(); rng = lambda salt: np.random.default_rng(salt)
     # Leaves on trees are small: a card is a branch of about a metre.
     cards = [
-        ('ramo di ficus', lambda: twig(leaves, rng(1), 'anthurium', 0.145, 1.15, gap=0.030, mains=6, middle=6, pairs=2)), ('felce', lambda: fern(leaves, rng(6))),
+        ('ramo di ficus', lambda: shoot(leaves, rng(1), 'anthurium', 0.17, 1.15)), ('felce', lambda: fern(leaves, rng(6))),
         ('foglie larghe', lambda: stalked(leaves, rng(7), 'calathea', 12, 0.36, 0.78, 0.18, 0.56)), ('erba', lambda: grass(leaves, rng(8))),
-        ('ramo tondo', lambda: twig(leaves, rng(2), 'island', 0.135, 1.30, gap=0.030, mains=6, middle=6, pairs=2)), ('ramo a piuma', lambda: twig(leaves, rng(3), 'jacaranda', 0.30, 1.10, gap=0.085, mains=6, bare=0.0, middle=4)),
-        ('ramo lungo', lambda: twig(leaves, rng(4), 'anthurium', 0.175, 0.60, gap=0.024, spread=0.60, mains=6, middle=7, pairs=2)), ('ramo a mani', lambda: twig(leaves, rng(5), 'pachira', 0.20, 1.05, gap=0.060, spread=0.9, mains=6, bare=0.06, middle=5, pairs=2)),
+        ('ramo tondo', lambda: shoot(leaves, rng(2), 'island', 0.155, 1.30, gap=0.040)),
+        ('ramo a piuma', lambda: shoot(leaves, rng(3), 'jacaranda', 0.34, 1.05, gap=0.095, sides=8, tips=(0.0,))),
+        ('ramo lungo', lambda: shoot(leaves, rng(4), 'anthurium', 0.21, 0.58, gap=0.028, spread=0.60, sides=11)),
+        ('ramo a mani', lambda: shoot(leaves, rng(5), 'pachira', 0.23, 1.05, gap=0.070, sides=9, tips=(0.0,))),
         ('felcione', lambda: bracken(leaves, rng(9))), ('rosetta', lambda: rosette(leaves, rng(10), 'anthurium', 13, 0.84, 0.80, 1.25)),
         ('romice', lambda: stalked(leaves, rng(11), 'dock', 9, 0.50, 0.85, 0.08, 0.30, 0.95)), ('ortica', lambda: herb(leaves, rng(12), 'shrub', 4, 7, 0.24, 0.86)),
         ('alberello', lambda: seedling(leaves, rng(13))), ('trifoglio', lambda: carpet(leaves, rng(14))),

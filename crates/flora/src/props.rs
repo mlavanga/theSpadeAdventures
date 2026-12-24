@@ -290,7 +290,9 @@ fn small_plant(pen: &Pen, foot: Vec3, height: f32, rng: &mut Rng, geometry: &mut
     let across = rng.heading() * (0.7 * height);
     let up = Vec3::Y * (0.5 * height);
     for across in [across, vec3(-across.z, 0.0, across.x)] {
-        geometry.card(foot + up, across, up, Vec3::Y, dark, bright, leaf);
+        geometry.card(foot + up, across, up, leaf, |corner| {
+            (Vec3::Y, if corner.y < 0.0 { dark } else { bright })
+        });
     }
 }
 

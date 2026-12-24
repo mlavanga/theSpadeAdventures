@@ -11,7 +11,7 @@ use crate::geometry::{Geometry, Leaf, Ring, tint};
 use crate::tree::{Branch, Clump};
 
 /// Area of the cards per cross-section of a clump. With the holes in the texture it hides most of what is behind it.
-const LAYERS: f32 = 2.5;
+const LAYERS: f32 = 4.2;
 
 /// A random direction.
 fn direction(rng: &mut Rng) -> Vec3 {
@@ -74,7 +74,7 @@ impl Pen<'_> {
         }
     }
 
-    /// Fills an ellipsoid with cards.
+    /// Fills an ellipsoid with the ends of branches, which point outwards.
     fn clump(&self, clump: &Clump, fresh: Vec3, light: f32, leaf: Leaf, geometry: &mut Geometry, rng: &mut Rng) {
         let size = if clump.is_crown {
             self.level.crown
@@ -83,26 +83,23 @@ impl Pen<'_> {
         };
         let size = size.min(1.3 * clump.radius);
         let cards = LAYERS * PI * clump.radius * clump.radius / (size * size);
+        // Clumps are flatter than balls.
+        let reach = vec3(1.0, 0.6, 1.0) * clump.radius;
         for _ in 0..(cards as u32).max(3) {
             let out = direction(rng);
             let depth = 0.45 + 0.55 * rng.unit().sqrt();
-            let offset = out * depth * vec3(1.0, 0.6, 1.0) * clump.radius;
-            let facing = (out * 0.7 + Vec3::Y * 0.5 + direction(rng) * 0.8).normalize_or(Vec3::Y);
-            let right = facing.cross(direction(rng)).normalize_or(Vec3::X);
-            let up = right.cross(facing);
             let half = 0.5 * size * rng.range(0.8, 1.25);
-            let shade = (0.22 + 0.78 * depth * depth) * (0.74 + 0.26 * out.y);
-            let color = tint(fresh, shade * light);
-            let normal = (out + Vec3::Y * 0.4).normalize_or(Vec3::Y);
-            geometry.card(
-                clump.center + offset,
-                right * half,
-                up * half,
-                normal,
-                color,
-                color,
-                leaf,
-            );
+            let up = (out * vec3(1.0, 0.6, 1.0) + direction(rng) * 0.45).normalize_or(Vec3::Y);
+            let right = up.cross(Vec3::Y * 0.4 + direction(rng)).normalize_or(Vec3::X);
+            // Most leaves are at the end of a shoot.
+            let middle = out * depth * reach - up * (0.3 * half);
+            let bright = rng.range(0.82, 1.12) * light;
+            geometry.card(clump.center + middle, right * half, up * half, leaf, |corner| {
+                let inside = (middle + corner) / reach;
+                let (out, depth) = (inside.normalize_or(Vec3::Y), inside.length().min(1.1));
+                let shade = (0.22 + 0.78 * depth * depth) * (0.74 + 0.26 * out.y);
+                ((out + Vec3::Y * 0.4).normalize_or(Vec3::Y), tint(fresh, shade * bright))
+            });
         }
     }
 
@@ -232,7 +229,11 @@ impl Pen<'_> {
         for i in 0..cards {
             let up = (Vec3::Y + lean * 0.22 * (i as f32 - 0.5)) * (0.5 * height);
             let [dark, bright] = [0.34, 1.0].map(|shade| tint(fresh, shade * light));
-            geometry.card(foot + up, across * (wide * height), up, Vec3::Y, dark, bright, leaf);
+            geometry.card(foot + up, across * (wide * height), up, leaf, |corner| {
+                // Round, as a plant is
+                let normal = (Vec3::Y + corner.with_y(0.0) * (0.8 / height)).normalize_or(Vec3::Y);
+                (normal, if corner.y < 0.0 { dark } else { bright })
+            });
             across = vec3(across.x * cos - across.z * sin, 0.0, across.x * sin + across.z * cos);
         }
     }
