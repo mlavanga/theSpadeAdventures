@@ -185,12 +185,14 @@ fn optimise(wasm: &Path) {
 
 /// Puts a compressed copy beside every file, which the server sends instead. Over plain http no browser takes more than gzip.
 fn compress(folder: &Path) -> Result<()> {
-    for entry in std::fs::read_dir(folder)? {
-        let file = entry?.path();
+    // The whole list comes first: a system may also list what appears while a folder is being read, and then every copy is packed in its turn.
+    let files = std::fs::read_dir(folder)?.map(|entry| entry.map(|entry| entry.path()));
+    let files: Vec<_> = files.collect::<std::io::Result<_>>()?;
+    for file in files.iter().filter(|file| file.extension() != Some("gz".as_ref())) {
         let mut packed = file.clone().into_os_string();
         packed.push(".gz");
         let mut encoder = GzEncoder::new(File::create(packed)?, Compression::best());
-        encoder.write_all(&std::fs::read(&file)?)?;
+        encoder.write_all(&std::fs::read(file)?)?;
         encoder.finish()?;
     }
     Ok(())
@@ -198,6 +200,8 @@ fn compress(folder: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use flate2::read::GzDecoder;
+
     use super::*;
 
     /// What rustc makes of an empty `main`, reduced to the exported function and the list of target features.
@@ -229,6 +233,28 @@ mod tests {
         assert_ne!(first, describe(&input, true).unwrap());
         std::fs::write(&input, "two and more").unwrap();
         assert_ne!(first, describe(&input, false).unwrap());
+    }
+
+    #[test]
+    fn every_file_is_packed_once_and_a_packed_copy_never() {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, content) in [("game.js", "new"), ("game_bg.wasm", "program"), ("game.js.gz", "old")] {
+            std::fs::write(folder.path().join(name), content).unwrap();
+        }
+        let names = || {
+            let entries = std::fs::read_dir(folder.path()).unwrap();
+            let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        for _ in 0..2 {
+            compress(folder.path()).unwrap();
+            assert_eq!(names(), ["game.js", "game.js.gz", "game_bg.wasm", "game_bg.wasm.gz"]);
+        }
+        for (name, content) in [("game.js.gz", "new"), ("game_bg.wasm.gz", "program")] {
+            let packed = File::open(folder.path().join(name)).unwrap();
+            assert_eq!(std::io::read_to_string(GzDecoder::new(packed)).unwrap(), content);
+        }
     }
 
     #[test]

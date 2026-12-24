@@ -1,7 +1,9 @@
 // Somebody who plays: looks at the state, decides, and uses keys and pointer like a person. It waits for what happens in the game and
 // never for a time, so it plays on a slow machine as well.
 import { setTimeout as sleep } from 'node:timers/promises'
-import { along, angleOf, brief, flatDistance, heading, minus, nextVine, plus, times, turnBetween, turned, viewAngle } from './helpers.mjs'
+import {
+  along, angleOf, brief, failureOf, flatDistance, heading, minus, nextVine, plus, times, turnBetween, turned, viewAngle,
+} from './helpers.mjs'
 
 /** Pause between two looks at the game. The game itself renews its state every three frames. */
 const LOOK_EVERY_MS = 60
@@ -22,10 +24,12 @@ export class Player {
     this.notes.push(text)
   }
 
+  /** The present state, or the last one if there is no new one. A game that cannot go on is an error. */
   async look() {
     const state = await this.driver.state()
-    if (state?.failure) throw new Error(`the game has stopped: ${state.failure}`)
-    if (state?.screen) this.state = state
+    const failure = failureOf(state)
+    if (state?.screen || failure !== null) this.state = state
+    if (failure !== null) throw new Error(`the game has stopped: ${failure}`)
     return this.state
   }
 

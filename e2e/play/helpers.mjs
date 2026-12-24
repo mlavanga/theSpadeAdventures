@@ -71,10 +71,35 @@ export function lostBetween(saved, hero, game) {
   return lost
 }
 
+/**
+ * Why the game cannot go on, or null. Usually it says so itself. What it cannot notice or tell, such as a lost graphics card or a program
+ * that never arrived, the page around it keeps in `boot` (web/boot.js).
+ */
+export const failureOf = state => state?.failure ?? state?.boot?.failure ?? null
+
+/** Errors in the log that say nothing about the game. */
+const EXCUSED = [
+  // The test hooks move the pointer of the desktop program, and Wayland does not allow it.
+  'could not set cursor position',
+  // The computer was too busy to feed the sound card in time.
+  'rodio::stream: audio stream error',
+]
+
+/**
+ * What went wrong according to the log, each thing once: `faults` of the game, with which a run has not passed, and `remarks`, which are
+ * only worth a look, such as the complaints of the browser itself. In Chrome the marks for the colours belong to the text: `%cERROR%c`.
+ */
+export function complaintsOf(messages) {
+  const complaints = new Set(messages.map(message => message.replace(/^\S+Z\s+/, '')).filter(message => /^error:|(?:\b|%c)ERROR\b/.test(message)))
+  const isRemark = message => message.startsWith('error:') || EXCUSED.some(text => message.includes(text))
+  return { faults: [...complaints].filter(message => !isRemark(message)), remarks: [...complaints].filter(isRemark) }
+}
+
 /** The state in one line, for messages. */
 export function brief(state) {
   if (!state) return 'the game gives no state'
-  const { screen, phase, loading, hero, action, enemies = [], saving, failure } = state
+  const { screen = 'no screen yet', phase, loading, hero, action, enemies = [], saving } = state
+  const failure = failureOf(state)
   const parts = [phase ? `${screen}/${phase}` : screen]
   if (screen === 'Loading') parts.push(`${Math.round(loading * 100)} % loaded`)
   if (hero) {
@@ -83,6 +108,6 @@ export function brief(state) {
   }
   if (enemies.length) parts.push(`${enemies.length} enemies, nearest ${enemies[0].kind} at ${enemies[0].distance.toFixed(1)} m`)
   if (saving && saving !== 'Idle') parts.push(`saving: ${saving}`)
-  if (failure) parts.push(`failure: ${failure}`)
+  if (failure !== null) parts.push(`failure: ${failure}`)
   return parts.join(', ')
 }

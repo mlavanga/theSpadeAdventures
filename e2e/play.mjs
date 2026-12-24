@@ -3,12 +3,13 @@
 //   node e2e/play.mjs --browser chrome|brave|firefox|edge|all [--desktop]
 //
 // Usually started by `cargo xtask e2e`, which builds what it needs. A picture and the state after every step, and one report.json,
-// go to artifacts/B/play/<browser>/. Assertions look only at the state of the game, never at pixels.
+// go to artifacts/B/play/<browser>/. Assertions look only at the state of the game, never at pixels. A run has not passed either if the
+// game reports an error in its log.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { brief, readTexts } from './play/helpers.mjs'
+import { brief, complaintsOf, failureOf, readTexts } from './play/helpers.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
 import { Player } from './play/player.mjs'
 import { STEPS } from './play/steps.mjs'
@@ -98,7 +99,7 @@ async function play(name) {
       if (step.isExtra && !options.ending) continue
       const entry = { name: step.name, about: step.about, result: 'not reached', seconds: null, reason: null, notes: [] }
       report.steps.push(entry)
-      const state = isStopped ? null : await player.look().catch(() => null)
+      const state = isStopped ? null : await player.look().catch(() => player.state)
       if (isStopped || (step.screen && !(state && step.screen(state)))) {
         entry.reason = isStopped ? 'an earlier step did not get here' : `the game is not where this step begins: ${brief(state)}`
         console.log(`  -  ${step.name.padEnd(9)} not reached. ${entry.reason}`)
@@ -116,14 +117,18 @@ async function play(name) {
       entry.seconds = Number(((Date.now() - start) / 1000).toFixed(1))
       await player.letGoOfEverything().catch(() => {})
       const file = join(folder, `${String(index + 1).padStart(2, '0')}-${step.name}`)
-      await player.look().catch(() => {})
+      await player.look().catch(error => {
+        // It may also stop right after it has shown what the step waited for.
+        entry.result = 'failed'
+        entry.reason ??= error.message
+      })
       writeFileSync(`${file}.json`, JSON.stringify(player.state, null, 1))
       await driver.picture(`${file}.png`).catch(error => entry.notes.push(`no picture: ${error.message}`))
       const notes = entry.notes.length ? ` (${[...new Set(entry.notes)].join('; ')})` : ''
       console.log(`  ${entry.result === 'passed' ? 'ok' : 'NO'} ${step.name.padEnd(9)} ${entry.seconds} s${entry.reason ? `. ${entry.reason}` : ''}${notes}`)
       if (step.name === options.until) break
-      // Before the forest every step needs the one before it.
-      if (entry.result === 'failed' && !player.state?.hero) isStopped = true
+      // Before the forest every step needs the one before it, and a game that has stopped does not come back.
+      if (entry.result === 'failed' && (!player.state?.hero || failureOf(player.state) !== null)) isStopped = true
     }
   } catch (error) {
     report.steps.push({ name: 'start', about: 'the game opens', result: 'failed', reason: error.message, seconds: null, notes: [] })
@@ -132,12 +137,13 @@ async function play(name) {
     await opened?.driver.close().catch(error => report.errors.push(`closing: ${error.message}`))
     await opened?.stop()
   }
-  report.errors.push(...(opened?.driver.errors ?? []))
-  report.messages = (opened?.driver.messages ?? []).slice(-200)
+  const messages = opened?.driver.messages ?? []
+  const { faults, remarks } = complaintsOf(messages)
+  report.errors.push(...(opened?.driver.errors ?? []), ...faults)
+  report.messages = messages.slice(-200)
   for (const error of report.errors.slice(0, 5)) console.log(`  error: ${String(error).slice(0, 300)}`)
   // Not a reason to fail, but worth a look
-  const complaints = new Set(report.messages.filter(message => /^error:|\bERROR\b/.test(message)).map(message => message.replace(/^\S+Z\s+/, '')))
-  for (const complaint of [...complaints].slice(0, 5)) console.log(`  the game complains: ${complaint.slice(0, 300)}`)
+  for (const remark of remarks.slice(0, 5)) console.log(`  the game complains: ${remark.slice(0, 300)}`)
   report.ok = report.errors.length === 0 && report.steps.length > 0 && report.steps.every(({ result }) => result === 'passed')
   writeFileSync(join(folder, 'report.json'), JSON.stringify(report, null, 2))
   console.log(`  ${report.ok ? 'everything passed' : 'NOT everything passed'}: ${join(folder, 'report.json')}`)

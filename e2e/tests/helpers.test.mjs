@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  angleOf, brief, flatDistance, heading, lostBetween, nextVine, readTexts, turnBetween, turned, viewAngle,
+  angleOf, brief, complaintsOf, flatDistance, heading, lostBetween, nextVine, readTexts, turnBetween, turned, viewAngle,
 } from '../play/helpers.mjs'
+import { Player } from '../play/player.mjs'
 
 const near = (actual, expected) => actual.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-6, `${actual} is not ${expected}`))
 
@@ -63,4 +64,42 @@ test('a state is told in one line, even an empty one', () => {
   const hero = { id: 'iara', at: [1, 2, 3], way: 'Free', life: [80, 100] }
   assert.equal(brief({ screen: 'InGame', phase: 'Running', hero, action: 'Attack', saving: 'Failed' }),
     'InGame/Running, iara at 1.0 2.0 3.0, Free, life 80, Enter: Attack, saving: Failed')
+})
+
+test('an error in the log of the game counts, in every browser and in the desktop program', () => {
+  const chrome = 'log: %cERROR%c crates/ui/src/look/mod.rs:46%c no symbols: broken color: red; background: #444 color: gray; font-style: italic color: inherit'
+  const firefox = 'log: ERROR  crates/ui/src/look/mod.rs:46  no symbols: broken'
+  const desktop = '2026-12-24T02:24:01.123456Z ERROR ts_ui::look: no symbols: broken'
+  for (const message of [chrome, firefox, desktop]) assert.equal(complaintsOf([message]).faults.length, 1, message)
+  const later = desktop.replace('01.1', '07.9')
+  assert.deepEqual(complaintsOf([desktop, later]), { faults: ['ERROR ts_ui::look: no symbols: broken'], remarks: [] })
+})
+
+test('what is no fault of the game is at most a remark', () => {
+  const missing = 'error: Failed to load resource: the server responded with a status of 404 (Not Found)'
+  const pointer = 'ERROR bevy_winit::system: could not set cursor position: os error'
+  const sound = 'ERROR rodio::stream: audio stream error: Buffer underrun/overrun occurred.'
+  const messages = [
+    'log: %cWARN%c crates/net/src/desk.rs:279%c save: TimeoutError: signal timed out color: orange', 'warning: GL_ERROR',
+    '2026-12-24T02:24:01.123456Z  INFO ts_render::pace: 3D image 1408 x 792', missing, `2026-12-24T02:24:02Z ${pointer}`, `2026-12-24T02:24:03Z ${sound}`,
+  ]
+  assert.deepEqual(complaintsOf(messages), { faults: [], remarks: [missing, pointer, sound] })
+})
+
+test('a game that has stopped ends the step at once with the reason, whoever noticed it', async () => {
+  const states = [
+    { screen: 'InGame', failure: 'the forest is lost', boot: { failure: null } },
+    // The page around the game notices a lost graphics card; the game itself does not.
+    { screen: 'Title', failure: null, boot: { failure: 'WebGL context lost' } },
+    // The program was never there.
+    { ready: false, boot: { failure: 'Error: 404 gl/thespade_bg.wasm' } },
+  ]
+  for (const state of states) {
+    const reason = state.failure ?? state.boot.failure
+    const player = new Player({ state: async () => state }, {})
+    await assert.rejects(player.until('the menu', () => true, { seconds: 0 }), { message: `the game has stopped: ${reason}` })
+    // The file with the state of this step says it as well.
+    assert.equal(player.state, state)
+    assert.ok(brief(state).endsWith(`failure: ${reason}`), brief(state))
+  }
 })

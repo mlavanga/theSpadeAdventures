@@ -17,9 +17,10 @@ Ci sono due modi. Il gioco è lo stesso.
 
 [windows]    Fai doppio clic su "thespade-server.exe": il browser si apre da solo.
 [macos]    Fai doppio clic su "thespade-server": il browser si apre da solo.
-[linux]    Fai doppio clic su "thespade-server", oppure apri un terminale in questa cartella e scrivi:
+[linux]    Fai doppio clic su "Gioca nel browser": si apre la finestra del server, poi il browser.
+[linux]    Oppure apri un terminale in questa cartella e scrivi:
 [linux]       ./thespade-server
-[linux]    Il browser si apre da solo.
+[linux]    Non fare doppio clic su "thespade-server": partirebbe senza finestra.
 
    La finestra del server mostra l'indirizzo da aprire sugli altri computer. Lasciala aperta
    mentre giocate: quando la chiudi, il server si ferma.
@@ -40,8 +41,9 @@ LA PRIMA VOLTA
 [macos]   scegli "Apri comunque". Vale sia per il gioco sia per il server.
 [macos] - macOS può chiedere se thespade-server può accettare connessioni in entrata. Consentilo: serve
 [macos]   solo per giocare dagli altri computer di casa.
-[linux] - Se il doppio clic non fa nulla, usa il terminale. Se il terminale risponde "Permesso negato",
-[linux]   il permesso di esecuzione si è perso durante la copia. Per ridarlo:
+[linux] - Il sistema può chiedere se "Gioca nel browser" è un programma affidabile. Conferma.
+[linux] - Se il doppio clic non fa nulla o apre un testo, usa il terminale. Se il terminale risponde
+[linux]   "Permesso negato", il permesso di esecuzione si è perso durante la copia. Per ridarlo:
 [linux]      chmod +x thespade thespade-server
 [linux] - Se il terminale risponde "GLIBC ... not found", questo Linux è più vecchio di quello su cui è
 [linux]   stato preparato il gioco. Aggiornalo, oppure gioca nel browser da un altro computer di casa.

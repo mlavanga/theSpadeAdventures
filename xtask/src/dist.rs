@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
 use crate::{files, licences, proc, site, web, windows};
@@ -62,6 +62,15 @@ const UNUSED: [&str; 1] = ["gpu"];
 /// Texts of the package: how to start (Italian; lines for one system only begin with its name), and what macOS wants to know.
 const README: &str = include_str!("../package/leggimi.txt");
 const INFO: &str = include_str!("../package/Info.plist");
+/// Linux gives no window to a program that is started with a double click, so nobody would see the address of the server or could end
+/// it. There the double click goes to the first file, which opens a terminal and runs the second one in it.
+const STARTER: [(&str, &str); 2] = [
+    (
+        "Gioca nel browser.desktop",
+        include_str!("../package/gioca-nel-browser.desktop"),
+    ),
+    ("thespade-server.sh", include_str!("../package/thespade-server.sh")),
+];
 
 /// Puts the package together, over an older one if there is one. What a player has added meanwhile stays, above all the saved
 /// game and `config/thespade.toml`.
@@ -79,7 +88,17 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
         files::write(&game.with_file_name("Info.plist"), info)?;
     }
 
-    files::copy(&built.server, &folder.join(system.program(SERVER)))?;
+    let server = folder.join(system.program(SERVER));
+    files::copy(&built.server, &server)?;
+    if system == System::Linux {
+        for (name, content) in STARTER {
+            let file = folder.join(name);
+            files::write(&file, content)?;
+            // As much a program as its neighbour: file managers trust no other starter.
+            std::fs::set_permissions(&file, std::fs::metadata(&server)?.permissions())
+                .with_context(|| file.display().to_string())?;
+        }
+    }
     files::replace_folder(&built.web, &folder.join("web"), &UNUSED)?;
     let example = Path::new("config").join("thespade.example.toml");
     files::create_folder(&folder.join("config"))?;
@@ -173,7 +192,107 @@ mod tests {
                 has("TheSpade Adventures.app/Contents/Info.plist"),
                 system == System::Macos
             );
+            for (file, _) in STARTER {
+                assert_eq!(has(file), system == System::Linux, "{system:?}: {file}");
+            }
+            // What the readme sends the player to. No file manager shows the last two endings.
+            let text = readme(system);
+            let clicks = text.split("Fai doppio clic su \"").skip(1);
+            let names: Vec<_> = clicks.filter_map(|rest| rest.split('"').next()).collect();
+            assert_eq!(names.len(), 2, "{system:?}: the game and the server");
+            for name in names {
+                let is_there = ["", ".app", ".desktop"].map(|end| has(&format!("{name}{end}")));
+                assert!(is_there.contains(&true), "{system:?}: the readme names {name}");
+            }
         }
+    }
+
+    /// The starter as a file manager treats it: it puts the place of the file into the command and runs that somewhere else.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_double_click_on_linux_starts_one_server_with_a_window() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::process::{Command, Stdio};
+
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let program = |name: &str, line: &str| {
+            let file = root.join(name);
+            files::create_folder(file.parent().unwrap()).unwrap();
+            files::write(&file, format!("#!/bin/sh\n{line}\n")).unwrap();
+            std::fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
+            file
+        };
+        // This server only notes how it was started, and this browser where it was sent.
+        let mut built = project(&root);
+        built.server = program("server", r#"echo "$PWD $*" >> "$NOTES""#);
+        program("programs/xdg-open", r#"echo "$1" >> "$NOTES""#);
+        let folder = root.join("TheSpade di prova");
+        pack(&root, &built, System::Linux, &folder).unwrap();
+        let notes = root.join("notes");
+        let programs = format!("{}:{}", root.join("programs").display(), std::env::var("PATH").unwrap());
+        let noted = || {
+            let noted = std::fs::read_to_string(&notes).unwrap_or_default();
+            let _ = std::fs::remove_file(&notes);
+            noted
+        };
+        // Returns when the window closes, and what the player could read in it.
+        let double_click = |file: &Path| {
+            assert_ne!(std::fs::metadata(file).unwrap().permissions().mode() & 0o111, 0);
+            let starter = std::fs::read_to_string(file).unwrap();
+            assert!(starter.contains("\nTerminal=true\n"));
+            // In such a file every backslash is written twice.
+            let command = starter.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap();
+            let command = command.replace(r"\\", r"\");
+            let output = Command::new("sh")
+                .args(["-c", &command.replace("%k", &format!("'{}'", file.display()))])
+                .current_dir("/")
+                .env("PATH", &programs)
+                .env("NOTES", &notes)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let starter = folder.join("Gioca nel browser.desktop");
+        let on_the_desktop = root.join("Gioca nel browser");
+        symlink(&starter, &on_the_desktop).unwrap();
+        for file in [&starter, &on_the_desktop] {
+            // Nothing is left to read when the server has ended in good order, so the window closes at once.
+            assert_eq!(double_click(file), "");
+            assert_eq!(noted(), format!("{} --open\n", folder.display()));
+        }
+
+        let server = folder.join("thespade-server");
+        let serve = |lines: &str| files::write(&server, format!("#!/bin/sh\n{lines}\n")).unwrap();
+        serve("echo Errore; exit 1");
+        let said = double_click(&starter);
+        assert_eq!(said, "Errore\nPremi Invio per chiudere.\n", "somebody has to read it");
+
+        // Two clicks at the same moment. As long as the first server does not listen yet, the second one waits.
+        serve(r#"echo begin >> "$NOTES"; sleep 0.3; echo end >> "$NOTES""#);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| double_click(&starter));
+            }
+        });
+        assert_eq!(noted(), "begin\nend\nbegin\nend\n", "never two servers at a time");
+
+        // Another program takes the place of the server and holds its socket.
+        let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = format!("http://localhost:{}", socket.local_addr().unwrap().port());
+        std::fs::remove_file(&server).unwrap();
+        symlink("/bin/sleep", &server).unwrap();
+        let mut running = Command::new(&server);
+        let mut running = running
+            .arg("60")
+            .stdin(std::os::fd::OwnedFd::from(socket))
+            .spawn()
+            .unwrap();
+        let said = double_click(&starter);
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert_eq!(noted(), format!("{address}\n"), "only the browser opens. {said}");
     }
 
     #[test]

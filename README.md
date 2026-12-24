@@ -81,7 +81,9 @@ cargo xtask dist --target x86_64-pc-windows-gnu     # for Windows, on Linux
 ```
 
 This makes `dist/TheSpade-<system>/`, with the desktop program, the server, the website, an example of the configuration, a readme, the guide and
-all licences. Copy the folder to another computer and double-click a program in it. A package that exists is renewed; a saved game in it stays.
+all licences. Copy the folder to another computer and double-click a program in it. On Linux, double-click `Gioca nel browser` instead of the
+server: it opens a terminal window in which the server shows its address, and closing that window ends the server. A package that exists is
+renewed; a saved game in it stays.
 
 For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu` and MinGW (Fedora: `sudo dnf install mingw64-gcc`, Ubuntu:
 `sudo apt install gcc-mingw-w64-x86-64`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
@@ -109,7 +111,7 @@ seed to the saved game, and found the same place, level and seeds after a restar
 
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
-| Linux (Fedora 44, Wayland) | Played in Chrome 155, Brave and Firefox 151 | Used for all of this; also started from the package in another folder | Played, once on to the ending; also started from the package in another folder |
+| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155, Brave and Firefox 151 | Used for all of this; also started from the package in another folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending; also started from the package in another folder |
 | Windows | Not tried yet | Built on Linux, needs only libraries that every Windows has. Never started | The same as the server |
 | macOS | Not tried yet, nor Safari | Only checked that it compiles | Only checked that it compiles |
 
