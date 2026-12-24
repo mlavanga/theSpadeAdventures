@@ -1,0 +1,26 @@
+{
+ "milestone": "LAST-DAY-H",
+ "buildOnly": true,
+ "recheck": false,
+ "maxFixRounds": 1,
+ "maxParallel": 1,
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the voices of the people; other runs work in the other crates at the same moment, about ten people in all. **Your run has a build folder of its own, `.target-2`**, so that you do not stand in line behind the others: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;`. It is a copy of `target`, with the engine compiled already; this is the one exception to rule 3 of CLAUDE.md, and everything else there holds for this folder too (never clean it, no other features, `-p` only, pure and engine crates apart). Programs lie in `.target-2/debug` accordingly. The lock for the real screen stays `target/browser.lock`. A bundle for the browser (`cargo xtask build-web`) still uses `target`: leave the variable away there.",
+ "plan": [
+  {
+   "id": "A2",
+   "title": "Murmurs of the people, sounds of quests, flask and bell",
+   "owns": [
+    "crates/audio",
+    "assets/data/audio.ron"
+   ],
+   "brief": "The part of item A2 of docs/design/adventure.md (section 9) that the game needs now. ts_story already sends Sound::{Speech(PersonId), Sip, ErrandNew, ErrandDone, Bell}, but they have no wave: people talk in silence, and errands begin and end without a sound. Make five murmurs without words, one for each person and fitting to who they are (docs/design/adventure.md section 3), three takes each of 0.5 to 0.9 seconds, played once for every page of text; a sip; a short sound for a new errand and a warmer one for a finished one; the bell. Music and forest step back a little while somebody talks. Everything is `late: true` in audio.ron (made behind the title in small steps, see E15). Music by place and birds that wait for a quest are left out. Take along what the review of E15 left: every kind that can attack in the fight of a lord, also the helpers under `calls` (the Ragno Tessitore of the Mapinguari is only 4.3 dB above it now), is more than 5 dB above the music `boss`: take the filter for this mood out of the test and lower the parts of `boss` by 1 to 1.5 dB, never the limit; a test for the way from `Realm` to the wet step (ts_contracts::course() with `with_water` is enough, no new dependency); `takes: 3` for `Land-fango`, which heavy enemies use too. This is a small item: 40 minutes are enough.",
+   "acceptance": [
+    "Each of these sounds has a wave and is heard when its message arrives; the murmurs of the five people differ from each other by the measure of the existing test",
+    "At 2 m a murmur is at least 5 dB above music and forest; nothing clips",
+    "The title does not wait longer than before; all older waves are the same to the bit",
+    "cargo clippy and cargo test for ts_audio pass, clippy for wasm32 (profile web) passes"
+   ],
+   "dependsOn": []
+  }
+ ]
+}
