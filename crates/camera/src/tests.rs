@@ -297,6 +297,54 @@ fn it_never_jumps_into_the_neck_of_the_hero() {
     );
 }
 
+/// The player looks around slowly, close to trunks and farther away. The camera comes closer before one of them hides the hero.
+#[test]
+fn turned_by_hand_among_trunks_it_does_not_jump() {
+    let trunks = [
+        (2.6, 1.4, 0.9),
+        (-3.4, 3.0, 0.6),
+        (0.6, -4.2, 1.1),
+        (-2.2, -2.6, 0.4),
+        (6.5, -3.0, 1.3),
+        (-7.5, -1.0, 1.0),
+        (3.5, 7.8, 1.2),
+    ];
+    for zoom in [1.0, 2.0] {
+        for rate in [0.3, 0.6, 1.0, 1.7, 2.5] {
+            let hero = standing(Vec3::ZERO);
+            let trunks = trunks.map(|(x, z, radius)| trunk(x, z, radius));
+            let mut shot = Shot::new(plain(trunks.to_vec(), vec![]), &hero);
+            let first = FrameInput { zoom, ..default() };
+            let mut last = shot.step(&hero, &first).translation;
+            let turn = FrameInput {
+                orbit: Vec2::X * rate * STEP_SECONDS,
+                ..default()
+            };
+            let (mut jumps, mut worst, mut hidden) = (0, 0.0_f32, 0);
+            let steps = (2.0 * TAU / rate / STEP_SECONDS) as u32;
+            for step in 0..steps {
+                let eye = shot.step(&hero, &turn).translation;
+                assert!(is_free(&shot.solids, eye), "{eye}");
+                let chest = Vec3::Y * 1.3;
+                let hit = shot.solids.cast(&mut Nearby::default(), chest, eye - chest, 0.0);
+                hidden += u32::from(hit.is_some());
+                if step > 60 {
+                    jumps += u32::from(eye.distance(last) > 0.5);
+                    worst = worst.max(eye.distance(last));
+                }
+                last = eye;
+            }
+            let hidden = 100.0 * hidden as f32 / steps as f32;
+            let told = format!(
+                "zoom {zoom}, {rate} rad/s: {jumps} jumps, {worst:.2} m at most, hidden {hidden:.0} % of the time"
+            );
+            println!("{told}");
+            // Where one trunk follows upon the other, once in two turns is allowed.
+            assert!(jumps < 2 && worst < 1.6, "{told}");
+        }
+    }
+}
+
 /// Speed on a vine is seen: the picture opens and shows where one goes. On foot it stays as it is.
 #[test]
 fn it_sees_more_and_looks_ahead_at_high_speed() {

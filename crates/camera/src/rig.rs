@@ -86,8 +86,11 @@ pub struct Rig {
     hidden: f32,
     /// Seconds until it follows by itself again
     rest: f32,
-    /// By itself, in radians per second
+    /// By itself and by the player, in radians per second
     turning: f32,
+    hand: f32,
+    /// The player turns it over a trunk that hides the hero for long, so it stays before that
+    is_passing: bool,
     /// Side on which it passes what is in the way: -1, 1 or 0. And whether that is an enemy
     side: f32,
     is_around_foe: bool,
@@ -145,6 +148,8 @@ impl Rig {
             hidden: 0.0,
             rest: 0.0,
             turning: 0.0,
+            hand: 0.0,
+            is_passing: false,
             side: 0.0,
             is_around_foe: false,
             closed: [false; 2],
@@ -183,7 +188,7 @@ impl Rig {
             let goal = f32::from(u8::from(is_swinging));
             self.swing += (goal - self.swing) * ease(seconds, swing.blend);
         }
-        self.obey(input, follow);
+        self.obey(input, seconds, follow);
         self.turn(hero, seconds, follow, swing);
         self.fly_along(hero, seconds, swing);
         let head = hero.soles + Vec3::Y * follow.height;
@@ -216,6 +221,7 @@ impl Rig {
         self.hidden = if is_hidden { self.hidden + seconds } else { 0.0 };
         // The camera gives way to what comes between the two before it is there.
         let soon = self.look_ahead(solids, from, pitch, hero, follow);
+        let turned = self.turned_into(solids, from, pitch, hero, follow);
         self.give_way(solids, hero, (free.min(soon), is_blocked), pitch, follow, crowd);
         // A trunk that only passes by does not move the camera: in a moment it sees the hero again. Otherwise it would jump to and
         // fro at every trunk. If there is another one where it is, it slides past that. On its way around what hides the hero it is
@@ -237,8 +243,12 @@ impl Rig {
                 arm = arm_beside(self.yaw, pitch, 0.0);
                 free = room.min(below(arm));
             }
-            let goal = free.min(self.distance);
-            let lag = if goal < self.reach { follow.closer } else { follow.back };
+            let goal = free.min(turned).min(self.distance);
+            let lag = match goal < self.reach {
+                true if turned <= free => follow.closer * self.farness(follow),
+                true => follow.closer,
+                false => follow.back,
+            };
             glide(&mut self.reach, &mut self.pull, goal, seconds, lag);
             // Whatever comes, never into something solid
             if self.reach > free {
@@ -257,7 +267,8 @@ impl Rig {
     }
 
     /// What the player does with the camera.
-    fn obey(&mut self, input: &FrameInput, follow: &Follow) {
+    fn obey(&mut self, input: &FrameInput, seconds: f32, follow: &Follow) {
+        self.hand += (-input.orbit.x / seconds.max(1e-3) - self.hand) * ease(seconds, 0.1);
         self.wanted = (self.wanted * input.zoom).clamp(follow.nearest, follow.farthest);
         if input.orbit != Vec2::ZERO {
             self.yaw = wrap(self.yaw - input.orbit.x);
@@ -376,6 +387,36 @@ impl Rig {
         // The ground rises and falls slowly. Only trunks come suddenly.
         let hit = hit.filter(|hit| hit.capsule.is_some());
         hit.map_or(f32::MAX, |hit| hit.time * self.distance)
+    }
+
+    /// The player turns it towards a trunk that will hide the hero for longer than it waits: how far it sees the hero there. It comes
+    /// closer now, because later it would have to jump over the trunk.
+    fn turned_into(&mut self, solids: &Solids, from: Vec3, pitch: f32, hero: &Seen, follow: &Follow) -> f32 {
+        /// In radians per second. Slower than this it stands.
+        const SLOW: f32 = 0.05;
+        const LOOKS: u8 = 4;
+        if self.rest <= 0.0 || self.hand.abs() < SLOW {
+            self.is_passing = false;
+            return f32::MAX;
+        }
+        let (way, soon) = (hero.velocity.with_y(0.0), follow.soon * self.farness(follow));
+        let room = self.probe(solids, from, way * (soon + follow.patience), follow.radius);
+        let mut see = |look: u8| {
+            let seconds = soon + follow.patience * f32::from(look) / f32::from(LOOKS);
+            let from = from + (way * seconds).clamp_length_max(room);
+            let arm = arm(self.yaw + self.hand * seconds, pitch) * self.distance;
+            let hit = solids.cast(&mut self.nearby, from, arm, follow.radius);
+            hit.filter(|hit| hit.capsule.is_some())
+                .map(|hit| hit.time * self.distance)
+        };
+        let first = see(0);
+        self.is_passing = first.is_some() && (self.is_passing || (1..=LOOKS).all(|look| see(look).is_some()));
+        first.filter(|_| self.is_passing).unwrap_or(f32::MAX)
+    }
+
+    /// How many times as long it takes to come closer from so far away.
+    fn farness(&self, follow: &Follow) -> f32 {
+        (self.distance / follow.distance).max(1.0)
     }
 
     /// The smallest turn after which it sees the hero from a good distance, and that distance.
