@@ -11,7 +11,7 @@ eroe-ambra-storia = Agile e silenziosa, conosce ogni ramo della foresta. Colpisc
 
 eroe-toro = Toro
 eroe-toro-ruolo = il Guardiano
-eroe-toro-storia = Forte come un tronco antico. Colpisce lentamente, ma ogni suo colpo fa tremare la terra.
+eroe-toro-storia = Robusto come un albero secolare. È lento, ma ogni suo colpo fa tremare la terra.
 
 eroe-iara = Iara
 eroe-iara-ruolo = la Sciamana delle Acque
@@ -68,7 +68,7 @@ nemico-troll_di_fango = Troll di Fango
 
 ## Luoghi. I nomi delle chiavi sono in assets/data/world.ron
 
-luogo-villaggio = Villaggio Sospeso
+luogo-villaggio = Il Villaggio Sospeso
 luogo-fangaia = La Fangaia
 luogo-cantiere = Il Cantiere d'Acciaio
 luogo-tana = La Tana Profonda

@@ -110,7 +110,9 @@ fn seed(looks: &Looks, place: Vec3) -> impl Bundle {
                 Kernel,
                 kernel,
                 Mesh3d(looks.kernel.0.clone()),
-                MeshMaterial3d(looks.kernel.1.clone())
+                MeshMaterial3d(looks.kernel.1.clone()),
+                // It is a light itself. A shadow would also need a program of its own, made in the middle of the game.
+                bevy::light::NotShadowCaster,
             ),
             light(looks, &looks.light.1, Vec3::ONE),
             pool(looks, &looks.light.1, Vec3::ONE),
@@ -220,6 +222,7 @@ fn vanish(
 fn move_lights(
     time: Res<Time>,
     course: Res<Course>,
+    game: Option<Res<Game>>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     mut kernels: Query<&mut Transform, (With<Kernel>, Without<Light>, Without<Heart>)>,
     mut lights: Query<(&Light, &mut Transform, &GlobalTransform), Without<Heart>>,
@@ -238,7 +241,12 @@ fn move_lights(
             light.scale.x = wide.0 * width(way.with_y(0.0).length());
         }
     }
-    let scale = course.ending.map_or(Vec3::ONE, awakened);
+    let scale = match (course.ending, game) {
+        (Some(seconds), _) => awakened(seconds),
+        // It stays as wide as it has become.
+        (None, Some(game)) if game.0.is_won => awakened(TALE.ending.seconds),
+        _ => Vec3::ONE,
+    };
     for mut heart in &mut hearts {
         if heart.scale != scale {
             heart.scale = scale;

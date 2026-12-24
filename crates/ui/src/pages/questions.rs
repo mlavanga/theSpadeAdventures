@@ -81,7 +81,7 @@ impl Question {
                     ));
                     paragraph(plate, text(self.about), 19.0, 640.0);
                     if let Some(game) = &self.game {
-                        summary(plate, self.name, game);
+                        summary(plate, self.name, game, None);
                     }
                     let answers = Node {
                         margin: UiRect::top(px(8)),
@@ -100,16 +100,32 @@ impl Question {
     }
 }
 
+/// What a new game costs. Whoever plays without saving has to know it before he begins.
 pub fn replace(sheet: &mut Parent, facts: &Facts) {
+    let game = facts.to_continue();
+    let (title, about, yes) = match (facts.can_save(), &game) {
+        (true, _) => (
+            key!("domanda-nuova"),
+            key!("domanda-nuova-testo"),
+            key!("domanda-nuova-si"),
+        ),
+        (false, None) => (
+            key!("domanda-senza"),
+            key!("domanda-senza-testo"),
+            key!("domanda-senza-si"),
+        ),
+        (false, Some(_)) => (
+            key!("domanda-altra"),
+            key!("domanda-altra-testo"),
+            key!("domanda-nuova-si"),
+        ),
+    };
     let question = Question {
-        title: key!("domanda-nuova"),
-        about: key!("domanda-nuova-testo"),
+        title,
+        about,
         name: key!("partita-titolo"),
-        game: facts.to_continue(),
-        answers: [
-            (key!("domanda-nuova-no"), Action::Back),
-            (key!("domanda-nuova-si"), Action::Replace),
-        ],
+        game,
+        answers: [(key!("domanda-nuova-no"), Action::Back), (yes, Action::Replace)],
         back: Some(key!("aiuto-indietro")),
         // The player has opened it and is in no hurry.
         pause: 0.0,

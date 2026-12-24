@@ -10,7 +10,7 @@ use bevy::asset::uuid_handle;
 use bevy::prelude::*;
 use ts_i18n::{Key, key};
 
-pub use symbols::{Symbol, symbol};
+pub use symbols::{Dark, Symbol, dark, symbol};
 
 pub const REGULAR: Handle<Font> = uuid_handle!("5b0c7c0e-3f0b-4f6e-9a57-6d5f0b8c2a01");
 pub const BOLD: Handle<Font> = uuid_handle!("5b0c7c0e-3f0b-4f6e-9a57-6d5f0b8c2a02");
@@ -77,8 +77,17 @@ pub fn rim() -> TextShadow {
     }
 }
 
+/// Ground and edge of a key.
+pub const KEY: Color = Color::srgba(0.10, 0.12, 0.10, 0.92);
+pub const KEY_EDGE: Color = Color::srgba(0.78, 0.74, 0.62, 0.85);
+
 /// A picture of a key with what is written on it.
 pub fn cap(label: Key, size: f32) -> impl Bundle {
+    (blank_cap(size), children![strong(ts_i18n::text(label), size, IVORY)])
+}
+
+/// A picture of a key with nothing on it yet.
+pub fn blank_cap(size: f32) -> impl Bundle {
     (
         Node {
             min_width: px(size * 1.9),
@@ -94,10 +103,9 @@ pub fn cap(label: Key, size: f32) -> impl Bundle {
             flex_shrink: 0.0,
             ..default()
         },
-        BackgroundColor(Color::srgba(0.10, 0.12, 0.10, 0.92)),
-        BorderColor::all(Color::srgba(0.78, 0.74, 0.62, 0.85)),
+        BackgroundColor(KEY),
+        BorderColor::all(KEY_EDGE),
         Pickable::IGNORE,
-        children![strong(ts_i18n::text(label), size, IVORY)],
     )
 }
 
@@ -111,6 +119,11 @@ pub mod keys {
     pub const ESCAPE: Key = key!("tasto-esc");
     pub const ONE: Key = key!("tasto-uno");
     pub const TWO: Key = key!("tasto-due");
+    pub const SPACE: Key = key!("tasto-spazio");
+    /// The primary button of the mouse, or a tap on the touchpad
+    pub const CLICK: Key = key!("comandi-clic");
+    /// Turns the view.
+    pub const DRAG: Key = key!("comandi-trascina");
     /// Those of the first and of the second superpower.
     pub const POWERS: [Key; 2] = [TAB, SHIFT];
     pub const WEAPONS: [Key; 2] = [ONE, TWO];

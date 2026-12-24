@@ -1,106 +1,268 @@
-//! Pictures of the display during the game: `cargo run -p ts_hud --example display -- [folder]`, by default `artifacts/B/ui`.
+//! Pictures of the display during the game: `cargo run -p ts_hud --example display -- [folder] [width] [height]`, by default 1280 x 720 in
+//! `artifacts/B/ui`. First every hint in the order of a first game, then a fight, a wound and a fall.
 //!
 //! The forest is the practice course, and capsules stand in for the hero and an enemy.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use bevy::camera::RenderTarget;
+use bevy::ecs::component::Mutable;
 use bevy::prelude::*;
-use ts_collision::Shape;
+use bevy::render::render_resource::TextureFormat;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    AppState, Banner, Body, Course, Defeat, Enemy, Energy, Game, Harm, Hero, Life, MainAction, MainCamera, Realm,
-    Recharge, Saving, Stage, Strike, Target, Wound,
+    Act, AppState, Banner, Body, Course, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
+    MainCamera, Realm, Recharge, Saving, Stage, Strike, Target, Vines, Way, Wound,
 };
 use ts_core::{EnemyKind, HeroId};
 use ts_hud::HudPlugin;
+use ts_i18n::{Key, key, text};
+
+#[derive(Resource)]
+struct Canvas(Handle<Image>);
+
+/// From the hero to the camera, and to what it looks at.
+const EYE: Vec3 = Vec3::new(1.2, 2.6, 5.5);
+const AHEAD: Vec3 = Vec3::new(0.0, 1.7, 0.0);
+
+struct Show {
+    stage: Stage,
+    folder: PathBuf,
+    hero: Entity,
+    enemy: Entity,
+}
 
 fn main() {
-    let folder = std::env::args().nth(1).unwrap_or("artifacts/B/ui".into());
+    let mut arguments = std::env::args().skip(1);
+    let folder = arguments.next().unwrap_or("artifacts/B/ui".into());
+    let mut number = |or: u32| arguments.next().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let size = UVec2::new(number(1280), number(720));
     let mut stage = Stage::new(|app| {
         app.add_plugins((Course(HeroId::Ambra), HudPlugin))
             .add_systems(OnEnter(AppState::InGame), people);
+        let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
+        let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        app.insert_resource(Canvas(image.clone()));
+        // The game does this in `ts_ui`.
+        let scale = size.as_vec2() / Vec2::new(1280.0, 720.0);
+        app.insert_resource(UiScale(scale.min_element()));
+        app.world_mut().spawn((
+            MainCamera,
+            Camera3d::default(),
+            RenderTarget::Image(image.into()),
+            IsDefaultUiCamera,
+            Transform::default(),
+        ));
     });
-    let picture = |stage: &mut Stage, name: &str| {
-        let path = Path::new(&folder).join(format!("{name}.png"));
-        stage.picture(&path);
-        println!("{}", path.display());
-    };
-    stage.play(1.0);
-    picture(&mut stage, "30-hud-start");
-    stage.play(4.0);
-
+    stage.play(0.1);
     let world = stage.world();
-    *world.resource_mut::<MainAction>() = MainAction::Grab(0);
-    let mut game = world.resource_mut::<Game>();
-    game.0.level = 3;
-    game.0.experience = 90;
-    game.0.seeds_found = 0b10;
-    *world.resource_mut::<Saving>() = Saving::Busy;
-    world.write_message(Banner {
-        text: "storia-secondo-seme",
-    });
-    let (hero, enemy) = find(world);
-    *world.resource_mut::<Target>() = Target(Some(enemy));
-    world.entity_mut(enemy).insert(Life { now: 41.0, full: 60.0 });
-    world.entity_mut(hero).insert((
-        Life { now: 58.0, full: 100.0 },
-        Energy { now: 24.0, full: 100.0 },
-        Recharge {
-            left: [7.4, 0.0],
-            whole: [12.0, 8.0],
-        },
-        Hero {
-            id: HeroId::Ambra,
-            held: 1,
-        },
-    ));
-    stage.play(0.5);
-    picture(&mut stage, "31-hud-fight");
-
-    let world = stage.world();
-    *world.resource_mut::<Saving>() = Saving::Idle;
-    *world.resource_mut::<MainAction>() = MainAction::Rekindle;
-    world.resource_mut::<Game>().0.seeds_found = 0b111;
-    world.entity_mut(hero).insert(Life { now: 21.0, full: 100.0 });
-    world.write_message(Wound {
-        strike: Strike {
-            to: hero,
-            by: Some(enemy),
-            damage: 20.0,
-            harm: Harm::Mud,
-            at: Vec3::ZERO,
-            push: Vec3::ZERO,
-            stun: 0.0,
-        },
-        lost: 20.0,
-        is_critical: false,
-    });
-    world.write_message(Defeat {
-        who: enemy,
-        enemy: Some(EnemyKind::TrollDiFango),
-        at: Vec3::ZERO,
-    });
-    world.write_message(Banner {
-        text: "storia-terzo-seme",
-    });
-    stage.play(0.2);
-    picture(&mut stage, "32-hud-hurt");
-
-    // A long fall: the camera is late, and the hero is low on the screen.
-    let world = stage.world();
-    *world.resource_mut::<MainAction>() = MainAction::Attack;
-    world.entity_mut(hero).insert(Life { now: 64.0, full: 100.0 });
-    let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
-    for mut camera in cameras.iter_mut(world) {
-        camera.rotate_local_x(0.24);
-    }
-    stage.play(1.0);
-    picture(&mut stage, "33-hud-low");
-}
-
-fn find(world: &mut World) -> (Entity, Entity) {
     let hero = world.query_filtered::<Entity, With<Hero>>().single(world);
     let enemy = world.query_filtered::<Entity, With<Enemy>>().single(world);
-    (hero.expect("there is a hero"), enemy.expect("there is an enemy"))
+    let mut show = Show {
+        stage,
+        folder: folder.into(),
+        hero: hero.expect("there is a hero"),
+        enemy: enemy.expect("there is an enemy"),
+    };
+    show.first_minutes();
+    show.fight();
+}
+
+impl Show {
+    /// Every hint, as soon as it is needed.
+    fn first_minutes(&mut self) {
+        let world = self.stage.world();
+        let start = world.resource::<Realm>().places.start;
+        let altar = world.resource::<Realm>().places.altars[0];
+        let vines = world.resource::<Vines>().0.clone();
+        let ladder = vines.iter().find(|vine| vine.is_ladder).expect("there is a ladder").tip;
+        world.write_message(Banner { text: "storia-inizio" });
+        self.stand(start, 1.8);
+        self.hint("40-hint-run", key!("impara-corri"));
+        for _ in 0..40 {
+            self.of_hero(|body: &mut Body| body.mover.feet.x -= 0.1);
+            self.stage.play(1.0 / 60.0);
+        }
+        self.stand(ladder + Vec3::new(-0.6, -0.4, 6.0), 1.6);
+        self.hint("41-hint-climb", key!("impara-scala"));
+        self.of_hero(|way: &mut Way| *way = Way::Climb(4, 4.0));
+        self.stage.play(0.3);
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        self.stand(Vec3::new(-2.0, 10.0, -36.0 - 2.4), 1.6);
+        self.hint("42-hint-grab", key!("impara-liana"));
+        self.of_hero(|way: &mut Way| *way = Way::Vine(2));
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::LetGo;
+        self.stand(vines[2].tip - Vec3::Y * 2.0, 1.6);
+        self.hint("43-hint-let-go", key!("impara-lascia"));
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        // He lands. Whoever goes from vine to vine in flight does not need the next hint.
+        let floor = Ground {
+            normal: Vec3::Y,
+            capsule: None,
+        };
+        self.of_hero(|body: &mut Body| body.mover.ground = Some(floor));
+        self.stage.play(0.5);
+        self.of_hero(|body: &mut Body| body.mover.ground = None);
+        self.of_hero(|way: &mut Way| *way = Way::Vine(2));
+        self.stage.play(1.6);
+        self.hint("44-hint-catch", key!("impara-ancora"));
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        self.stage.play(0.1);
+        self.of_hero(|way: &mut Way| *way = Way::Vine(2));
+        self.stage.play(0.5);
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Attack;
+        // By now the story has named the task.
+        self.stand(Vec3::new(30.0, 0.0, 20.0), 6.0);
+        self.hint("49-hint-goal", key!("impara-meta"));
+        self.stage.play(9.0);
+        self.stand(altar + Vec3::new(-6.0, 0.0, 4.0), 1.6);
+        self.hint("50-hint-altar", key!("impara-altare"));
+        self.stand(altar, 0.5);
+        // The camera looks ahead, and the goal lies behind.
+        self.stand(Vec3::new(50.0, 0.0, -95.0), 1.6);
+        self.hint("51-hint-look", key!("impara-visuale"));
+        let turn = FrameInput {
+            orbit: Vec2::X,
+            ..default()
+        };
+        *self.stage.world().resource_mut::<FrameInput>() = turn;
+        self.stage.play(0.1);
+        *self.stage.world().resource_mut::<FrameInput>() = default();
+
+        self.stand(start, 0.1);
+        self.meet();
+        self.stage.play(0.8);
+        self.hint("45-hint-strike", key!("impara-attacca"));
+        self.act(self.hero, Deed::Attack(0), 1.3);
+        self.picture("47-hint-power-1");
+        self.act(self.hero, Deed::Cast(0), 1.3);
+        self.picture("48-hint-power-2");
+        self.act(self.hero, Deed::Cast(1), 0.3);
+        self.act(self.enemy, Deed::Windup, 1.0);
+        self.hint("46-hint-dodge", key!("impara-schiva"));
+        self.act(self.hero, Deed::Dodge, 0.5);
+    }
+
+    fn fight(&mut self) {
+        let (hero, enemy) = (self.hero, self.enemy);
+        let world = self.stage.world();
+        *world.resource_mut::<MainAction>() = MainAction::Grab(0);
+        let mut game = world.resource_mut::<Game>();
+        game.0.level = 3;
+        game.0.experience = 90;
+        game.0.seeds_found = 0b10;
+        *world.resource_mut::<Saving>() = Saving::Busy;
+        world.write_message(Banner {
+            text: "storia-secondo-seme",
+        });
+        *world.resource_mut::<Target>() = Target(Some(enemy));
+        world.entity_mut(enemy).insert(Life { now: 41.0, full: 60.0 });
+        world.entity_mut(hero).insert((
+            Life { now: 58.0, full: 100.0 },
+            Energy { now: 24.0, full: 100.0 },
+            Recharge {
+                left: [7.4, 0.0],
+                whole: [12.0, 8.0],
+            },
+            Hero {
+                id: HeroId::Ambra,
+                held: 1,
+            },
+        ));
+        self.stage.play(0.5);
+        self.picture("31-hud-fight");
+
+        // A blow that takes a fifth of the life, and then only the glow of somebody who has little left.
+        let world = self.stage.world();
+        *world.resource_mut::<Saving>() = Saving::Idle;
+        *world.resource_mut::<MainAction>() = MainAction::Rekindle;
+        world.resource_mut::<Game>().0.seeds_found = 0b111;
+        world.entity_mut(hero).insert(Life { now: 21.0, full: 100.0 });
+        world.write_message(Wound {
+            strike: Strike {
+                to: hero,
+                by: Some(enemy),
+                damage: 20.0,
+                harm: Harm::Mud,
+                at: Vec3::ZERO,
+                push: Vec3::ZERO,
+                stun: 0.0,
+            },
+            lost: 20.0,
+            is_critical: false,
+        });
+        world.write_message(Banner {
+            text: "storia-terzo-seme",
+        });
+        self.stage.play(0.05);
+        self.picture("32-hud-hurt");
+        self.stage.play(1.0);
+        self.picture("33-hud-weak");
+
+        // A long fall: the camera is late, and the hero is low on the screen.
+        let world = self.stage.world();
+        *world.resource_mut::<MainAction>() = MainAction::Attack;
+        world.entity_mut(hero).insert(Life { now: 64.0, full: 100.0 });
+        let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
+        for mut camera in cameras.iter_mut(world) {
+            camera.rotate_local_x(0.24);
+        }
+        self.stage.play(1.0);
+        self.picture("34-hud-low");
+    }
+
+    /// Changes something about the hero.
+    fn of_hero<C: Component<Mutability = Mutable>>(&mut self, change: impl FnOnce(&mut C)) {
+        let mut hero = self.stage.world().entity_mut(self.hero);
+        change(&mut hero.get_mut::<C>().expect("a hero has it"));
+    }
+
+    /// Puts the hero somewhere, and the camera behind him.
+    fn stand(&mut self, place: Vec3, seconds: f32) {
+        self.of_hero(|body: &mut Body| body.teleport(place, 0.0));
+        let world = self.stage.world();
+        let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
+        for mut camera in cameras.iter_mut(world) {
+            *camera = Transform::from_translation(place + EYE).looking_at(place + AHEAD, Vec3::Y);
+        }
+        self.stage.play(seconds);
+    }
+
+    /// The enemy steps in front of the hero.
+    fn meet(&mut self) {
+        let world = self.stage.world();
+        let place = world.get::<Body>(self.hero).expect("a hero has a body").mover.feet;
+        let mut body = world.get_mut::<Body>(self.enemy).expect("an enemy has a body");
+        body.teleport(place + Vec3::new(2.0, 0.0, -5.0), 0.0);
+    }
+
+    fn act(&mut self, who: Entity, deed: Deed, seconds: f32) {
+        let mut act = self.stage.world().get_mut::<Act>(who).expect("everybody acts");
+        act.begin(deed, 0.2);
+        self.stage.play(seconds);
+    }
+
+    /// A picture of a hint, which has to be the right one.
+    fn hint(&mut self, name: &str, words: Key) {
+        let world = self.stage.world();
+        let mut texts = world.query::<(&Text, &InheritedVisibility)>();
+        let seen: Vec<_> = texts.iter(world).filter(|(_, is_seen)| is_seen.get()).collect();
+        assert!(seen.iter().any(|(there, _)| there.0 == text(words)), "{name}: {seen:?}");
+        self.picture(name);
+    }
+
+    fn picture(&mut self, name: &str) {
+        let path = Path::new(&self.folder).join(format!("{name}.png"));
+        std::fs::create_dir_all(&self.folder).expect("the folder can be created");
+        let canvas = self.stage.world().resource::<Canvas>().0.clone();
+        let mut shot = self.stage.world().spawn(Screenshot::image(canvas));
+        let shot = shot.observe(save_to_disk(path.clone())).id();
+        self.stage
+            .play_until("the picture", |world| world.get_entity(shot).is_err());
+        println!("{}", path.display());
+    }
 }
 
 fn people(
@@ -109,9 +271,6 @@ fn people(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let start = realm.places.start;
-    let eye = Transform::from_translation(start + Vec3::new(1.2, 2.6, 5.5)).looking_at(start + Vec3::Y * 1.7, Vec3::Y);
-    commands.spawn((MainCamera, Camera3d::default(), eye));
     let mut capsule = |color: Color, radius: f32, length: f32| {
         (
             Mesh3d(meshes.add(Capsule3d::new(radius, length))),
@@ -128,11 +287,13 @@ fn people(
         height: 2.8,
         ..Shape::HERO
     };
+    let start = realm.places.start;
     commands.spawn((
         Hero {
             id: HeroId::Ambra,
             held: 0,
         },
+        (Way::default(), Act::default()),
         life,
         Energy {
             now: 100.0,
@@ -142,12 +303,14 @@ fn people(
         Body::new(Shape::HERO, start, 0.0),
         children![capsule(Color::srgb(0.8, 0.4, 0.1), 0.35, 1.1)],
     ));
+    // It waits far away until it is needed.
     commands.spawn((
         Enemy {
             kind: EnemyKind::TrollDiFango,
         },
+        Act::default(),
         life,
-        Body::new(troll, start + Vec3::new(2.0, 0.0, -5.0), 0.0),
+        Body::new(troll, start + Vec3::new(60.0, 0.0, 20.0), 0.0),
         children![capsule(Color::srgb(0.25, 0.2, 0.1), 0.6, 1.6)],
     ));
 }

@@ -20,7 +20,7 @@ use ts_contracts::{
 use ts_core::SEEDS;
 use ts_rules::{learn, seed_worth, worth};
 
-use tale::TALE;
+use tale::{Line, TALE};
 
 /// Registers everything this crate contributes to the game.
 #[derive(Debug, Default, Clone, Copy)]
@@ -29,7 +29,8 @@ pub struct StoryPlugin;
 /// How far the story of the running game is.
 #[derive(Resource, Debug, Default)]
 struct Course {
-    /// Lines of the beginning that have been said, and the seconds since the start. A game that goes on has heard them all.
+    /// What is told by and by: the beginning, or the thanks at the end. How many of the lines have been said, and the seconds since then.
+    lines: &'static [(f32, Line)],
     said: usize,
     seconds: f32,
     /// The altar where the hero rests. It helps again when the hero has left it.
@@ -45,6 +46,13 @@ impl Plugin for StoryPlugin {
         glow::build(app);
         app.init_resource::<Course>()
             .add_systems(OnEnter(AppState::InGame), begin)
+            .add_systems(
+                OnTransition {
+                    exited: Phase::Won,
+                    entered: Phase::Running,
+                },
+                stay,
+            )
             .add_systems(
                 FixedUpdate,
                 (
@@ -63,12 +71,23 @@ impl Plugin for StoryPlugin {
 }
 
 fn begin(game: Option<Res<Game>>, mut course: ResMut<Course>) {
-    let is_new = game.is_some_and(|game| game.0.place.is_none() && game.0.seconds_played < 1.0);
+    let lines: &[_] = match game.map(|game| game.0.clone()) {
+        Some(game) if game.is_won => &TALE.ending.thanks,
+        Some(game) if game.place.is_none() && game.seconds_played < 1.0 => &TALE.opening,
+        // A game that goes on has heard the beginning.
+        _ => &[],
+    };
     *course = Course {
-        said: if is_new { 0 } else { TALE.opening.len() },
+        lines,
         is_new_here: true,
         ..default()
     };
+}
+
+/// The player stays in the forest after the end.
+fn stay(mut course: ResMut<Course>) {
+    course.lines = &TALE.ending.thanks;
+    (course.said, course.seconds) = (0, 0.0);
 }
 
 /// After a defeat the hero stands at its altar.
@@ -80,7 +99,7 @@ fn begin_again(mut respawns: MessageReader<Respawn>, mut course: ResMut<Course>)
 }
 
 fn tell(time: Res<Time>, mut course: ResMut<Course>, mut banners: MessageWriter<Banner>) {
-    if let Some((seconds, line)) = TALE.opening.get(course.said) {
+    if let Some((seconds, line)) = course.lines.get(course.said) {
         course.seconds += time.delta_secs();
         if course.seconds >= *seconds {
             course.said += 1;

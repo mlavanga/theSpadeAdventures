@@ -5,25 +5,16 @@ use ts_core::{Difficulty, HeroId, PowerId, WeaponId};
 use ts_i18n::{key, names, text};
 use ts_rules::{full_energy, full_life};
 
-use super::{Facts, Parent, Slide, column, effect, full, heading, hints, plate, row};
+use super::{Facts, Parent, Slide, column, effect, heading, hints, plate, row, side_shade};
 use crate::figure::Shown;
 use crate::flow::Action;
 use crate::items::{Item, Shine, hand};
-use crate::look::{ENERGY, GOLD, IVORY, LIFE, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
+use crate::look::{Dark, ENERGY, GOLD, IVORY, LIFE, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
 
 /// Darkens both sides and leaves the middle bright.
 fn sides(sheet: &mut Parent) {
-    let gradient = LinearGradient::to_right(vec![
-        ColorStop::new(NIGHT.with_alpha(0.97), percent(0)),
-        ColorStop::new(NIGHT.with_alpha(0.90), percent(18)),
-        ColorStop::new(NIGHT.with_alpha(0.62), percent(29)),
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(42)),
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(55)),
-        ColorStop::new(NIGHT.with_alpha(0.62), percent(67)),
-        ColorStop::new(NIGHT.with_alpha(0.90), percent(78)),
-        ColorStop::new(NIGHT.with_alpha(0.97), percent(100)),
-    ]);
-    sheet.spawn((full(), BackgroundGradient::from(gradient), Pickable::IGNORE));
+    side_shade(sheet, Dark::Left, 0.96, 44.0);
+    side_shade(sheet, Dark::Right, 0.96, 48.0);
 }
 
 fn left() -> Node {

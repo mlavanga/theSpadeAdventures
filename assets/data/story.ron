@@ -4,7 +4,6 @@
     opening: [
         (3.0, "storia-inizio"),
         (8.5, "storia-compito"),
-        (15.0, "avviso-comandi"),
     ],
     // One line for every seed, in the order in which they are found.
     seeds: ["storia-primo-seme", "storia-secondo-seme", "storia-terzo-seme"],
@@ -22,5 +21,9 @@
         text: "storia-cuore",
         // From planting the seeds until the epilogue appears.
         seconds: 4.5,
+        // Whoever stays in the forest afterwards, or comes back to it: seconds, and the line.
+        thanks: [
+            (1.5, "storia-grazie"),
+        ],
     ),
 )

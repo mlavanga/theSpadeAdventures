@@ -14,7 +14,8 @@ use crate::loading::Cover;
 use crate::look::{approach, blend};
 use crate::options::Change;
 
-/// Counted from 0 on every page.
+/// Counted from 0 on every page, from the first one to the last. Whatever is only there sometimes keeps its number for itself, so that the
+/// others keep theirs.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Item {
     pub index: usize,
@@ -119,8 +120,11 @@ pub fn use_keys(
         *held = None;
         return;
     };
-    let lit = pages.lit();
-    let action = items.iter().find(|item| item.index == lit).map(|item| item.action);
+    let lit = lit(&pages, items);
+    let action = items
+        .iter()
+        .find(|item| Some(item.index) == lit)
+        .map(|item| item.action);
     if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) {
         // A page without items is only read.
         chosen.write(Chosen(action.unwrap_or(Action::Back)));
@@ -142,20 +146,32 @@ pub fn use_keys(
             chosen.write(Chosen(Action::Change(choice, Change::More)));
         }
         _ => {
-            let count = items.iter().count();
-            if count > 1 {
-                let step = if matches!(way, Way::Up | Way::Left) {
-                    count - 1
-                } else {
-                    1
-                };
-                pages.light((lit + step) % count);
+            let next = lit.and_then(|lit| beside(lit, items, matches!(way, Way::Up | Way::Left)));
+            if let Some(next) = next {
+                pages.light(next);
                 sounds.write(PlaySound {
                     sound: Sound::MenuMove,
                     at: None,
                 });
             }
         }
+    }
+}
+
+/// The item that is lit: the one with the number that the page remembers, or the next one if that is not there.
+fn lit(pages: &Pages, items: Query<&Item>) -> Option<usize> {
+    let numbers = || items.iter().map(|item| item.index);
+    let next = numbers().filter(|index| *index >= pages.lit()).min();
+    next.or_else(|| numbers().max())
+}
+
+/// The item before or after this one. After the last one comes the first. Nothing if there is no other.
+fn beside(lit: usize, items: Query<&Item>, is_before: bool) -> Option<usize> {
+    let numbers = || items.iter().map(|item| item.index).filter(|index| *index != lit);
+    if is_before {
+        numbers().filter(|index| *index < lit).max().or_else(|| numbers().max())
+    } else {
+        numbers().filter(|index| *index > lit).min().or_else(|| numbers().min())
     }
 }
 
@@ -188,11 +204,14 @@ fn light_what_the_pointer_touches(
     if let Ok(item) = items.get(moved.entity)
         && item.index != pages.lit()
     {
+        // The words may be lit already, in the place of others that are not there. From now on they are meant themselves.
+        if lit(&pages, items) != Some(item.index) {
+            sounds.write(PlaySound {
+                sound: Sound::MenuMove,
+                at: None,
+            });
+        }
         pages.light(item.index);
-        sounds.write(PlaySound {
-            sound: Sound::MenuMove,
-            at: None,
-        });
     }
 }
 
@@ -241,8 +260,9 @@ pub fn shine(
     let count = items.iter().map(|item| item.index + 1).max().unwrap_or(0);
     glow.0.resize(count, 0.0);
     let mut has_changed = !fresh.is_empty();
+    let lit = lit(&pages, items);
     for (index, share) in glow.0.iter_mut().enumerate() {
-        let goal = if index == pages.lit() { 1.0 } else { 0.0 };
+        let goal = if Some(index) == lit { 1.0 } else { 0.0 };
         if *share != goal {
             *share = approach(*share, goal, time.delta_secs(), LIGHTS_UP);
             has_changed = true;

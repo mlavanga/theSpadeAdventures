@@ -8,7 +8,7 @@ use ts_i18n::{key, text};
 
 use crate::brush::Brush;
 use crate::eye::{Eye, size};
-use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, approach, cap, keys, rim, strong, symbol};
+use crate::look::{Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, cap, dark, keys, rim, strong, symbol};
 
 /// One weapon or one power.
 #[derive(Clone, Copy)]
@@ -124,6 +124,16 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         ..default()
     };
     let prompt = commands.spawn((prompt, Pickable::IGNORE, ChildOf(middle))).id();
+    // Bright leaves lie behind the words as often as the dark ground. It does not count for the width of the prompt.
+    let around = Node {
+        position_type: PositionType::Absolute,
+        left: px(-60),
+        right: px(-60),
+        top: px(-7),
+        bottom: px(-7),
+        ..default()
+    };
+    commands.spawn((around, dark(Dark::Middle, 0.62), Pickable::IGNORE, ChildOf(prompt)));
     commands.spawn((cap(keys::ENTER, 16.0), ChildOf(prompt)));
     let action = commands
         .spawn((strong(text(key!("invio-attacca")), 21.0, IVORY), rim(), ChildOf(prompt)))

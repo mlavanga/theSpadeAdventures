@@ -3,7 +3,9 @@
 use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use ts_contracts::{AppState, FrameInput, Game, Keep, Options, Overwrite, Phase, PlaySound, SavedGame, Saving, Sound};
+use ts_contracts::{
+    AppState, FrameInput, Game, Keep, Options, Overwrite, Phase, PlaySound, SaveTrouble, SavedGame, Saving, Sound,
+};
 use ts_core::{Difficulty, HeroId, Progress};
 
 use crate::curtain::{Behind, Curtain};
@@ -22,7 +24,7 @@ pub enum Page {
     Powers,
     Controls,
     Credits,
-    /// Whether the saved game may be lost
+    /// Whether to begin anew, although that costs a game or this one cannot be saved
     Replace,
     /// Whether the game of another device may be lost
     Conflict,
@@ -37,9 +39,9 @@ pub enum Action {
     Open(Page),
     Back,
     Continue,
-    /// Asks first if there is a saved game.
+    /// Asks first if there is a game to go on with, or if none can be saved.
     New,
-    /// The saved game may be lost.
+    /// Begins anew whatever that costs.
     Replace,
     Choose(HeroId),
     Begin(Difficulty),
@@ -70,7 +72,7 @@ pub struct Candidate(pub HeroId);
 pub struct Pages {
     /// The page that belongs to the state of the game.
     base: Option<Page>,
-    /// Each with the number of the item that is lit.
+    /// Each with the number of the item that is lit. If that one is not there, the next one is meant ([`crate::items::lit`]).
     open: Vec<(Page, usize)>,
     /// The page on top has to be drawn again, because it shows something that has changed.
     pub is_stale: bool,
@@ -196,6 +198,7 @@ pub struct Reach<'w> {
     next_phase: ResMut<'w, NextState<Phase>>,
     candidate: ResMut<'w, Candidate>,
     saved: Res<'w, SavedGame>,
+    trouble: Res<'w, SaveTrouble>,
     wish: ResMut<'w, Wish>,
     options: ResMut<'w, Options>,
     keep: MessageWriter<'w, Keep>,
@@ -229,7 +232,9 @@ impl Reach<'_> {
                     self.curtain.close(Behind::Screen(AppState::InGame));
                 }
             }
-            Action::New if self.saved.0.is_some() => self.pages.open(Page::Replace, 0),
+            Action::New if self.saved.0.is_some() || *self.trouble == SaveTrouble::TooNew => {
+                self.pages.open(Page::Replace, 0);
+            }
             Action::New | Action::Replace => self.curtain.close(Behind::Screen(AppState::CharacterSelect)),
             Action::Choose(hero) => {
                 self.candidate.0 = hero;

@@ -15,12 +15,14 @@ use bevy::window::{ExitCondition, PrimaryWindow, WindowEvent, WindowResolution};
 use bevy::winit::WinitPlugin;
 use ts_contracts::{
     AppState, ContractsPlugin, FrameInput, Game, Keep, Loading, MainCamera, Options, Overwrite, Phase, Realm, Respawn,
-    SavedGame, Saving, course,
+    SaveTrouble, SavedGame, Saving, course,
 };
 use ts_core::{Difficulty, HeroId, Progress};
 
 use super::*;
 use crate::flow::Pages;
+use crate::items::Shine;
+use crate::look::GOLD;
 
 /// What the interface has asked the others for.
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
@@ -171,6 +173,20 @@ impl Player {
                 }));
             self.0.update();
         }
+    }
+
+    /// The words that are lit.
+    fn lit(&mut self) -> Vec<String> {
+        let world = self.0.world_mut();
+        let mut texts = world.query::<(&Text, &TextColor, &Shine)>();
+        let lit = texts.iter(world).filter(|(_, color, _)| color.0 == GOLD);
+        lit.map(|(text, ..)| text.0.clone()).collect()
+    }
+
+    /// The answer of the store arrives.
+    fn find_saved(&mut self, saved: Option<Progress>, trouble: SaveTrouble) {
+        self.0.insert_resource(SavedGame(saved)).insert_resource(trouble);
+        self.wait(0.5);
     }
 
     fn get<R: Resource>(&self) -> &R {
@@ -360,7 +376,7 @@ fn whoever_falls_goes_on_from_the_altar() {
     player.press(&[Enter]);
     assert_eq!((player.get::<Asked>().respawns, player.phase()), (1, Phase::Running));
     player.turn(Phase::Fallen);
-    player.click("Continua dall'ultimo altare");
+    player.click("Continua dall'ultimo Altare");
     assert_eq!((player.get::<Asked>().respawns, player.phase()), (2, Phase::Running));
 }
 
@@ -614,7 +630,7 @@ fn words_come_first_and_the_answers_with_their_hint_later() {
     let mut player = Player::new(Some(saved()));
     player.press(&[Enter, Enter]);
     let ends = [
-        (Phase::Fallen, "Sei caduta", "Continua dall'ultimo altare"),
+        (Phase::Fallen, "Sei caduta", "Continua dall'ultimo Altare"),
         (Phase::Won, "Il Cuore della Foresta arde di nuovo", "Torna al menu"),
     ];
     for (phase, words, answer) in ends {
@@ -700,4 +716,179 @@ fn the_difficulty_of_the_main_menu_is_suggested_for_a_new_game() {
     player.click("Nuova partita");
     player.press(&[Enter, Enter]);
     assert_eq!(player.game().difficulty, Difficulty::Medio);
+}
+
+/// The saved game comes from the store, which may be slow. The light stays on the words that the player has chosen.
+#[test]
+fn the_light_stays_on_its_words_when_the_saved_game_arrives() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    assert_eq!(player.lit(), ["Nuova partita"]);
+    player.find_saved(Some(saved()), SaveTrouble::None);
+    assert_eq!(player.lit(), ["Continua"], "nobody has touched anything yet");
+    for (keys, words) in [
+        (&[ArrowDown][..], "Opzioni"),
+        (&[ArrowDown, ArrowUp], "Nuova partita"),
+        (&[ArrowUp], "Esci"),
+    ] {
+        player.find_saved(None, SaveTrouble::None);
+        player.press(&[Escape]);
+        player.0.world_mut().resource_mut::<Pages>().light(1);
+        player.press(keys);
+        assert_eq!(player.lit(), [words]);
+        player.find_saved(Some(saved()), SaveTrouble::None);
+        assert_eq!(player.lit(), [words]);
+    }
+    // The same with the pointer. It rests where the words were.
+    player.find_saved(None, SaveTrouble::None);
+    let place = player.find("Nuova partita").unwrap();
+    player.point(place);
+    player.find_saved(Some(saved()), SaveTrouble::None);
+    assert_eq!(player.lit(), ["Nuova partita"]);
+    // Enter does what is lit, and the arrows go round.
+    player.press(&[ArrowUp, ArrowUp, ArrowDown]);
+    assert_eq!(player.lit(), ["Continua"]);
+    player.press(&[ArrowDown, ArrowDown, Enter]);
+    assert_eq!(player.page(), Some(flow::Page::Options));
+}
+
+#[test]
+fn a_saved_game_that_cannot_be_read_is_explained() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    let titles = [
+        "La partita salvata è rovinata",
+        "La partita salvata è di una versione più recente",
+    ];
+    assert_eq!(titles.map(|title| player.find(title)), [None, None]);
+    player.find_saved(None, SaveTrouble::Lost);
+    assert!(player.find(titles[0]).is_some());
+    // A new game takes its place and is saved as always.
+    player.press(&[Enter]);
+    assert_eq!(player.page(), Some(flow::Page::Heroes));
+    player.press(&[Escape]);
+
+    // The one before has taken its place.
+    player.find_saved(Some(saved()), SaveTrouble::Restored);
+    assert!(player.find("Continua").is_some());
+    let note = "L'ultimo salvataggio era rovinato: questa è la copia precedente. Forse mancano gli ultimi minuti.";
+    assert!(player.find(note).is_some());
+    player.find_saved(Some(saved()), SaveTrouble::None);
+    assert_eq!(player.find(note), None);
+
+    // A newer version of the game has written it.
+    player.find_saved(None, SaveTrouble::TooNew);
+    assert!(player.find(titles[1]).is_some() && player.find("Continua").is_none());
+    player.click("Nuova partita");
+    assert!(
+        player.find("Vuoi giocare senza salvare?").is_some(),
+        "this game will not be saved"
+    );
+    player.press(&[Enter]);
+    assert_eq!(player.page(), Some(flow::Page::Menu), "no is the first answer");
+    player.press(&[Enter, ArrowRight, Enter]);
+    assert_eq!(player.page(), Some(flow::Page::Heroes));
+}
+
+/// `ts_net` says it with the type of `ts_contracts`, as it does with the saved game. In the running game nobody writes another one.
+#[test]
+fn the_menu_hears_from_the_store_why_nothing_goes_on() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.0.insert_resource(ts_contracts::SaveTrouble::Lost);
+    player.wait(0.5);
+    assert!(player.find("La partita salvata è rovinata").is_some());
+}
+
+/// A newer version has written the saved game, so this one stores nothing. What is played all the same can be continued until the program ends
+/// (`ts_net`), and no page promises more.
+#[test]
+fn whoever_plays_without_saving_reads_it_everywhere() {
+    let lost = "Questa partita non è salvata: se chiudi il gioco, andrà persa.";
+    let promises = ["Quando esci, la partita viene salvata.", "Salva"];
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.find_saved(None, SaveTrouble::TooNew);
+    player.press(&[Enter, ArrowRight, Enter, Enter, Enter]);
+    assert_eq!(player.phase(), Phase::Running);
+    let game = player.game().clone();
+    player.interrupt();
+    assert!(player.find(lost).is_some());
+    assert_eq!(promises.map(|words| player.find(words)), [None, None]);
+    player.click("Torna al menu");
+    player.find_saved(Some(game.clone()), SaveTrouble::TooNew);
+    assert!(player.find(lost).is_some());
+    player.click("Nuova partita");
+    assert!(player.find("Vuoi iniziare un'altra partita?").is_some());
+    assert_eq!(player.find("Sovrascrivere il salvataggio esistente?"), None);
+    // No is the first answer, and the game goes on.
+    player.press(&[Enter, ArrowUp, Enter]);
+    assert_eq!((player.phase(), player.game()), (Phase::Running, &game));
+
+    // The newer version may also come while somebody plays, on another device. The next attempt to save finds it.
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    player.interrupt();
+    assert!(promises.iter().all(|words| player.find(words).is_some()));
+    player.find_saved(Some(saved()), SaveTrouble::TooNew);
+    assert_eq!(promises.map(|words| player.find(words)), [None, None]);
+    assert!(player.find(lost).is_some());
+}
+
+/// Another source of pictures, sounds or letters has to be named as soon as one of its files is listed.
+#[test]
+fn the_credits_name_everybody_whose_files_are_used() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.click("Riconoscimenti");
+    assert_eq!(player.page(), Some(flow::Page::Credits));
+    let world = player.0.world_mut();
+    let thanks: Vec<String> = world.query::<&Text>().iter(world).map(|text| text.0.clone()).collect();
+    // File, author, address, checksum, licence, use. The tables below it say more about some of the sources.
+    let table = include_str!("../../../assets/LICENSES.md").lines();
+    let rows = table.map(|line| line.split('|').collect::<Vec<_>>());
+    let mut count = 0;
+    for row in rows.filter(|row| row.len() == 8 && row[1].starts_with(" `")) {
+        let author = row[2].split([',', ';', '(']).next().unwrap().trim();
+        assert!(thanks.iter().any(|text| text.contains(author)), "{author}: {thanks:?}");
+        count += 1;
+    }
+    assert!(count > 40, "{count}");
+}
+
+/// The engine paints a pixel on a stop between two others twice: a dark line in the ground.
+#[test]
+fn every_ground_is_painted_in_one_piece() {
+    let mut player = Player::new(Some(saved()));
+    let check = |player: &mut Player| {
+        let world = player.0.world_mut();
+        let mut count = 0;
+        for BackgroundGradient(layers) in world.query::<&BackgroundGradient>().iter(world) {
+            for layer in layers {
+                let stops = match layer {
+                    Gradient::Linear(gradient) => gradient.stops.len(),
+                    Gradient::Radial(gradient) => gradient.stops.len(),
+                    Gradient::Conic(gradient) => gradient.stops.len(),
+                };
+                assert_eq!(stops, 2, "{layer:?}");
+                count += 1;
+            }
+        }
+        count
+    };
+    check(&mut player);
+    for keys in [&[Enter][..], &[ArrowDown, Enter, ArrowRight, Enter], &[Escape, Enter]] {
+        player.press(keys);
+        check(&mut player);
+    }
+    player.interrupt();
+    check(&mut player);
+    for phase in [Phase::Fallen, Phase::Won] {
+        player.turn(phase);
+        assert_eq!(
+            check(&mut player),
+            1,
+            "the light or the dark that rises behind {phase:?}"
+        );
+    }
 }

@@ -1,5 +1,5 @@
-//! Symbols of heroes, weapons, powers and hints, drawn once into a single image while the game starts, so that all of them share one
-//! draw call.
+//! Symbols of heroes, weapons, powers and hints, and the soft grounds behind words, drawn once into a single image while the game starts, so
+//! that all of them share one draw call.
 //!
 //! The next symbol: a value in [`Symbol`] and its strokes in [`strokes`], on a square of 24 x 24 with y down.
 
@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use ts_core::{HeroId, PowerId, WeaponId};
 
+use super::NIGHT;
 use super::raster::Shape::{Area, Curve, Disc, Line, Ring};
 use super::raster::Stroke::{self, Add, Cut, Twice};
 use super::raster::coverage;
@@ -25,6 +26,8 @@ pub enum Symbol {
     Emblem,
     /// Points at a goal
     Marker,
+    /// Standing stones with a light between them
+    Altar,
     /// To the right. Turn it for the other directions.
     Chevron,
     /// Part of a ring, to be turned
@@ -33,10 +36,11 @@ pub enum Symbol {
     Failed,
 }
 
-const LAST: [Symbol; 7] = [
+const LAST: [Symbol; 8] = [
     Symbol::Seed,
     Symbol::Emblem,
     Symbol::Marker,
+    Symbol::Altar,
     Symbol::Chevron,
     Symbol::Busy,
     Symbol::Done,
@@ -56,12 +60,81 @@ fn all() -> impl Iterator<Item = Symbol> {
     heroes.chain(weapons).chain(powers).chain(LAST)
 }
 
+/// The corner of a cell in the image.
+fn corner(index: usize) -> Vec2 {
+    Vec2::new((index % COLUMNS) as f32, (index / COLUMNS) as f32) * CELL as f32
+}
+
 impl Symbol {
     /// Where it is in the image.
     pub fn area(self) -> Rect {
-        let index = all().position(|symbol| symbol == self).unwrap_or(0);
-        let corner = Vec2::new((index % COLUMNS) as f32, (index / COLUMNS) as f32) * CELL as f32;
+        let corner = corner(all().position(|symbol| symbol == self).unwrap_or(0));
         Rect::from_corners(corner, corner + Vec2::splat(CELL as f32))
+    }
+}
+
+/// Where a soft ground is dark. It is gone at the opposite side, and the one in the middle at its left and right ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dark {
+    Middle,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// Share of the way from the darkest place to the end on which a soft ground is equally dark.
+const EVEN: f32 = 0.4;
+/// Pixels at the border of a cell that a soft ground leaves out: the outermost stay empty, the next ones keep them away.
+const RIM: f32 = 2.0;
+/// How bright a white wall looks behind a usual ground, and what the eye makes of light.
+const DARKEST: f32 = 0.32;
+const GAMMA: f32 = 2.2;
+
+impl Dark {
+    /// Where it is in the image: in the two cells after the symbols, of which one fades to the left and to the right and the other one to the
+    /// top and to the bottom.
+    fn area(self) -> Rect {
+        let (from, middle, to) = (RIM, CELL as f32 / 2.0, CELL as f32 - RIM);
+        let (cell, area) = match self {
+            Self::Middle => (0, Rect::new(from, from, to, to)),
+            Self::Left => (0, Rect::new(middle, from, to, to)),
+            Self::Right => (0, Rect::new(from, from, middle, to)),
+            Self::Top => (1, Rect::new(from, middle, to, to)),
+            Self::Bottom => (1, Rect::new(from, from, to, middle)),
+        };
+        let corner = corner(all().count() + cell);
+        Rect::from_corners(area.min + corner, area.max + corner)
+    }
+}
+
+/// How dark a soft ground is at this pixel of its cell. `along` counts in the direction in which it fades.
+fn softness(along: usize, beside: usize) -> f32 {
+    if along.min(beside) == 0 || along.max(beside) == CELL - 1 {
+        return 0.0;
+    }
+    let middle = CELL as f32 / 2.0;
+    let way = (along as f32 + 0.5 - middle).abs() / (middle - RIM);
+    let way = ((way - EVEN) / (1.0 - EVEN)).clamp(0.0, 1.0);
+    // It is the brightness for the eye that begins and ends to rise as if nothing happened: in the dark the eye sees steps that are hardly
+    // there in the numbers.
+    let bright = DARKEST.lerp(1.0, way * way * (3.0 - 2.0 * way));
+    (1.0 - bright.powf(GAMMA)) / (1.0 - DARKEST.powf(GAMMA))
+}
+
+/// The ground behind words that lie right on the picture of the game: as dark as `alpha`, and then gone without any edge, at every size of
+/// the window. It fills its node with the padding.
+///
+/// A gradient of the engine would show where it begins, and a dark line at every stop between the first and the last: it paints the pixels on a
+/// stop twice.
+pub fn dark(at: Dark, alpha: f32) -> ImageNode {
+    ImageNode {
+        image: ATLAS,
+        color: NIGHT.with_alpha(alpha),
+        rect: Some(at.area()),
+        image_mode: NodeImageMode::Stretch,
+        visual_box: VisualBox::BorderBox,
+        ..default()
     }
 }
 
@@ -85,21 +158,28 @@ pub fn symbol(symbol: Symbol, size: f32, color: Color) -> impl Bundle {
 }
 
 pub fn atlas() -> Image {
-    let rows = all().count().div_ceil(COLUMNS);
+    let count = all().count();
+    let rows = (count + 2).div_ceil(COLUMNS);
     let width = COLUMNS * CELL;
-    let mut pixels = vec![255_u8; width * rows * CELL * 4];
-    pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 0);
-    let sharpness = CELL as f32 / (24.0 + 2.0 * MARGIN);
-    for (index, symbol) in all().enumerate() {
-        let strokes = strokes(symbol);
+    let mut pixels = [255_u8, 255, 255, 0].repeat(width * rows * CELL);
+    let mut paint = |index: usize, alpha: &dyn Fn(usize, usize) -> f32| {
         let corner = (index / COLUMNS * CELL) * width + index % COLUMNS * CELL;
         for y in 0..CELL {
             for x in 0..CELL {
-                let at = (Vec2::new(x as f32, y as f32) + 0.5) / sharpness - MARGIN;
-                pixels[(corner + y * width + x) * 4 + 3] = (coverage(strokes, at, sharpness) * 255.0) as u8;
+                pixels[(corner + y * width + x) * 4 + 3] = (alpha(x, y) * 255.0) as u8;
             }
         }
+    };
+    let sharpness = CELL as f32 / (24.0 + 2.0 * MARGIN);
+    for (index, symbol) in all().enumerate() {
+        let strokes = strokes(symbol);
+        paint(index, &|x, y| {
+            let at = (Vec2::new(x as f32, y as f32) + 0.5) / sharpness - MARGIN;
+            coverage(strokes, at, sharpness)
+        });
     }
+    paint(count, &|x, y| softness(x, y));
+    paint(count + 1, &|x, y| softness(y, x));
     let size = Extent3d {
         width: width as u32,
         height: (rows * CELL) as u32,
@@ -363,6 +443,20 @@ fn strokes(symbol: Symbol) -> &'static [Stroke] {
             Twice(Area(&[(4.6, 17.0), (6.4, 14.8), (8.8, 15.4), (7.2, 17.8)])),
         ],
         Symbol::Marker => &[Add(Area(&[(12.0, 2.0), (19.0, 12.0), (12.0, 22.0), (5.0, 12.0)]))],
+        Symbol::Altar => &[
+            Twice(Area(&[(2.6, 20.0), (2.2, 10.6), (4.2, 8.0), (7.2, 9.4), (7.4, 20.0)])),
+            Add(Area(&[
+                (9.6, 20.0),
+                (9.4, 14.6),
+                (12.0, 13.2),
+                (14.6, 14.6),
+                (14.4, 20.0),
+            ])),
+            Add(Line(&[(1.4, 21.8), (22.6, 21.8)], 1.6)),
+            Add(Disc((12.0, 7.4), 2.4)),
+            Add(Line(&[(12.0, 1.4), (12.0, 3.2)], 1.4)),
+            Twice(Line(&[(7.0, 3.4), (8.2, 4.4)], 1.4)),
+        ],
         Symbol::Chevron => &[Add(Line(&[(8.4, 4.6), (15.8, 12.0), (8.4, 19.4)], 2.8))],
         Symbol::Busy => &[
             Add(Ring((12.0, 12.0), 9.0, 2.6)),
@@ -379,6 +473,40 @@ fn strokes(symbol: Symbol) -> &'static [Stroke] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dark up to its end, without any step that the eye could find, and clean at its borders.
+    #[test]
+    fn a_soft_ground_has_no_edges() {
+        let image = atlas();
+        let data = image.data.as_ref().expect("the image is in memory");
+        let alpha = |at: Vec2| i32::from(data[(at.y as usize * COLUMNS * CELL + at.x as usize) * 4 + 3]);
+        let sides = [
+            (Dark::Left, Vec2::X),
+            (Dark::Right, Vec2::NEG_X),
+            (Dark::Top, Vec2::Y),
+            (Dark::Bottom, Vec2::NEG_Y),
+        ];
+        for (dark, way) in sides {
+            let area = dark.area();
+            let half = way * area.half_size();
+            for beside in [-0.99, -0.5, 0.0, 0.5, 0.99] {
+                let from = area.center() - half + way.perp() * area.half_size() * beside;
+                let steps = (2.0 * half.length()) as i32;
+                let line: Vec<i32> = (0..steps).map(|step| alpha(from + way * (step as f32 + 0.5))).collect();
+                assert_eq!((line[0], line.last()), (255, Some(&0)), "{dark:?} {line:?}");
+                let falls = line.windows(2).map(|pair| pair[0] - pair[1]);
+                let falls: Vec<i32> = falls.collect();
+                assert!(falls.iter().all(|fall| (0..=17).contains(fall)), "{dark:?} {line:?}");
+                // A straight ramp would begin and end with a jump of 9: the eye finds an edge there.
+                assert!(
+                    falls.windows(2).all(|pair| (pair[0] - pair[1]).abs() <= 5),
+                    "{dark:?}: {falls:?}"
+                );
+            }
+        }
+        let [left, right, middle] = [Dark::Left, Dark::Right, Dark::Middle].map(Dark::area);
+        assert_eq!((right.min, right.max.x, left.max), (middle.min, left.min.x, middle.max));
+    }
 
     #[test]
     fn every_symbol_has_its_own_picture_and_keeps_away_from_its_neighbours() {

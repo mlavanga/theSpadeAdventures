@@ -26,7 +26,9 @@ pub const TITLE: &str = "TheSpade Adventures";
 
 /// Plays the game until the player closes it. `parts` is every part of the game (`thespade::Parts`).
 pub fn run(parts: impl PluginGroup) -> AppExit {
-    platform::begin();
+    if !platform::begin() {
+        return AppExit::error();
+    }
     let mut app = App::new();
     app.add_plugins(engine())
         // Before all parts, because they report to `Loading` while they are built.

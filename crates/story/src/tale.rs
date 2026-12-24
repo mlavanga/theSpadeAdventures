@@ -32,6 +32,8 @@ pub struct Altar {
 pub struct Ending {
     pub text: Line,
     pub seconds: f32,
+    /// What whoever stays afterwards hears: the seconds, and the line. In that order.
+    pub thanks: Vec<(f32, Line)>,
 }
 
 /// The name of a text that exists.
@@ -67,10 +69,13 @@ mod tests {
     #[test]
     fn the_story_fits_together() {
         let tale = &*TALE;
-        assert!(
-            tale.opening.is_sorted_by(|a, b| a.0 < b.0),
-            "the lines come one after the other"
-        );
+        for lines in [&tale.opening, &tale.ending.thanks] {
+            assert!(!lines.is_empty());
+            assert!(
+                lines.is_sorted_by(|a, b| a.0 < b.0),
+                "the lines come one after the other"
+            );
+        }
         assert_eq!(tale.seeds.len(), usize::from(ts_core::SEEDS), "one line for every seed");
         let altar = &tale.altar;
         assert!(altar.radius < altar.left_at, "else it would help without end");

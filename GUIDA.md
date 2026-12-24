@@ -12,6 +12,9 @@ Spade manda te. Ritrova i **tre Semi Antichi**, riportali alla Grande Ceiba e ri
    Grande Ceiba.
 4. Accanto a un seme, o ai piedi della Grande Ceiba, premi **Invio**.
 
+Non serve imparare niente prima: nei primi minuti un breve suggerimento, in basso a sinistra, ti dice che cosa puoi fare proprio in
+quel momento, e sparisce appena l'hai fatto.
+
 Nei menu bastano le frecce, **Invio** ed **Esc**. Se preferisci, usa solo il mouse o il touchpad.
 
 ## Gli eroi
@@ -81,7 +84,7 @@ Puoi cambiarla in ogni momento nelle **Opzioni**: vale per i nemici che incontre
 
 ## Consigli
 
-- In volo guarda in basso: quando leggi «Afferra la liana», premi Invio. Lo slancio non si perde.
+- In volo guarda in basso: quando leggi «Afferra la liana», premi Invio. Non perderai lo slancio.
 - Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con Spazio.
 - Sconfiggere i nemici e trovare i semi ti dà esperienza. A ogni livello la tua forza cresce.
 - Contro i robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.

@@ -184,6 +184,30 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
     test.play(TALE.ending.seconds + 1.0);
     assert_eq!(test.phase(), Phase::Running);
     assert_eq!(test.heard().keeps, keeps + 1);
+    // The forest thanks the player once.
+    let thanks = |test: &Test| {
+        let banners = test.heard().banners.iter();
+        banners.filter(|text| **text == "storia-grazie").count()
+    };
+    test.play(20.0);
+    assert_eq!(thanks(&test), 1);
+    // It greets him as well when he comes back to it another day.
+    let mut test = Test::new(test.game().clone());
+    test.play(20.0);
+    assert_eq!((thanks(&test), test.heard().banners.len()), (1, 1));
+}
+
+/// A shadow of the seed needs a program of its own, which the browser would make in the middle of the game.
+#[test]
+fn no_light_of_the_story_throws_a_shadow() {
+    let mut test = Test::begin();
+    let world = test.0.world_mut();
+    let mut meshes = world.query_filtered::<Has<bevy::light::NotShadowCaster>, With<Mesh3d>>();
+    let lights: Vec<bool> = meshes.iter(world).collect();
+    assert!(
+        lights.len() >= 9 && lights.iter().all(|is_light| *is_light),
+        "{lights:?}"
+    );
 }
 
 #[test]
@@ -245,8 +269,6 @@ fn a_new_game_begins_with_the_story_and_an_old_one_does_not() {
     let mut test = Test::begin();
     test.play(12.0);
     assert_eq!(test.heard().banners, ["storia-inizio", "storia-compito"]);
-    test.play(6.0);
-    assert_eq!(test.heard().banners.len(), TALE.opening.len());
     let mut old = test.game().clone();
     old.place = Some([1.0, 2.0, 3.0]);
     old.seconds_played = 300.0;

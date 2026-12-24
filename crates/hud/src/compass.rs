@@ -9,7 +9,7 @@ use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
 use crate::eye::Eye;
-use crate::look::{GOLD, IVORY, LIFE, NIGHT, Symbol, rim, strong, symbol, words};
+use crate::look::{Dark, GOLD, IVORY, LIFE, NIGHT, Symbol, dark, rim, strong, symbol, words};
 
 /// Width of the compass. It shows a little more than half a turn, so that east and west are there while the camera looks north.
 const WIDTH: f32 = 460.0;
@@ -52,15 +52,8 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         padding: UiRect::bottom(px(5)),
         ..default()
     };
-    let faded = LinearGradient::to_right(vec![
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(0)),
-        ColorStop::new(NIGHT.with_alpha(0.80), percent(24)),
-        ColorStop::new(NIGHT.with_alpha(0.80), percent(76)),
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(100)),
-    ]);
-    let board = commands
-        .spawn((board, BackgroundGradient::from(faded), Pickable::IGNORE, ChildOf(place)))
-        .id();
+    let ground = dark(Dark::Middle, 0.80);
+    let board = commands.spawn((board, ground, Pickable::IGNORE, ChildOf(place))).id();
     let window = Node {
         width: px(WIDTH),
         height: px(34),
@@ -254,7 +247,7 @@ fn mark(commands: &mut Commands, strip: Entity, index: i32) {
 }
 
 /// The next thing to do: the nearest seed that is missing, then the heart of the forest. Nothing after the end.
-fn goal(game: &Progress, realm: &Realm, from: Vec3) -> Option<(Key, Vec3)> {
+pub fn goal(game: &Progress, realm: &Realm, from: Vec3) -> Option<(Key, Vec3)> {
     if game.is_won {
         return None;
     }
@@ -268,6 +261,11 @@ fn goal(game: &Progress, realm: &Realm, from: Vec3) -> Option<(Key, Vec3)> {
 /// Angle of a direction, clockwise from north.
 fn bearing(direction: Vec3) -> f32 {
     f32::atan2(direction.x, -direction.z)
+}
+
+/// Angle from where the camera looks to this direction: positive to the right.
+pub fn aside(way: Vec3, forward: Vec3) -> f32 {
+    (bearing(way) - bearing(forward) + PI).rem_euclid(TAU) - PI
 }
 
 /// Far away in steps of five metres, so that the number rests a little.
@@ -307,8 +305,8 @@ pub fn show(
         return;
     };
     let way = place - hero.translation;
-    let aside = (bearing(way) - heading + PI).rem_euclid(TAU) - PI;
-    let x = (aside * PIXELS_PER_RADIAN).clamp(-HALF + 10.0, HALF - 10.0);
+    let x = aside(way, camera.forward().into()) * PIXELS_PER_RADIAN;
+    let x = x.clamp(-HALF + 10.0, HALF - 10.0);
     brush.shift(compass.marker, x.round(), 0.0);
     let metres = rounded(way.length());
     let before = shown.replace(Some((name, metres))).flatten();

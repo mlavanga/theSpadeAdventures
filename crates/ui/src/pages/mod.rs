@@ -10,13 +10,13 @@ mod questions;
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use ts_contracts::{Game, Options, Phase, SavedGame};
+use ts_contracts::{Game, Options, Phase, SaveTrouble, SavedGame};
 use ts_core::{Difficulty, Progress, SEEDS};
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::flow::{Action, Candidate, Page, Pages};
 use crate::items::{Item, Press, Shine, hand};
-use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
+use crate::look::{self, DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
 use crate::options::{Wish, difficulty};
 use crate::screen::FullScreen;
 
@@ -30,6 +30,7 @@ type Parent<'w> = ChildSpawnerCommands<'w>;
 #[derive(SystemParam)]
 pub struct Facts<'w, 's> {
     saved: Res<'w, SavedGame>,
+    trouble: Res<'w, SaveTrouble>,
     wish: Res<'w, Wish>,
     game: Option<Res<'w, Game>>,
     phase: Option<Res<'w, State<Phase>>>,
@@ -50,6 +51,11 @@ impl Facts<'_, '_> {
         self.wish.granted(&self.saved)
     }
 
+    /// Not if a newer version of the game has written what is there. Then no page may promise it.
+    fn can_save(&self) -> bool {
+        *self.trouble != SaveTrouble::TooNew
+    }
+
     fn difficulty(&self) -> Difficulty {
         difficulty(self.running(), self.to_continue().as_ref(), &self.options.0)
     }
@@ -57,7 +63,9 @@ impl Facts<'_, '_> {
     /// Whether something else than the player has changed what the page shows.
     fn differ(&self, page: Option<Page>, is_full: &mut bool) -> bool {
         match page {
-            Some(Page::Menu | Page::Replace | Page::Conflict) => self.saved.is_changed(),
+            Some(Page::Menu | Page::Replace) => self.saved.is_changed() || self.trouble.is_changed(),
+            Some(Page::Pause) => self.trouble.is_changed(),
+            Some(Page::Conflict) => self.saved.is_changed(),
             Some(Page::Options) => {
                 std::mem::replace(is_full, self.full_screen.is_on()) != *is_full || self.saved.is_changed()
             }
@@ -140,17 +148,14 @@ fn shade(sheet: &mut Parent, alpha: f32) {
     sheet.spawn((full(), BackgroundColor(NIGHT.with_alpha(alpha)), Pickable::IGNORE));
 }
 
-/// Darkens the side where the menu is and leaves the forest free on the other one.
-fn side_shade(sheet: &mut Parent) {
-    let gradient = LinearGradient::to_right(vec![
-        ColorStop::new(NIGHT.with_alpha(0.985), percent(0)),
-        ColorStop::new(NIGHT.with_alpha(0.965), percent(22)),
-        ColorStop::new(NIGHT.with_alpha(0.90), percent(36)),
-        ColorStop::new(NIGHT.with_alpha(0.74), percent(50)),
-        ColorStop::new(NIGHT.with_alpha(0.42), percent(64)),
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(88)),
-    ]);
-    sheet.spawn((full(), BackgroundGradient::from(gradient), Pickable::IGNORE));
+/// Darkens one side of the screen up to this share of its width and leaves the forest free on the other one.
+fn side_shade(sheet: &mut Parent, side: Dark, alpha: f32, width: f32) {
+    let place = Node {
+        width: percent(width),
+        right: if side == Dark::Right { px(0) } else { auto() },
+        ..full()
+    };
+    sheet.spawn((place, look::dark(side, alpha), Pickable::IGNORE));
 }
 
 /// A dark plate that text can be read on.
@@ -273,8 +278,8 @@ fn hints(sheet: &mut Parent, choose: Option<Key>, back: Option<Key>) {
     });
 }
 
-/// Who plays, how far the game has come and how long it has taken.
-fn summary(parent: &mut Parent, title: Key, progress: &Progress) {
+/// Who plays, how far the game has come and how long it has taken, and what has to be known about it.
+fn summary(parent: &mut Parent, title: Key, progress: &Progress, note: Option<Key>) {
     let minutes = (progress.seconds_played / 60.0) as u32;
     let lines = [
         fill(key!("partita-livello"), &[("livello", progress.level.into())]),
@@ -316,5 +321,33 @@ fn summary(parent: &mut Parent, title: Key, progress: &Progress) {
             for line in lines {
                 plate.spawn(words(line, 17.0, MIST));
             }
+            if let Some(note) = note {
+                plate.spawn((words(text(note), 16.0, IVORY), note_width(6.0)));
+            }
+        });
+}
+
+fn note_width(above: f32) -> Node {
+    Node {
+        max_width: px(430),
+        margin: UiRect::top(px(above)),
+        ..default()
+    }
+}
+
+/// What is wrong, and what the player can do.
+fn warning(parent: &mut Parent, title: Key, about: Key) {
+    parent
+        .spawn(plate(Node {
+            padding: UiRect::axes(px(26), px(20)),
+            ..column(5.0)
+        }))
+        .with_children(|plate| {
+            plate.spawn((
+                row(12.0),
+                Pickable::IGNORE,
+                children![symbol(Symbol::Failed, 30.0, DANGER), strong(text(title), 21.0, IVORY)],
+            ));
+            plate.spawn((words(text(about), 17.0, MIST), note_width(4.0)));
         });
 }

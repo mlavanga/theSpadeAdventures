@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::state::state::FreelyMutableState;
-use ts_contracts::{AppState, Course, Figure, Game, MainCamera, Phase, SavedGame, Saving, Stage};
+use ts_contracts::{AppState, Course, Figure, Game, MainCamera, Phase, SaveTrouble, SavedGame, Saving, Stage};
 use ts_core::{Difficulty, HeroId, Progress};
 use ts_ui::UiPlugin;
 
@@ -50,7 +50,29 @@ fn main() {
     go(&mut stage, AppState::MainMenu);
     stage.play(0.5);
     picture(&mut stage, &folder, "02-menu-new");
+    // What the player reads instead of finding an empty menu.
+    for (trouble, name) in [
+        (SaveTrouble::Lost, "02-menu-lost"),
+        (SaveTrouble::TooNew, "02-menu-newer"),
+    ] {
+        stage.world().insert_resource(trouble);
+        stage.play(0.5);
+        picture(&mut stage, &folder, name);
+    }
+    press(&mut stage, &[KeyCode::Enter]);
+    picture(&mut stage, &folder, "02-menu-newer-question");
+    press(&mut stage, &[KeyCode::Escape]);
+    // A game that was begun all the same. It is not in the store.
     stage.world().insert_resource(SavedGame(Some(progress.clone())));
+    stage.play(0.5);
+    picture(&mut stage, &folder, "02-menu-unsaved");
+    press(&mut stage, &[KeyCode::ArrowDown, KeyCode::Enter]);
+    picture(&mut stage, &folder, "02-menu-unsaved-question");
+    press(&mut stage, &[KeyCode::Escape, KeyCode::ArrowUp]);
+    stage.world().insert_resource(SaveTrouble::Restored);
+    stage.play(0.5);
+    picture(&mut stage, &folder, "02-menu-restored");
+    stage.world().insert_resource(SaveTrouble::None);
     stage.play(0.5);
     picture(&mut stage, &folder, "03-menu");
     press(&mut stage, &[KeyCode::ArrowDown, KeyCode::Enter]);
@@ -81,11 +103,17 @@ fn main() {
     stage.world().insert_resource(Game(progress));
     go(&mut stage, AppState::InGame);
     stage.play(0.2);
-    for (phase, name) in [
-        (Phase::Paused, "20-pause"),
-        (Phase::Fallen, "21-fallen"),
-        (Phase::Won, "22-won"),
+    go(&mut stage, Phase::Paused);
+    for (trouble, name) in [
+        (SaveTrouble::None, "20-pause"),
+        (SaveTrouble::TooNew, "20-pause-unsaved"),
     ] {
+        stage.world().insert_resource(trouble);
+        stage.play(0.5);
+        picture(&mut stage, &folder, name);
+    }
+    stage.world().insert_resource(SaveTrouble::None);
+    for (phase, name) in [(Phase::Fallen, "21-fallen"), (Phase::Won, "22-won")] {
         go(&mut stage, phase);
         appear(&mut stage, &folder, name);
     }

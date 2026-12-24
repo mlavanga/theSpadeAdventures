@@ -9,8 +9,9 @@ use bevy::window::WindowResolution;
 #[path = "notice.rs"]
 mod notice;
 
-/// The folder `assets` beside the program, as in the packages. While the game is being built it is the folder of the project.
-pub fn assets() -> String {
+/// The folder `assets` beside the program, as in the packages. While the game is being built it is the folder of the project. `None`: the
+/// program is alone, so somebody has copied it without its folder or has started it inside an archive.
+fn files() -> Option<PathBuf> {
     let program = std::env::current_exe().ok();
     let beside = program
         .as_deref()
@@ -29,14 +30,15 @@ pub fn assets() -> String {
     } else {
         None
     };
-    let found = [beside, resources, here, project]
+    [beside, resources, here, project]
         .into_iter()
         .flatten()
-        .find(|folder| folder.is_dir());
-    found
-        .unwrap_or_else(|| PathBuf::from("assets"))
-        .to_string_lossy()
-        .into_owned()
+        .find(|folder| folder.is_dir())
+}
+
+pub fn assets() -> String {
+    let folder = files().unwrap_or_else(|| PathBuf::from("assets"));
+    folder.to_string_lossy().into_owned()
 }
 
 pub fn window() -> Window {
@@ -48,16 +50,38 @@ pub fn window() -> Window {
     }
 }
 
-/// Before the engine looks for a graphics card.
-pub fn begin() {
-    // Nobody would close the message while a script plays.
+/// Before the engine looks for a graphics card. False if the game cannot start; the player has been told.
+pub fn begin() -> bool {
+    let is_complete = files().is_some();
+    // Nobody would close the messages while a script plays.
     #[cfg(not(feature = "testhooks"))]
-    notice::watch();
+    {
+        notice::watch();
+        if !is_complete {
+            notice::tell_of_missing_files();
+        }
+    }
+    #[cfg(feature = "testhooks")]
+    if !is_complete {
+        eprintln!("there is no folder `assets` beside the program");
+    }
+    is_complete
 }
 
-pub fn prepare(_app: &mut App) {
+pub fn prepare(app: &mut App) {
+    #[cfg(not(feature = "testhooks"))]
+    app.add_systems(Startup, warn_of_slowness);
     #[cfg(feature = "testhooks")]
-    crate::hooks::listen_to_stdin(_app);
+    crate::hooks::listen_to_stdin(app);
+}
+
+/// Without a driver for its graphics card a computer lets the processor draw. The player may try it, but has to know why it is so slow.
+#[cfg(not(feature = "testhooks"))]
+fn warn_of_slowness(card: Option<Res<bevy::render::renderer::RenderAdapterInfo>>) {
+    // The engine does not pass on the type of this field, only its name.
+    if card.is_some_and(|card| format!("{:?}", card.device_type) == "Cpu") {
+        notice::tell_of_slowness();
+    }
 }
 
 pub fn ready() {

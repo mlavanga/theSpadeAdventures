@@ -5,11 +5,11 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Banner, Game, Saving};
+use ts_contracts::{Banner, Game, SaveTrouble, Saving};
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
-use crate::look::{DANGER, GOLD, IVORY, MIST, NIGHT, Symbol, approach, rim, strong, symbol, words};
+use crate::look::{DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol, words};
 
 /// Seconds to come and to go.
 const COMES: f32 = 0.3;
@@ -17,6 +17,8 @@ const GOES: f32 = 0.5;
 /// Seconds that every note stays, and more for every letter.
 const STAYS: f32 = 1.9;
 const PER_LETTER: f32 = 0.038;
+/// How dark it is behind the words.
+const GROUND: f32 = 0.88;
 /// Seconds that the result of saving stays.
 const SAVED: f32 = 2.2;
 const NOT_SAVED: f32 = 5.0;
@@ -70,16 +72,10 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         padding: UiRect::axes(px(90), px(10)),
         ..default()
     };
-    let faded = LinearGradient::to_right(vec![
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(0)),
-        ColorStop::new(NIGHT.with_alpha(0.88), percent(25)),
-        ColorStop::new(NIGHT.with_alpha(0.88), percent(75)),
-        ColorStop::new(NIGHT.with_alpha(0.0), percent(100)),
-    ]);
     let plate = commands
         .spawn((
             plate,
-            BackgroundGradient::from(faded),
+            dark(Dark::Middle, GROUND),
             UiTransform::IDENTITY,
             Pickable::IGNORE,
             ChildOf(place),
@@ -162,10 +158,10 @@ pub fn show_banners(
     time: Res<Time>,
     board: Res<Board>,
     game: Option<Res<Game>>,
+    trouble: Res<SaveTrouble>,
     mut banners: MessageReader<Banner>,
     mut notes: ResMut<Notes>,
     mut brush: Brush,
-    mut gradients: Query<&mut BackgroundGradient>,
 ) {
     for banner in banners.read() {
         let (Some(key), Some(game)) = (Key::find(banner.text), &game) else {
@@ -177,6 +173,7 @@ pub fn show_banners(
             ("livello", game.level.into()),
             ("semi", game.seed_count().into()),
             ("nome", text(names::hero(game.hero)).into()),
+            crate::saves(&trouble),
         ];
         let note = Note {
             above: None,
@@ -212,13 +209,7 @@ pub fn show_banners(
     brush.letters(board.text, IVORY.with_alpha(share));
     brush.letters(board.above, GOLD.with_alpha(share));
     brush.shift(board.plate, 0.0, -14.0 * (1.0 - share).powi(2));
-    if let Ok(mut gradient) = gradients.get_mut(board.plate)
-        && let Some(Gradient::Linear(gradient)) = gradient.0.first_mut()
-    {
-        for stop in gradient.stops.iter_mut().skip(1).take(2) {
-            stop.color.set_alpha(0.88 * share);
-        }
-    }
+    brush.tint(board.plate, NIGHT.with_alpha(GROUND * share));
 }
 
 pub fn show_saving(

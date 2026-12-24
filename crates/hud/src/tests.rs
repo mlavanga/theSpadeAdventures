@@ -4,17 +4,33 @@ use bevy::asset::AssetPlugin;
 use bevy::image::ImagePlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    Banner, ContractsPlugin, Enemy, Energy, Game, Hero, Life, MainAction, MainCamera, Recharge, Saving, Target, course,
+    Act, Banner, Body, ContractsPlugin, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
+    MainCamera, Options, Recharge, SaveTrouble, Saving, Strike, Target, Vines, Way, Wound, course,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
+use ts_i18n::{names, text};
 
 use super::*;
 
 struct Test(App);
 
+/// In the middle of a deed that lasts for a while.
+fn acting(deed: Option<Deed>) -> Act {
+    let mut act = Act::default();
+    if let Some(deed) = deed {
+        act.begin(deed, 60.0);
+    }
+    act
+}
+
 impl Test {
     fn new() -> Self {
+        Self::of(HeroId::Toro)
+    }
+
+    fn of(id: HeroId) -> Self {
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -33,20 +49,19 @@ impl Test {
         let start = realm.places.start;
         app.insert_resource(realm)
             .insert_resource(vines)
-            .insert_resource(Game(Progress::new(HeroId::Toro, Difficulty::Facile, 1)));
+            .insert_resource(Game(Progress::new(id, Difficulty::Facile, 1)));
         app.world_mut().spawn((MainCamera, Transform::from_translation(start)));
         app.world_mut().spawn((
-            Hero {
-                id: HeroId::Toro,
-                held: 0,
-            },
+            Hero { id, held: 0 },
+            Way::default(),
+            Act::default(),
             Life {
                 now: 150.0,
                 full: 150.0,
             },
             Energy { now: 80.0, full: 80.0 },
             Recharge::default(),
-            Transform::from_translation(start + Vec3::X * 40.0),
+            Body::new(Shape::HERO, start + Vec3::X * 40.0, 0.0),
         ));
         app.finish();
         app.cleanup();
@@ -71,6 +86,43 @@ impl Test {
     fn set<R: Resource<Mutability = bevy::ecs::component::Mutable>>(&mut self, value: R) {
         *self.0.world_mut().resource_mut::<R>() = value;
         self.play(0.1);
+    }
+
+    /// Changes something about the hero and plays on for so many seconds.
+    fn hero<C: Component<Mutability = bevy::ecs::component::Mutable>>(
+        &mut self,
+        change: impl FnOnce(&mut C),
+        seconds: f32,
+    ) {
+        let world = self.0.world_mut();
+        let mut heroes = world.query_filtered::<&mut C, With<Hero>>();
+        change(&mut heroes.single_mut(world).expect("there is a hero"));
+        self.play(seconds);
+    }
+
+    fn stand(&mut self, place: Vec3, seconds: f32) {
+        self.hero(|body: &mut Body| body.teleport(place, 0.0), seconds);
+    }
+
+    /// Begins a deed, or ends it.
+    fn act(&mut self, deed: Option<Deed>, seconds: f32) {
+        self.hero(|act: &mut Act| *act = acting(deed), seconds);
+    }
+
+    /// The key or nothing, and the words of the hint that is there now.
+    fn hint(&mut self) -> Option<(String, String)> {
+        let plate = self.0.world().resource::<hints::Plate>();
+        let (plate, letters, words) = plate.parts();
+        let world = self.0.world();
+        (world.get::<Visibility>(plate) != Some(&Visibility::Hidden)).then(|| {
+            [letters, words]
+                .map(|node| world.get::<Text>(node).expect("it has words").0.clone())
+                .into()
+        })
+    }
+
+    fn teaches(&mut self, key: &str, words: &str) {
+        assert_eq!(self.hint(), Some((key.into(), words.into())));
     }
 
     /// Whether the words are on the screen, as far as visibility decides it.
@@ -149,22 +201,22 @@ fn notes_wait_for_each_other_and_places_are_named_once() {
     find(&mut test);
     let story = "Ritrova i tre Semi Antichi e riportali alla Grande Ceiba.";
     let is_first = test.shows(story);
-    assert_ne!(is_first, test.shows("Villaggio Sospeso"), "one after the other");
+    assert_ne!(is_first, test.shows("Il Villaggio Sospeso"), "one after the other");
     test.play(5.0);
     assert_ne!(is_first, test.shows(story));
     test.play(8.0);
-    assert!(!test.shows(story) && !test.shows("Villaggio Sospeso"));
+    assert!(!test.shows(story) && !test.shows("Il Villaggio Sospeso"));
     // Whoever goes on with this game knows the place.
     test.go(AppState::MainMenu);
     test.go(AppState::InGame);
     test.play(0.5);
-    assert!(!test.shows("Villaggio Sospeso"));
+    assert!(!test.shows("Il Villaggio Sospeso"));
     // Another game names it again.
     test.go(AppState::MainMenu);
     test.0.world_mut().resource_mut::<Game>().0.places_found.clear();
     test.go(AppState::InGame);
     find(&mut test);
-    assert!(test.shows("Villaggio Sospeso"));
+    assert!(test.shows("Il Villaggio Sospeso"));
 }
 
 #[test]
@@ -190,7 +242,7 @@ fn the_compass_leads_to_the_seeds_then_to_the_heart_and_then_nowhere() {
 #[test]
 fn a_note_of_the_last_game_is_gone_in_the_next_one() {
     let mut test = Test::new();
-    let altar = "L'Altare ti cura e custodisce la tua partita.";
+    let altar = "L'Altare cura le tue ferite e salva la partita.";
     test.0.world_mut().write_message(Banner { text: "avviso-altare" });
     test.play(1.0);
     assert!(test.shows(altar));
@@ -204,4 +256,388 @@ fn a_note_of_the_last_game_is_gone_in_the_next_one() {
     test.0.world_mut().write_message(Banner { text: "avviso-altare" });
     test.play(1.0);
     assert!(test.shows(altar), "a new one appears");
+}
+
+/// A newer version of the game has written what is there, so this one saves nothing.
+#[test]
+fn an_altar_promises_only_what_it_can_do() {
+    for (trouble, hint, note) in [
+        (
+            SaveTrouble::None,
+            "La luce verde segnala un Altare: ti cura e salva la partita.",
+            "L'Altare cura le tue ferite e salva la partita.",
+        ),
+        (
+            SaveTrouble::TooNew,
+            "La luce verde segnala un Altare: ti cura.",
+            "L'Altare cura le tue ferite.",
+        ),
+    ] {
+        let mut test = Test::new();
+        test.set(trouble);
+        test.0.world_mut().resource_mut::<Options>().0.learnt = vec!["impara-corri".into()];
+        test.stand(course().0.places.altars[0] + Vec3::X * 13.0, 1.5);
+        test.teaches("", hint);
+        test.0.world_mut().write_message(Banner { text: "avviso-altare" });
+        test.play(1.0);
+        assert!(test.shows(note), "{trouble:?}");
+    }
+}
+
+const RUN: &str = "sul terreno per correre fin lì";
+const GOAL: &str = "Segui il segno dorato in alto: ti porta al Seme Antico più vicino.";
+const DODGE: &str = "per schivare, quando un nemico si prepara a colpire";
+
+#[test]
+fn it_says_first_how_to_run_and_never_again() {
+    let mut test = Test::new();
+    test.play(1.5);
+    test.teaches("Clic", RUN);
+    test.play(30.0);
+    test.teaches("Clic", RUN);
+    for _ in 0..40 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    test.play(0.5);
+    assert_eq!(test.hint(), None);
+    // The same player begins another game.
+    test.go(AppState::MainMenu);
+    test.set(Game(Progress::new(HeroId::Toro, Difficulty::Facile, 2)));
+    test.go(AppState::InGame);
+    test.play(3.0);
+    assert_eq!(test.hint(), None);
+}
+
+#[test]
+fn every_hint_of_the_way_comes_when_it_is_needed_and_goes_when_it_is_done() {
+    let mut test = Test::new();
+    let (realm, Vines(vines)) = course();
+    let ladder = vines.iter().find(|vine| vine.is_ladder).expect("there is a ladder").tip;
+    let wood = Vec3::new(50.0, 0.0, 25.0);
+    // Whoever is put somewhere else has not run there.
+    test.stand(ladder - Vec3::X * 10.0, 1.5);
+    test.teaches("Clic", RUN);
+    for _ in 0..40 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    test.play(1.5);
+    test.teaches("Clic", "su una scala di liane per salire");
+    test.hero(|way: &mut Way| *way = Way::Climb(4, 4.0), 0.5);
+    assert_eq!(test.hint(), None);
+    test.hero(|way: &mut Way| *way = Way::Free, 0.0);
+    test.stand(vines[2].tip - Vec3::Y, 1.5);
+    test.teaches("Clic", "su una liana fiorita per afferrarla");
+    test.hero(|way: &mut Way| *way = Way::Vine(2), 1.2);
+    test.teaches("Invio", "per lasciarti andare, quando la liana ti porta in avanti");
+    test.hero(|way: &mut Way| *way = Way::Free, 0.5);
+    assert_eq!(test.hint(), None);
+    // He lands. On the next vine he learns what else Enter does, and he can still read it in flight.
+    let floor = Ground {
+        normal: Vec3::Y,
+        capsule: None,
+    };
+    let catch = "in volo per afferrare un'altra liana";
+    // Whoever takes the next vine from the ground has not done it yet.
+    for vine in [3, 2] {
+        test.hero(|body: &mut Body| body.mover.ground = Some(floor), 0.5);
+        test.hero(|body: &mut Body| body.mover.ground = None, 0.0);
+        test.hero(|way: &mut Way| *way = Way::Vine(vine), 1.2);
+        test.teaches("Invio", catch);
+        test.hero(|way: &mut Way| *way = Way::Free, 1.0);
+        test.teaches("Invio", catch);
+    }
+    test.hero(|way: &mut Way| *way = Way::Vine(3), 0.5);
+    assert_eq!(test.hint(), None);
+    test.hero(|way: &mut Way| *way = Way::Free, 0.0);
+    // By now the story has named the task.
+    test.stand(wood, 5.0);
+    test.teaches("", GOAL);
+    test.play(8.0);
+    assert_eq!(test.hint(), None, "it has been read");
+    let altar = realm.places.altars[0];
+    test.stand(altar + Vec3::X * 10.0, 1.5);
+    test.teaches("", "La luce verde segnala un Altare: ti cura e salva la partita.");
+    test.stand(altar + Vec3::X, 0.5);
+    assert_eq!(test.hint(), None);
+    // Everything once more: nobody hears anything twice.
+    for place in [ladder - Vec3::X * 6.0, vines[2].tip, wood, altar + Vec3::X * 10.0] {
+        test.stand(place, 3.0);
+        assert_eq!(test.hint(), None, "{place}");
+    }
+}
+
+#[test]
+fn whoever_cannot_see_the_goal_learns_to_turn_the_view() {
+    let mut test = Test::new();
+    // The camera looks to the north, and every seed lies to the south.
+    let north = course()
+        .0
+        .places
+        .seeds
+        .map(|seed| seed.z)
+        .into_iter()
+        .fold(0.0, f32::min);
+    test.stand(Vec3::new(50.0, 0.0, north - 40.0), 1.5);
+    test.teaches("Clic", RUN);
+    for _ in 0..40 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    test.play(10.0);
+    test.teaches("", GOAL);
+    test.play(8.0);
+    test.teaches(
+        "Clic destro e trascina",
+        "per girare la visuale,\noppure Alt e trascina",
+    );
+    test.set(FrameInput {
+        orbit: Vec2::new(0.1, 0.0),
+        ..default()
+    });
+    test.set(FrameInput::default());
+    test.play(0.4);
+    assert_eq!(test.hint(), None);
+    test.play(5.0);
+    assert_eq!(test.hint(), None);
+}
+
+#[test]
+fn a_fight_teaches_every_hero_to_strike_to_dodge_and_to_use_both_powers() {
+    for id in HeroId::ALL {
+        let mut test = Test::of(*id);
+        test.play(1.5);
+        test.teaches("Clic", RUN);
+        let place = Vec3::new(50.0, 0.0, 25.0);
+        test.stand(place, 0.0);
+        test.hero(|life: &mut Life| life.now = 0.5 * life.full, 0.0);
+        let enemy = Enemy {
+            kind: EnemyKind::DroneSegatore,
+        };
+        let enemy = (enemy, Life { now: 5.0, full: 50.0 }, Act::default());
+        let enemy = test
+            .0
+            .world_mut()
+            .spawn((enemy, Transform::from_translation(place + Vec3::X * 6.0)));
+        let enemy = enemy.id();
+        // It does not wait until something calmer has been read.
+        test.play(0.7);
+        test.teaches("Invio", "per attaccare il nemico");
+        test.act(Some(Deed::Attack(0)), 0.3);
+        test.act(None, 1.0);
+        for (slot, key) in [(0, "Tab"), (1, "Maiusc")] {
+            let power = text(names::power(id.powers()[usize::from(slot)]));
+            test.teaches(key, &format!("per il superpotere {power}"));
+            // Somebody strikes first, and this is more urgent.
+            if slot == 1 {
+                *test.0.world_mut().get_mut::<Act>(enemy).expect("it acts") = acting(Some(Deed::Windup));
+                test.play(0.7);
+                test.teaches("Spazio", DODGE);
+                // The blow has passed, but the words can still be read.
+                *test.0.world_mut().get_mut::<Act>(enemy).expect("it acts") = acting(None);
+                test.play(2.0);
+                test.teaches("Spazio", DODGE);
+                test.act(Some(Deed::Dodge), 0.3);
+                test.act(None, 1.0);
+                test.teaches(key, &format!("per il superpotere {power}"));
+            }
+            test.act(Some(Deed::Cast(slot)), 0.3);
+            test.act(None, 1.0);
+        }
+        assert_eq!(test.hint(), None, "{id:?} knows everything");
+    }
+}
+
+/// A drone gets ready with its saw 13 metres away.
+#[test]
+fn a_blow_from_afar_teaches_to_dodge_as_well() {
+    let mut test = Test::of(HeroId::Ambra);
+    let place = Vec3::new(50.0, 0.0, 25.0);
+    test.stand(place, 0.1);
+    test.act(Some(Deed::Attack(0)), 0.1);
+    test.act(None, 0.0);
+    let enemy = Enemy {
+        kind: EnemyKind::DroneSegatore,
+    };
+    let life = Life { now: 50.0, full: 50.0 };
+    let place = Transform::from_translation(place + Vec3::X * 13.0);
+    test.0
+        .world_mut()
+        .spawn((enemy, life, acting(Some(Deed::Windup)), place));
+    test.play(0.7);
+    test.teaches("Spazio", DODGE);
+}
+
+#[test]
+fn a_power_is_explained_when_it_can_be_used() {
+    let mut test = Test::of(HeroId::Iara);
+    let place = Vec3::new(50.0, 0.0, 25.0);
+    test.stand(place, 0.1);
+    test.act(Some(Deed::Attack(0)), 0.1);
+    test.act(None, 0.0);
+    let enemy = Enemy {
+        kind: EnemyKind::TrollDiFango,
+    };
+    let life = Life { now: 5.0, full: 50.0 };
+    test.0
+        .world_mut()
+        .spawn((enemy, life, Transform::from_translation(place + Vec3::X * 6.0)));
+    test.hero(|energy: &mut Energy| energy.now = 5.0, 1.5);
+    assert_eq!(test.hint(), None, "there is no energy");
+    test.hero(|energy: &mut Energy| energy.now = 100.0, 1.5);
+    test.teaches("Maiusc", "per il superpotere Spirito dell'Anaconda");
+    test.act(Some(Deed::Cast(1)), 0.5);
+    test.act(None, 1.5);
+    assert_eq!(test.hint(), None, "nobody has to be healed");
+    test.hero(|life: &mut Life| life.now = 40.0, 1.0);
+    test.teaches("Tab", "per il superpotere Marea Curativa");
+}
+
+#[test]
+fn whoever_goes_on_with_a_game_is_not_taught_again() {
+    let hints_of = |change: &dyn Fn(&mut Progress)| {
+        let mut test = Test::new();
+        test.go(AppState::MainMenu);
+        let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
+        game.place = Some([50.0, 0.0, 25.0]);
+        change(&mut game);
+        test.set(Game(game));
+        test.go(AppState::InGame);
+        test.stand(Vec3::new(50.0, 0.0, 25.0), 3.0);
+        let first = test.hint();
+        test.play(8.0);
+        [first, test.hint()].map(|hint| hint.map(|(_, words)| words))
+    };
+    assert_eq!(hints_of(&|_| {}), [None, Some(GOAL.into())]);
+    assert_eq!(hints_of(&|game| game.seeds_found = 1), [None, None]);
+    // Whoever has left at once has never run.
+    let start = course().0.places.start;
+    assert_eq!(
+        hints_of(&|game| game.place = Some(start.into()))[0].as_deref(),
+        Some(RUN)
+    );
+}
+
+/// The options are kept for the next day, and with them what the player does not need to read any more. A new game tells nothing about it.
+#[test]
+fn what_the_player_has_learnt_he_still_knows_another_day() {
+    let wood = Vec3::new(50.0, 0.0, 25.0);
+    let mut test = Test::new();
+    test.play(1.5);
+    test.teaches("Clic", RUN);
+    assert!(
+        test.0.world().resource::<Options>().0.learnt.is_empty(),
+        "nothing has been done yet"
+    );
+    for _ in 0..40 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    // The second power, but not the first one.
+    test.act(Some(Deed::Cast(1)), 0.1);
+    test.act(None, 0.0);
+    test.stand(wood, 9.0);
+    test.teaches("", GOAL);
+    // Whoever has only read it does not need it either.
+    test.play(9.0);
+    let kept = test.0.world().resource::<Options>().clone();
+    assert_eq!(kept.0.learnt, ["impara-corri", "impara-potere-due", "impara-meta"]);
+
+    let mut test = Test::new();
+    test.set(kept.clone());
+    test.stand(wood, 12.0);
+    assert_eq!(test.hint(), None);
+    let enemy = Enemy {
+        kind: EnemyKind::DroneSegatore,
+    };
+    let life = Life { now: 5.0, full: 50.0 };
+    test.0
+        .world_mut()
+        .spawn((enemy, life, Transform::from_translation(wood + Vec3::X * 6.0)));
+    test.play(0.7);
+    test.teaches("Invio", "per attaccare il nemico");
+    test.act(Some(Deed::Attack(0)), 0.3);
+    test.act(None, 1.0);
+    test.teaches("Tab", "per il superpotere Scossa Tellurica");
+    test.act(Some(Deed::Cast(0)), 0.3);
+    test.act(None, 1.0);
+    assert_eq!(test.hint(), None, "he knows the second one");
+    // Each of them once.
+    let learnt = &test.0.world().resource::<Options>().0.learnt;
+    assert_eq!(learnt[..3], kept.0.learnt[..]);
+    assert_eq!(learnt[3..], ["impara-attacca", "impara-potere-uno"]);
+}
+
+#[test]
+fn places_that_a_saved_game_knows_are_not_announced() {
+    let mut test = Test::new();
+    test.go(AppState::MainMenu);
+    let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
+    game.places_found = vec!["luogo-villaggio".into(), "luogo-fangaia".into()];
+    test.set(Game(game));
+    test.go(AppState::InGame);
+    for _ in 0..12 {
+        test.play(0.5);
+        assert!(!test.shows("Hai scoperto"));
+    }
+    let mut game = test.0.world_mut().resource_mut::<Game>();
+    game.0.places_found.push("luogo-tana".into());
+    test.play(0.5);
+    assert!(test.shows("Hai scoperto") && test.shows("La Tana Profonda"));
+}
+
+#[test]
+fn the_red_of_a_wound_is_gone_within_half_a_second() {
+    let mut test = Test::new();
+    let world = test.0.world_mut();
+    let hero = world
+        .query_filtered::<Entity, With<Hero>>()
+        .single(world)
+        .expect("there is a hero");
+    let is_red = |test: &mut Test| {
+        let world = test.0.world_mut();
+        let mut edges = world.query_filtered::<&Visibility, With<vitals::Edge>>();
+        *edges.single(world).expect("there is an edge") != Visibility::Hidden
+    };
+    test.play(0.1);
+    assert!(!is_red(&mut test));
+    // More than anybody survives
+    for lost in [4.0, 400.0] {
+        let strike = Strike {
+            to: hero,
+            by: None,
+            damage: lost,
+            harm: Harm::Mud,
+            at: Vec3::ZERO,
+            push: Vec3::ZERO,
+            stun: 0.0,
+        };
+        test.0.world_mut().write_message(Wound {
+            strike,
+            lost,
+            is_critical: false,
+        });
+        test.play(0.1);
+        assert!(is_red(&mut test), "{lost}");
+        test.play(0.4);
+        assert!(!is_red(&mut test), "{lost}");
+    }
+}
+
+/// The engine paints a pixel on a stop between two others twice: a dark line in the plate.
+#[test]
+fn every_ground_is_painted_in_one_piece() {
+    let mut test = Test::new();
+    let world = test.0.world_mut();
+    let mut count = 0;
+    for BackgroundGradient(layers) in world.query::<&BackgroundGradient>().iter(world) {
+        for layer in layers {
+            let stops = match layer {
+                Gradient::Linear(gradient) => gradient.stops.len(),
+                Gradient::Radial(gradient) => gradient.stops.len(),
+                // The clock of a power has sharp edges, and nobody sees them twice.
+                Gradient::Conic(_) => continue,
+            };
+            assert_eq!(stops, 2, "{layer:?}");
+            count += 1;
+        }
+    }
+    assert_eq!(count, 1, "the red rim. Dark grounds are pictures: look::dark");
 }

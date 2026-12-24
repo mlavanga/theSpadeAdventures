@@ -154,11 +154,11 @@ fn power_line(table: &mut Parent, hero: HeroId, slot: usize, power: PowerId, is_
 pub fn controls(sheet: &mut Parent, slide: Slide) {
     shade(sheet, 0.90);
     let pointer: [(&[Key], Key); 6] = [
-        (&[key!("comandi-clic")], key!("comando-corri")),
-        (&[key!("comandi-clic")], key!("comando-bersaglio")),
-        (&[key!("comandi-clic")], key!("comando-salta")),
+        (&[keys::CLICK], key!("comando-corri")),
+        (&[keys::CLICK], key!("comando-bersaglio")),
+        (&[keys::CLICK], key!("comando-salta")),
         (&[key!("comandi-clic-destro")], key!("comando-schiva")),
-        (&[key!("comandi-trascina")], key!("comando-visuale")),
+        (&[keys::DRAG], key!("comando-visuale")),
         (&[key!("comandi-rotella")], key!("comando-zoom")),
     ];
     let board: [(&[Key], Key); 8] = [
@@ -166,7 +166,7 @@ pub fn controls(sheet: &mut Parent, slide: Slide) {
         (&[keys::TAB, key!("tasto-q")], key!("comando-potere-uno")),
         (&[keys::SHIFT, key!("tasto-e")], key!("comando-potere-due")),
         (&[keys::ONE, keys::TWO], key!("comando-armi")),
-        (&[key!("tasto-spazio")], key!("comando-schiva")),
+        (&[keys::SPACE], key!("comando-schiva")),
         (
             &[
                 key!("tasto-w"),
@@ -188,7 +188,7 @@ pub fn controls(sheet: &mut Parent, slide: Slide) {
             ..default()
         };
         page.spawn((both, Pickable::IGNORE)).with_children(|both| {
-            for (width, rows) in [(228.0, &pointer[..]), (236.0, &board[..])] {
+            for (width, rows) in [(164.0, &pointer[..]), (200.0, &board[..])] {
                 both.spawn(plate(Node {
                     width: px(560),
                     padding: UiRect::axes(px(20), px(12)),
@@ -236,6 +236,7 @@ pub fn credits(sheet: &mut Parent, slide: Slide) {
     let thanks = [
         (key!("riconoscimenti-gioco"), key!("riconoscimenti-gioco-testo")),
         (key!("riconoscimenti-motore"), key!("riconoscimenti-motore-testo")),
+        (key!("riconoscimenti-superfici"), key!("riconoscimenti-superfici-testo")),
         (key!("riconoscimenti-corpi"), key!("riconoscimenti-corpi-testo")),
         (key!("riconoscimenti-lettere"), key!("riconoscimenti-lettere-testo")),
     ];
@@ -245,7 +246,7 @@ pub fn credits(sheet: &mut Parent, slide: Slide) {
             width: px(820),
             padding: UiRect::axes(px(40), px(26)),
             align_items: AlignItems::Center,
-            ..column(20.0)
+            ..column(17.0)
         }))
         .with_children(|list| {
             for (title, about) in thanks {

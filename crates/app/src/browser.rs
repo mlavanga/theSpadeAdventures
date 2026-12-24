@@ -23,8 +23,10 @@ pub fn window() -> Window {
     }
 }
 
-/// `boot.js` has looked at the browser and its graphics card already.
-pub fn begin() {}
+/// `boot.js` has looked at the browser and its graphics card already, and has told the player if the game cannot start.
+pub fn begin() -> bool {
+    true
+}
 
 pub fn prepare(_: &mut App) {
     // A panic ends the program without a word to the page. The page gets the message only: the place in the source belongs to the

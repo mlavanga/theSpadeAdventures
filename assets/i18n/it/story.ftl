@@ -1,13 +1,16 @@
 # Storia e avvisi (crates/story). Quando compaiono sta in assets/data/story.ron.
-# Ogni avviso può usare { $livello }, { $semi } e { $nome } (dell'eroe).
+# Ogni avviso può usare { $livello }, { $semi }, { $nome } (dell'eroe) e { $salva }: è «no» se questa versione non può salvare la partita.
 
 storia-inizio = Il Cuore della Foresta si sta spegnendo.
 storia-compito = Ritrova i tre Semi Antichi e riportali alla Grande Ceiba.
 storia-primo-seme = Il primo Seme Antico pulsa tra le tue mani. La foresta ascolta.
-storia-secondo-seme = Due semi. Le radici della Grande Ceiba si risvegliano.
-storia-terzo-seme = I tre Semi Antichi sono con te. Torna alla Grande Ceiba!
+storia-secondo-seme = Due Semi Antichi. Le radici della Grande Ceiba si risvegliano.
+storia-terzo-seme = Hai tutti e tre i Semi Antichi. Riportali alla Grande Ceiba!
 storia-cuore = Il Cuore della Foresta arde di nuovo!
+storia-grazie = La foresta ti ringrazia: qui sarai sempre a casa.
 
-avviso-comandi = Fai clic dove vuoi correre, o su una liana per afferrarla.
-avviso-altare = L'Altare ti cura e custodisce la tua partita.
+avviso-altare = { $salva ->
+    [no] L'Altare cura le tue ferite.
+   *[si] L'Altare cura le tue ferite e salva la partita.
+}
 avviso-livello = Livello { $livello }: la tua forza cresce!
