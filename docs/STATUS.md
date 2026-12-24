@@ -3,10 +3,11 @@
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
 **Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are built, reviewed by somebody
-else, repaired and joined, and all 71 quick gates were green (24 December, 06:22). The improvement round (B3) is running: fights and enemies are
-finished, movement and looks are being repaired, surfaces reviewed, forest, interface and sound built. **Next action:** test and commit every item
-of B3 when it is finished, start the last one (platforms, brief in `docs/workflow/b3/`), then their joint check with
-`docs/workflow/thespade-milestone.js`, the exit criteria (B4) and the handover (B5). **Target: 24 December 2026, 18:00.**
+else, repaired and joined. The improvement round (B3) is nearly through: fights, enemies, movement, looks and surfaces are finished and
+committed, forest, interface, sound and platforms are in their review or repair (24 December, 10:10). **Next action:** test and commit each of
+them when it is finished; meanwhile let the judges look at the joined state (`integrated: true` and `evidence` in
+`docs/workflow/thespade-milestone.js`, evidence in `artifacts/B/round-1`), repair what they find, then the exit criteria (B4) and the
+handover (B5). Code freeze at the latest at 16:00, packages from 15:00 on. **Target: 24 December 2026, 18:00.**
 
 ## Milestones
 
@@ -24,7 +25,7 @@ of B3 when it is finished, start the last one (platforms, brief in `docs/workflo
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
 | B1 Eleven parts | done 2026-12-24 06:13: built, reviewed, repaired, committed |
 | B2 First playable version | played by a script in Chrome, Brave, Firefox and on the desktop, one ending included; since the repairs all quick gates are green. WebKit (the engine of Safari) played it up to the saved game |
-| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Finished: fights, enemies. Running: movement, looks, surfaces, forest, interface, sound. To start: platforms |
+| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Finished: fights, enemies, movement, looks, surfaces. Running: forest, interface, sound, platforms |
 | B4 Exit criteria | |
 | B5 Handover | |
 

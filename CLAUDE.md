@@ -53,6 +53,11 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 - One screen for everybody: from the repository root, start every headed browser, game window and timing run as
   `flock target/browser.lock <command>`, for about two minutes at most.
   `cargo xtask e2e` takes this lock itself: do not start it through `flock`.
+- **For pictures and for playing through, do not queue for that screen:** `tools/invisible.sh <command>` runs a browser or the desktop
+  program on a screen of its own, with the real graphics chip and without the lock, for example
+  `tools/invisible.sh node e2e/play.mjs --help`. Only timing needs the real screen and the lock.
+- Cargo takes `.cargo/config.toml`, and with it the build folder, from the **current folder**, not from `--manifest-path`: stay in the
+  repository root, or the engine is compiled again somewhere else.
 - Open browsers with `openBrowser` of `e2e/tools/browser.mjs`: it is silent and closes the page before the browser.
   Chrome 155 dumps core when it is closed while the game still runs, and every dump sets off a chain of KDE crash reports
   that costs processor time and disk space.

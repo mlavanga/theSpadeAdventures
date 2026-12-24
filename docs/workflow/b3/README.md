@@ -14,6 +14,10 @@ that runs on many computers. Judge your own work as a demanding player would.
   `artifacts/B3/<item>/`.
 - **The running game.** `cargo xtask build-web --features testhooks --out artifacts/B3/<item>/web` builds a page with test hooks into a
   folder of your own (delete it at the end), `dist/e2e` is shared and belongs to `cargo xtask e2e`.
+- **Do not queue for the screen.** For pictures and for playing through, start the browser or the desktop program with
+  `tools/invisible.sh <command>`: a screen of its own that nobody sees, with the real graphics chip and without a lock, for example
+  `tools/invisible.sh node e2e/play.mjs --browser chrome --web artifacts/B3/<item>/web --out artifacts/B3/<item>/play`. Only timing needs
+  the real screen and `flock target/browser.lock`.
 - **Speed.** Chrome on this laptop: at most 250 draw calls with shadows, 600 000 triangles, 3 ms of rules per step, 2 ms of building meshes
   per frame, 60 frames per second at 1280×720 and more. Loading at most 20 s from a cold start, first playable picture. Nothing may be
   prepared (shaders, pictures) after the loading screen.
