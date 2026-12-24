@@ -12,6 +12,12 @@ use crate::geometry::{Geometry, Ring, circle, tint};
 
 /// Free space between a solid branch and whoever swings past it. The rule asks for 1.2 m.
 const FREE: f32 = 1.45;
+/// Depth of the lowest ring of a trunk in the ground, which may fall away from its foot.
+const BURIED: f32 = 0.6;
+/// How much a trunk swells at its foot between the buttresses, as a share of its radius.
+const SWELL: f32 = 0.18;
+/// How far the solid wood of a buttress may lie inside of the visible one, in metres. It stands out by half as much at most.
+const SPARE: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Branch {
@@ -63,6 +69,12 @@ pub struct Tree {
     /// Exponent of the buttresses: the higher, the thinner they are.
     pub blades: i32,
     pub hut: Option<Hut>,
+}
+
+/// Distance from a point to a line between two others.
+fn beside([a, b]: [Vec2; 2], point: Vec2) -> f32 {
+    let share = ((point - a).dot(b - a) / a.distance_squared(b).max(1e-6)).clamp(0.0, 1.0);
+    a.lerp(b, share).distance(point)
 }
 
 impl Hut {
@@ -144,6 +156,17 @@ impl Tree {
         } else {
             1.3 * self.radius
         }
+    }
+
+    /// How much of the buttresses is there at a height above the foot: everything at the ground, nothing far up.
+    fn swelling(&self, above: f32) -> f32 {
+        libm::expf(-above.max(0.0) / self.root_height())
+    }
+
+    /// Distance from the axis to the bark at a height above the foot. `bulge` is 0 between two buttresses and 1 on their crests.
+    fn reach(&self, above: f32, bulge: f32) -> f32 {
+        let relief = 1.0 + self.swelling(above) * (SWELL + self.flare * bulge);
+        self.radius_at((above / self.height).max(0.0)) * relief
     }
 
     /// Direction of one of the buttress roots.
@@ -415,31 +438,30 @@ impl Tree {
         let pieces: &[f32] = if self.is_giant() {
             &[-0.03, 0.28, 0.6, 0.95]
         } else {
-            &[-0.12, 0.5, 0.97]
+            &[-0.12, 0.2, 0.55, 0.97]
         };
         for ends in pieces.windows(2) {
             trunk(ends[0], ends[1]);
         }
-        if self.is_giant() {
-            for index in 0..self.roots {
-                let out = self.root(index);
-                let out = vec3(out.x, 0.0, out.y);
-                let end = self.radius * (1.0 + 0.85 * self.flare);
-                let low = land.on(vec2(self.foot.x + out.x * end, self.foot.z + out.z * end));
-                if self.blades > 1 {
-                    // A wall, thin and tall, from two pieces above each other.
-                    let near = self.foot + out * (0.85 * self.radius);
-                    solids.push(Capsule::new(near + Vec3::Y * 4.4, low + Vec3::Y * 0.2, 0.5));
-                    solids.push(Capsule::new(
-                        near + Vec3::Y * 1.3,
-                        low.lerp(near, 0.15) + Vec3::Y * 0.2,
-                        0.6,
-                    ));
-                } else {
-                    let near = self.foot + out * (0.7 * self.radius) + Vec3::Y * (0.75 * self.radius);
-                    solids.push(Capsule::new(near, low - Vec3::Y * 0.05, 0.19 * self.radius));
-                }
-            }
+        // Around the foot it swells. These end so far above the ground, in heights of the roots.
+        let (feet, roots): (&[f32], &[f32]) = match (self.is_giant(), self.blades > 1) {
+            (_, true) => (&[0.1, 0.4, 0.9, 1.6], &[0.18, 0.55, 1.1, 1.9]),
+            (true, _) => (&[0.15, 0.8], &[0.5, 1.2, 2.4]),
+            _ => (&[0.4], &[]),
+        };
+        // The roots of small trees are not solid by themselves.
+        let bulge = if roots.is_empty() { 0.5 } else { 0.0 };
+        let axis = |above: f32| self.point(above / self.height);
+        for end in feet {
+            let top = end * self.root_height();
+            solids.push(Capsule::new(axis(-BURIED), axis(top), self.reach(top, bulge)));
+        }
+        // Below the foot the buttresses do not grow any more, so a slanted piece from farther down would cut their edge off.
+        let mut low = -0.5 * BURIED;
+        for end in roots {
+            let high = end * self.root_height();
+            self.root_solids(low, high, self.mesh_size(&land.data.levels[0]).0, solids);
+            low = high;
         }
         solids.extend(self.hut.map(|hut| hut.solid()));
         for branch in &self.branches {
@@ -447,34 +469,107 @@ impl Tree {
         }
     }
 
+    /// Makes one piece of every buttress solid, between two heights above the foot: a row of capsules from the crest inwards. They
+    /// lean against the trunk as the bark does, and each one is as thick as the buttress that is drawn with so many `sides`.
+    fn root_solids(&self, low: f32, high: f32, sides: usize, solids: &mut Vec<Capsule>) {
+        /// Points on every drawn side of a buttress that have to be solid.
+        const POINTS: usize = 5;
+        /// How exactly the capsules are placed, in metres.
+        const STEP: f32 = 0.03;
+        // Everything happens in the horizontal cross-section halfway up, with the crest along x.
+        let halfway = |bulge: f32| 0.5 * (self.reach(low, bulge) + self.reach(high, bulge));
+        let (bay, crest) = (halfway(0.0), halfway(1.0));
+        // The corners of one side, from the crest to the middle of the bay.
+        let corners = sides / (2 * self.roots);
+        let corner = |index: usize| {
+            let phase = PI * index as f32 / corners as f32;
+            let angle = phase / self.roots as f32;
+            halfway(self.bulge(phase).0) * vec2(libm::cosf(angle), libm::sinf(angle))
+        };
+        // A capsule goes up along the line of the bark that bulges by this share. The more it leans, the closer it is to its sides.
+        let bulge = |at: f32| (at - bay) / (crest - bay);
+        let steepness = |at: f32| {
+            let slant = self.reach(low, bulge(at)) - self.reach(high, bulge(at));
+            (high - low) / libm::hypotf(high - low, slant)
+        };
+        let part = libm::sinf(PI / self.roots as f32);
+        // How thick it can be without leaving its part of the trunk, and how much of it is missing at a point of the bark.
+        let capsule = |at: f32, point: Vec2| {
+            let steep = steepness(at);
+            let seen = |point: Vec2| vec2((point.x - at) * steep, point.y);
+            let flanks = (0..corners).map(|index| beside([seen(corner(index)), seen(corner(index + 1))], Vec2::ZERO));
+            let radius = flanks.fold(at * part, f32::min) + 0.5 * SPARE;
+            (radius, seen(point).length() - radius)
+        };
+        let mut last = None;
+        for index in 0..=corners * POINTS {
+            let side = (index / POINTS).min(corners - 1);
+            let point = corner(side).lerp(corner(side + 1), index as f32 / POINTS as f32 - side as f32);
+            let is_solid = |at: &f32| capsule(*at, point).1 < SPARE;
+            if point.length() < bay + SPARE || last.as_ref().is_some_and(is_solid) {
+                continue;
+            }
+            // The next capsule lies as far inwards as it can without leaving this point bare.
+            let outermost = last.unwrap_or(crest);
+            let places = (0..)
+                .map(|step| outermost - STEP * step as f32)
+                .take_while(|at| *at > 0.0);
+            let Some(at) = places.skip_while(|at| !is_solid(at)).take_while(is_solid).last() else {
+                continue;
+            };
+            last = Some(at);
+            let (radius, _) = capsule(at, point);
+            // The wood gets thinner upwards, and the round end would stick out of it. The next piece begins below that.
+            let length = 1.0 - (0.3 * radius / (high - low)).min(1.0);
+            for index in 0..self.roots {
+                let out = self.root(index);
+                let [foot, end] = [low, high].map(|above| {
+                    self.point(above / self.height) + vec3(out.x, 0.0, out.y) * self.reach(above, bulge(at))
+                });
+                solids.push(Capsule::new(foot, foot.lerp(end, length), radius));
+            }
+        }
+    }
+
+    /// Sides and rings of the trunk at a level of detail. Every buttress of a giant gets an even number of sides, so that crests and
+    /// bays have their corners at every distance, and the solid wood knows where they are.
+    fn mesh_size(&self, level: &Level) -> (usize, usize) {
+        let (sides, rings) = level.trunk;
+        let (sides, rings) = match (self.is_giant(), self.blades > 1) {
+            (_, true) => (sides * 3, rings + 5),
+            (true, _) => (sides, rings),
+            _ => return (sides / 3 + 1, rings / 3 + 1),
+        };
+        let pairs = libm::roundf(sides as f32 / (2 * self.roots) as f32).max(1.0) as usize;
+        (2 * pairs * self.roots, rings)
+    }
+
     /// Draws trunk and roots.
     pub fn draw_trunk(&self, geometry: &mut Geometry, moss: (Vec3, f32), light: impl Fn(f32) -> f32, level: &Level) {
-        let is_heart = self.blades > 1;
-        let (sides, rings) = match (self.is_giant(), is_heart) {
-            (_, true) => (level.trunk.0 * 3, level.trunk.1 + 5),
-            (true, _) => level.trunk,
-            _ => (level.trunk.0 / 3 + 1, level.trunk.1 / 3 + 1),
-        };
+        let (sides, rings) = self.mesh_size(level);
         let (points, sides) = circle(sides);
         let first = geometry.positions.len() as u32;
         let fade = self.root_height();
+        // The first corner lies on the crest of the first root.
+        let start = vec2(libm::cosf(self.turn), libm::sinf(self.turn));
         let around = libm::roundf(TAU * self.radius / 2.4).max(1.0);
         for i in 0..rings {
             // More rings near the foot, where the buttresses are. The first one is below the ground.
             let step = i as f32 / (rings - 1) as f32;
-            let share = step * (0.16 + 0.84 * step * step) - if i == 0 { 0.6 / self.height } else { 0.0 };
+            let share = step * (0.16 + 0.84 * step * step) - if i == 0 { BURIED / self.height } else { 0.0 };
             let (center, radius) = (self.point(share), self.radius_at(share.max(0.0)));
             let above = center.y - self.foot.y;
-            let near = libm::expf(-above.max(0.0) / fade);
+            let near = self.swelling(above);
             for (k, point) in points[..=sides].iter().enumerate() {
                 // Counted backwards, because the angle runs clockwise as seen from above.
-                let direction = vec2(point.x, -point.y);
-                let (bulge, slope) = self.bulge(direction);
-                let relief = 1.0 + near * (0.18 + self.flare * bulge);
+                let direction = start.rotate(vec2(point.x, -point.y));
+                let phase = -TAU * (k * self.roots) as f32 / sides as f32;
+                let (bulge, slope) = self.bulge(phase);
+                let relief = 1.0 + near * (SWELL + self.flare * bulge);
                 let out = vec3(direction.x, 0.0, direction.y);
                 let sideways = vec3(-direction.y, 0.0, direction.x);
                 let normal = (out * relief - sideways * (near * self.flare * slope)).normalize_or(out);
-                let normal = (normal + Vec3::Y * (near * (0.18 + self.flare * bulge) * self.radius / fade * 0.5))
+                let normal = (normal + Vec3::Y * (near * (SWELL + self.flare * bulge) * self.radius / fade * 0.5))
                     .normalize_or(out);
                 let position = center + out * (radius * relief);
                 // Hollows between the buttresses are dark, and so is the foot.
@@ -488,11 +583,11 @@ impl Tree {
         geometry.weave(first, sides as u32 + 1, rings as u32);
     }
 
-    /// How far a buttress stands out in a direction, from 0 to 1, and how this changes with the angle.
-    fn bulge(&self, direction: Vec2) -> (f32, f32) {
-        let angle = (libm::atan2f(direction.y, direction.x) - self.turn) * self.roots as f32;
-        let wave = 0.5 + 0.5 * libm::cosf(angle);
-        let (mut bulge, mut slope) = (1.0, -0.5 * libm::sinf(angle) * self.roots as f32);
+    /// How far a buttress stands out, from 0 to 1, and how this changes with the angle around the trunk. The phase runs from the crest
+    /// of one buttress to that of the next in a full turn.
+    fn bulge(&self, phase: f32) -> (f32, f32) {
+        let wave = 0.5 + 0.5 * libm::cosf(phase);
+        let (mut bulge, mut slope) = (1.0, -0.5 * libm::sinf(phase) * self.roots as f32);
         for _ in 0..self.blades - 1 {
             bulge *= wave;
         }

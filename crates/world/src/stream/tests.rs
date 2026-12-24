@@ -264,3 +264,92 @@ fn weak_and_strong_machines_get_less_and_more() {
     assert!(weak.0 < normal.0 && normal.0 < strong.0);
     assert!(weak.1 < normal.1 && normal.1 < strong.1);
 }
+
+/// The hero runs, the camera follows him, and blocks change their level around him all the time. From lit places in view the way to the
+/// sun must meet the same leaves in every frame.
+#[test]
+fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
+    const SPEED: f32 = 6.0;
+    let mut app = game();
+    let mut rng = Rng::new(7, "rays");
+    let to_sun = Vec3::new(-0.44, 0.788, -0.43).normalize();
+    let (from, to) = (Vec2::new(-10.0, 88.0), Vec2::new(30.0, -30.0));
+    let steps = (from.distance(to) / SPEED * 60.0) as usize;
+    let (mut met, mut changes, mut before) = (0, 0, Vec::<bool>::new());
+    for step in 0..steps {
+        let at = from.lerp(to, step as f32 / steps as f32);
+        // He looks around while he runs.
+        let way = Vec2::from_angle(0.004 * step as f32);
+        let ground = app.world().resource::<Realm>().solids.ground(at.x, at.y);
+        let eye = Vec3::new(at.x, ground + 2.8, at.y);
+        let ahead = Vec3::new(way.x, -0.15, way.y).normalize();
+        look(&mut app, eye, eye + ahead);
+        app.update();
+        let streamer = app.world().resource::<Streamer>();
+        // Which blocks are drawn at the finest level.
+        let near: Vec<bool> = streamer.blocks.iter().map(|block| block.shown == Some(0)).collect();
+        changes += near.iter().zip(&before).filter(|(now, before)| now != before).count();
+        before = near;
+        if step % 6 > 0 {
+            continue;
+        }
+        let forest = &app.world().resource::<Woods>().0;
+        let throws = |entity: &Entity| app.world().get::<Visibility>(*entity) == Some(&Visibility::Inherited);
+        for _ in 0..80 {
+            // A place on the ground, in view and near enough for shadows.
+            let aside = ahead.cross(Vec3::Y) * rng.range(-0.95, 0.95) * 36.0;
+            let place = eye + (ahead.with_y(0.0).normalize() * 35.0 + aside) * rng.range(0.05, 0.98);
+            let place = place.with_y(app.world().resource::<Realm>().solids.ground(place.x, place.z));
+            for block in 0..streamer.blocks.len() {
+                let trees = streamer.grid.cells_of(block).flat_map(|cell| &forest.cells[cell].trees);
+                let is_shaded = trees.flat_map(|tree| &tree.clumps).any(|clump| {
+                    let way = clump.center - place;
+                    way.dot(to_sun) > 0.0 && way.cross(to_sun).length() < 0.4 * clump.radius
+                });
+                if !is_shaded {
+                    continue;
+                }
+                met += 1;
+                assert_eq!(streamer.caster(block, Layer::Foliage), Some(1), "always the same level");
+                let built = streamer.blocks[block].built[1].as_ref().expect("its shade is built");
+                let covers = built.twins.iter().filter(|twin| {
+                    let shade = app.world().get::<Shade>(**twin).expect("a twin");
+                    // The plants on the ground are flat.
+                    let bounds = app
+                        .world()
+                        .get::<bevy::camera::primitives::Aabb>(**twin)
+                        .expect("bounds");
+                    shade.layer == Layer::Foliage && bounds.half_extents.y > 8.0
+                });
+                let covers: Vec<bool> = covers.map(throws).collect();
+                assert_eq!(
+                    covers,
+                    [true],
+                    "at {eye:.1} the leaves over {place:.1} throw their shade"
+                );
+            }
+        }
+    }
+    println!("{met} crowns between a place in view and the sun, {changes} changes of the picture close by");
+    assert!(met > 5_000 && changes > 20, "{met} crowns, {changes} changes");
+}
+
+/// Whatever is drawn throws no shade itself, and a block throws each kind of shade from one level only.
+#[test]
+fn the_sun_sees_every_block_once() {
+    let mut app = game();
+    look(&mut app, Vec3::new(20.0, 6.0, 50.0), Vec3::ZERO);
+    settle(&mut app);
+    let world = app.world_mut();
+    let drawn = world.query_filtered::<Entity, (With<Chunk>, Without<NotShadowCaster>)>();
+    assert_eq!({ drawn }.iter(world).count(), 0);
+    let mut levels = std::collections::BTreeMap::new();
+    for (shade, visibility) in world.query::<(&Shade, &Visibility)>().iter(world) {
+        if *visibility == Visibility::Inherited {
+            let level = *levels.entry((shade.block, shade.layer as usize)).or_insert(shade.level);
+            assert_eq!(level, shade.level, "{shade:?} is not alone");
+        }
+    }
+    let [near, far] = [0, 1].map(|wanted| levels.values().filter(|level| **level == wanted).count());
+    assert!(near > 0 && far > 0, "{near} near and {far} far shadows");
+}

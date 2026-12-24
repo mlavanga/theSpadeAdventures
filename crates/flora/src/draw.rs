@@ -34,31 +34,54 @@ impl Layer {
     ];
 }
 
+/// What throws the shade of [`Layer::Foliage`]. It is only for the sun and never drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cover {
+    /// The plants on the ground, exactly as they are drawn.
+    Plants,
+    /// The leaves above them, from fewer and larger cards.
+    Leaves,
+}
+
+impl Cover {
+    pub const ALL: [Self; 2] = [Self::Plants, Self::Leaves];
+}
+
 /// The meshes of a cell or a block while they are drawn.
 #[derive(Default)]
-pub struct Parts([Geometry; Layer::ALL.len()]);
+pub struct Parts {
+    layers: [Geometry; Layer::ALL.len()],
+    covers: [Geometry; Cover::ALL.len()],
+}
 
 impl Parts {
     pub fn get(&self, layer: Layer) -> &Geometry {
-        &self.0[layer as usize]
+        &self.layers[layer as usize]
     }
 
     pub fn at(&mut self, layer: Layer) -> &mut Geometry {
-        &mut self.0[layer as usize]
+        &mut self.layers[layer as usize]
+    }
+
+    pub fn cover(&self, cover: Cover) -> &Geometry {
+        &self.covers[cover as usize]
     }
 
     /// Empties all of them for the next mesh around `origin`.
     pub fn clear(&mut self, origin: Vec3) {
-        self.0.iter_mut().for_each(|geometry| geometry.clear(origin));
+        let all = self.layers.iter_mut().chain(&mut self.covers);
+        all.for_each(|geometry| geometry.clear(origin));
     }
 
+    /// How many triangles are drawn.
     pub fn triangles(&self) -> usize {
-        self.0.iter().map(Geometry::triangles).sum()
+        self.layers.iter().map(Geometry::triangles).sum()
     }
 
     pub fn hash(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325;
-        self.0.iter().for_each(|geometry| geometry.hash_into(&mut hash));
+        let all = self.layers.iter().chain(&self.covers);
+        all.for_each(|geometry| geometry.hash_into(&mut hash));
         hash
     }
 }
@@ -71,6 +94,7 @@ const GROWTH: usize = 2;
 const CANOPY: usize = 6;
 
 /// One cell at one level of detail.
+#[derive(Clone, Copy)]
 pub(crate) struct Pen<'a> {
     pub forest: &'a Forest,
     pub cell: &'a Cell,
@@ -103,8 +127,30 @@ impl Forest {
             1 => pen.lianas(parts.at(Layer::Wood)),
             2 => props::draw(&pen, parts),
             OTHERS..LAND => pen.ground(step - OTHERS, parts),
-            LAND..PLANTS => pen.undergrowth(step - LAND, GROWTH, parts.at(Layer::Foliage)),
-            _ => pen.canopy(step - PLANTS, CANOPY, parts.at(Layer::Foliage)),
+            LAND..PLANTS => {
+                let part = step - LAND;
+                let geometry = &mut parts.layers[Layer::Foliage as usize];
+                let start = geometry.end();
+                pen.undergrowth(part, GROWTH, geometry);
+                if pen.level.shade.is_some() {
+                    parts.covers[Cover::Plants as usize].append(geometry, start);
+                }
+                if part == 0 {
+                    pen.perches(geometry);
+                }
+            }
+            _ => {
+                let part = step - PLANTS;
+                pen.canopy(part, CANOPY, parts.at(Layer::Foliage));
+                if let Some((leaf, crown)) = pen.level.shade {
+                    let level = &Level {
+                        leaf,
+                        crown,
+                        ..*pen.level
+                    };
+                    Pen { level, ..pen }.canopy(part, CANOPY, &mut parts.covers[Cover::Leaves as usize]);
+                }
+            }
         }
     }
 }

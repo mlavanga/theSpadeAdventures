@@ -91,6 +91,23 @@ impl Geometry {
         self.indices.clear();
     }
 
+    /// How many vertices and indices there are so far.
+    pub(crate) fn end(&self) -> (usize, usize) {
+        (self.positions.len(), self.indices.len())
+    }
+
+    /// Adds everything that another geometry with the same origin got since `start`.
+    pub(crate) fn append(&mut self, other: &Self, (vertices, indices): (usize, usize)) {
+        let moved = self.positions.len() as u32;
+        self.positions.extend_from_slice(&other.positions[vertices..]);
+        self.normals.extend_from_slice(&other.normals[vertices..]);
+        self.uvs.extend_from_slice(&other.uvs[vertices..]);
+        self.colors.extend_from_slice(&other.colors[vertices..]);
+        let indices = other.indices[indices..].iter();
+        self.indices
+            .extend(indices.map(|index| index - vertices as u32 + moved));
+    }
+
     pub fn vertex(&mut self, position: Vec3, normal: Vec3, uv: Vec2, color: Tint) -> u32 {
         let index = self.positions.len() as u32;
         self.positions.push((position - self.origin).to_array());
