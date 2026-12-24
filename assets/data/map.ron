@@ -1,0 +1,42 @@
+// The map of the forest (crates/ui/src/map): its paper, its colours, and what is drawn at which place. Everything else follows from the solid
+// world: hills, mountains, waters, trees, platforms and vines. Lengths are in pixels of the picture, colours are red, green and blue as they
+// are seen, from 0 to 255.
+(
+    // Pixels per side, and the empty rim around the land.
+    side: 1024,
+    rim: 30.0,
+    // Milliseconds of painting per frame: while somebody plays, and in front of the menus or at rest.
+    slices: (2.5, 5.0),
+    // Whether a click on the map sends the hero there. False until `ts_player` obeys `Travel` (item K2).
+    travels: false,
+
+    paper: (226, 207, 166),
+    // Old spots and the edges of the sheet.
+    stain: (176, 142, 92),
+    ink: (58, 41, 26),
+
+    // The wash over the wild forest, and the one of a place at its name.
+    wild: (188, 192, 132),
+    water: (128, 170, 168),
+    mountains: (206, 184, 146),
+    slopes: (150, 124, 94),
+    // Trees in the light and in the shade.
+    leaves: ((150, 164, 92), (92, 112, 62)),
+    wood: (222, 186, 124),
+    vines: (62, 92, 44),
+
+    // Radius of the crown of a small tree and of a giant: in metres, and the least in pixels. How far apart trees stand, in crowns.
+    crowns: ((3.3, 7.5), (6.2, 12.0)),
+    apart: 1.3,
+    // Width of a mountain.
+    peaks: 34.0,
+
+    // The next place is one entry more. A place without one has the colours of the zone around it.
+    places: {
+        "luogo-villaggio": (wash: (232, 196, 120), sketch: Some(Huts)),
+        "luogo-fangaia": (wash: (166, 150, 98), sketch: Some(Reeds), water: Some((140, 126, 82))),
+        "luogo-cantiere": (wash: (206, 156, 122), sketch: Some(Gear)),
+        "luogo-tana": (wash: (158, 144, 156), sketch: Some(Web)),
+        "luogo-ceiba": (wash: (214, 204, 112), sketch: Some(Giant)),
+    },
+)

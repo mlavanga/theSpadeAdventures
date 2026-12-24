@@ -60,14 +60,42 @@ aiuto-conferma = Conferma
 aiuto-indietro = Indietro
 aiuto-cambia = Cambia
 aiuto-riprendi = Riprendi
+aiuto-salta = Salta
 
 ## Pausa
 
 pausa-titolo = Pausa
 pausa-riprendi = Riprendi
 pausa-salva = Salva
+pausa-scheda = Eroe e incarichi
+pausa-mappa = Mappa
 pausa-menu = Torna al menu
 pausa-nota = Quando esci, la partita viene salvata.
+
+## Dialogo. Le parole del villaggio e le risposte sono nei testi dei dialoghi.
+
+## Scheda dell'eroe
+
+scheda-titolo = Il tuo eroe
+scheda-esperienza = Esperienza
+scheda-misura = { $ora } su { $tutta }
+scheda-linfa = Fiale di Linfa: { $piene } su { $tutte }
+scheda-incarichi = Incarichi
+scheda-seguito = Indicato dalla bussola
+scheda-doni = Doni
+scheda-senza-doni = Ancora nessun dono: al villaggio qualcuno ha bisogno di te.
+
+## Mappa
+
+mappa-titolo = La mappa
+mappa-tu = Sei qui
+mappa-meta = La tua meta
+mappa-altare = Altare
+mappa-persone = Abitanti del villaggio
+mappa-ignoto = Luogo sconosciuto
+mappa-ignoto-segno = ?
+mappa-trovati = Luoghi scoperti: { $trovati } su { $tutti }
+mappa-viaggio = Fai clic su un punto: corri fin lì
 
 ## Opzioni
 
@@ -111,7 +139,8 @@ comando-corri = Sul terreno: corri fin lì. Se tieni premuto, segui il puntatore
 comando-bersaglio = Su un nemico: lo prendi di mira e, se serve, corri fino a lui
 comando-salta = Su una liana: corri, salta e afferrala
 comando-scala = Su una scala di liane: corri e sali fino in cima
-comando-azione = Attacca, afferra una liana, lasciati andare, raccogli un seme
+comando-persona = Su una persona: corri da lei. Con un altro clic le parli
+comando-azione = Attacca, afferra una liana, lasciati andare, raccogli un seme, parla
 comando-potere-uno = Primo superpotere
 comando-potere-due = Secondo superpotere
 comando-schiva = Schiva
@@ -119,6 +148,8 @@ comando-armi = Cambia arma
 comando-muovi = Muoviti senza puntatore
 comando-visuale = Gira la visuale. Con il touchpad vale anche Alt e trascina
 comando-zoom = Avvicina o allontana la visuale
+comando-linfa = Bevi la Linfa e cura le ferite
+comando-mappa = Apri la mappa o la scheda dell'eroe
 comando-pausa = Pausa
 comando-schermo = Schermo intero
 

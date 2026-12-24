@@ -12,6 +12,7 @@ mod flow;
 mod items;
 mod loading;
 pub mod look;
+mod map;
 mod options;
 mod pages;
 mod screen;
@@ -34,6 +35,7 @@ impl Plugin for UiPlugin {
         curtain::build(app);
         items::build(app);
         options::build(app);
+        map::build(app);
         flow::build(app);
         app.add_systems(
             Update,
@@ -41,7 +43,7 @@ impl Plugin for UiPlugin {
             (
                 (screen::fit, items::use_keys, flow::act, options::apply).chain(),
                 (flow::follow_game, flow::pause, flow::ask_about_conflict).chain(),
-                (flow::choose_hero, pages::show, pages::play, items::shine).chain(),
+                (flow::choose_hero, map::paint, pages::show, pages::play, items::shine).chain(),
                 (figure::present, curtain::draw, loading::draw).chain(),
             )
                 .chain()

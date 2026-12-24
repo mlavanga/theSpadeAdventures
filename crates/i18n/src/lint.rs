@@ -66,10 +66,18 @@ fn sources() -> Vec<PathBuf> {
     found
 }
 
+/// The data of the game, and the large map as long as it lies beside its crate.
+fn data_files() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for folder in ["assets/data", "crates/worldgen"] {
+        files(&root().join(folder), "ron", &mut found);
+    }
+    found
+}
+
 #[test]
 fn every_text_that_the_game_asks_for_exists() {
-    let mut data = Vec::new();
-    files(&root().join("assets/data"), "ron", &mut data);
+    let data = data_files();
     let mut missing = Vec::new();
     for path in sources().into_iter().chain(data) {
         for (number, line) in code(&path) {
@@ -96,7 +104,7 @@ fn every_text_that_the_game_asks_for_exists() {
 #[test]
 fn no_text_is_superfluous() {
     let mut files_with_names = sources();
-    files(&root().join("assets/data"), "ron", &mut files_with_names);
+    files_with_names.extend(data_files());
     let mut used: BTreeSet<String> = names::all().iter().map(|key| key.name().to_owned()).collect();
     for path in files_with_names {
         for (_, line) in code(&path) {

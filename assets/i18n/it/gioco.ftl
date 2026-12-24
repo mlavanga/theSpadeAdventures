@@ -24,6 +24,7 @@ eroe-zeno-storia = Smonta le macchine degli invasori e ne fa meraviglie. Nessun 
 ## Chi vive nel villaggio. I guardiani hanno i nomi degli eroi.
 
 persona-mirta = Mirta
+persona-mirta-ruolo = la Custode dei Semi
 
 ## Armi: nome e uso
 
@@ -86,6 +87,26 @@ luogo-fangaia = La Fangaia
 luogo-cantiere = Il Cantiere d'Acciaio
 luogo-tana = La Tana Profonda
 luogo-ceiba = La Grande Ceiba
+luogo-ninfee = Lo Stagno delle Ninfee
+luogo-funghi = Il Cerchio dei Funghi
+luogo-giunchi = Le Palafitte dei Giunchi
+luogo-isola = L'Isola Sommersa
+luogo-trono = Il Trono di Fango
+luogo-sommerso = Il Bosco Sommerso
+luogo-porta = La Porta di Ferro
+luogo-gru = La Gru Spezzata
+luogo-piazzale = Il Piazzale dei Ceppi
+luogo-deposito = Il Deposito dei Tronchi
+luogo-arco = L'Arco delle Radici
+luogo-nido = Il Nido
+luogo-radura = La Radura delle Ossa
+luogo-bozzoli = La Galleria dei Bozzoli
+luogo-pietre = Il Cerchio delle Pietre
+luogo-sorgente = La Sorgente Nascosta
+luogo-guado = Il Guado
+luogo-gigante = Il Gigante Caduto
+luogo-lucciole = La Conca delle Lucciole
+luogo-torre = La Torre di Guardia
 
 ## Difficoltà
 
@@ -121,6 +142,9 @@ tasto-q = Q
 tasto-e = E
 tasto-p = P
 tasto-f = F
+tasto-h = H
+tasto-m = M
+tasto-c = C
 
 ## Misure
 

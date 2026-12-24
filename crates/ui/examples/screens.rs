@@ -9,8 +9,10 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::state::state::FreelyMutableState;
-use ts_contracts::{AppState, Course, Figure, Game, MainCamera, Phase, SaveTrouble, SavedGame, Saving, Stage};
-use ts_core::{Difficulty, HeroId, Progress};
+use ts_contracts::{
+    AppState, Course, Figure, Game, MainCamera, Phase, SaveTrouble, SavedGame, Saving, Speech, Stage, Talk,
+};
+use ts_core::{Difficulty, Errand, HeroId, PersonId, Progress};
 use ts_ui::UiPlugin;
 
 #[derive(Resource)]
@@ -43,6 +45,21 @@ fn main() {
     progress.seeds_found = 0b10;
     progress.enemies_defeated = 17;
     progress.seconds_played = 2832.0;
+    (progress.experience, progress.sap, progress.life, progress.energy) = (85, 2, 0.62, 0.9);
+    for (name, step, count) in [
+        ("passi", Errand::DONE, 0),
+        ("rami", 0, 1),
+        ("campana", Errand::DONE, 0),
+        ("ferri", 0, 2),
+        ("signori", 0, 1),
+    ] {
+        progress.errands.push(Errand {
+            name: name.into(),
+            step,
+            count,
+        });
+    }
+    progress.follows = Some("rami".into());
 
     go(&mut stage, AppState::Title);
     stage.play(1.5);
@@ -113,6 +130,51 @@ fn main() {
         picture(&mut stage, &folder, name);
     }
     stage.world().insert_resource(SaveTrouble::None);
+    press(&mut stage, &[KeyCode::KeyC]);
+    picture(&mut stage, &folder, "24-sheet");
+    // The practice course from above, before and after its only place has been found.
+    press(&mut stage, &[KeyCode::Escape, KeyCode::KeyM]);
+    picture(&mut stage, &folder, "27-map-start");
+    press(&mut stage, &[KeyCode::Escape]);
+    stage.world().resource_mut::<Game>().0.places_found = vec!["luogo-villaggio".into()];
+    press(&mut stage, &[KeyCode::KeyM]);
+    picture(&mut stage, &folder, "27-map-found");
+    press(&mut stage, &[KeyCode::Escape, KeyCode::KeyC]);
+    // The story is told and one quest is left. Before the player chooses it, the compass shows nothing.
+    let mut game = stage.world().resource_mut::<Game>();
+    (game.0.is_won, game.0.seeds_found) = (true, 0b111);
+    for errand in game.0.errands.iter_mut().filter(|errand| errand.name != "ferri") {
+        errand.step = Errand::DONE;
+    }
+    for (follows, name) in [("rami", "24-sheet-last"), ("ferri", "24-sheet-last-followed")] {
+        stage.world().resource_mut::<Game>().0.follows = Some(follows.into());
+        stage.play(0.3);
+        picture(&mut stage, &folder, name);
+    }
+    for (who, text, answers, name) in [
+        (
+            PersonId::Mirta,
+            "dialogo-mirta-inizio-1",
+            &["risposta-avanti"][..],
+            "25-talk",
+        ),
+        (
+            PersonId::Ambra,
+            "dialogo-ambra-offerta-3",
+            &["risposta-accetto", "risposta-dopo"],
+            "26-talk-question",
+        ),
+    ] {
+        let speech = Speech {
+            who,
+            text,
+            answers: answers.to_vec(),
+        };
+        stage.world().insert_resource(Talk(Some(speech)));
+        go(&mut stage, Phase::Talking);
+        stage.play(0.6);
+        picture(&mut stage, &folder, name);
+    }
     for (phase, name) in [(Phase::Fallen, "21-fallen"), (Phase::Won, "22-won")] {
         go(&mut stage, phase);
         appear(&mut stage, &folder, name);

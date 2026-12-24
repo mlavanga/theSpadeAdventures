@@ -145,6 +145,8 @@ pub fn pause(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         let choices = [
             (key!("pausa-riprendi"), Action::Resume, true),
             (key!("pausa-salva"), Action::Save, facts.can_save()),
+            (key!("pausa-scheda"), Action::Open(Page::Sheet), true),
+            (key!("pausa-mappa"), Action::Open(Page::Map), true),
             (key!("menu-opzioni"), Action::Open(Page::Options), true),
             (key!("menu-superpoteri"), Action::Open(Page::Powers), true),
             (key!("menu-comandi"), Action::Open(Page::Controls), true),

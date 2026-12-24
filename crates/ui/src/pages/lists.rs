@@ -6,7 +6,7 @@ use ts_core::{Difficulty, HeroId, PowerId};
 use ts_i18n::{Key, Value, fill, key, names, text};
 use ts_rules::{Blow, Origin, lost_life};
 
-use super::{Facts, Parent, Slide, column, heading, hints, plate, row, shade};
+use super::{Facts, Parent, Slide, column, heading, hints, page, plate, row, shade};
 use crate::look::{GOLD, IVORY, MIST, Symbol, cap, keys, strong, symbol, words};
 
 /// What a superpower does, with the numbers of `assets/data/powers.ron`.
@@ -37,20 +37,6 @@ fn cover() -> f32 {
         lost_life(&blow, Difficulty::Medio)
     };
     1.0 - lost(true) / lost(false)
-}
-
-fn page() -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        left: px(60),
-        right: px(60),
-        top: px(0),
-        // The hints stay free.
-        bottom: px(64),
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        ..column(4.0)
-    }
 }
 
 /// Widths of the columns of the table: hero, key, name, effect, energy, recharge.
@@ -153,21 +139,23 @@ fn power_line(table: &mut Parent, hero: HeroId, slot: usize, power: PowerId, is_
 
 pub fn controls(sheet: &mut Parent, slide: Slide) {
     shade(sheet, 0.90);
-    let pointer: [(&[Key], Key); 7] = [
+    let pointer: [(&[Key], Key); 8] = [
         (&[keys::CLICK], key!("comando-corri")),
         (&[keys::CLICK], key!("comando-bersaglio")),
         (&[keys::CLICK], key!("comando-salta")),
         (&[keys::CLICK], key!("comando-scala")),
+        (&[keys::CLICK], key!("comando-persona")),
         (&[key!("comandi-clic-destro")], key!("comando-schiva")),
         (&[keys::DRAG], key!("comando-visuale")),
         (&[key!("comandi-rotella")], key!("comando-zoom")),
     ];
-    let board: [(&[Key], Key); 8] = [
+    let board: [(&[Key], Key); 10] = [
         (&[keys::ENTER], key!("comando-azione")),
         (&[keys::TAB, key!("tasto-q")], key!("comando-potere-uno")),
         (&[keys::SHIFT, key!("tasto-e")], key!("comando-potere-due")),
         (&[keys::ONE, keys::TWO], key!("comando-armi")),
         (&[keys::SPACE], key!("comando-schiva")),
+        (&[key!("tasto-h")], key!("comando-linfa")),
         (
             &[
                 key!("tasto-w"),
@@ -178,6 +166,7 @@ pub fn controls(sheet: &mut Parent, slide: Slide) {
             ],
             key!("comando-muovi"),
         ),
+        (&[key!("tasto-m"), key!("tasto-c")], key!("comando-mappa")),
         (&[keys::ESCAPE, key!("tasto-p")], key!("comando-pausa")),
         (&[key!("tasto-f")], key!("comando-schermo")),
     ];
@@ -208,7 +197,7 @@ pub fn controls(sheet: &mut Parent, slide: Slide) {
 
 fn command(half: &mut Parent, width: f32, caps: &[Key], about: Key) {
     let line = Node {
-        min_height: px(62),
+        min_height: px(52),
         ..row(14.0)
     };
     half.spawn((line, Pickable::IGNORE)).with_children(|line| {

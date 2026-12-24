@@ -6,13 +6,16 @@ use bevy::picking::cursor::{CursorIconPlugin, EntityCursor};
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
-use ts_contracts::{PlaySound, Sound};
+use ts_contracts::{Options, PlaySound, Sound};
+use ts_core::Control;
 
 use crate::curtain::{Cloth, Curtain};
 use crate::flow::{Action, Chosen, Page, Pages};
 use crate::loading::Cover;
+use crate::look::keyboard::is_pressed;
 use crate::look::{approach, blend};
 use crate::options::Change;
+use crate::pages::{Glance, travel_where_the_map_is_clicked};
 
 /// Counted from 0 on every page, from the first one to the last. Whatever is only there sometimes keeps its number for itself, so that the
 /// others keep theirs.
@@ -59,13 +62,15 @@ pub struct Sight<'w, 's> {
     /// What lies above the pages when the picture gets dark, and while the game loads
     plates: Query<'w, 's, &'static BackgroundColor, Or<(With<Cloth>, With<Cover>)>>,
     items: Query<'w, 's, &'static InheritedVisibility, With<Item>>,
+    glances: Query<'w, 's, &'static Glance>,
 }
 
 impl Sight<'_, '_> {
-    fn is_clear(&self) -> bool {
+    pub fn is_clear(&self) -> bool {
         !self.curtain.is_closing()
             && self.plates.iter().all(|plate| plate.0.alpha() < DIM)
             && self.items.iter().all(|item| item.get())
+            && self.glances.iter().all(Glance::is_over)
     }
 }
 
@@ -87,7 +92,8 @@ pub fn build(app: &mut App) {
     }
     app.init_resource::<Glow>()
         .add_observer(light_what_the_pointer_touches)
-        .add_observer(choose_what_is_clicked);
+        .add_observer(choose_what_is_clicked)
+        .add_observer(travel_where_the_map_is_clicked);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -105,8 +111,12 @@ const WAYS: [(Way, [KeyCode; 2]); 4] = [
     (Way::Right, [KeyCode::ArrowRight, KeyCode::KeyD]),
 ];
 
+/// The pages that have a key of their own. It opens them from the menu of the pause, too, and leads back from them.
+const PANELS: [(Control, Page); 2] = [(Control::Scheda, Page::Sheet), (Control::Mappa, Page::Map)];
+
 pub fn use_keys(
     keys: Res<ButtonInput<KeyCode>>,
+    options: Res<Options>,
     time: Res<Time<Real>>,
     sight: Sight,
     items: Query<&Item>,
@@ -125,15 +135,32 @@ pub fn use_keys(
         .iter()
         .find(|item| Some(item.index) == lit)
         .map(|item| item.action);
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) {
+    let leaves =
+        keys.just_pressed(KeyCode::Escape) || page == Page::Pause && is_pressed(&keys, &options.0, Control::Pausa);
+    if leaves {
+        chosen.write(Chosen(Action::Back));
+        return;
+    }
+    // Whoever has begun to talk with a key of his own goes on with it.
+    let talks = page == Page::Talk && is_pressed(&keys, &options.0, Control::Azione);
+    if talks || keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) {
         // A page without items is only read.
         chosen.write(Chosen(action.unwrap_or(Action::Back)));
         return;
     }
-    let leaves = keys.just_pressed(KeyCode::Escape) || page == Page::Pause && keys.just_pressed(KeyCode::KeyP);
-    if leaves {
-        chosen.write(Chosen(Action::Back));
-        return;
+    let mut panels = PANELS
+        .iter()
+        .filter(|(control, _)| is_pressed(&keys, &options.0, *control));
+    match panels.next() {
+        Some((_, panel)) if *panel == page => {
+            chosen.write(Chosen(Action::Back));
+            return;
+        }
+        Some((_, panel)) if page == Page::Pause => {
+            chosen.write(Chosen(Action::Open(*panel)));
+            return;
+        }
+        _ => {}
     }
     let Some(way) = pushed(&keys, time.delta_secs(), &mut held) else {
         return;

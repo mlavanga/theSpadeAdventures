@@ -1,18 +1,52 @@
-//! Small movements of a page: it slides in, words breathe, darkness rises.
+//! Small movements of a page: it slides in, words breathe, darkness rises. And how long nobody can have read it.
 
 use bevy::prelude::*;
 
 use super::{Parent, full};
 use crate::look::approach;
 
-/// Comes in from the left while the page appears: the share of the way that is left.
+/// Comes in while the page appears.
 #[derive(Component)]
 #[require(UiTransform)]
-pub struct Slide(pub f32);
+pub struct Slide {
+    /// The share of the way that is left
+    left: f32,
+    /// Where it comes from
+    from: Vec2,
+}
 
 /// Pixels and seconds of that way.
-const WAY: f32 = -34.0;
+const WAY: f32 = 34.0;
 const SLIDES: f32 = 0.24;
+
+impl Slide {
+    /// From the left. A page that is only drawn again stays where it is.
+    pub fn new(is_new: bool) -> Self {
+        Self {
+            left: if is_new { 1.0 } else { 0.0 },
+            from: Vec2::NEG_X * WAY,
+        }
+    }
+
+    /// From below
+    pub fn up(self) -> Self {
+        Self {
+            from: Vec2::Y * WAY,
+            ..self
+        }
+    }
+}
+
+/// On a page that has just been drawn, the seconds in which nobody can have read a word of it. Until then it takes neither keys nor clicks
+/// (`items::Sight`), so that whoever presses twice skips nothing.
+#[derive(Component)]
+pub struct Glance(pub f32);
+
+impl Glance {
+    pub fn is_over(&self) -> bool {
+        self.0 <= 0.0
+    }
+}
 
 /// Words that breathe slowly.
 #[derive(Component)]
@@ -59,15 +93,22 @@ pub fn rise(sheet: &mut Parent, middle: Color, edge: Color, seconds: f32) {
 pub fn play(
     time: Res<Time<Real>>,
     mut slides: Query<(&mut Slide, &mut UiTransform)>,
+    mut glances: Query<&mut Glance>,
     mut pulses: Query<&mut TextColor, With<Pulse>>,
     mut rises: Query<(&mut Rise, &mut BackgroundGradient)>,
     mut laters: Query<(&mut Later, &mut Visibility)>,
 ) {
     let delta = time.delta_secs();
     for (mut slide, mut transform) in &mut slides {
-        if slide.0 > 0.0 {
-            slide.0 = (slide.0 - delta / SLIDES).max(0.0);
-            transform.translation = Val2::px(WAY * slide.0 * slide.0, 0.0);
+        if slide.left > 0.0 {
+            slide.left = (slide.left - delta / SLIDES).max(0.0);
+            let way = slide.from * slide.left * slide.left;
+            transform.translation = Val2::px(way.x, way.y);
+        }
+    }
+    for mut glance in &mut glances {
+        if !glance.is_over() {
+            glance.0 -= delta;
         }
     }
     for mut color in &mut pulses {

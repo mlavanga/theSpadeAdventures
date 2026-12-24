@@ -5,11 +5,11 @@ use ts_core::{Difficulty, HeroId, PowerId, WeaponId};
 use ts_i18n::{key, names, text};
 use ts_rules::{full_energy, full_life};
 
-use super::{Facts, Parent, Slide, column, effect, heading, hints, plate, row, side_shade};
+use super::{Facts, Parent, Slide, bar, caption, column, effect, heading, hints, named, plate, row, side_shade, skill};
 use crate::figure::Shown;
 use crate::flow::Action;
 use crate::items::{Item, Shine, hand};
-use crate::look::{Dark, ENERGY, GOLD, IVORY, LIFE, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
+use crate::look::{Dark, ENERGY, GOLD, IVORY, LIFE, MIST, NIGHT, Symbol, keys, rim, strong, symbol, words};
 
 /// Darkens both sides and leaves the middle bright.
 fn sides(sheet: &mut Parent) {
@@ -90,18 +90,7 @@ fn about(sheet: &mut Parent, hero: HeroId) {
         ..column(5.0)
     };
     sheet.spawn(plate(node)).with_children(|plate| {
-        plate.spawn((
-            Node {
-                align_items: AlignItems::Baseline,
-                column_gap: px(12),
-                ..default()
-            },
-            Pickable::IGNORE,
-            children![
-                strong(text(names::hero(hero)), 34.0, GOLD),
-                words(text(names::hero_role(hero)), 18.0, IVORY),
-            ],
-        ));
+        named(plate, [names::hero(hero), names::hero_role(hero)], [34.0, 18.0], IVORY);
         plate.spawn(words(text(names::hero_story(hero)), 16.5, MIST));
         gauge(plate, key!("eroi-vita"), LIFE, full_life(hero, 1), |id| {
             full_life(id, 1)
@@ -120,59 +109,13 @@ fn about(sheet: &mut Parent, hero: HeroId) {
     });
 }
 
-fn caption(title: ts_i18n::Key) -> impl Bundle {
-    (
-        strong(text(title), 17.0, GOLD),
-        Node {
-            margin: UiRect::top(px(7)),
-            ..default()
-        },
-    )
-}
-
 /// A bar that compares this hero with the strongest one.
 fn gauge(plate: &mut Parent, title: ts_i18n::Key, color: Color, value: f32, of: impl Fn(HeroId) -> f32) {
     let most = HeroId::ALL.iter().map(|id| of(*id)).fold(1.0, f32::max);
-    let track = Node {
-        flex_grow: 1.0,
-        height: px(8),
-        border_radius: BorderRadius::all(px(4)),
-        ..default()
-    };
-    let bar = Node {
-        width: percent(100.0 * value / most),
-        height: percent(100),
-        border_radius: BorderRadius::all(px(4)),
-        ..default()
-    };
-    plate.spawn((
-        row(12.0),
-        Pickable::IGNORE,
-        children![
-            (
-                words(text(title), 16.0, IVORY),
-                Node {
-                    width: px(64),
-                    ..default()
-                }
-            ),
-            (
-                track,
-                BackgroundColor(IVORY.with_alpha(0.12)),
-                Pickable::IGNORE,
-                children![(bar, BackgroundColor(color), Pickable::IGNORE)]
-            ),
-            (
-                strong(value.to_string(), 16.0, IVORY),
-                Node {
-                    width: px(30),
-                    ..default()
-                }
-            ),
-        ],
-    ));
+    bar(plate, title, color, value / most, value.to_string(), [64.0, 30.0]);
 }
 
+/// The weapon that the hero in the middle holds is marked (`figure::present`).
 fn weapon_row(plate: &mut Parent, slot: u8, weapon: WeaponId) {
     let node = Node {
         padding: UiRect::axes(px(8), px(4)),
@@ -180,60 +123,23 @@ fn weapon_row(plate: &mut Parent, slot: u8, weapon: WeaponId) {
         border_radius: BorderRadius::all(px(8)),
         ..row(12.0)
     };
-    let about = Node {
-        flex_shrink: 1.0,
-        ..column(0.0)
-    };
-    plate.spawn((
+    let about = text(names::weapon_use(weapon));
+    skill(plate, Symbol::Weapon(weapon), names::weapon(weapon), None, about).insert((
         Shown(slot),
         node,
         BackgroundColor(Color::NONE),
-        Pickable::IGNORE,
-        children![
-            symbol(Symbol::Weapon(weapon), 36.0, GOLD),
-            (
-                about,
-                Pickable::IGNORE,
-                children![
-                    strong(text(names::weapon(weapon)), 19.0, IVORY),
-                    words(text(names::weapon_use(weapon)), 15.5, MIST),
-                ]
-            ),
-        ],
     ));
 }
 
 fn power_row(plate: &mut Parent, slot: usize, power: PowerId) {
-    let about = Node {
-        flex_shrink: 1.0,
-        ..column(0.0)
-    };
-    let node = Node {
-        padding: UiRect::vertical(px(3)),
-        ..row(12.0)
-    };
-    plate.spawn((
-        node,
-        Pickable::IGNORE,
-        children![
-            symbol(Symbol::Power(power), 36.0, GOLD),
-            (
-                about,
-                Pickable::IGNORE,
-                children![
-                    (
-                        row(10.0),
-                        Pickable::IGNORE,
-                        children![
-                            strong(text(names::power(power)), 19.0, IVORY),
-                            cap(keys::POWERS[slot], 11.0),
-                        ]
-                    ),
-                    words(effect(power), 15.5, MIST),
-                ]
-            ),
-        ],
-    ));
+    let on_key = text(keys::POWERS[slot]).into_owned();
+    skill(
+        plate,
+        Symbol::Power(power),
+        names::power(power),
+        Some(on_key),
+        effect(power),
+    );
 }
 
 pub fn trial(sheet: &mut Parent, slide: Slide, facts: &Facts) {

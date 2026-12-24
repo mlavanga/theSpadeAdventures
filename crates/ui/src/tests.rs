@@ -14,15 +14,17 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowEvent, WindowResolution};
 use bevy::winit::WinitPlugin;
 use ts_contracts::{
-    AppState, ContractsPlugin, FrameInput, Game, Keep, Loading, MainCamera, Options, Overwrite, Phase, Realm, Respawn,
-    SaveTrouble, SavedGame, Saving, course,
+    Answer, AppState, Body, ContractsPlugin, Follow, FrameInput, Game, GoalAt, Hero, Journey, Keep, Landmark, Loading,
+    MainCamera, Options, Overwrite, Panel, Person, Phase, Realm, Respawn, SaveTrouble, SavedGame, Saving, Speech, Talk,
+    Travel, course,
 };
-use ts_core::{Difficulty, HeroId, Progress};
+use ts_core::{Bound, Control, Difficulty, Errand, HeroId, PersonId, Progress};
 
 use super::*;
 use crate::flow::Pages;
 use crate::items::Shine;
 use crate::look::GOLD;
+use crate::map::Map;
 
 /// What the interface has asked the others for.
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
@@ -41,6 +43,25 @@ fn listen(
     asked.keeps += keeps.read().count();
     asked.respawns += respawns.read().count();
     asked.overwrites += overwrites.read().count();
+}
+
+/// What the pages have told the story.
+#[derive(Resource, Default, Debug)]
+struct Told {
+    answers: Vec<Answer>,
+    follows: Vec<Follow>,
+    travels: Vec<Travel>,
+}
+
+fn note(
+    mut told: ResMut<Told>,
+    mut answers: MessageReader<Answer>,
+    mut follows: MessageReader<Follow>,
+    mut travels: MessageReader<Travel>,
+) {
+    told.answers.extend(answers.read());
+    told.follows.extend(follows.read());
+    told.travels.extend(travels.read());
 }
 
 struct Player(App);
@@ -77,8 +98,10 @@ impl Player {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / 60))
         .insert_resource(SavedGame(saved))
         .insert_resource(course().0)
+        .insert_resource(Map::small())
         .init_resource::<Asked>()
-        .add_systems(Update, listen.after(ShowSet::Interface));
+        .init_resource::<Told>()
+        .add_systems(Update, (listen, note).after(ShowSet::Interface));
         app.world_mut().spawn((MainCamera, Camera3d::default()));
         app.finish();
         app.cleanup();
@@ -233,6 +256,138 @@ impl Player {
         self.0.world_mut().resource_mut::<FrameInput>().is_interrupted = false;
         self.wait(0.5);
     }
+
+    /// The key of this page, while the game runs.
+    fn ask_for(&mut self, panel: Panel) {
+        self.0.world_mut().resource_mut::<FrameInput>().panel = Some(panel);
+        self.0.update();
+        self.0.world_mut().resource_mut::<FrameInput>().panel = None;
+        self.wait(0.5);
+    }
+
+    /// Mirta says something, as `ts_story` does it.
+    fn hear(&mut self, text: &'static str, answers: &[&'static str]) {
+        self.0.insert_resource(Talk(Some(Speech {
+            who: PersonId::Mirta,
+            text,
+            answers: answers.to_vec(),
+        })));
+        if self.phase() != Phase::Talking {
+            self.0
+                .world_mut()
+                .resource_mut::<NextState<Phase>>()
+                .set(Phase::Talking);
+        }
+    }
+
+    /// Everything is drawn into a picture of this size from now on.
+    fn look_at(&mut self, (width, height): (u32, u32)) {
+        let world = self.0.world_mut();
+        let format = bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb;
+        let image = Image::new_target_texture(width, height, format, None);
+        let image = world.resource_mut::<Assets<Image>>().add(image);
+        let camera = world
+            .query_filtered::<Entity, With<MainCamera>>()
+            .single(world)
+            .unwrap();
+        world
+            .entity_mut(camera)
+            .insert((RenderTarget::Image(image.into()), IsDefaultUiCamera));
+        self.0.update();
+    }
+
+    /// No words that can be seen reach over the edge of the picture.
+    fn check_that_all_fits(&mut self, name: &str, (width, height): (u32, u32)) {
+        let size = Vec2::new(width as f32, height as f32);
+        let world = self.0.world_mut();
+        let mut texts = world.query::<(&Text, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>();
+        let mut count = 0;
+        for (text, node, transform, _) in texts.iter(world).filter(|(.., visibility)| visibility.get()) {
+            let half = 0.5 * node.size();
+            let place = transform.translation;
+            let is_inside = (place - half).cmpge(Vec2::ZERO).all() && (place + half).cmple(size).all();
+            assert!(
+                is_inside,
+                "{name} in {size}: \"{}\" at {place} with {}",
+                text.0,
+                node.size()
+            );
+            count += 1;
+        }
+        assert!(count > 1, "{name} shows nothing");
+    }
+
+    /// The answers that the story has got since the last look.
+    fn answers(&mut self) -> Vec<Answer> {
+        std::mem::take(&mut self.0.world_mut().resource_mut::<Told>().answers)
+    }
+
+    /// The quests that the player has chosen for the compass since the last look.
+    fn follows(&mut self) -> Vec<Follow> {
+        std::mem::take(&mut self.0.world_mut().resource_mut::<Told>().follows)
+    }
+
+    /// These quests of the [`village`] are open, and the others are finished.
+    fn accept(&mut self, open: &[&str]) {
+        let errands = village::quests().iter().map(|quest| Errand {
+            name: quest.name.into(),
+            step: if open.contains(&quest.name) { 0 } else { Errand::DONE },
+            count: 0,
+        });
+        self.0.world_mut().resource_mut::<Game>().0.errands = errands.collect();
+    }
+}
+
+/// Answers for `ts_quests`, whose list is still empty, with two quests out of `docs/design/adventure.md`. As soon as that has them, this module can
+/// go, together with the last line of `pages/character.rs`: the tests below find both of them there under the same names.
+pub mod village {
+    use std::sync::LazyLock;
+
+    use ts_core::{Errand, PersonId, Progress};
+    pub use ts_quests::SEEDS;
+    use ts_quests::{Open, Quest, Task, What};
+
+    /// Nobody has written these texts yet. So the page shows their names, which are the words themselves.
+    static QUESTS: LazyLock<[Quest; 2]> = LazyLock::new(|| {
+        [
+            (
+                PersonId::Ambra,
+                ["rami", "Voci tra i rami", "Scaccia i Mostri", "Piuma di Falco"],
+            ),
+            (
+                PersonId::Zeno,
+                ["ferri", "Cuori di rame", "Abbatti i Robot", "Cuore di Rame"],
+            ),
+        ]
+        .map(|(giver, [name, title, says, gift])| Quest {
+            name,
+            giver,
+            title,
+            worth: 80,
+            gift: Some(gift),
+            tasks: vec![Task { what: What::Talk, says }],
+        })
+    });
+
+    pub fn quests() -> &'static [Quest] {
+        &*QUESTS
+    }
+
+    pub fn open(game: &Progress) -> impl Iterator<Item = Open> {
+        quests().iter().filter_map(|quest| {
+            let errand = game.errand(quest.name).filter(|errand| errand.step != Errand::DONE)?;
+            Some(Open {
+                quest,
+                task: errand.step.into(),
+                count: errand.count,
+                of: 3,
+            })
+        })
+    }
+
+    pub fn followed(game: &Progress) -> Option<Open> {
+        open(game).find(|open| game.follows.as_deref() == Some(open.quest.name))
+    }
 }
 
 fn saved() -> Progress {
@@ -242,7 +397,7 @@ fn saved() -> Progress {
     progress
 }
 
-use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyP, Space};
+use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyM, KeyP, Space};
 
 #[test]
 fn a_new_game_with_the_keyboard_only() {
@@ -456,22 +611,7 @@ fn the_hero_on_show_stands_on_the_ground_in_front_of_the_camera() {
 fn everything_fits_on_every_screen() {
     let mut player = Player::new(Some(saved()));
     for (width, height) in [(1280, 720), (1280, 960), (3840, 2160), (2560, 1080), (1024, 768)] {
-        let world = player.0.world_mut();
-        let image = Image::new_target_texture(
-            width,
-            height,
-            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-            None,
-        );
-        let image = world.resource_mut::<Assets<Image>>().add(image);
-        let camera = world
-            .query_filtered::<Entity, With<MainCamera>>()
-            .single(world)
-            .unwrap();
-        world
-            .entity_mut(camera)
-            .insert((RenderTarget::Image(image.into()), IsDefaultUiCamera));
-        let size = Vec2::new(width as f32, height as f32);
+        player.look_at((width, height));
         for (keys, name) in [
             (&[Enter][..], "menu"),
             (&[ArrowDown, Enter], "question"),
@@ -486,19 +626,7 @@ fn everything_fits_on_every_screen() {
             (&[Enter], "difficulty"),
         ] {
             player.press(keys);
-            let world = player.0.world_mut();
-            let mut texts = world.query::<(&Text, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>();
-            for (text, node, transform, visibility) in texts.iter(world) {
-                let half = 0.5 * node.size();
-                let place = transform.translation;
-                let is_inside = (place - half).cmpge(Vec2::ZERO).all() && (place + half).cmple(size).all();
-                assert!(
-                    is_inside || !visibility.get(),
-                    "{name} in {size}: \"{}\" at {place} with {}",
-                    text.0,
-                    node.size()
-                );
-            }
+            player.check_that_all_fits(name, (width, height));
         }
         player.press(&[Escape, Escape]);
         player
@@ -909,4 +1037,706 @@ fn every_ground_is_painted_in_one_piece() {
             "the light or the dark that rises behind {phase:?}"
         );
     }
+}
+
+use KeyCode::{KeyC, KeyK, KeyS, KeyW};
+
+/// The words and the answers of these tests are texts of the menus: what the village really says belongs to `ts_quests`.
+const YES_NO: &[&str] = &["opzione-si", "opzione-no"];
+const GO_ON: &[&str] = &["menu-continua"];
+
+fn play() -> Player {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    player
+}
+
+#[test]
+fn a_conversation_with_the_keyboard_only() {
+    let mut player = play();
+    player.hear("storia-inizio", YES_NO);
+    player.wait(0.5);
+    assert_eq!(player.page(), Some(flow::Page::Talk));
+    let shown = [
+        "Mirta",
+        "la Custode dei Semi",
+        "Il Cuore della Foresta si sta spegnendo.",
+        "Sì",
+        "No",
+    ];
+    assert!(shown.iter().all(|words| player.find(words).is_some()));
+    assert_eq!(player.lit(), ["Sì"], "the usual answer comes first");
+    for (keys, answer) in [
+        (&[Enter][..], Answer(0)),
+        (&[Space], Answer(0)),
+        (&[ArrowDown, Enter], Answer(1)),
+        (&[ArrowDown, ArrowUp, Space], Answer(0)),
+        (&[KeyS, Enter], Answer(1)),
+        (&[KeyW, Enter], Answer(1)),
+        (&[Escape], Answer::SKIP),
+    ] {
+        // The next page. Its first answer is lit, whichever was chosen on the one before.
+        player.hear("storia-compito", YES_NO);
+        player.wait(0.5);
+        assert_eq!(player.lit(), ["Sì"]);
+        player.press(keys);
+        assert_eq!(player.answers(), [answer], "{keys:?}");
+        assert_eq!(player.phase(), Phase::Talking, "only the story ends it");
+        player.hear("storia-inizio", YES_NO);
+        player.wait(0.5);
+    }
+    player.turn(Phase::Running);
+    assert_eq!(player.page(), None);
+}
+
+#[test]
+fn a_conversation_with_the_pointer_only() {
+    let mut player = play();
+    player.hear("storia-inizio", YES_NO);
+    player.wait(0.5);
+    player.click("No");
+    assert_eq!(player.answers(), [Answer(1)]);
+    player.click("Sì");
+    assert_eq!(player.answers(), [Answer(0)]);
+    player.click("Salta");
+    assert_eq!(player.answers(), [Answer::SKIP]);
+    // Whoever has something to choose has to hit it. Otherwise a click anywhere goes on, as on the title.
+    let elsewhere = Vec2::new(300.0, 200.0);
+    player.point(elsewhere);
+    player.click_here();
+    assert_eq!(player.answers(), []);
+    player.hear("storia-compito", GO_ON);
+    player.wait(0.5);
+    player.click_here();
+    assert_eq!(player.answers(), [Answer(0)]);
+    player.click("Continua");
+    assert_eq!(player.answers(), [Answer(0)], "once");
+    player.click("Salta");
+    assert_eq!(player.answers(), [Answer::SKIP]);
+}
+
+/// Enter has opened the conversation, or gone on to the next page. Pressed twice it does not skip words that nobody can have read.
+#[test]
+fn a_double_press_skips_no_page() {
+    let mut player = play();
+    for text in ["storia-inizio", "storia-compito"] {
+        player.hear(text, GO_ON);
+        player.wait(0.15);
+        player.point(Vec2::new(300.0, 200.0));
+        player.tap();
+        player.key(Enter, ButtonState::Pressed);
+        player.key(Enter, ButtonState::Released);
+        assert_eq!(player.answers(), [], "{text}");
+        player.wait(0.3);
+        player.press(&[Enter]);
+        assert_eq!(player.answers(), [Answer(0)], "{text}");
+    }
+}
+
+/// Whoever has begun to talk with a key of his own goes on with it.
+#[test]
+fn the_key_that_talks_goes_on() {
+    let mut player = play();
+    let key = Bound {
+        code: format!("{KeyK:?}"),
+        label: "K".into(),
+    };
+    let world = player.0.world_mut();
+    world.resource_mut::<Options>().0.bind(Control::Azione, key);
+    player.press(&[KeyK]);
+    assert_eq!(player.page(), None, "outside of a conversation it belongs to the hero");
+    player.hear("storia-inizio", YES_NO);
+    player.wait(0.5);
+    for (key, answer) in [(KeyK, Answer(0)), (Enter, Answer(0)), (Escape, Answer::SKIP)] {
+        player.press(&[key]);
+        assert_eq!(player.answers(), [answer], "{key:?}");
+    }
+    player.turn(Phase::Paused);
+    player.press(&[KeyK]);
+    assert_eq!(
+        player.page(),
+        Some(flow::Page::Pause),
+        "in the menus only Enter chooses"
+    );
+}
+
+/// The fight or a conversation ends the running game in the very frame in which the player wants a pause: then nothing is left to pause.
+#[test]
+fn a_pause_does_not_take_the_place_of_what_has_just_begun() {
+    for phase in [Phase::Talking, Phase::Fallen] {
+        let mut player = play();
+        let begin = move |input: Res<FrameInput>, mut next: ResMut<NextState<Phase>>| {
+            if input.panel.is_some() {
+                next.set(phase);
+            }
+        };
+        player.0.add_systems(Update, begin.before(ShowSet::Interface));
+        player.ask_for(Panel::Sheet);
+        assert_eq!(player.phase(), phase);
+    }
+}
+
+/// What is said knows the hero and the keys that the player uses.
+#[test]
+fn the_village_calls_the_hero_by_name() {
+    let mut player = play();
+    player.hear("fine-grazie", GO_ON);
+    player.wait(0.5);
+    let words = "La Compagnia delle Spade ha mantenuto la promessa. Grazie, Iara.";
+    assert!(player.find(words).is_some());
+}
+
+/// The game is saved after every step of a quest, so the other device can be found out in the middle of a sentence.
+#[test]
+fn a_conflict_interrupts_a_conversation_and_gives_it_back() {
+    let mut player = play();
+    player.hear("storia-inizio", YES_NO);
+    player.wait(0.5);
+    *player.0.world_mut().resource_mut::<Saving>() = Saving::Conflict;
+    player.wait(2.0);
+    assert_eq!(player.page(), Some(flow::Page::Conflict));
+    player.press(&[ArrowRight, Enter]);
+    assert_eq!(player.get::<Asked>().overwrites, 1);
+    assert_eq!((player.page(), player.answers()), (Some(flow::Page::Talk), vec![]));
+    player.press(&[ArrowDown, Enter]);
+    assert_eq!(player.answers(), [Answer(1)]);
+}
+
+#[test]
+fn the_sheet_opens_over_the_game_and_leads_straight_back() {
+    let mut player = play();
+    let is_open = |player: &Player| (player.page(), player.phase()) == (Some(flow::Page::Sheet), Phase::Paused);
+    for back in [KeyC, Escape, Enter, Space] {
+        player.ask_for(Panel::Sheet);
+        assert!(is_open(&player), "{:?}", player.page());
+        player.press(&[back]);
+        assert_eq!((player.page(), player.phase()), (None, Phase::Running), "{back:?}");
+    }
+    player.ask_for(Panel::Sheet);
+    player.click("Riprendi");
+    assert_eq!((player.page(), player.phase()), (None, Phase::Running));
+    // Esc still leads to the menu of the pause, and from there the sheet is one page further.
+    player.interrupt();
+    assert_eq!(player.page(), Some(flow::Page::Pause));
+    player.click("Eroe e incarichi");
+    for back in [KeyC, Escape, Enter] {
+        assert!(is_open(&player), "{:?}", player.page());
+        player.press(&[back]);
+        assert_eq!(player.page(), Some(flow::Page::Pause), "{back:?}");
+        player.press(&[KeyC]);
+    }
+    player.click("Indietro");
+    assert_eq!(player.page(), Some(flow::Page::Pause));
+    // The key that the player has chosen, and no other one.
+    let key = Bound {
+        code: format!("{KeyK:?}"),
+        label: "K".into(),
+    };
+    player
+        .0
+        .world_mut()
+        .resource_mut::<Options>()
+        .0
+        .bind(Control::Scheda, key);
+    player.press(&[KeyC]);
+    assert_eq!(player.page(), Some(flow::Page::Pause));
+    player.press(&[KeyK]);
+    assert!(is_open(&player));
+}
+
+/// The compass leads to the quest that is chosen on the sheet. Whatever it does not show can be chosen, also when nothing else is left: once
+/// the story is told, no other way leads there. Whoever chooses the one that it shows already goes on playing.
+#[test]
+fn a_quest_is_followed_from_the_sheet() {
+    let story = ts_i18n::Key::find("incarico-semi").map_or("incarico-semi".into(), ts_i18n::text);
+    let title = |name| match name {
+        "rami" => "Voci tra i rami",
+        "ferri" => "Cuori di rame",
+        _ => &*story,
+    };
+    let mut player = play();
+    // Whether the story is told, the open quests and what the compass shows. If there is a choice: what is lit first, and what is chosen.
+    for (is_told, open, follows, choice) in [
+        (false, &[][..], None, None),
+        (false, &["rami"], None, Some(["semi", "rami"])),
+        (false, &["rami"], Some("rami"), Some(["rami", "semi"])),
+        (true, &["rami"], None, Some(["rami", "rami"])),
+        // The one that it has shown is finished.
+        (true, &["rami"], Some("ferri"), Some(["rami", "rami"])),
+        (true, &["rami"], Some("rami"), None),
+        (true, &["rami", "ferri"], None, Some(["rami", "ferri"])),
+        (true, &["rami", "ferri"], Some("ferri"), Some(["ferri", "rami"])),
+    ] {
+        for way in ["keys", "pointer"] {
+            let case = format!("{way}, told: {is_told}, open: {open:?}, followed: {follows:?}");
+            player.accept(open);
+            let mut game = player.0.world_mut().resource_mut::<Game>();
+            (game.0.is_won, game.0.follows) = (is_told, follows.map(String::from));
+            player.ask_for(Panel::Sheet);
+            let lit = choice.map(|[lit, _]| title(lit));
+            assert_eq!(player.lit(), Vec::from_iter(lit), "{case}");
+            assert_eq!(player.find("Scegli").is_some(), choice.is_some(), "{case}");
+            if let Some([lit, chosen]) = choice {
+                if way == "pointer" {
+                    player.click(title(chosen));
+                } else if lit == chosen {
+                    player.press(&[Enter]);
+                } else {
+                    player.press(&[ArrowDown, Enter]);
+                }
+                assert_eq!(player.follows(), [Follow(chosen)], "{case}");
+                // The story does it, and the marker is seen to move.
+                let follows = Some(chosen).filter(|name| *name != village::SEEDS);
+                player.0.world_mut().resource_mut::<Game>().0.follows = follows.map(String::from);
+                player.wait(0.2);
+                let [marker, words] =
+                    ["Indicato dalla bussola", title(chosen)].map(|words| player.find(words).unwrap());
+                assert!((marker.y - words.y).abs() < 4.0, "{case}: {marker} beside {words}");
+            }
+            let is_alone = open.len() + usize::from(!is_told) == 1;
+            assert_eq!(player.find("Scegli").is_none(), is_alone, "{case}");
+            match choice {
+                _ if way == "keys" => player.press(&[Enter]),
+                Some([_, chosen]) if !is_alone => player.click(title(chosen)),
+                _ => player.click("Riprendi"),
+            }
+            assert_eq!((player.page(), player.phase()), (None, Phase::Running), "{case}");
+            assert_eq!(player.follows(), [], "{case}");
+        }
+    }
+}
+
+#[test]
+fn the_sheet_tells_what_the_hero_has() {
+    let mut game = saved();
+    (game.experience, game.sap, game.life, game.energy) = (40, 2, 0.5, 1.0);
+    let mut player = Player::new(Some(game));
+    player.press(&[Enter, Enter]);
+    player.ask_for(Panel::Sheet);
+    assert_eq!(player.lit(), [""; 0], "the compass shows the only quest already");
+    let effect = pages::effect(HeroId::Iara.powers()[1]);
+    for words in [
+        "Il tuo eroe",
+        "Iara",
+        "Livello 3",
+        "Esperienza",
+        "40 su 100",
+        // Two levels more than 90 and 130.
+        "52 su 104",
+        "143 su 143",
+        "Fiale di Linfa: 2 su 3",
+        "Bastone delle Maree",
+        "Falce di Luna",
+        "Marea Curativa",
+        "Spirito dell'Anaconda",
+        &effect,
+        "Ancora nessun dono: al villaggio qualcuno ha bisogno di te.",
+    ] {
+        assert!(player.find(words).is_some(), "{words}");
+    }
+    // What somebody asks him to do, and what he has got for it.
+    player.accept(&["rami"]);
+    player.wait(0.1);
+    for (words, is_there) in [
+        ("Voci tra i rami", true),
+        ("Cuori di rame", false),
+        ("Cuore di Rame", true),
+        ("Ancora nessun dono: al villaggio qualcuno ha bisogno di te.", false),
+    ] {
+        assert_eq!(player.find(words).is_some(), is_there, "{words}");
+    }
+    // The last level leads nowhere.
+    player.0.world_mut().resource_mut::<Game>().0.level = ts_rules::MAX_LEVEL;
+    player.wait(0.1);
+    assert!(player.find("Livello 20").is_some());
+    let world = player.0.world_mut();
+    let mut texts = world.query::<&Text>();
+    assert!(!texts.iter(world).any(|text| text.0 == "Esperienza"));
+}
+
+/// Pictures of `everything_fits_on_every_screen` show what comes before the game. These pages lie over it.
+/// The names of the large forest, some of them long ones, at places that lie close together. Whatever has no text yet shows its name.
+fn many_places() -> Vec<Landmark> {
+    let zones = [
+        ("luogo-villaggio", (0.0, 50.0)),
+        ("luogo-fangaia", (-50.0, 6.0)),
+        ("luogo-cantiere", (50.0, 6.0)),
+        ("luogo-tana", (0.0, -50.0)),
+        ("luogo-ceiba", (0.0, 0.0)),
+    ];
+    let names = [
+        "Lo Stagno delle Ninfee",
+        "Il Cerchio dei Funghi",
+        "Le Palafitte dei Giunchi",
+        "Il Bosco Sommerso",
+        "Il Deposito dei Tronchi",
+        "La Galleria dei Bozzoli",
+        "La Conca delle Lucciole",
+        "La Torre di Guardia",
+    ];
+    let landmark = |name, (x, z), radius| Landmark {
+        name,
+        center: Vec3::new(x, 0.0, z),
+        radius,
+    };
+    let places = names.iter().enumerate().map(|(index, name)| {
+        let (row, column) = (index / 4, index % 4);
+        landmark(name, (column as f32 * 48.0 - 72.0, row as f32 * 96.0 - 48.0), 18.0)
+    });
+    zones
+        .map(|(name, at)| landmark(name, at, 105.0))
+        .into_iter()
+        .chain(places)
+        .collect()
+}
+
+impl Player {
+    /// The place of a point of the world in the window, by the sheet of the map.
+    fn on_the_map(&mut self, at: Vec3) -> Vec2 {
+        let world = self.0.world_mut();
+        let chart = world.resource::<Map>().chart(world.resource::<Realm>());
+        let mut papers = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<pages::map::Paper>>();
+        let (node, transform) = papers.single(world).expect("the map is open");
+        let place = transform.translation + (chart.share(at) - 0.5) * node.size();
+        place * node.inverse_scale_factor()
+    }
+
+    /// Sizes of the letters of a text that can be seen.
+    fn size_of(&mut self, words: &str) -> Option<f32> {
+        let world = self.0.world_mut();
+        let mut texts = world.query::<(&Text, &TextFont)>();
+        let font = texts.iter(world).find(|(text, _)| text.0 == words)?.1.font_size;
+        match font {
+            FontSize::Px(size) => Some(size),
+            _ => None,
+        }
+    }
+
+    fn travels(&mut self) -> Vec<Travel> {
+        std::mem::take(&mut self.0.world_mut().resource_mut::<Told>().travels)
+    }
+}
+
+#[test]
+fn the_map_opens_over_the_game_and_leads_straight_back() {
+    let mut player = play();
+    let is_open = |player: &Player| (player.page(), player.phase()) == (Some(flow::Page::Map), Phase::Paused);
+    for back in [KeyM, Escape, Enter, Space] {
+        player.ask_for(Panel::Map);
+        assert!(is_open(&player), "{:?}", player.page());
+        assert!(player.find("La mappa").is_some());
+        player.press(&[back]);
+        assert_eq!((player.page(), player.phase()), (None, Phase::Running), "{back:?}");
+    }
+    player.interrupt();
+    player.click("Mappa");
+    assert!(is_open(&player));
+    player.press(&[KeyM]);
+    assert_eq!(player.page(), Some(flow::Page::Pause));
+    player.press(&[KeyM]);
+    assert!(is_open(&player));
+    player.click("Indietro");
+    assert_eq!(player.page(), Some(flow::Page::Pause));
+}
+
+/// A name is the reward for having been there. Zones are written larger than the places in them.
+#[test]
+fn only_places_that_were_found_have_names_on_the_map() {
+    let mut player = play();
+    let mut realm = course().0;
+    realm.places.landmarks = many_places();
+    player.0.insert_resource(realm);
+    let (zone, place) = ("Il Villaggio Sospeso", "Il Bosco Sommerso");
+    player.ask_for(Panel::Map);
+    assert_eq!((player.find(zone), player.find(place)), (None, None));
+    assert!(player.find("Luogo sconosciuto").is_some());
+    assert!(player.find("Luoghi scoperti: 0 su 8").is_some());
+    player.press(&[Escape]);
+
+    let found = &mut player.0.world_mut().resource_mut::<Game>().0.places_found;
+    *found = vec!["luogo-villaggio".into(), place.into()];
+    player.ask_for(Panel::Map);
+    let (large, small) = (player.size_of(zone).unwrap(), player.size_of(place).unwrap());
+    assert!(large > 1.3 * small, "{large} and {small}");
+    assert!(player.find("Luoghi scoperti: 1 su 8").is_some());
+    // Next to its place, which it does not cover.
+    let center = many_places()
+        .iter()
+        .find(|landmark| landmark.name == place)
+        .unwrap()
+        .center;
+    let far = player.on_the_map(center).distance(player.find(place).unwrap());
+    assert!((8.0..90.0).contains(&far), "{far}");
+    player.press(&[Escape]);
+
+    player.0.world_mut().resource_mut::<Game>().0.places_found =
+        many_places().iter().map(|landmark| landmark.name.into()).collect();
+    player.ask_for(Panel::Map);
+    assert_eq!(player.find("Luogo sconosciuto"), None, "nothing is unknown any more");
+    for landmark in &many_places()[5..] {
+        assert!(player.find(landmark.name).is_some(), "{}", landmark.name);
+    }
+}
+
+#[test]
+fn a_click_on_the_map_sends_the_hero_there() {
+    let mut player = play();
+    let places = [
+        Vec3::new(-41.0, 0.0, 17.0),
+        Vec3::new(12.0, 0.0, -60.0),
+        Vec3::new(0.0, 0.0, 0.0),
+    ];
+    // As long as nobody goes there, a click does nothing at all.
+    player.ask_for(Panel::Map);
+    let place = player.on_the_map(places[0]);
+    player.point(place);
+    player.click_here();
+    assert_eq!((player.page(), player.travels().len()), (Some(flow::Page::Map), 0));
+    player.press(&[Escape]);
+
+    player.0.world_mut().resource_mut::<Map>().travels = true;
+    for (size, at) in [(None, places[0]), (None, places[1]), (Some((1920, 1080)), places[2])] {
+        if let Some(size) = size {
+            player.look_at(size);
+        }
+        // Also from the menu of the pause, which is closed, too.
+        player.interrupt();
+        player.press(&[KeyM]);
+        if size.is_none() {
+            let place = player.on_the_map(at);
+            player.point(place);
+            player.click_here();
+            let travels = player.travels();
+            let [Travel(to)] = travels[..] else {
+                panic!("{at}: {travels:?}")
+            };
+            assert!(to.distance(at) < 0.5, "{to} instead of {at}");
+        } else {
+            player.press(&[Escape, Escape]);
+        }
+        assert_eq!((player.page(), player.phase()), (None, Phase::Running));
+    }
+}
+
+/// One picture per world, however often the map is opened, and nothing of it while the game loads.
+#[test]
+fn the_map_is_painted_once() {
+    let mut player = play();
+    let pictures = |player: &Player| {
+        let images = player.get::<Assets<Image>>().iter();
+        images.filter(|(_, image)| image.width() == Map::SMALL).count()
+    };
+    let mut frames = 0;
+    while player.get::<Map>().picture.is_none() {
+        player.0.update();
+        frames += 1;
+        assert!(frames < 6000, "it is never finished");
+    }
+    let (first, count) = (player.get::<Map>().picture.clone(), pictures(&player));
+    for _ in 0..3 {
+        player.ask_for(Panel::Map);
+        player.press(&[Escape]);
+    }
+    assert_eq!(player.get::<Map>().picture, first);
+    assert_eq!((count, pictures(&player)), (1, 1));
+}
+
+/// The hero and his goal stand exactly where they are, and he looks where he looks. People who stand together have one sign.
+#[test]
+fn the_map_shows_who_and_what_is_where() {
+    let mut player = play();
+    let (feet, goal) = (Vec3::new(-30.0, 0.0, -20.0), Vec3::new(71.0, 0.0, 66.0));
+    let body = Body::new(ts_collision::Shape::HERO, feet, 1.2);
+    let ahead = body.forward().xz();
+    let hero = Hero {
+        id: HeroId::Iara,
+        held: 0,
+    };
+    let world = player.0.world_mut();
+    world.spawn((hero, body));
+    for (id, x) in [(PersonId::Mirta, 20.0), (PersonId::Ambra, 21.0)] {
+        let does = Default::default();
+        world.spawn((Person { id, does }, Transform::from_xyz(x, 0.0, 30.0)));
+    }
+    world.insert_resource(GoalAt(Some(goal)));
+    world.insert_resource(Journey {
+        to: Some(goal),
+        metres: 130.0,
+        route: vec![feet, Vec3::X * 40.0, goal],
+        is_looking: false,
+    });
+    player.ask_for(Panel::Map);
+    for words in ["Sei qui", "La tua meta", "Abitanti del villaggio", "Altare"] {
+        assert!(player.find(words).is_some(), "{words}");
+    }
+    let places = [feet, goal, Vec3::new(20.0, 0.0, 30.0), Vec3::X * 40.0].map(|at| player.on_the_map(at));
+    let world = player.0.world_mut();
+    let paper = world
+        .query_filtered::<Entity, With<pages::map::Paper>>()
+        .single(world)
+        .unwrap();
+    let mut signs = world.query::<(&ComputedNode, &UiGlobalTransform, &ChildOf)>();
+    let signs: Vec<_> = signs
+        .iter(world)
+        .filter(|(.., child)| child.parent() == paper)
+        .map(|(node, transform, _)| (transform.translation * node.inverse_scale_factor(), node.size().x))
+        .collect();
+    let near = |place: Vec2, far: f32, least: f32| {
+        let there = signs
+            .iter()
+            .filter(|(at, size)| at.distance(place) < far && *size > least);
+        there.count()
+    };
+    let [hero, goal, people, corner] = places;
+    assert_eq!((near(hero, 1.0, 25.0), near(goal, 1.0, 25.0)), (1, 1), "{signs:?}");
+    let large: Vec<_> = signs.iter().filter(|(_, size)| *size > 15.0).collect();
+    assert_eq!(
+        near(people, 3.0, 15.0),
+        1,
+        "one sign for two people at {people}: {large:?}"
+    );
+    assert!(near(corner, 11.0, 0.0) > 0, "the way leads round its corner");
+    // Up on the screen is where Y becomes less.
+    let mut turned = world.query::<&UiTransform>();
+    let arrows = turned.iter(world).map(|turned| turned.rotation * Vec2::NEG_Y);
+    assert!(arrows.into_iter().any(|arrow| arrow.distance(ahead) < 0.01), "{ahead}");
+    player.press(&[Escape]);
+}
+
+#[test]
+fn the_pages_of_the_game_fit_on_every_screen() {
+    let mut player = play();
+    let mut realm = course().0;
+    realm.places.landmarks = many_places();
+    player.0.insert_resource(realm);
+    player.0.world_mut().resource_mut::<Game>().0.places_found =
+        many_places().iter().map(|landmark| landmark.name.into()).collect();
+    for size in [(1280, 720), (1280, 960), (3840, 2160), (2560, 1080), (1024, 768)] {
+        player.look_at(size);
+        player.interrupt();
+        player.check_that_all_fits("pause", size);
+        player.press(&[KeyC]);
+        player.check_that_all_fits("sheet", size);
+        player.press(&[Escape, KeyM]);
+        player.check_that_all_fits("map", size);
+        player.press(&[Escape, Escape]);
+        for (text, answers) in [("partita-recente-testo", GO_ON), ("partita-recente-testo", YES_NO)] {
+            player.hear(text, answers);
+            player.wait(0.5);
+            player.check_that_all_fits("conversation", size);
+        }
+        player.turn(Phase::Running);
+    }
+}
+
+impl Player {
+    /// The hero stands here.
+    fn stand(&mut self, feet: Vec3) {
+        let hero = Hero {
+            id: HeroId::Iara,
+            held: 0,
+        };
+        let body = Body::new(ts_collision::Shape::HERO, feet, 0.0);
+        self.0.world_mut().spawn((hero, body));
+    }
+
+    /// Middles and widths of everything that lies on the sheet of the map.
+    fn on_the_paper(&mut self) -> Vec<(Vec2, f32)> {
+        let world = self.0.world_mut();
+        let paper = world
+            .query_filtered::<Entity, With<pages::map::Paper>>()
+            .single(world)
+            .expect("the map is open");
+        let mut nodes = world.query::<(&ComputedNode, &UiGlobalTransform, &ChildOf)>();
+        nodes
+            .iter(world)
+            .filter(|(.., child)| child.parent() == paper)
+            .map(|(node, transform, _)| {
+                let share = node.inverse_scale_factor();
+                (transform.translation * share, node.size().x * share)
+            })
+            .collect()
+    }
+}
+
+/// Signs make room for the hero, for his goal and for his way. In the forest of 700 m that is up to 34 m, and nothing shows where the altar
+/// really is.
+#[test]
+fn a_click_on_the_sign_of_an_altar_leads_to_the_altar() {
+    let mut player = play();
+    let altar = player.get::<Realm>().places.altars[0];
+    player.stand(altar + Vec3::X * 3.0);
+    player.0.world_mut().resource_mut::<Map>().travels = true;
+    player.ask_for(Panel::Map);
+    // Nobody else has a sign of this size here.
+    let signs = player.on_the_paper();
+    let altars: Vec<_> = signs.iter().filter(|(_, size)| (size - 22.0).abs() < 0.5).collect();
+    let [(sign, _)] = altars[..] else { panic!("{signs:?}") };
+    player.point(*sign);
+    player.click_here();
+    let travels = player.travels();
+    let [Travel(to)] = travels[..] else {
+        panic!("{travels:?}")
+    };
+    let far = (to - altar).with_y(0.0).length();
+    assert!(far < 2.0, "the hero goes {far} m past the altar");
+}
+
+/// The sign of a place that nobody has found yet and the name of one that was found stand for these places, too.
+#[test]
+fn a_click_on_a_question_mark_or_a_name_leads_to_the_place() {
+    let mut player = play();
+    let mut realm = course().0;
+    realm.places.landmarks = many_places();
+    player.0.insert_resource(realm);
+    player.0.world_mut().resource_mut::<Map>().travels = true;
+    let places: Vec<Landmark> = many_places()
+        .into_iter()
+        .filter(|landmark| !landmark.is_zone())
+        .collect();
+    let (found, unknown) = (&places[3], &places[5]);
+    player.0.world_mut().resource_mut::<Game>().0.places_found = vec![found.name.into()];
+    player.stand(unknown.center + Vec3::X * 2.0);
+    for place in [found, unknown] {
+        player.ask_for(Panel::Map);
+        let at = player.on_the_map(place.center);
+        let click = if place.name == found.name {
+            player.find(place.name).unwrap()
+        } else {
+            let mut signs = player.on_the_paper();
+            signs.retain(|(_, size)| (size - 20.0).abs() < 0.5);
+            assert_eq!(signs.len(), places.len() - 1);
+            signs.sort_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
+            signs[0].0
+        };
+        assert!(click.distance(at) > 4.0, "{}: this proves nothing", place.name);
+        player.point(click);
+        player.click_here();
+        let travels = player.travels();
+        let [Travel(to)] = travels[..] else {
+            panic!("{}: {travels:?}", place.name)
+        };
+        assert_eq!(to, place.center, "{}", place.name);
+    }
+}
+
+/// `Journey::route` are the corners that are still ahead, so the place of the hero is none of them.
+#[test]
+fn the_way_on_the_map_begins_at_the_hero() {
+    let mut player = play();
+    let (feet, goal) = (Vec3::new(-30.0, 0.0, -20.0), Vec3::new(40.0, 0.0, -20.0));
+    player.stand(feet);
+    player.0.insert_resource(Journey {
+        to: Some(goal),
+        metres: 70.0,
+        route: vec![goal],
+        is_looking: false,
+    });
+    player.ask_for(Panel::Map);
+    let half_way = player.on_the_map(feet.midpoint(goal));
+    let dots = player.on_the_paper();
+    assert!(
+        dots.iter().any(|(at, _)| at.distance(half_way) < 8.0),
+        "no dot at {half_way}, on the last piece of the way"
+    );
 }

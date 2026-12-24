@@ -4,7 +4,8 @@ use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_contracts::{
-    AppState, FrameInput, Game, Keep, Options, Overwrite, Phase, PlaySound, SaveTrouble, SavedGame, Saving, Sound,
+    Answer, AppState, Follow, FrameInput, Game, Keep, Options, Overwrite, Panel, Phase, PlaySound, SaveTrouble,
+    SavedGame, Saving, Sound, Travel,
 };
 use ts_core::{Difficulty, HeroId, Progress};
 
@@ -20,6 +21,12 @@ pub enum Page {
     /// How difficult
     Trial,
     Pause,
+    /// The hero, the quests and the gifts
+    Sheet,
+    /// The forest from above
+    Map,
+    /// What somebody of the village says
+    Talk,
     Options,
     Powers,
     Controls,
@@ -46,6 +53,12 @@ pub enum Action {
     Choose(HeroId),
     Begin(Difficulty),
     Change(Choice, Change),
+    /// Gives this answer to whoever talks.
+    Answer(u8),
+    /// The compass leads to this quest from now on.
+    Follow(&'static str),
+    /// The hero runs to this place by himself.
+    Travel(Vec3),
     Resume,
     Save,
     /// Saves and goes to the menu.
@@ -74,6 +87,8 @@ pub struct Pages {
     base: Option<Page>,
     /// Each with the number of the item that is lit. If that one is not there, the next one is meant ([`crate::items::lit`]).
     open: Vec<(Page, usize)>,
+    /// What opens instead of the menu when the next pause begins: the page whose key was pressed.
+    asked: Option<Page>,
     /// The page on top has to be drawn again, because it shows something that has changed.
     pub is_stale: bool,
 }
@@ -97,13 +112,18 @@ impl Pages {
         self.open.push((page, lit));
     }
 
+    /// Whether there is a page to go back to.
+    pub fn is_over_another(&self) -> bool {
+        self.open.len() > 1
+    }
+
     /// Back to the page below. The last one stays.
     fn close(&mut self) -> bool {
-        let is_open = self.open.len() > 1;
-        if is_open {
+        let is_over_another = self.is_over_another();
+        if is_over_another {
             self.open.pop();
         }
-        is_open
+        is_over_another
     }
 }
 
@@ -119,9 +139,18 @@ fn page_of(state: &AppState, phase: Option<&Phase>) -> Option<Page> {
         (AppState::MainMenu, _) => Some(Page::Menu),
         (AppState::CharacterSelect, _) => Some(Page::Heroes),
         (AppState::InGame, Some(Phase::Paused)) => Some(Page::Pause),
+        (AppState::InGame, Some(Phase::Talking)) => Some(Page::Talk),
         (AppState::InGame, Some(Phase::Fallen)) => Some(Page::Fallen),
         (AppState::InGame, Some(Phase::Won)) => Some(Page::Won),
         (AppState::Loading | AppState::InGame, _) => None,
+    }
+}
+
+/// The page with this key.
+fn page_for(panel: Panel) -> Page {
+    match panel {
+        Panel::Map => Page::Map,
+        Panel::Sheet => Page::Sheet,
     }
 }
 
@@ -139,15 +168,27 @@ pub fn follow_game(
             _ => 0,
         };
         pages.base = base;
+        let asked = pages.asked.take().filter(|_| base == Some(Page::Pause));
         pages.open.clear();
-        pages.open.extend(base.map(|page| (page, lit)));
+        pages.open.extend(asked.or(base).map(|page| (page, lit)));
     }
 }
 
-/// The player pauses the game, or something else has taken away the keyboard or the screen.
-pub fn pause(input: Res<FrameInput>, phase: Option<Res<State<Phase>>>, mut next: ResMut<NextState<Phase>>) {
+/// The player pauses the game or wants to look at a page, or something else has taken away the keyboard or the screen. If the running game
+/// ends in this very frame, by a defeat or because somebody talks, there is nothing left to pause.
+pub fn pause(
+    input: Res<FrameInput>,
+    phase: Option<Res<State<Phase>>>,
+    mut pages: ResMut<Pages>,
+    mut next: ResMut<NextState<Phase>>,
+) {
     let is_running = phase.is_some_and(|phase| *phase.get() == Phase::Running);
-    if is_running && (input.toggle_pause || input.is_interrupted) {
+    if !is_running || !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let asked = input.panel.map(page_for);
+    if asked.is_some() || input.toggle_pause || input.is_interrupted {
+        pages.asked = asked;
         next.set(Phase::Paused);
     }
 }
@@ -203,6 +244,9 @@ pub struct Reach<'w> {
     options: ResMut<'w, Options>,
     keep: MessageWriter<'w, Keep>,
     overwrite: MessageWriter<'w, Overwrite>,
+    answer: MessageWriter<'w, Answer>,
+    follow: MessageWriter<'w, Follow>,
+    travel: MessageWriter<'w, Travel>,
     exit: MessageWriter<'w, AppExit>,
     sounds: MessageWriter<'w, PlaySound>,
 }
@@ -254,6 +298,16 @@ impl Reach<'_> {
             }
             // Done by `options::apply`.
             Action::Change(..) => {}
+            Action::Answer(answer) => {
+                self.answer.write(Answer(answer));
+            }
+            Action::Follow(quest) => {
+                self.follow.write(Follow(quest));
+            }
+            Action::Travel(place) => {
+                self.travel.write(Travel(place));
+                self.next_phase.set(Phase::Running);
+            }
             Action::Resume => self.next_phase.set(Phase::Running),
             Action::Save => {
                 self.keep.write(Keep);
@@ -278,10 +332,16 @@ impl Reach<'_> {
         match self.pages.top() {
             // This question needs an answer.
             Some(Page::Conflict) => {}
-            Some(Page::Pause) => self.next_phase.set(Phase::Running),
             Some(Page::Heroes) => self.curtain.close(Behind::Screen(AppState::MainMenu)),
+            // The story decides what becomes of the rest, and ends the conversation.
+            Some(Page::Talk) => {
+                self.answer.write(Answer::SKIP);
+            }
             _ => {
-                self.pages.close();
+                let is_paused = self.phase.as_ref().is_some_and(|phase| *phase.get() == Phase::Paused);
+                if !self.pages.close() && is_paused {
+                    self.next_phase.set(Phase::Running);
+                }
             }
         }
     }

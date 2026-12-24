@@ -28,6 +28,12 @@ pub fn person(id: PersonId) -> Key {
     id.hero().map_or_else(|| member("persona", id.key(), ""), hero)
 }
 
+/// With its article, as those of the heroes.
+pub fn person_role(id: PersonId) -> Key {
+    id.hero()
+        .map_or_else(|| member("persona", id.key(), "-ruolo"), hero_role)
+}
+
 pub fn weapon(id: WeaponId) -> Key {
     member("arma", id.key(), "")
 }
@@ -73,7 +79,7 @@ pub(crate) fn all() -> Vec<Key> {
         .iter()
         .flat_map(|level| [difficulty(*level), difficulty_note(*level)]);
     let qualities = Quality::ALL.iter().map(|level| quality(*level));
-    let persons = PersonId::ALL.iter().map(|id| person(*id));
+    let persons = PersonId::ALL.iter().flat_map(|id| [person(*id), person_role(*id)]);
     let all = heroes.chain(persons).chain(weapons).chain(powers).chain(enemies);
     all.chain(difficulties).chain(qualities).collect()
 }

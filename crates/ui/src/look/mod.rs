@@ -3,6 +3,7 @@
 //!
 //! Sizes count for a screen of 1280 x 720. `ts_ui` scales everything with `UiScale`.
 
+pub mod keyboard;
 mod raster;
 pub mod symbols;
 
