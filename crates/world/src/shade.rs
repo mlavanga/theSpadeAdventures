@@ -10,14 +10,12 @@ use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfig;
 use bevy::prelude::*;
-use ts_contracts::MainCamera;
+use ts_contracts::{MainCamera, SHADE_LAYER};
 use ts_flora::Layer;
 use ts_worldgen::Level;
 
 use crate::stream::Streamer;
 
-/// The render layer of the twins. Cameras are on layer 0.
-const TWINS: usize = 1;
 /// Sine of the lowest angle above the horizon at which the sun is followed. Shade would come from too far away. A lower sun gets to
 /// see all twins that are there.
 const LOWEST: f32 = 0.2;
@@ -26,7 +24,7 @@ const MARGIN: f32 = 1.0;
 
 /// A mesh that only the sun sees.
 #[derive(Component, Clone, Copy, Debug)]
-#[require(RenderLayers::layer(TWINS))]
+#[require(RenderLayers::layer(SHADE_LAYER))]
 pub(crate) struct Shade {
     pub block: usize,
     pub level: usize,
@@ -140,7 +138,9 @@ pub(crate) fn follow(
     camera: Query<(&Transform, &Projection), With<MainCamera>>,
 ) {
     for sun in &blind {
-        commands.entity(sun).insert(RenderLayers::from_layers(&[0, TWINS]));
+        commands
+            .entity(sun)
+            .insert(RenderLayers::from_layers(&[0, SHADE_LAYER]));
     }
     let suns = suns.iter().filter(|(_, light, _)| light.shadow_maps_enabled);
     let mut suns = suns.filter_map(|(place, _, shadow)| Some((*place.back(), *shadow.bounds.last()?)));
