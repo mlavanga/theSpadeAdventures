@@ -21,6 +21,12 @@ Play the running game with a script and look at films (a row of pictures) and at
    goes on after loading, and the altar where he gets up after a defeat (contractRequest for `Progress` if it needs a field; keep a stand-in).
    `UI-7`: the time of play in `Game` grows every second, not only when something is saved, without writing `Keep`.
 6. Running: turning on the spot, starting and stopping have weight, but answer within 100 ms. The speed of the feet matches the ground.
+7. **What the last repair left open** (decided by the integrator): Enter also means "Attacca" while the enemy that was clicked is still the
+   `Target` and within the reach of the weapon, even when the pointer has left him; only a pointer that rests on a vine means the vine.
+   One click leads over a vine to every platform on every difficulty: on Medio 2 of 24 ways failed, from [1,12,22] to [0,11,0] and from
+   [37,10,3] to [20,11,1]; add both to a test that tries all ways. Of 110 repeated taps from ladders 10 did not end where they pointed: find
+   out why. Nobody may ever be stuck: a trial of five minutes with random but sensible input, on three difficulties, ends with the hero alive
+   to every key.
 
 Accepted when: `cargo test -p ts_traversal`, `cargo test -p ts_nav`, then `cargo test -p ts_input -p ts_player -p ts_camera` and
 `cargo test -p thespade --test routes` pass, with a test for each repaired defect; clippy natively and for wasm32 without warnings; curves or
