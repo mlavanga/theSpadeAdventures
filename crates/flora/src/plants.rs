@@ -113,7 +113,7 @@ impl Pen<'_> {
         let foot = top - Vec3::Y * (0.06 * reach);
         let young = 0.5 * reach / self.level.plant_size;
         self.plant(foot, young, Leaf::Fern, rng.heading(), fresh, light, geometry);
-        let count = [9, 7, 5][self.far.min(2)];
+        let count = self.level.fronds;
         let start = rng.range(0.0, PI);
         for i in 0..count {
             let angle = start + 2.0 * PI * i as f32 / count as f32;
@@ -141,7 +141,7 @@ impl Pen<'_> {
         }
     }
 
-    /// One of `parts` shares of the plants on the ground and on the branches.
+    /// One of `parts` shares of the plants on the ground.
     pub(crate) fn undergrowth(&self, part: usize, parts: usize, geometry: &mut Geometry) {
         let land = &self.forest.land;
         let seed = land.data.seed;
@@ -205,9 +205,10 @@ impl Pen<'_> {
                 geometry,
             );
         }
-        if part > 0 {
-            return;
-        }
+    }
+
+    /// The plants on the branches.
+    pub(crate) fn perches(&self, geometry: &mut Geometry) {
         let mut rng = self.rng("perched");
         for tree in self.cell.trees.iter().filter(|tree| tree.is_giant()) {
             for branch in tree.branches.iter().filter(|branch| branch.from.y - tree.foot.y < 34.0) {
@@ -222,7 +223,7 @@ impl Pen<'_> {
     #[expect(clippy::too_many_arguments, reason = "all of them differ from plant to plant")]
     fn plant(&self, foot: Vec3, height: f32, leaf: Leaf, lean: Vec3, fresh: Vec3, light: f32, geometry: &mut Geometry) {
         let height = height * self.level.plant_size;
-        let cards = if self.far == 0 && leaf != Leaf::Grass { 3 } else { 2 };
+        let cards = if leaf == Leaf::Grass { 2 } else { self.level.cards };
         // The pictures are square and end a little above the lower edge.
         let wide = 0.5;
         // Turning by 60 or 90 degrees.

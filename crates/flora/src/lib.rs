@@ -14,7 +14,7 @@ mod thing;
 mod tree;
 mod vine;
 
-pub use draw::{Layer, Parts, STEPS};
+pub use draw::{Cover, Layer, Parts, STEPS};
 pub use forest::{Cell, Forest};
 pub use geometry::{Geometry, Leaf, Ring, Tint, tint};
 pub use thing::Thing;

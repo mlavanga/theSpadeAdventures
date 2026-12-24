@@ -7,6 +7,7 @@
 //! [`surface_of`] says which `Surface` its material is.
 
 mod ropes;
+mod shade;
 mod stream;
 
 use bevy::asset::RenderAssetUsages;
@@ -52,11 +53,13 @@ struct Specimen;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Loading>().init_resource::<Stage>();
+        app.init_resource::<Loading>()
+            .init_resource::<Stage>()
+            .init_resource::<shade::Sunlight>();
         app.world_mut().resource_mut::<Loading>().report(PART, 0.0);
         app.add_systems(
             Update,
-            (load, stream::stream, ropes::hang)
+            (load, shade::follow, stream::stream, shade::show_twins, ropes::hang)
                 .chain()
                 .after(ShowSet::Camera)
                 .before(ShowSet::Effects),

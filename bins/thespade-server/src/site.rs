@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::header::{ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, HOST, X_CONTENT_TYPE_OPTIONS};
-use axum::http::{HeaderName, HeaderValue};
+use axum::http::{HeaderName, HeaderValue, Uri};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::Response;
 use tower_http::services::{ServeDir, ServeFile};
@@ -23,7 +23,7 @@ const FULL_LENGTH: HeaderName = HeaderName::from_static("x-full-length");
 const OPENER_POLICY: HeaderName = HeaderName::from_static("cross-origin-opener-policy");
 const EMBEDDER_POLICY: HeaderName = HeaderName::from_static("cross-origin-embedder-policy");
 
-/// Everything in `web` and nothing outside of it. Lists of folders are never shown.
+/// Everything in `web` and nothing outside of it, except names with a dot in front. Lists of folders are never shown.
 pub fn router(web: &Path) -> Router {
     let files = ServeDir::new(web)
         .precompressed_br()
@@ -36,6 +36,9 @@ pub fn router(web: &Path) -> Router {
 }
 
 async fn dress(State(web): State<Arc<Path>>, mut request: Request, next: Next) -> Response {
+    if is_hidden(request.uri().path()) {
+        *request.uri_mut() = Uri::from_static("/404");
+    }
     let mut full_length = None;
     if let Some(file) = file(&web, request.uri().path())
         && let Ok(original) = tokio::fs::metadata(&file).await
@@ -73,6 +76,16 @@ fn file(web: &Path, path: &str) -> Option<PathBuf> {
             .components()
             .all(|part| matches!(part, Component::Normal(_)));
     is_simple.then(|| web.join(if path.is_empty() { START } else { path }))
+}
+
+/// Such files belong to the tools that made the folder, not to the page.
+fn is_hidden(path: &str) -> bool {
+    let path = path
+        .to_ascii_lowercase()
+        .replace("%2e", ".")
+        .replace("%2f", "/")
+        .replace("%5c", "/");
+    path.split('/').any(|part| part.starts_with('.'))
 }
 
 fn beside(file: &Path, kind: &str) -> PathBuf {

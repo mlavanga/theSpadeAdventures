@@ -192,11 +192,18 @@ pub struct Level {
     /// Share of the plants on the ground and factor for their size, so that they cover the same area.
     pub plants: f32,
     pub plant_size: f32,
+    /// Cards of a plant with broad leaves, and leaves of a tree fern.
+    pub cards: usize,
+    pub fronds: usize,
     /// Small plants on each branch.
     pub perched: usize,
-    /// Which shadows fall: of trunks and platforms, and of everything smaller.
+    /// Which shadows fall: of trunks and platforms, and of stones and machines. A block that is drawn at a level without them
+    /// borrows them from the nearest level that has them.
     pub wood_casts: bool,
     pub small_casts: bool,
+    /// Sides of the cards that throw the shade of leaves, like `leaf` and `crown`. Nobody sees them. Only one level should have
+    /// them: then this shade is the same at every distance.
+    pub shade: Option<(f32, f32)>,
 }
 
 impl WorldData {
@@ -256,6 +263,8 @@ mod tests {
         let data = WorldData::of_the_game();
         assert!(data.levels.windows(2).all(|pair| pair[0].reach < pair[1].reach));
         assert!(data.levels[2].reach >= data.view, "the farthest level covers the view");
+        let shades = data.levels.iter().filter(|level| level.shade.is_some());
+        assert_eq!(shades.count(), 1, "leaves throw the same shade at every distance");
         for place in &data.places {
             assert!(
                 place.center().abs().max_element() + place.radius < 0.5 * data.side,

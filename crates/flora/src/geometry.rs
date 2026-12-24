@@ -121,6 +121,23 @@ impl Geometry {
         self.indices.clear();
     }
 
+    /// How many vertices and indices there are so far.
+    pub(crate) fn end(&self) -> (usize, usize) {
+        (self.positions.len(), self.indices.len())
+    }
+
+    /// Adds everything that another geometry with the same origin got since `start`.
+    pub(crate) fn append(&mut self, other: &Self, (vertices, indices): (usize, usize)) {
+        let moved = self.positions.len() as u32;
+        self.positions.extend_from_slice(&other.positions[vertices..]);
+        self.normals.extend_from_slice(&other.normals[vertices..]);
+        self.uvs.extend_from_slice(&other.uvs[vertices..]);
+        self.colors.extend_from_slice(&other.colors[vertices..]);
+        let indices = other.indices[indices..].iter();
+        self.indices
+            .extend(indices.map(|index| index - vertices as u32 + moved));
+    }
+
     pub fn vertex(&mut self, position: Vec3, normal: Vec3, uv: Vec2, color: Tint) -> u32 {
         let index = self.positions.len() as u32;
         self.positions.push((position - self.origin).to_array());
@@ -230,6 +247,10 @@ impl Geometry {
         let (points, sides) = circle(sides);
         let first = self.positions.len() as u32;
         let rings = rings.max(2);
+        // The texture repeats about once per metre, and a whole number of times around the ball.
+        let [wide, tall, deep] = Vec3::AXES.map(|axis| (shape(axis) - shape(-axis)).length());
+        let around = (0.25 * TAU * (wide + deep)).round().max(1.0);
+        let up = 0.25 * TAU * tall;
         for ring in 0..=rings {
             let angle = 0.5 * TAU * ring as f32 / rings as f32;
             let (radius, height) = (libm::sinf(angle), -libm::cosf(angle));
@@ -243,7 +264,7 @@ impl Geometry {
                 let place = |offset: Vec3| shape((unit + offset).normalize_or(unit));
                 let normal = (place(east) - place(-east)).cross(place(north) - place(-north));
                 let normal = if normal.dot(position) < 0.0 { -normal } else { normal }.normalize_or(unit);
-                let uv = vec2(k as f32 / sides as f32 * 3.0, 1.5 * ring as f32 / rings as f32);
+                let uv = vec2(k as f32 / sides as f32 * around, ring as f32 / rings as f32 * up);
                 self.vertex(center + position, normal, uv, color(position, normal));
             }
         }

@@ -105,6 +105,10 @@ pub fn open_browser(address: &str) -> std::io::Result<()> {
     } else {
         Command::new("xdg-open")
     };
+    // On some desktops of Linux the opener itself becomes the browser. In a terminal Ctrl+C goes to the whole process group of the server, so
+    // the browser needs one of its own. On the other systems it does not belong to the server anyway.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
         .arg(address)
         .stdin(Stdio::null())

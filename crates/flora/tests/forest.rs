@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use glam::{IVec2, Vec2, Vec3, ivec2, vec2, vec3};
 use ts_collision::{Capsule, Mover, Nearby, Shape, Solids};
-use ts_flora::{Forest, Parts, STEPS};
+use ts_flora::{Cover, Forest, Layer, Parts, STEPS};
 use ts_worldgen::{Place, Role, SeedSpot, WorldData};
 
 fn flat(point: Vec3) -> Vec2 {
@@ -400,4 +400,33 @@ fn what_is_opaque_is_seen_from_outside() {
             }
         }
     }
+}
+
+/// The hero stands sixteen metres from where the first level of detail ends. Not a single plant may change there, and all of them
+/// throw their own shade.
+#[test]
+fn plants_are_the_same_at_both_near_levels() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut plants = 0;
+    let [mut near, mut next] = [Parts::default(), Parts::default()];
+    for cell in 0..forest.cells.len() {
+        for step in 0..STEPS {
+            for (level, parts) in [&mut near, &mut next].into_iter().enumerate() {
+                parts.clear(Vec3::ZERO);
+                forest.draw(cell, step, level, parts);
+            }
+            let shade = next.cover(Cover::Plants);
+            if shade.triangles() == 0 {
+                continue;
+            }
+            plants += shade.triangles();
+            let [near, next] = [&near, &next].map(|parts| parts.get(Layer::Foliage));
+            assert_eq!((&near.positions, &near.uvs), (&next.positions, &next.uvs));
+            assert_eq!((&near.colors, &near.indices), (&next.colors, &next.indices));
+            // Those on the branches come after them and throw no shade.
+            assert!(next.positions.starts_with(&shade.positions));
+            assert!(next.indices.starts_with(&shade.indices));
+        }
+    }
+    assert!(plants > 100 * forest.cells.len(), "{plants} triangles of plants");
 }
