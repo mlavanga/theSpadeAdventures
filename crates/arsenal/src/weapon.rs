@@ -79,14 +79,26 @@ pub struct Splash {
     pub share: f32,
 }
 
-/// How the light of a swung blade is drawn.
+/// How the light of a swung blade is drawn. It follows the weapon in the movement that `ts_animation` shows.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 pub struct Slash {
-    /// Degrees by which its plane leans to the right.
+    /// Degrees by which it comes down on its way to the other side.
     pub tilt: f32,
     pub from_left: bool,
     /// Red, green and blue. Above 1 it shines.
     pub light: Vec3,
+}
+
+impl Slash {
+    /// Half of the width and of the depth of its plane around a body that looks along `forward`, for a blade of 1 m. The blade
+    /// comes from the negative end of the width and passes the front on its way to the other end.
+    pub fn plane(&self, forward: Vec3) -> (Vec3, Vec3) {
+        let side = forward.cross(Vec3::Y) * if self.from_left { 1.0 } else { -1.0 };
+        let (sin, cos) = libm::sincosf(self.tilt.to_radians());
+        // Its front is a little higher, so that whoever looks from behind sees more of it than a line.
+        let ahead = (forward + Vec3::Y * 0.30).normalize();
+        (side * cos - Vec3::Y * sin, ahead)
+    }
 }
 
 /// A shot that grows while the key is held.
@@ -204,6 +216,65 @@ mod tests {
                 "{charged} against {quick} a second"
             );
         }
+    }
+
+    /// How `ts_animation` shows the blows, as far as their light has to go with it.
+    #[derive(Deserialize)]
+    struct Looks {
+        weapons: BTreeMap<WeaponId, Handling>,
+    }
+
+    #[derive(Deserialize)]
+    struct Handling {
+        blows: Vec<Shown>,
+    }
+
+    #[derive(Deserialize)]
+    struct Shown {
+        clip: Clip,
+        #[serde(default)]
+        mirrored: bool,
+    }
+
+    #[derive(Deserialize)]
+    enum Clip {
+        #[serde(rename = "Sword_Attack")]
+        SwordAttack,
+        #[serde(other)]
+        Other,
+    }
+
+    #[test]
+    fn the_light_of_a_blade_ends_where_the_weapon_does() {
+        /// The clip comes from above the right shoulder and stops beside the left hip. This is the way there from the middle of
+        /// a body that looks along −Z, measured with the models of the heroes.
+        const HIP: Vec3 = Vec3::new(-0.83, -0.52, -0.22);
+        let looks = include_str!("../../../assets/data/looks.ron");
+        let looks: Looks = ron::from_str(looks).expect("ts_animation reads the same file");
+        let mut astray = Vec::new();
+        for (id, weapon) in WEAPONS.iter() {
+            let shown = &looks.weapons[id].blows;
+            for (i, blow) in weapon.blows.iter().enumerate() {
+                let (Some(slash), Form::Swing { arc, .. }) = (blow.slash, blow.form) else {
+                    continue;
+                };
+                let name = format!("blow {} of {}", i + 1, id.key());
+                let Shown { clip, mirrored } = &shown[i % shown.len()];
+                assert!(
+                    matches!(clip, Clip::SwordAttack),
+                    "{name}: measure where its new clip ends"
+                );
+                let end = HIP * Vec3::new(if *mirrored { -1.0 } else { 1.0 }, 1.0, 1.0);
+                let (width, depth) = slash.plane(Vec3::NEG_Z);
+                let (sin, cos) = libm::sincosf((0.5 * arc).to_radians());
+                let off = (width * sin + depth * cos).angle_between(end).to_degrees();
+                // A light that goes all around ends where it began, but it has to turn the same way.
+                if slash.from_left != *mirrored || (arc < 360.0 && off > 45.0) {
+                    astray.push(format!("{name}: {off:.0} degrees beside the weapon"));
+                }
+            }
+        }
+        assert!(astray.is_empty(), "{astray:#?}");
     }
 
     #[test]

@@ -142,8 +142,8 @@ fn slash(uv: vec2<f32>, age: f32, half_arc: f32) -> vec4<f32> {
     let head = mix(-half_arc, half_arc, swept);
     let behind = (head - angle) / max(half_arc, 0.5);
     let trail = smoothstep(-0.02, 0.02, behind) * exp(-max(behind, 0.0) * mix(0.7, 2.2, age));
-    // Thin at both ends of the sweep, wide in between
-    let inner = mix(0.90, 0.40, smoothstep(0.0, 0.35, behind)) + 0.35 * age;
+    // Thin at both ends of the sweep, wide in between, and never beyond the rim: that would fill everything up to the hero
+    let inner = min(mix(0.90, 0.40, smoothstep(0.0, 0.35, behind)) + 0.35 * age, 0.94);
     let lines = 0.55 + 0.6 * noise(vec2(r * 30.0, angle * 1.2 + 5.0));
     let body = smoothstep(inner, 0.95, r) * (1.0 - smoothstep(0.955, 0.99, r));
     let edge = smoothstep(0.80, 0.94, r) * (1.0 - smoothstep(0.95, 0.985, r));

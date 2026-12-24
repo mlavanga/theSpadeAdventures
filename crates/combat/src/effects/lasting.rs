@@ -298,7 +298,6 @@ fn leap(body: Shown, show: &mut Show, canvas: &mut Canvas, realm: Option<&Realm>
 pub(crate) fn deed(body: Shown, hero: &Hero, act: &Act, show: &mut Show, canvas: &mut Canvas, realm: Option<&Realm>) {
     let Shown { place, height, .. } = body;
     let (feet, forward) = (place.translation, Vec3::from(place.forward()));
-    let side = Vec3::from(place.right());
     match act.deed {
         Some(Deed::Attack(number)) => {
             let blow = weapon(hero.weapon()).blow(number);
@@ -310,16 +309,12 @@ pub(crate) fn deed(body: Shown, hero: &Hero, act: &Act, show: &mut Show, canvas:
             if !(0.0..1.0).contains(&share) {
                 return;
             }
-            let turn = if slash.from_left { 1.0 } else { -1.0 };
-            let (sin, cos) = libm::sincosf(slash.tilt.to_radians());
-            let right = (side * cos - Vec3::Y * sin * turn) * turn;
+            let (right, ahead) = slash.plane(forward);
             let size = reach + 0.55;
             let ink = Ink {
                 light: slash.light,
                 cover: 0.0,
             };
-            // Its front is a little higher, so that whoever looks from behind sees more of it than a line.
-            let ahead = (forward + Vec3::Y * 0.30).normalize();
             let at = feet + Vec3::Y * 0.50 * height + forward * 0.1;
             let half = (0.5 * arc).to_radians().min(PI);
             canvas.plane(Shape::Slash, at, right * size, ahead * size, share, half, ink);
