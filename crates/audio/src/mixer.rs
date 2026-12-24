@@ -1,0 +1,426 @@
+//! Adds the voices up for a desktop program. A browser does the same with its own machinery (`browser.rs`).
+
+use std::f32::consts::{FRAC_PI_4, PI};
+use std::sync::Arc;
+
+use crate::director::Output;
+use crate::library::Wave;
+use crate::reverb::Reverb;
+use crate::synth::decibel;
+use crate::voices::{Heard, Mix, Start};
+
+/// Samples a second, for left and right each.
+pub const RATE: u32 = 44_100;
+/// Samples that are made at once.
+pub const CHUNK: usize = 64;
+/// Share of the way that loudness and side go in each chunk towards where they belong: about a hundredth of a second.
+const EASE: f32 = 0.16;
+/// Seconds in which a voice fades that has to give way to another one.
+const GIVE_WAY: f32 = 0.02;
+/// From here on loud passages are pressed together, and nothing gets above the sum of both.
+const KNEE: f32 = 0.55;
+const ROOM: f32 = 0.42;
+
+struct Play {
+    wave: Arc<Wave>,
+    is_loop: bool,
+    begins: u64,
+    place: f64,
+    speed: f64,
+    now: Gains,
+    goal: Gains,
+    /// Memory of the filter that takes away the high tones.
+    dull: [f32; 2],
+    /// Share of the way to silence in each chunk, once it has to end.
+    ending: Option<f32>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Gains {
+    left: f32,
+    right: f32,
+    echo: f32,
+    /// How far the filter follows in one sample.
+    clear: f32,
+}
+
+impl Gains {
+    fn new(heard: &Heard) -> Self {
+        let side = (heard.pan.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
+        Self {
+            left: heard.gain * libm::cosf(side),
+            right: heard.gain * libm::sinf(side),
+            echo: heard.echo,
+            clear: 1.0 - libm::expf(-2.0 * PI * heard.clear.min(20_000.0) / RATE as f32),
+        }
+    }
+
+    fn closer(&self, goal: &Self, share: f32) -> Self {
+        let ease = |now: f32, goal: f32| now + share * (goal - now);
+        Self {
+            left: ease(self.left, goal.left),
+            right: ease(self.right, goal.right),
+            echo: ease(self.echo, goal.echo),
+            clear: ease(self.clear, goal.clear),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    play: Option<Play>,
+    /// Waits until the voice that it replaces has faded.
+    next: Option<Start>,
+}
+
+pub struct Mixer {
+    waves: Vec<Arc<Wave>>,
+    slots: Vec<Slot>,
+    reverb: Reverb,
+    echo: f32,
+    master: f32,
+    volume: f32,
+    goal: f32,
+    /// How loud it was lately.
+    held: f32,
+    done: u64,
+}
+
+impl Mixer {
+    pub fn new(mix: &Mix) -> Self {
+        Self {
+            waves: Vec::new(),
+            slots: (0..mix.voices).map(|_| Slot::default()).collect(),
+            reverb: Reverb::new(mix.echo_seconds, RATE as f32),
+            echo: decibel(mix.echo),
+            master: decibel(mix.master),
+            volume: 0.0,
+            goal: 0.0,
+            held: 0.0,
+            done: 0,
+        }
+    }
+
+    pub fn keep(&mut self, wave: Arc<Wave>) {
+        self.waves.push(wave);
+    }
+
+    /// Seconds that have been played.
+    pub fn now(&self) -> f64 {
+        self.done as f64 / f64::from(RATE)
+    }
+
+    /// From 0 to 1, as the ear judges it.
+    pub fn volume(&mut self, volume: f32) {
+        self.goal = volume * volume;
+    }
+
+    /// The next samples: left, right, left ...
+    pub fn fill(&mut self, out: &mut [[f32; 2]; CHUNK]) {
+        let mut echo = [0.0; CHUNK];
+        *out = [[0.0; 2]; CHUNK];
+        for slot in &mut self.slots {
+            let Some(play) = &mut slot.play else { continue };
+            if play.sound(self.done, out, &mut echo) {
+                slot.play = slot.next.take().and_then(|start| begin(&self.waves, &start));
+            }
+        }
+        let volume = self.volume + EASE * (self.goal - self.volume);
+        let step = (volume - self.volume) / CHUNK as f32;
+        for (both, echo) in out.iter_mut().zip(echo) {
+            let [left, right] = self.reverb.run(echo);
+            self.volume += step;
+            for (value, echo) in both.iter_mut().zip([left, right]) {
+                *value = self.master * (*value + self.echo * echo);
+            }
+            let loud = both[0].abs().max(both[1].abs());
+            self.held = loud.max(self.held * 0.999_85);
+            let press = if self.held > KNEE {
+                (KNEE + ROOM * libm::tanhf((self.held - KNEE) / ROOM)) / self.held
+            } else {
+                1.0
+            };
+            both.iter_mut().for_each(|value| *value *= press * self.volume);
+        }
+        // Tiny leftovers would never quite reach zero.
+        self.volume = if (volume - self.goal).abs() < 1e-5 {
+            self.goal
+        } else {
+            volume
+        };
+        self.done += CHUNK as u64;
+    }
+}
+
+impl Output for Mixer {
+    fn start(&mut self, start: Start) {
+        let Some(slot) = self.slots.get_mut(start.slot) else {
+            return;
+        };
+        match &mut slot.play {
+            Some(old) => {
+                old.end(GIVE_WAY);
+                slot.next = Some(start);
+            }
+            None => slot.play = begin(&self.waves, &start),
+        }
+    }
+
+    fn steer(&mut self, slot: usize, heard: &Heard) {
+        let Some(slot) = self.slots.get_mut(slot) else { return };
+        if let Some(next) = &mut slot.next {
+            next.heard = *heard;
+        } else if let Some(play) = &mut slot.play
+            && play.ending.is_none()
+        {
+            play.goal = Gains::new(heard);
+        }
+    }
+
+    fn stop(&mut self, slot: usize, seconds: f32) {
+        if let Some(slot) = self.slots.get_mut(slot) {
+            slot.next = None;
+            if let Some(play) = &mut slot.play {
+                play.end(seconds);
+            }
+        }
+    }
+}
+
+fn begin(waves: &[Arc<Wave>], start: &Start) -> Option<Play> {
+    let wave = waves.get(start.wave)?.clone();
+    let gains = Gains::new(&start.heard);
+    Some(Play {
+        is_loop: start.is_loop,
+        begins: (start.at.max(0.0) * f64::from(RATE)) as u64,
+        place: 0.0,
+        speed: f64::from(start.speed) * f64::from(wave.rate) / f64::from(RATE),
+        // A loop fades in, everything else has its own beginning.
+        now: if start.is_loop {
+            Gains {
+                clear: gains.clear,
+                ..Gains::default()
+            }
+        } else {
+            gains
+        },
+        goal: gains,
+        dull: [0.0; 2],
+        ending: None,
+        wave,
+    })
+}
+
+impl Play {
+    /// Fades to a hundredth within so many seconds.
+    fn end(&mut self, seconds: f32) {
+        let chunks = seconds * RATE as f32 / CHUNK as f32;
+        self.ending = Some(1.0 - libm::expf(-4.6 / chunks.max(1.0)));
+        self.goal = Gains {
+            clear: self.goal.clear,
+            ..Gains::default()
+        };
+    }
+
+    /// Adds its next samples. True when it is over.
+    fn sound(&mut self, done: u64, out: &mut [[f32; 2]; CHUNK], echo: &mut [f32; CHUNK]) -> bool {
+        let first = self.begins.saturating_sub(done);
+        if first >= CHUNK as u64 {
+            return self.ending.is_some();
+        }
+        let next = self.now.closer(&self.goal, self.ending.unwrap_or(EASE));
+        let share = 1.0 / CHUNK as f32;
+        let step = Gains {
+            left: (next.left - self.now.left) * share,
+            right: (next.right - self.now.right) * share,
+            echo: (next.echo - self.now.echo) * share,
+            clear: 0.0,
+        };
+        let samples = &self.wave.samples;
+        let length = samples.len();
+        for (both, echo) in out.iter_mut().zip(echo).skip(first as usize) {
+            let index = self.place as usize;
+            if index >= length {
+                return true;
+            }
+            let after = match samples.get(index + 1) {
+                Some(value) => *value,
+                None if self.is_loop => samples[0],
+                None => 0.0,
+            };
+            let raw = samples[index] + (after - samples[index]) * (self.place - index as f64) as f32;
+            self.dull[0] += self.now.clear * (raw - self.dull[0]);
+            self.dull[1] += self.now.clear * (self.dull[0] - self.dull[1]);
+            let value = self.dull[1];
+            self.now.left += step.left;
+            self.now.right += step.right;
+            self.now.echo += step.echo;
+            both[0] += value * self.now.left;
+            both[1] += value * self.now.right;
+            *echo += value * self.now.echo;
+            self.place += self.speed;
+            if self.is_loop && self.place >= length as f64 {
+                self.place -= length as f64;
+            }
+        }
+        self.now.clear = next.clear;
+        self.ending.is_some() && self.now.left.max(self.now.right).max(self.now.echo) < 3e-4
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ts_core::Rng;
+
+    use super::*;
+    use crate::library::peak;
+    use crate::synth::Noise;
+    use crate::voices::Mix;
+
+    fn mix() -> Mix {
+        Mix {
+            voices: 24,
+            forest_voices: 8,
+            music_voices: 8,
+            master: 0.0,
+            effects: 0.0,
+            forest: 0.0,
+            music: 0.0,
+            paused: -6.0,
+            near: 6.0,
+            width: 0.8,
+            dull: 25.0,
+            echo_seconds: 1.3,
+            echo: -3.0,
+        }
+    }
+
+    /// A voice without an echo.
+    fn start(slot: usize, at: f64, gain: f32, pan: f32) -> Start {
+        Start {
+            slot,
+            wave: 0,
+            at,
+            speed: 1.0,
+            is_loop: true,
+            heard: Heard {
+                gain,
+                pan,
+                clear: 18_000.0,
+                echo: 0.0,
+            },
+        }
+    }
+
+    /// A mixer with two waves: a second of a 200 Hz tone at full loudness, and a tenth of a second of noise.
+    fn mixer() -> Mixer {
+        let tone = (0..RATE)
+            .map(|i| libm::sinf(2.0 * PI * 200.0 * i as f32 / RATE as f32))
+            .collect();
+        let mut noise = Noise::new(&mut Rng::new(7, "noise"));
+        let noise = (0..RATE / 10).map(|_| noise.next()).collect();
+        let mut mixer = Mixer::new(&mix());
+        for samples in [tone, noise] {
+            mixer.keep(Arc::new(Wave { samples, rate: RATE }));
+        }
+        mixer.volume(1.0);
+        mixer
+    }
+
+    fn play(mixer: &mut Mixer, seconds: f32) -> [Vec<f32>; 2] {
+        let mut sides = [Vec::new(), Vec::new()];
+        for _ in 0..(seconds * RATE as f32) as usize / CHUNK {
+            let mut chunk = [[0.0; 2]; CHUNK];
+            mixer.fill(&mut chunk);
+            for both in chunk {
+                sides[0].push(both[0]);
+                sides[1].push(both[1]);
+            }
+        }
+        sides
+    }
+
+    #[test]
+    fn many_loud_voices_are_pressed_together_and_never_clip() {
+        let mut mixer = mixer();
+        (0..24).for_each(|slot| mixer.start(start(slot, 0.0, 1.0, 0.0)));
+        let [left, right] = play(&mut mixer, 1.0);
+        let loudest = peak(&left).max(peak(&right));
+        assert!((0.8..=0.98).contains(&loudest), "{loudest}");
+    }
+
+    #[test]
+    fn volume_0_is_silent_and_comes_without_a_click() {
+        let mut mixer = mixer();
+        mixer.start(start(0, 0.0, 0.4, 0.0));
+        play(&mut mixer, 0.5);
+        mixer.volume(0.0);
+        let [left, _] = play(&mut mixer, 0.5);
+        let step = left
+            .windows(2)
+            .map(|pair| (pair[0] - pair[1]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.03, "{step}");
+        assert_eq!(peak(&left[left.len() / 2..]), 0.0);
+    }
+
+    #[test]
+    fn a_voice_begins_at_its_time_on_its_side() {
+        let mut mixer = mixer();
+        mixer.start(Start {
+            is_loop: false,
+            ..start(0, 0.5, 0.5, -0.8)
+        });
+        let [left, right] = play(&mut mixer, 2.5);
+        let begin = left.iter().position(|value| value.abs() > 1e-3).expect("it is heard");
+        assert!((begin as f32 / RATE as f32 - 0.5).abs() < 0.002, "{begin}");
+        assert!(peak(&left) > 4.0 * peak(&right), "it is on the left");
+        assert_eq!(peak(&left[left.len() - 2000..]), 0.0, "it has ended");
+    }
+
+    #[test]
+    fn an_echo_comes_from_both_sides_softer_than_the_voice_and_dies_away() {
+        let mut mixer = mixer();
+        let mut voice = start(0, 0.0, 0.5, -0.8);
+        voice.wave = 1;
+        voice.is_loop = false;
+        // More than any sound of the game has.
+        voice.heard.echo = 0.6 * voice.heard.gain;
+        mixer.start(voice);
+        let power = |samples: &[f32]| samples.iter().map(|value| value * value).sum::<f32>() / samples.len() as f32;
+        let tenth = RATE as usize / 10;
+        let [left, right] = play(&mut mixer, 2.0);
+        let voice = power(&left[..tenth]);
+        let echo = [&left, &right].map(|side| power(&side[tenth + CHUNK..2 * tenth]));
+        assert!(
+            echo[0] < 2.0 * echo[1] && echo[1] < 2.0 * echo[0],
+            "it has no side: {echo:?}"
+        );
+        assert!(
+            echo[0] < 0.25 * voice && echo[0] > 1e-4 * voice,
+            "{echo:?} after {voice}"
+        );
+        assert!(
+            power(&left[15 * tenth..]) < 1e-5 * voice,
+            "it has gone after its 1.3 seconds"
+        );
+    }
+
+    #[test]
+    fn a_voice_that_loses_its_place_fades_quickly_but_does_not_click() {
+        let mut mixer = mixer();
+        mixer.start(start(0, 0.0, 0.5, 0.0));
+        play(&mut mixer, 0.303);
+        mixer.start(start(0, 0.3, 0.1, 0.0));
+        let [left, _] = play(&mut mixer, 0.4);
+        let step = left
+            .windows(2)
+            .map(|pair| (pair[0] - pair[1]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.03, "{step}");
+        assert!(peak(&left[8000..]) < 0.2, "only the new one is left");
+        mixer.stop(0, 0.5);
+        play(&mut mixer, 2.5);
+        assert!(peak(&play(&mut mixer, 0.2)[0]) < 1e-3);
+    }
+}

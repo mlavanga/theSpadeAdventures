@@ -59,7 +59,11 @@ fn engine() -> impl PluginGroup {
         primary_window: Some(platform::window()),
         ..default()
     };
-    DefaultPlugins.set(log).set(assets).set(window)
+    let plugins = DefaultPlugins.set(log).set(assets).set(window);
+    // In the browser `ts_audio` uses the browser's own mixer. The engine's would mix silence on the only thread of the game.
+    #[cfg(target_arch = "wasm32")]
+    let plugins = plugins.disable::<bevy::audio::AudioPlugin>();
+    plugins
 }
 
 /// The engine would quit at once. Stopping keeps the page alive long enough to say what went wrong.
