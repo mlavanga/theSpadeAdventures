@@ -91,6 +91,11 @@ impl Target {
         &self.triple
     }
 
+    /// Whether the programs can be started here.
+    pub fn is_this_computer(&self) -> bool {
+        self.is_this_computer
+    }
+
     /// The cargo call that builds a package for players.
     pub fn release(&self, package: &str) -> Command {
         let mut cargo = proc::cargo();
@@ -98,6 +103,10 @@ impl Target {
             // Puts Microsoft's runtime into the program: a fresh Windows does not have it.
             let flags = r#".rustflags=["-Ctarget-feature=+crt-static"]"#;
             cargo.arg("--config").arg(format!("target.{}{flags}", self.triple));
+        }
+        if self.system == System::Macos {
+            // The names of all functions have to go before the linker signs the program, see `shrink` in dist.rs.
+            cargo.args(["--config", r#"profile.release.strip="symbols""#]);
         }
         cargo.args(["build", "--release", "-p", package]);
         if !self.is_this_computer {
@@ -119,7 +128,11 @@ impl Target {
 
     /// Builds a program and says where it is.
     pub fn build(&self, package: &str) -> Result<PathBuf> {
-        println!("{package} for {}", self.triple);
+        let patience = match package {
+            GAME => ". At the end the game is optimised as a whole: for minutes nothing seems to happen",
+            _ => "",
+        };
+        println!("{package} for {}{patience}", self.triple);
         proc::run(&mut self.release(package))?;
         Ok(self.program(package))
     }

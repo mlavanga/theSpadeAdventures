@@ -46,10 +46,11 @@ export function serveFolder(folder) {
 
 /**
  * Opens an installed browser, with one empty page and a new profile. Nobody hears it. `isSoundFree`: a page may start its sound before
- * anybody has touched it.
+ * anybody has touched it. `density`: so many times as many pixels as this screen has for each one of the page, so that 1920 x 1080 with 2 is a
+ * window that fills a screen of 4K at 200 %.
  * @returns `page` (Playwright, or puppeteer for Firefox), `isFirefox`, `version` and `close()`
  */
-export async function openBrowser(name, { width = 1280, height = 720, isFullscreen = false, isSoundFree = true, flags = [] } = {}) {
+export async function openBrowser(name, { width = 1280, height = 720, density = null, isFullscreen = false, isSoundFree = true, flags = [] } = {}) {
   if (!BROWSERS.includes(name)) throw new Error(`unknown browser ${name}; known: ${BROWSERS.join(', ')}`)
   const executablePath = PROGRAMS[name]?.find(existsSync)
   if (PROGRAMS[name] && !executablePath) throw new Error(`${name} is not installed in any of its usual places`)
@@ -57,12 +58,15 @@ export async function openBrowser(name, { width = 1280, height = 720, isFullscre
   const isFirefox = name === 'firefox'
   const browser = isFirefox
     ? await puppeteer.launch({
-        browser: 'firefox', executablePath, headless: false, defaultViewport: null, extraPrefsFirefox: { 'media.volume_scale': '0.0' },
+        browser: 'firefox', executablePath, headless: false, defaultViewport: null,
+        extraPrefsFirefox: { 'media.volume_scale': '0.0', ...(density ? { 'layout.css.devPixelsPerPx': String(density) } : {}) },
         args: [`--width=${width}`, `--height=${height}`, ...(isFullscreen ? ['--kiosk'] : []), ...flags],
       })
     : await chromium.launch({
         headless: false,
         args: [`--window-size=${width},${height}`, '--mute-audio',
+          // Playwright can only pretend it: a game that asks how many pixels its canvas really covers hears the truth.
+          ...(density ? [`--force-device-scale-factor=${density}`] : []),
           ...(isSoundFree ? ['--autoplay-policy=no-user-gesture-required'] : []), ...flags],
         ...(executablePath ? { executablePath } : { channel: CHANNELS[name] }),
       })

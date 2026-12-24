@@ -1,11 +1,13 @@
 // What a running game costs, read from Linux: processor time and time of the graphics card. Unlike the time between two frames this does not
-// grow when other programs use the computer, so it can be compared while people work. Elsewhere there is nothing to read.
+// grow when other programs use the computer, so it can be compared while people work, as long as the clock was about the same: a hot laptop
+// lowers it, and the same work takes up to four times as long. Elsewhere there is nothing to read.
 import { readdirSync, readFileSync } from 'node:fs'
 
 const read = file => { try { return readFileSync(file, 'utf8') } catch { return '' } }
 const list = folder => { try { return readdirSync(folder) } catch { return [] } }
 const isNumber = name => /^\d+$/.test(name)
 const sum = numbers => numbers.reduce((a, b) => a + b, 0)
+const number = file => Number(read(file)) || 0
 
 /** This program and everything that it has started. */
 function family(root) {
@@ -35,18 +37,36 @@ function ofCard(pids) {
   return sum([...clients.values()])
 }
 
+/** The columns of a table. */
+export const COSTS = ['processor', 'game', 'drawing', 'card']
+
+/** How fast the processor and the graphics card (of Intel) run at this moment, in hundredths of their highest clock. `null` if nobody says. */
+export function clocks() {
+  const share = (now, highest) => (now > 0 && highest > 0 ? 100 * now / highest : null)
+  const cores = list('/sys/devices/system/cpu').filter(name => /^cpu\d+$/.test(name)).map(name => `/sys/devices/system/cpu/${name}/cpufreq`)
+  const card = list('/sys/class/drm').map(name => `/sys/class/drm/${name}`).find(folder => number(`${folder}/gt_max_freq_mhz`) > 0)
+  return {
+    processor: share(sum(cores.map(folder => number(`${folder}/scaling_cur_freq`))), sum(cores.map(folder => number(`${folder}/cpuinfo_max_freq`)))),
+    card: share(number(`${card}/gt_act_freq_mhz`), number(`${card}/gt_max_freq_mhz`)),
+  }
+}
+
 /**
- * Milliseconds since the start: `game` is the thread of the rules and of everything that the game does itself, `drawing` the process of the
- * browser that hands the pictures over (in the desktop program all its other threads), `card` the graphics card. `null` if nothing can be read.
+ * Milliseconds since the start: `processor` is all work of the browser or of the desktop program, `card` the graphics card. Chrome and its
+ * relatives have a process of its own for two parts of the first one: `game` is the thread of the rules and of everything that the game does
+ * itself, `drawing` hands the pictures over. Elsewhere these are `null`: the desktop program does both on the same threads. `null` instead of
+ * all this if there is nothing to read.
  */
 export function costs(root = process.pid) {
   if (process.platform !== 'linux') return null
-  const pids = family(root)
+  const programs = family(root).filter(pid => pid !== root && read(`/proc/${pid}/comm`).trim() !== 'thespade-server')
   const kind = pid => /--type=([\w-]+)/.exec(read(`/proc/${pid}/cmdline`))?.[1]
-  const pages = pids.filter(pid => kind(pid) === 'renderer')
-  const isBrowser = pages.length > 0
-  const programs = isBrowser ? pages : pids.filter(pid => read(`/proc/${pid}/comm`).startsWith('thespade') && !read(`/proc/${pid}/cmdline`).includes('server'))
-  const game = Math.max(0, ...programs.map(pid => ofThread(pid, pid)))
-  const drawing = isBrowser ? sum(pids.filter(pid => kind(pid) === 'gpu-process').map(ofProgram)) : sum(programs.map(ofProgram)) - game
-  return { game, drawing, card: ofCard(pids) }
+  const pages = programs.filter(pid => kind(pid) === 'renderer')
+  const isDivided = pages.length > 0
+  return {
+    processor: sum(programs.map(ofProgram)),
+    game: isDivided ? Math.max(...pages.map(pid => ofThread(pid, pid))) : null,
+    drawing: isDivided ? sum(programs.filter(pid => kind(pid) === 'gpu-process').map(ofProgram)) : null,
+    card: ofCard(programs),
+  }
 }

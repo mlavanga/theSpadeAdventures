@@ -155,7 +155,12 @@ mod tests {
         assert_eq!((config.unwrap(), said), (Config::default(), vec![]));
         let mentioned: Table = EXAMPLE.parse().unwrap();
         let all = Table::try_from(Config::default()).unwrap();
-        assert!(unknown(&all, &mentioned).is_empty(), "the example has every entry");
+        // The game itself notes which hints the player no longer needs. That is nothing to configure.
+        assert_eq!(
+            unknown(&all, &mentioned),
+            ["settings.learnt"],
+            "the example has every other entry"
+        );
     }
 
     #[test]

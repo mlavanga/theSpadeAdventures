@@ -16,6 +16,7 @@ mod platforms;
 mod play;
 mod proc;
 mod site;
+mod trial;
 mod web;
 mod windows;
 

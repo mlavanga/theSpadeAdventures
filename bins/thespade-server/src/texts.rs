@@ -13,6 +13,7 @@ pub struct Texts {
     pub this_computer: String,
     pub other_devices: String,
     pub only_here: String,
+    pub firewall: String,
     pub no_network: String,
     pub folders: String,
     pub how_to_stop: String,

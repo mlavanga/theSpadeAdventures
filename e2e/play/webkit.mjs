@@ -94,6 +94,7 @@ function remote() {
 
 /** `watch` is what every driver puts into its page, see drivers.mjs. */
 export async function playInWebKit({ url, window, watch }) {
+  if (window.density) throw new Error('webkit takes the pixels of this screen: --density is for the other browsers')
   const game = new URL(url)
   const errors = []
   const messages = []
@@ -187,10 +188,14 @@ export async function playInWebKit({ url, window, watch }) {
       pointer: (x, y) => run(`remote.pointer(${x}, ${y})`),
       button: (button, isDown) => run(`remote.button('${button}', ${isDown})`),
       wheel: notches => run(`remote.wheel(${notches})`),
-      // The program of KDE for pictures of the screen takes the window in front. This browser has no way of its own.
-      picture: file => new Promise((done, fail) => {
-        execFile('spectacle', ['-b', '-n', '-a', '-o', file], { timeout: 15_000 }, error => (error ? fail(error) : done()))
-      }),
+      // The program of KDE for pictures of the screen takes the window in front. This browser has no way of its own. On a busy computer it
+      // sometimes gives up and leaves an empty file.
+      async picture(file) {
+        const take = () => new Promise((done, fail) => {
+          execFile('spectacle', ['-b', '-n', '-a', '-o', file], { timeout: 15_000 }, error => (error ? fail(error) : done()))
+        })
+        await take().catch(take).catch(error => { rmSync(file, { force: true }); throw error })
+      },
       async restart() {
         await run('void setTimeout(() => location.reload(), 50)')
         await sleep(1000)

@@ -33,6 +33,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
   --gallery           instead of all this: every hero with both weapons and both powers, in pictures
   --patience N        every limit N times as long, for slow computers (default: 1)
   --size WxH          size of the window (default: 1280x720)
+  --density N         so many times the pixels of this screen: with --size 1920x1080, 2 is a screen of 4K at 200 %
   --out FOLDER        default: artifacts/B/play`
 
 const { values: options } = parseArgs({
@@ -43,7 +44,7 @@ const { values: options } = parseArgs({
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
     until: { type: 'string' }, gallery: { type: 'boolean', default: false }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
-    size: { type: 'string', default: '1280x720' }, out: { type: 'string', default: join(ROOT, 'artifacts/B/play') },
+    size: { type: 'string', default: '1280x720' }, density: { type: 'string' }, out: { type: 'string', default: join(ROOT, 'artifacts/B/play') },
     help: { type: 'boolean', default: false },
   },
 })
@@ -58,6 +59,8 @@ if (options.until && !steps.some(({ name }) => name === options.until)) {
 const patience = Number(options.patience)
 if (!(patience > 0)) throw new Error(`--patience ${options.patience} is not a number above 0`)
 const [width, height] = options.size.split('x').map(Number)
+const density = options.density === undefined ? null : Number(options.density)
+if (density !== null && !(density > 0)) throw new Error(`--density ${options.density} is not a number above 0`)
 const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
   .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
 
@@ -76,7 +79,7 @@ async function open(name, folder) {
   if (!existsSync(join(options.web, 'index.html'))) {
     throw new Error(`${options.web} has no website. cargo xtask e2e builds it`)
   }
-  const window = { width, height }
+  const window = { width, height, density }
   if (options.server === 'none') {
     const server = await serveFolder(options.web)
     try {

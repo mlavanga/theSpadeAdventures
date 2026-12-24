@@ -103,12 +103,16 @@ const EXCUSED = [
   'rodio::stream: audio stream error',
 ]
 
+/** So the browser reports that the server did not replace a newer saved game, as it should: a step provokes that. */
+const REFUSED = 'status of 409 (Conflict)'
+
 /**
  * What went wrong according to the log, each thing once: `faults` of the game, with which a run has not passed, and `remarks`, which are
  * only worth a look, such as the complaints of the browser itself. In Chrome the marks for the colours belong to the text: `%cERROR%c`.
  */
 export function complaintsOf(messages) {
-  const complaints = new Set(messages.map(message => message.replace(/^\S+Z\s+/, '')).filter(message => /^error:|(?:\b|%c)ERROR\b/.test(message)))
+  const complaints = new Set(messages.map(message => message.replace(/^\S+Z\s+/, ''))
+    .filter(message => /^error:|(?:\b|%c)ERROR\b/.test(message) && !message.includes(REFUSED)))
   const isRemark = message => message.startsWith('error:') || EXCUSED.some(text => message.includes(text))
   return { faults: [...complaints].filter(message => !isRemark(message)), remarks: [...complaints].filter(isRemark) }
 }

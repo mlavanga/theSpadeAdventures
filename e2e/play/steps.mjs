@@ -2,10 +2,12 @@
 // game shows its effect; whatever does not happen ends the step with a message that says what was missing.
 //
 // The next step: an entry here. `screen` says where the game has to be before it; otherwise the step is not tried.
-import { flatDistance, lostBetween, nextVine, plus } from './helpers.mjs'
+import { brief, flatDistance, lostBetween, nextVine, plus } from './helpers.mjs'
 
 const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
 const isRunning = isIn('InGame', 'Running')
+/** So often somebody who falls may try again. */
+const FIGHTS = 4
 
 export const STEPS = [
   {
@@ -80,11 +82,17 @@ export const STEPS = [
   {
     name: 'fight', about: 'the guards of an ancient seed are defeated', screen: isRunning,
     async play(player) {
-      const seed = nearestSeed(player.state)
+      const place = player.state.places.seeds[nearestSeed(player.state)]
       const before = player.state.game.enemies_defeated
-      await player.travel(player.state.places.seeds[seed], { near: 14, isEnough: state => nearestEnemy(state)?.distance < 12 })
-      await player.fight(state =>
-        state.game.enemies_defeated > before && !(nearestEnemy(state)?.distance < 20) && !state.hero.way.startsWith('Vine'))
+      const isWon = state =>
+        state.game.enemies_defeated > before && !(nearestEnemy(state)?.distance < 20) && !state.hero.way.startsWith('Vine')
+      for (let fight = 0; fight < FIGHTS && !isWon(player.state); fight++) {
+        await player.travel(place, { near: 14, isEnough: state => nearestEnemy(state)?.distance < 12 })
+        // Whoever falls wakes up at the last altar, perhaps far from the enemies, and has to go back to them.
+        const from = player.state.hero.at
+        await player.fight(state => isWon(state) || flatDistance(state.hero.at, from) > 40)
+      }
+      if (!isWon(player.state)) throw new Error(`the guards have won ${FIGHTS} fights. Now: ${brief(player.state)}`)
       player.note(`${player.state.game.enemies_defeated - before} enemies defeated`)
       return player.state
     },

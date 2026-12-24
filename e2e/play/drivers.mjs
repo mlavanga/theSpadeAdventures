@@ -9,9 +9,9 @@
 //   pointer(x, y), button('left' | 'right', isDown), wheel(notches)
 //   picture(file), restart(), close(), version, errors
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openBrowser } from '../tools/browser.mjs'
@@ -83,13 +83,17 @@ export async function playOnDesktop({ program, data }) {
   // Without the hooks it would start and never answer. One of their messages gives them away.
   if (!readFileSync(program).includes('nobody to strike')) throw new Error(`${program} has been built without its test hooks. ${how}`)
   mkdirSync(data, { recursive: true })
+  // Somebody may build it again meanwhile, perhaps without the hooks. This name keeps the program that has just been looked at.
+  const played = join(dirname(program), `played-${process.pid}-${basename(program)}`)
+  rmSync(played, { force: true })
+  linkSync(program, played)
   const errors = []
   const messages = []
   let child = null
   let waiting = []
 
   function start() {
-    child = run(program, ['--remote'], { env: { ...process.env, THESPADE_STORAGE_FOLDER: data }, stdio: ['pipe', 'pipe', 'pipe'] })
+    child = run(played, ['--remote'], { env: { ...process.env, THESPADE_STORAGE_FOLDER: data }, stdio: ['pipe', 'pipe', 'pipe'] })
     child.on('error', error => errors.push(String(error)))
     child.stdin.on('error', () => {}) // The program is gone; whoever waits for an answer hears of it below.
     createInterface({ input: child.stderr }).on('line', line => {
@@ -150,7 +154,10 @@ export async function playOnDesktop({ program, data }) {
       waiting = []
       start()
     },
-    close: stop,
+    async close() {
+      await stop()
+      rmSync(played, { force: true })
+    },
   }
 }
 

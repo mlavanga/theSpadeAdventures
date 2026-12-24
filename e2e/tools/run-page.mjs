@@ -15,6 +15,7 @@ const HELP = `node e2e/tools/run-page.mjs [options]
   --shot <file.png>   then take a screenshot
   --browser <name>    ${BROWSERS.join(', ')} (default chrome)
   --window <WxH>      window size in CSS pixels (default 1280x720)
+  --density <n>       so many times the pixels of this screen: --window 1920x1080 with 2 is a screen of 4K at 200 %
   --fullscreen        use the whole screen
   --flag <switch>     extra browser switch, repeatable
   --timeout <ms>      limit for loading and waiting (default 60000)
@@ -25,7 +26,7 @@ const { values: opt } = parseArgs({
     serve: { type: 'string' }, path: { type: 'string', default: '/' }, url: { type: 'string' },
     wait: { type: 'string', default: 'document.readyState === "complete"' }, eval: { type: 'string' },
     frames: { type: 'string' }, shot: { type: 'string' }, browser: { type: 'string', default: 'chrome' },
-    window: { type: 'string', default: '1280x720' }, fullscreen: { type: 'boolean', default: false },
+    window: { type: 'string', default: '1280x720' }, density: { type: 'string' }, fullscreen: { type: 'boolean', default: false },
     flag: { type: 'string', multiple: true, default: [] }, timeout: { type: 'string', default: '60000' },
     help: { type: 'boolean', default: false },
   },
@@ -39,7 +40,9 @@ const server = opt.serve ? await serveFolder(opt.serve) : null
 const url = opt.url ?? `http://localhost:${server.address().port}${opt.path}`
 const timeout = Number(opt.timeout)
 const [width, height] = opt.window.split('x').map(Number)
-const { page, isFirefox, version, close } = await openBrowser(opt.browser, { width, height, isFullscreen: opt.fullscreen, flags: opt.flag })
+const { page, isFirefox, version, close } = await openBrowser(opt.browser, {
+  width, height, density: opt.density && Number(opt.density), isFullscreen: opt.fullscreen, flags: opt.flag,
+})
 
 const report = { url, browser: version, ok: false, console: [], errors: [] }
 try {

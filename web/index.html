@@ -56,6 +56,7 @@
     .panel p:last-child { margin-bottom: 0; }
     .panel ul { padding-left: 1.3rem; }
     .panel code { overflow-wrap: anywhere; color: var(--mist); }
+    .panel a { color: var(--gold); }
     .panel button { font: inherit; font-weight: 700; margin-right: .6rem; padding: .5rem 1.4rem; color: var(--night); background: var(--gold);
       border: 0; border-radius: .4rem; cursor: pointer; }
     .panel button + button { color: var(--ivory); background: rgb(245 240 224 / .14); }
@@ -100,6 +101,12 @@
       <p><button type="button" data-action="reload">Riprova</button></p>
     </section>
 
+    <section id="message-file" class="panel" role="alertdialog" aria-labelledby="title-file" hidden>
+      <h1 id="title-file">Il gioco si apre in un altro modo</h1>
+      <p>Hai aperto il file della pagina, ma il gioco ha bisogno del suo server. Nella cartella del gioco fai doppio clic su <em>thespade-server</em>, oppure su <em>Gioca nel browser</em> se usi Linux: la pagina giusta si apre da sola.</p>
+      <p>Il server è già acceso? <a href="http://localhost:8080/">Apri il gioco</a>, oppure copia l’indirizzo dalla finestra del server.</p>
+    </section>
+
     <section id="message-webgl" class="panel" role="alertdialog" aria-labelledby="title-webgl" hidden>
       <h1 id="title-webgl">Questo browser non può mostrare il gioco</h1>
       <p>Per giocare serve WebGL 2, che qui non è disponibile. Quasi sempre basta attivare l’accelerazione grafica:</p>
@@ -108,7 +115,7 @@
         <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
         <li><strong>Edge e altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
       </ul>
-      <p>Se è già attiva, aggiorna il browser e il driver della scheda grafica, poi riavvia il computer.</p>
+      <p>Se è già attiva, aggiorna il browser e il driver della scheda grafica, poi riavvia il computer. Se non basta, questo computer non ha una scheda grafica adatta: apri il gioco da un altro computer di casa.</p>
       <p><button type="button" data-action="reload">Riprova</button></p>
     </section>
 
@@ -120,7 +127,7 @@
         <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
         <li><strong>Edge e altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
       </ul>
-      <p>Se è già attiva, aggiorna il driver della scheda grafica.</p>
+      <p>Se è già attiva, aggiorna il driver della scheda grafica. Se non basta, questo computer non ha una scheda grafica adatta: apri il gioco da un altro computer di casa.</p>
       <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="continue">Gioca comunque</button></p>
     </section>
 
@@ -147,13 +154,15 @@
     <noscript><p class="panel">Per giocare devi attivare JavaScript nel browser.</p></noscript>
   </div>
 
-  <!-- A browser that is too old for the language of boot.js runs none of it. So this is written the way it was done long ago. -->
+  <!-- No browser runs boot.js if somebody opens this file with a double click, and one that is too old for its language never does. So this is
+       written the way it was done long ago. -->
   <script>
-    setTimeout(function () {
-      if (window.__thespade) return
+    function showInstead(message) {
       document.getElementById('loading').setAttribute('hidden', '')
-      document.getElementById('message-old').removeAttribute('hidden')
-    }, 15000)
+      document.getElementById(message).removeAttribute('hidden')
+    }
+    if (location.protocol === 'file:') showInstead('message-file')
+    else setTimeout(function () { if (!window.__thespade) showInstead('message-old') }, 15000)
     document.getElementById('message-old').onclick = function (event) {
       if (event.target.tagName === 'BUTTON') location.reload()
     }

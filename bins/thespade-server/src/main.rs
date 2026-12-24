@@ -84,14 +84,17 @@ async fn run(arguments: Arguments) -> Result<()> {
     }
 
     let home = Home::find();
+    // First of all: whoever starts the program inside an archive should not find a configuration somewhere else afterwards.
+    let web = arguments.web.unwrap_or(home.web);
+    let start = web.join(site::START);
+    if !start.is_file() {
+        let start = std::path::absolute(&start).unwrap_or(start);
+        bail!(fill(&TEXTS.no_game, &[("file", &start.display())]));
+    }
     let file = arguments
         .config
         .unwrap_or_else(|| home.folder.join("config").join("thespade.toml"));
     let config = config::load(&file, |name| std::env::var_os(name), &mut |text| println!("{text}"))?;
-    let web = arguments.web.unwrap_or(home.web);
-    if !web.join(site::START).is_file() {
-        bail!(fill(&TEXTS.no_game, &[("folder", &web.display())]));
-    }
     let data = arguments
         .data
         .unwrap_or_else(|| home.folder.join(&config.storage.folder));
@@ -130,9 +133,12 @@ async fn run(arguments: Arguments) -> Result<()> {
                 fill(&TEXTS.other_devices, &[("address", &self::address(*own, port))])
             );
         }
-        if addresses.is_empty() {
-            println!("{}", TEXTS.no_network);
-        }
+        let remark = if addresses.is_empty() {
+            &TEXTS.no_network
+        } else {
+            &TEXTS.firewall
+        };
+        println!("{remark}");
     }
     println!("\n{}", fill(&TEXTS.folders, &[("folder", &data.display())]));
     println!("{}", TEXTS.how_to_stop);

@@ -13,19 +13,22 @@ const DEEDS = [
   { name: 'potere-1', about: 'the first power', key: 'Tab', deed: 'Cast' },
   { name: 'potere-2', about: 'the second power', key: 'ShiftLeft', deed: 'Cast' },
 ]
-/** These strike from afar. */
-const RANGED = ['ambra-arma-1', 'iara-arma-1', 'zeno-arma-2']
-/** Milliseconds of the game in one frame while pictures are taken, and between two pictures. */
+/** Metres to the enemy at the beginning: for a blow, for a power, and for what reaches farther. The leap ends before the enemy. */
+const NEAR = { Attack: 3, Cast: 6 }
+const FAR = { 'ambra-arma-1': 9, 'iara-arma-1': 9, 'zeno-arma-2': 9, 'ambra-potere-2': 14 }
+/** Milliseconds of the game in one frame while pictures are taken, and between two pictures. A power takes longer than a blow. */
 const SLOW = 4
-const PAUSE = 110
+const PAUSE = { Attack: 110, Cast: 170 }
 const PICTURES = 6
+/** Seconds after which nothing is left of the first power. Otherwise it would hide the second one. */
+const FADING = 6
 /** So many places around an enemy are tried, until one of them has a free view. */
 const SIDES = 12
 
 const isRunning = ({ screen, phase }) => screen === 'InGame' && phase === 'Running'
 const isAlive = state => state.hero?.life[0] > 0
 
-/** Puts the hero before an enemy: nothing between them, and the enemy in the middle of the picture. */
+/** Puts the hero before an enemy: nothing between them, the enemy in the middle of the picture, and no seed that Enter would take instead. */
 async function meet(player, reach) {
   const { places } = player.state
   const isReady = state => isRunning(state) && isAlive(state) && state.hero.is_on_ground
@@ -45,7 +48,7 @@ async function meet(player, reach) {
       const from = player.state.frame
       const state = await player.until('the hero before the enemy', state => isReady(state) && state.frame > from + 20, { seconds: 5 }).catch(() => null)
       const met = state && nearestEnemy(state)
-      if (!met || state.target === null || met.distance > reach + 1.5) continue
+      if (!met || state.target === null || state.action !== 'Attack' || met.distance > reach + 1.5) continue
       const [at] = await player.placesOf([plus(met.at, [0, 0.8, 0])])
       if (at && Math.abs(at[0] / state.size[0] - 0.5) < 0.2) return
     }
@@ -60,18 +63,22 @@ async function show(player, { folder, hero }, { name, weapon, key, deed }) {
   if (deed === 'Cast') {
     await player.until('enough energy', ({ hero }) => hero && hero.recharge[index] <= 0 && hero.energy[0] >= hero.energy[1] * 0.6, { seconds: 60 })
   }
-  await meet(player, RANGED.includes(`${hero}-${name}`) ? 9 : deed === 'Cast' ? 6 : 3)
+  await meet(player, FAR[`${hero}-${name}`] ?? NEAR[deed])
   await driver.send({ slow: SLOW })
   try {
     const begun = await player.pressUntil(key, `${hero} to use ${name}`, state => state.hero?.deed.startsWith(deed))
     let next = begun.frame
     for (let picture = 1; picture <= PICTURES; picture++) {
       await driver.picture(join(folder, `${hero}-${name}-${picture}.png`))
-      next += PAUSE / SLOW
+      next += PAUSE[deed] / SLOW
       if (picture < PICTURES) await player.until('the next moment', ({ frame }) => frame >= next)
     }
   } finally {
     await driver.send({ slow: 0 })
+  }
+  if (key === 'Tab') {
+    const left = player.state.hero?.recharge[0]
+    await player.until('the end of the first power', state => !isAlive(state) || state.hero.recharge[0] <= Math.max(0, left - FADING))
   }
 }
 

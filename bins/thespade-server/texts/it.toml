@@ -4,9 +4,10 @@ ready = "TheSpade Adventures è pronto. Buona avventura!"
 this-computer = "  Su questo computer:       {address}"
 other-devices = "  Sugli altri dispositivi:  {address}"
 only-here = "  Si gioca solo da questo computer. Per giocare anche dagli altri scrivi bind = \"0.0.0.0\" in {file}"
+firewall = "  (Se un altro computer non trova il gioco, di solito lo blocca il firewall di questo.)"
 no-network = "  Questo computer non è in rete: per ora si gioca solo da qui."
 folders = "La partita salvata è in {folder}"
-how-to-stop = "Lascia il programma aperto mentre giochi. Per chiuderlo premi Ctrl+C."
+how-to-stop = "Lascia aperta questa finestra mentre giocate. Per spegnere il server chiudila, oppure premi Ctrl+C."
 goodbye = "Il server è chiuso. A presto!"
 
 config-made = "Ho creato il file di configurazione {file}"
@@ -22,7 +23,11 @@ storage-failed = "Non riesco a leggere o scrivere i salvataggi: {cause}"
 
 failed = "Il server non è partito."
 press-enter = "Premi Invio per chiudere."
-no-game = "Non trovo il gioco nella cartella {folder}: manca index.html. Indica la cartella giusta con --web CARTELLA; se hai il codice sorgente, usa \"cargo xtask play\"."
+no-game = """
+Non trovo il gioco: manca {file}.
+- Se il programma è ancora dentro un archivio ZIP, estrai prima tutto l'archivio e poi avvialo dalla cartella che nasce.
+- Se hai copiato soltanto il programma, copia tutta la cartella del gioco: accanto al programma deve esserci la cartella "web".
+- Se hai il codice sorgente, usa "cargo xtask play". Un'altra cartella si indica con --web CARTELLA."""
 config-unreadable = "Non riesco a leggere {file}: {cause}"
 config-wrong = "C'è un errore in {file}:\n{cause}"
 variable-wrong = "Il valore di {name} non va bene: {value}"

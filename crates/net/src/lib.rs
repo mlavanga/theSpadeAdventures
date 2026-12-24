@@ -97,8 +97,9 @@ struct Talk<'w, 's> {
 struct Notes {
     is_ready: bool,
     waited: f32,
-    /// The options that are stored or about to be.
+    /// The options that are stored or about to be. Before anybody has read the stored ones: those with which the game has begun.
     options: Option<Settings>,
+    has_read_options: bool,
     /// Seconds until they are stored.
     settles: Option<f32>,
 }
@@ -155,6 +156,19 @@ impl Talk<'_, '_> {
         let mut desk = line.settings();
         desk.pass(seconds);
         let known = notes.options.get_or_insert_with(|| self.options.0.clone());
+        if !desk.is_read() {
+            // What the player changes until then must not replace options that nobody has seen yet.
+            return;
+        }
+        if !std::mem::replace(&mut notes.has_read_options, true)
+            && let Some(Some(stored)) = desk.news()
+        {
+            let both = on_top(&self.options.0, known, &stored);
+            *known = stored;
+            if self.options.0 != both {
+                self.options.0 = both;
+            }
+        }
         let is_changed = self.options.0 != *known;
         if let Some(Some(news)) = desk.news()
             && !is_changed
@@ -178,5 +192,74 @@ impl Talk<'_, '_> {
                 }
             }
         }
+    }
+}
+
+/// The stored options with what the player has changed since `start`.
+fn on_top(now: &Settings, start: &Settings, stored: &Settings) -> Settings {
+    fn newer<T: Clone + PartialEq>(now: &T, start: &T, stored: &T) -> T {
+        if now == start { stored.clone() } else { now.clone() }
+    }
+    let mut learnt = stored.learnt.clone();
+    learnt.extend(now.learnt.iter().filter(|hint| !stored.learnt.contains(hint)).cloned());
+    Settings {
+        difficulty: newer(&now.difficulty, &start.difficulty, &stored.difficulty),
+        quality: newer(&now.quality, &start.quality, &stored.quality),
+        is_smooth: newer(&now.is_smooth, &start.is_smooth, &stored.is_smooth),
+        volume: newer(&now.volume, &start.volume, &stored.volume),
+        camera_shake: newer(&now.camera_shake, &start.camera_shake, &stored.camera_shake),
+        learnt,
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::state::app::StatesPlugin;
+    use bevy::time::{TimePlugin, TimeUpdateStrategy};
+    use ts_contracts::ContractsPlugin;
+    use ts_core::Difficulty;
+    use ts_save::{Reading, SETTINGS};
+
+    use super::*;
+    use crate::desk::Answer;
+
+    /// A server that cannot be reached at first. Meanwhile the player learns the first hint, which changes the options by itself.
+    #[test]
+    fn what_changes_before_the_store_answers_comes_on_top_of_the_stored_options() {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, StatesPlugin, ContractsPlugin));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+        let line = Line::new(carrier::Carrier::new(None));
+        app.insert_resource(line.clone()).add_systems(Last, keep);
+        app.update();
+        let hint = "impara-corri".to_owned();
+        app.world_mut().resource_mut::<Options>().0.learnt.push(hint.clone());
+        (0..20).for_each(|_| app.update());
+        let learnt = app.world().resource::<Options>().0.clone();
+        assert!(
+            !line.settings().has(&learnt),
+            "it would replace options that nobody has seen"
+        );
+
+        let before = Settings {
+            volume: 0.25,
+            difficulty: Difficulty::Difficile,
+            learnt: vec!["impara-meta".into()],
+            ..Settings::default()
+        };
+        line.settings().answered(Answer::Read(Reading {
+            document: Some(SETTINGS.write(&before)),
+            revision: 7,
+            trouble: None,
+        }));
+        (0..20).for_each(|_| app.update());
+        let both = Settings {
+            learnt: vec!["impara-meta".into(), hint],
+            ..before
+        };
+        assert_eq!(app.world().resource::<Options>().0, both);
+        assert!(line.settings().has(&both), "it is on its way to the store");
     }
 }

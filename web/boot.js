@@ -14,8 +14,8 @@
 // One more message: a section in the page and an entry in MESSAGES. One more bundle: an entry in #boot-config and a line in chooseBundle.
 
 export const MESSAGES = {
-  old: 'message-old', webgl: 'message-webgl', software: 'message-software', late: 'message-late', failure: 'message-failure',
-  stopped: 'message-stopped',
+  file: 'message-file', old: 'message-old', webgl: 'message-webgl', software: 'message-software', late: 'message-late',
+  failure: 'message-failure', stopped: 'message-stopped',
 }
 
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|swrast|software (rasterizer|renderer|adapter)|basic render/i

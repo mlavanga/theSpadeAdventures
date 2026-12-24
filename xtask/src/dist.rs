@@ -2,11 +2,12 @@
 //! installed.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{files, licences, proc, site, web, windows};
+use crate::{files, licences, proc, site, trial, web, windows};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -54,13 +55,27 @@ pub fn run(args: &Args) -> Result<()> {
     }
     let folder = root.join(&args.out).join(format!("TheSpade-{}", target.system.name()));
     pack(&root, &built, target.system, &folder)?;
+    shrink(&folder, &target);
+    if target.system == System::Macos {
+        let app = folder.join(APP);
+        link_assets(&app)?;
+        if let Err(error) = proc::capture(&mut signature(&app)) {
+            println!("{APP} is not signed, so another Mac will call it damaged: {error:#}");
+        }
+    }
     let count = licences::write(&folder.join(LICENCES).join("librerie.txt"), target.triple())?;
     println!("licences of {count} libraries");
+    if target.is_this_computer() {
+        trial::server(&folder.join(target.system.program(SERVER)))?;
+        println!("the server runs from this folder and gives out the game");
+    }
     println!("ready to be copied: {}", folder.display());
     Ok(())
 }
 
 const LICENCES: &str = "licenze";
+/// On macOS a program with a window is a folder of its own.
+const APP: &str = "TheSpade Adventures.app";
 /// Bundle for WebGPU, which only the gate G5 builds so far: the page does not know it yet.
 const UNUSED: [&str; 1] = ["gpu"];
 /// Texts of the package: how to start (Italian; lines for one system only begin with its name), and what macOS wants to know.
@@ -75,14 +90,19 @@ const STARTER: (&str, &str) = (
 /// Puts the package together, over an older one if there is one. What a player has added meanwhile stays, above all the saved
 /// game and `config/thespade.toml`.
 fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()> {
-    // On macOS a program with a window is a folder of its own. The game looks for its assets beside the program.
-    let game = match system {
-        System::Macos => folder.join("TheSpade Adventures.app").join("Contents").join("MacOS"),
-        System::Linux | System::Windows => folder.to_owned(),
+    let app = folder.join(APP);
+    let (game, assets) = match system {
+        // Among the programs macOS allows nothing else, and refuses to sign the app otherwise.
+        System::Macos => (
+            app.join("Contents").join("MacOS"),
+            app.join("Contents").join("Resources").join("assets"),
+        ),
+        System::Linux | System::Windows => (folder.to_owned(), folder.join("assets")),
     };
+    files::remove_folder(&app)?;
     files::create_folder(&game)?;
     files::copy(&built.game, &game.join(system.program(GAME)))?;
-    site::copy_assets(root, &game.join("assets"))?;
+    site::copy_assets(root, &assets)?;
     if system == System::Macos {
         let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION"));
         files::write(&game.with_file_name("Info.plist"), info)?;
@@ -104,11 +124,46 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     files::copy(&root.join(&example), &folder.join(&example))?;
 
     files::write(&folder.join("LEGGIMI.txt"), readme(system))?;
-    files::copy(&root.join("GUIDA.md"), &folder.join("GUIDA.md"))?;
+    // With this ending a double click opens it on every system.
+    files::copy(&root.join("GUIDA.md"), &folder.join("GUIDA.txt"))?;
     let licences = folder.join(LICENCES);
     files::create_folder(&licences)?;
     files::copy(&root.join("LICENSE-NOTICE.md"), &licences.join("thespade.md"))?;
     files::copy(&root.join("assets").join("LICENSES.md"), &licences.join("risorse.md"))
+}
+
+/// Takes the names of all functions out of the programs: a third of the game, and no player needs them. For macOS the compiler leaves them out,
+/// because a program that is changed later has to be signed again, and Microsoft's linker puts them into a file of their own.
+fn shrink(folder: &Path, target: &Target) {
+    let strip = match target.system {
+        System::Linux => "strip",
+        System::Windows if target.triple().ends_with("-gnu") => "x86_64-w64-mingw32-strip",
+        System::Windows | System::Macos => return,
+    };
+    for name in [GAME, SERVER] {
+        let program = folder.join(target.system.program(name));
+        if let Err(error) = proc::capture(Command::new(strip).arg(&program)) {
+            println!("{name} stays larger than it has to be: {error:#}");
+        }
+    }
+}
+
+/// The game looks for its assets beside the program, which in an app is no place for them.
+fn link_assets(app: &Path) -> Result<()> {
+    let link = app.join("Contents").join("MacOS").join("assets");
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink("../Resources/assets", &link);
+    #[cfg(not(unix))]
+    let made: std::io::Result<()> = Err(std::io::ErrorKind::Unsupported.into());
+    made.with_context(|| format!("link {}", link.display()))
+}
+
+/// Signs the app without the certificate of a registered developer. A Mac still wants the consent of the player before it starts. But without
+/// any signature it says that the app is damaged, and offers nothing but the bin.
+fn signature(app: &Path) -> Command {
+    let mut codesign = Command::new("codesign");
+    codesign.args(["--force", "--sign", "-"]).arg(app);
+    codesign
 }
 
 /// The lines for all systems and those for this one.
@@ -165,42 +220,56 @@ mod tests {
             let folder = root.path().join("dist").join(system.name());
             pack(root.path(), &built, system, &folder).unwrap();
             let has = |file: &str| folder.join(file).exists();
-            let (game, exe) = match system {
-                System::Linux => ("", ""),
-                System::Windows => ("", ".exe"),
-                System::Macos => ("TheSpade Adventures.app/Contents/MacOS/", ""),
+            let (game, assets, exe) = match system {
+                System::Linux => ("", "", ""),
+                System::Windows => ("", "", ".exe"),
+                System::Macos => (
+                    "TheSpade Adventures.app/Contents/MacOS/",
+                    "TheSpade Adventures.app/Contents/Resources/",
+                    "",
+                ),
             };
             for file in [
                 format!("{game}thespade{exe}"),
-                format!("{game}assets/characters/ambra.glb"),
+                format!("{assets}assets/characters/ambra.glb"),
                 format!("thespade-server{exe}"),
                 "web/index.html".into(),
                 "web/gl/thespade.js".into(),
                 "config/thespade.example.toml".into(),
                 "LEGGIMI.txt".into(),
-                "GUIDA.md".into(),
+                "GUIDA.txt".into(),
                 "licenze/risorse.md".into(),
                 "licenze/thespade.md".into(),
             ] {
                 assert!(has(&file), "{system:?}: {file} is missing");
             }
-            for file in [&format!("{game}assets/vendor"), "web/.gl", "web/gpu"] {
+            for file in [&format!("{assets}assets/vendor"), "web/.gl", "web/gpu"] {
                 assert!(!has(file), "{system:?}: {file} does not belong there");
+            }
+            #[cfg(unix)]
+            if system == System::Macos {
+                link_assets(&folder.join(APP)).unwrap();
+                assert!(has(&format!("{game}assets/characters/ambra.glb")), "beside the program");
             }
             assert_eq!(
                 has("TheSpade Adventures.app/Contents/Info.plist"),
                 system == System::Macos
             );
             assert_eq!(has(STARTER.0), system == System::Linux, "{system:?}");
-            // What the readme sends the player to. No file manager shows the last two endings.
+            // What the readme sends the player to. File managers hide these endings.
             let text = readme(system);
             let clicks = text.split("Fai doppio clic su \"").skip(1);
             let names: Vec<_> = clicks.filter_map(|rest| rest.split('"').next()).collect();
             assert_eq!(names.len(), 2, "{system:?}: the game and the server");
             for name in names {
-                let is_there = ["", ".app", ".desktop"].map(|end| has(&format!("{name}{end}")));
+                let is_there = ["", ".exe", ".app", ".desktop"].map(|end| has(&format!("{name}{end}")));
                 assert!(is_there.contains(&true), "{system:?}: the readme names {name}");
             }
+            // Whatever else it names lies there as well, or appears at the first start.
+            for name in ["GUIDA.txt", "web", "licenze"] {
+                assert!(text.contains(&format!("\"{name}\"")) && has(name), "{system:?}: {name}");
+            }
+            assert!(text.contains("\"config/thespade.toml\"") && has("config"));
         }
     }
 
@@ -220,6 +289,12 @@ mod tests {
         std::fs::set_permissions(&built.server, PermissionsExt::from_mode(0o755)).unwrap();
         let folder = root.join("TheSpade \"di prova\"");
         pack(&root, &built, System::Linux, &folder).unwrap();
+        // The same file once more, written by another process: Linux does not run one that somebody has open for writing, and whatever another
+        // test starts while `pack` writes keeps it open for a moment.
+        let server = folder.join("thespade-server");
+        let renew = r#"cp "$0" "$0.new" && mv "$0.new" "$0""#;
+        let renewed = Command::new("sh").args(["-c", renew]).arg(&server).status();
+        assert!(renewed.unwrap().success());
         let starter = folder.join(STARTER.0);
         let on_the_desktop = root.join("Gioca nel browser");
         symlink(&starter, &on_the_desktop).unwrap();
@@ -234,7 +309,7 @@ mod tests {
                 .replace("%k", &format!("'{}'", file.display()));
             let output = Command::new("sh").args(["-c", &command]).current_dir("/").output();
             let said = String::from_utf8(output.unwrap().stdout).unwrap();
-            assert_eq!(said, format!("{} --window\n", folder.join("thespade-server").display()));
+            assert_eq!(said, format!("{} --window\n", server.display()));
         }
     }
 
@@ -253,8 +328,10 @@ mod tests {
             files::create_folder(file.parent().unwrap()).unwrap();
             files::write(&file, "old").unwrap();
         }
-        pack(root.path(), &built, System::Linux, &folder).unwrap();
-        assert!(folder.join("data/thespade.db").exists() && folder.join("config/thespade.toml").exists());
+        for system in SYSTEMS {
+            pack(root.path(), &built, system, &folder).unwrap();
+            assert!(folder.join("data/thespade.db").exists() && folder.join("config/thespade.toml").exists());
+        }
         assert!(!folder.join("web/gl/old.js").exists() && !folder.join("assets/old.glb").exists());
     }
 
@@ -269,6 +346,7 @@ mod tests {
             assert_eq!(text.contains("thespade.exe"), system == System::Windows);
             assert_eq!(text.contains("chmod"), system == System::Linux);
             assert_eq!(text.contains("Privacy e sicurezza"), system == System::Macos);
+            assert_eq!(text.contains("Estrai tutto"), system == System::Windows);
             assert_eq!(text.contains("\r\n"), system == System::Windows);
             for line in text.lines() {
                 assert!(line.chars().count() <= 100, "too long for a small window: {line}");
@@ -279,5 +357,26 @@ mod tests {
     #[test]
     fn macos_finds_the_program_that_the_description_names() {
         assert!(INFO.contains(&format!("<key>CFBundleExecutable</key>\n  <string>{GAME}</string>")));
+    }
+
+    /// The questions that somebody asks who has never seen this folder.
+    #[test]
+    fn the_readme_helps_with_the_first_start_the_other_computers_and_when_nothing_happens() {
+        for system in SYSTEMS {
+            let text = readme(system);
+            let titles = [
+                "PRIMA DI COMINCIARE",
+                "COME SI GIOCA",
+                "LA PRIMA VOLTA",
+                "DA UN ALTRO COMPUTER DI CASA",
+                "SE QUALCOSA NON VA",
+                "LA PARTITA SALVATA",
+            ];
+            let places = titles.map(|title| text.find(title).unwrap_or_else(|| panic!("{system:?}: {title}")));
+            assert!(places.is_sorted(), "{system:?}: {places:?}");
+            for answer in ["http://192.168.1.20:8080", "Non succede niente", "driver"] {
+                assert!(text.contains(answer), "{system:?}: {answer}");
+            }
+        }
     }
 }

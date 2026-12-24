@@ -55,6 +55,34 @@ impl Place {
     }
 }
 
+/// Puts a copy of the server program where a test is going to start it.
+///
+/// Linux does not run a file that somebody has open for writing ("Text file busy"), and whatever the other tests start at the same moment has
+/// for an instant everything open that is open here. So a file that is going to run is always written by another process. Windows has neither
+/// this trouble nor `cp`.
+fn copy_server(to: &Path) {
+    let server = env!("CARGO_BIN_EXE_thespade-server");
+    if cfg!(windows) {
+        fs::copy(server, to).unwrap();
+    } else {
+        let copied = Command::new("cp").arg(server).arg(to).status().unwrap();
+        assert!(copied.success());
+    }
+}
+
+/// Makes a stand-in for a program of the desktop. Another process writes it, for the same reason.
+#[cfg(target_os = "linux")]
+fn write_script(to: &Path, script: &str) {
+    let write = r#"printf %s "$1" > "$0" && chmod +x "$0""#;
+    let written = Command::new("sh")
+        .args(["-c", write])
+        .arg(to)
+        .arg(script)
+        .status()
+        .unwrap();
+    assert!(written.success());
+}
+
 struct Server<'a> {
     program: Child,
     port: u16,
@@ -535,19 +563,30 @@ fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
     let health: serde_json::Value = serde_json::from_slice(&server.get("/api/health").body).unwrap();
     assert_eq!(
         (&health["save_version"], &health["storage"]),
-        (&1.into(), &"sqlite".into())
+        (&SAVE.version().into(), &"sqlite".into())
     );
 
-    let output = Command::new(env!("CARGO_BIN_EXE_thespade-server"))
-        .arg("--config")
-        .arg(place.path("config/thespade.toml"))
-        .arg("--web")
-        .arg(place.path("data"))
+    // Somebody has copied the program without its folder, or starts it inside an archive.
+    let program = place
+        .path("elsewhere")
+        .join(format!("server{}", std::env::consts::EXE_SUFFIX));
+    fs::create_dir(place.path("elsewhere")).unwrap();
+    copy_server(&program);
+    // An argument, because without one the program behaves as after a double click and opens a window.
+    let mut start = Command::new(&program);
+    let output = start
+        .args(["--port", "0"])
+        .current_dir(place.path("elsewhere"))
         .output()
         .unwrap();
     assert!(!output.status.success());
     let said = String::from_utf8(output.stderr).unwrap();
-    assert!(said.contains("Non trovo il gioco") && said.contains("--web"), "{said}");
+    let missing = place.path("elsewhere/dist/web/index.html").display().to_string();
+    for part in ["Non trovo il gioco", &missing, "ZIP", "\"web\"", "--web"] {
+        assert!(said.contains(part), "{part} in {said}");
+    }
+    let files = fs::read_dir(place.path("elsewhere")).unwrap();
+    assert_eq!(files.count(), 1, "it leaves nothing behind");
 }
 
 #[test]
@@ -607,13 +646,10 @@ fn of_two_starts_at_once_one_serves() {
 #[cfg(target_os = "linux")]
 #[test]
 fn nobody_gets_a_server_without_a_window() {
-    use std::os::unix::fs::PermissionsExt;
-
     let place = Place::new();
     let note = place.path("notes");
-    let terminal = place.path("xdg-terminal-exec");
-    fs::write(&terminal, format!("#!/bin/sh\necho \"$@\" > '{}'\n", note.display())).unwrap();
-    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).unwrap();
+    let terminal = format!("#!/bin/sh\necho \"$@\" > '{}'\n", note.display());
+    write_script(&place.path("xdg-terminal-exec"), &terminal);
     let server = env!("CARGO_BIN_EXE_thespade-server");
     let start = |words: &[&str]| {
         let mut command = Command::new(server);
@@ -643,16 +679,13 @@ fn nobody_gets_a_server_without_a_window() {
 #[cfg(target_os = "linux")]
 #[test]
 fn ctrl_c_ends_the_server_and_leaves_the_browser_open() {
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
     use std::time::{Duration, Instant};
 
     let place = Place::new();
     let note = place.path("browser.pid");
-    let opener = place.path("xdg-open");
-    let script = format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", note.display());
-    fs::write(&opener, script).unwrap();
-    fs::set_permissions(&opener, fs::Permissions::from_mode(0o755)).unwrap();
+    let opener = format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", note.display());
+    write_script(&place.path("xdg-open"), &opener);
     let programs = std::env::var_os("PATH").unwrap_or_default();
     let programs = [place.0.path().to_owned()]
         .into_iter()

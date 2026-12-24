@@ -4,14 +4,15 @@
 //
 // Usually started by `cargo xtask bench`, which builds what it needs. The playing script goes a fixed way at full screen, and the game itself
 // notes the time of every frame. One line per part, one per limit, and everything in artifacts/speed/<player>.json. A result only counts on
-// a quiet computer on mains power; the script says so if it is not. The last three columns, the work for one frame, can be compared even then.
+// a quiet computer on mains power; the script says so if it is not. The work for one frame can be compared even then, if the clock beside it
+// was about the same (costs.mjs).
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { loadavg, tmpdir } from 'node:os'
+import { cpus, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { costs } from './play/costs.mjs'
+import { COSTS, clocks, costs } from './play/costs.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
 import { readTexts, summary } from './play/helpers.mjs'
 import { Player } from './play/player.mjs'
@@ -36,13 +37,34 @@ const LIMITS = options.desktop
   ? { cold: 20, warm: 8, rate: 59, p95: 22, p99: 33, longest: 100, pixels: [1600, 900] }
   : { cold: 20, warm: 8, rate: 55, p95: 22, p99: 33, longest: 100, pixels: [1280, 720] }
 
-/** What else uses the computer. The game itself is not running yet. */
-function surroundings() {
+/** Up to this share of the processor may be in use before the start. */
+const AT_REST = 0.08
+
+/** The share of the processor that was in use during so many seconds. The mean load of a minute would still remember a build that is over. */
+async function usage(seconds) {
+  const count = () => cpus().map(({ times: { idle, ...work } }) => [idle, Object.values(work).reduce((a, b) => a + b, 0)])
+    .reduce(([a, b], [idle, work]) => [a + idle, b + work], [0, 0])
+  const before = count()
+  await sleep(1000 * seconds)
+  const [idle, work] = count().map((now, i) => now - before[i])
+  return work / (idle + work)
+}
+
+/**
+ * What else uses the computer. The game itself is not running yet. After a build this waits until the computer is at rest, and then until
+ * it is cool, because a hot laptop lowers its clock.
+ */
+async function surroundings() {
+  const limit = Date.now() + 300_000
+  let busy = await usage(3)
+  const hasToWait = busy > AT_REST
+  if (hasToWait) console.log('Waiting until the computer is at rest, up to five minutes.')
+  while (busy > AT_REST && Date.now() < limit) busy = await usage(3)
+  if (hasToWait && busy <= AT_REST) busy = await usage(30)
   const supplies = '/sys/class/power_supply'
   const mains = (existsSync(supplies) ? readdirSync(supplies) : []).map(name => join(supplies, name, 'online')).filter(existsSync)
-  const load = Number(loadavg()[0].toFixed(1))
   const isOnMains = !mains.length || mains.some(file => readFileSync(file, 'utf8').trim() === '1')
-  return { load, isOnMains, isValid: load < 1.5 && isOnMains }
+  return { busy: Math.round(100 * busy), isOnMains, isValid: busy <= AT_REST && isOnMains }
 }
 
 /** Looks around without going anywhere: the whole forest passes by. */
@@ -57,7 +79,7 @@ async function lookAround(player) {
   await player.driver.button('right', false)
 }
 
-const around = surroundings()
+const around = await surroundings()
 const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
   .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
 const folder = mkdtempSync(join(tmpdir(), 'thespade-speed-'))
@@ -66,6 +88,8 @@ const all = []
 
 let server = null
 let driver = null
+let player = null
+mkdirSync(options.out, { recursive: true })
 try {
   if (options.desktop) driver = await playOnDesktop({ program: options.program, data: join(folder, 'data') })
   else server = await startServer({ program: options.server, web: options.web, folder })
@@ -75,7 +99,7 @@ try {
   let begin = Date.now()
   driver ??= await playInBrowser({ name, url: server.url, window: { isFullscreen: true } })
   report.version = driver.version
-  const player = new Player(driver, texts, 2)
+  player = new Player(driver, texts, 2)
   const title = async () => {
     await step('title').play(player)
     return Number(((Date.now() - begin) / 1000).toFixed(1))
@@ -92,29 +116,37 @@ try {
     await player.until('full screen', state => state.size[0] > width)
   }
   report.screen = player.state.size
-  console.log(`${report.version}, ${options.hero}, ${report.screen.join(' x ')}, load ${around.load}, ${around.isOnMains ? 'on mains' : 'ON BATTERY'}`)
+  console.log(`${report.version}, ${options.hero}, ${report.screen.join(' x ')}, ${around.busy} % of the processor in use before, ${around.isOnMains ? 'on mains' : 'ON BATTERY'}`)
 
   const measured = async (part, play) => {
     await driver.send({ frames: true })
     const before = costs()
+    const ticks = []
+    const clock = setInterval(() => ticks.push(clocks()), 250)
     const failure = await play().then(() => null, error => error)
+    clearInterval(clock)
     const after = costs()
     const [{ frames }] = await driver.send({ frames: true })
     await player.letGoOfEverything().catch(() => {})
     all.push(...frames)
     const { reach, pixels } = await player.look()
-    const work = kind => before && after && frames.length ? Number(((after[kind] - before[kind]) / frames.length).toFixed(1)) : null
-    const line = { ...summary(frames), reach, pixels, work: { game: work('game'), drawing: work('drawing'), card: work('card') } }
+    const isKnown = kind => frames.length > 0 && Number.isFinite(before?.[kind]) && Number.isFinite(after[kind])
+    const work = COSTS.map(kind => [kind, isKnown(kind) ? Number(((after[kind] - before[kind]) / frames.length).toFixed(1)) : null])
+    const line = { ...summary(frames), reach, pixels, work: Object.fromEntries(work), clock: { processor: mean(ticks, 'processor'), card: mean(ticks, 'card') } }
     report.parts[part] = line
     console.log(`  ${part.padEnd(9)} ${text(line)}`)
     if (failure) throw failure
   }
-  console.log('            seconds   frames    rate     95 %     99 %  longest   reach  3D image     | ms of work: game, drawing, graphics card')
+  console.log('                                                                                      | ms of work for one frame          | clock in %')
+  console.log(`            seconds   frames    rate     95 %     99 %  longest   reach  3D image     |  ${COSTS.join('  ')}  |  processor  card`)
   for (const name of ['menu', 'new-game', 'hero']) await step(name).play(player, { hero: options.hero })
   await measured('look', () => lookAround(player))
   for (const name of ['run', 'climb', 'swing', 'fight', 'seed']) await measured(name, () => step(name).play(player, { hero: options.hero }))
 } catch (error) {
   report.errors.push(error.message)
+  // Whoever wants to know why finds the last moment.
+  report.last = player?.state ?? null
+  await driver?.picture(join(options.out, `${name}-failed.png`)).catch(() => {})
 } finally {
   await driver?.close().catch(() => {})
   await server?.stop()
@@ -122,10 +154,15 @@ try {
 }
 report.errors.push(...(driver?.errors ?? []))
 
-function text({ seconds, frames, rate, p95, p99, longest, reach, pixels, work }) {
+function mean(ticks, kind) {
+  const known = ticks.map(tick => tick[kind]).filter(value => value !== null)
+  return known.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null
+}
+
+function text({ seconds, frames, rate, p95, p99, longest, reach, pixels, work, clock }) {
   const numbers = [seconds, frames, rate, p95, p99, longest, reach?.toFixed(2)].map((value, i) => String(value ?? '').padStart(i ? 8 : 7))
-  const costs = work && Object.values(work).map(value => String(value ?? '').padStart(6)).join('')
-  return `${numbers.join(' ')}  ${(pixels?.join(' x ') ?? '').padEnd(12)}${costs ? ` |${costs}` : ''}`
+  const columns = (values, names) => (values ? ` |${names.map(name => String(values[name] ?? '-').padStart(name.length + 2)).join('')} ` : '')
+  return `${numbers.join(' ')}  ${(pixels?.join(' x ') ?? '').padEnd(12)}${columns(work, COSTS)}${columns(clock, ['processor', 'card'])}`.trimEnd()
 }
 
 const whole = summary(all)
@@ -146,7 +183,6 @@ for (const { what, limit, isKept } of report.limits) console.log(`  ${isKept ? '
 for (const error of report.errors.slice(0, 5)) console.log(`  error: ${error.slice(0, 300)}`)
 if (!around.isValid) console.log('  Only a hint: other programs were running, or the laptop was on battery.')
 report.ok = !report.errors.length && report.limits.every(({ isKept }) => isKept)
-mkdirSync(options.out, { recursive: true })
 writeFileSync(join(options.out, `${name}.json`), JSON.stringify(report, null, 2))
 console.log(`  ${join(options.out, `${name}.json`)}`)
 process.exit(report.ok ? 0 : 1)

@@ -125,6 +125,11 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         self.seen.is_some() || self.is_closed || self.next_pause > PAUSES.0
     }
 
+    /// Whether somebody has looked into the slot, even if nothing lies there.
+    pub fn is_read(&self) -> bool {
+        self.seen.is_some()
+    }
+
     /// Whether nothing is on its way and nothing can be sent now. A program that ends waits for it, a page cannot.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn is_quiet(&self) -> bool {

@@ -29,21 +29,45 @@ pub fn cargo() -> Command {
     command
 }
 
+/// A command as somebody would type it.
+fn spell(command: &Command) -> String {
+    let program = Path::new(command.get_program())
+        .file_stem()
+        .unwrap_or(command.get_program());
+    let words = std::iter::once(program).chain(command.get_args());
+    words.map(|word| word.to_string_lossy()).collect::<Vec<_>>().join(" ")
+}
+
 /// Runs a command with inherited output and fails when it fails.
 pub fn run(command: &mut Command) -> Result<()> {
-    let status = command.status().with_context(|| format!("cannot start {command:?}"))?;
+    let status = command.status();
+    let status = status.with_context(|| format!("cannot start {}", spell(command)))?;
     if !status.success() {
-        bail!("{command:?} failed with {status}");
+        bail!("{} failed with {status}", spell(command));
     }
     Ok(())
 }
 
+/// Goes on as this program, which is the last thing that a command does. So Ctrl+C reaches only that one, and the prompt waits for its last
+/// word. Windows cannot do that: there it is a child, and cargo has a word to say about Ctrl+C as well.
+pub fn become_program(command: &mut Command) -> Result<()> {
+    #[cfg(unix)]
+    {
+        let error = std::os::unix::process::CommandExt::exec(command);
+        Err(error).with_context(|| format!("cannot start {}", spell(command)))
+    }
+    #[cfg(not(unix))]
+    run(command)
+}
+
 /// Runs a command, captures its output, and turns a failure into an error carrying that output.
 pub fn capture(command: &mut Command) -> Result<Output> {
-    let output = command.output().with_context(|| format!("cannot start {command:?}"))?;
+    let output = command.output();
+    let output = output.with_context(|| format!("cannot start {}", spell(command)))?;
     if !output.status.success() {
         bail!(
-            "{command:?} failed with {}\n{}{}",
+            "{} failed with {}\n{}{}",
+            spell(command),
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -118,6 +142,20 @@ mod tests {
                 "{name} reaches the nested cargo"
             );
         }
+    }
+
+    #[test]
+    fn a_command_that_fails_is_named_as_somebody_would_type_it() {
+        let failed = run(cargo()
+            .args(["no-such-command", "-p", "thespade"])
+            .stderr(std::process::Stdio::null()));
+        let failed = failed.unwrap_err().to_string();
+        assert!(
+            failed.starts_with("cargo no-such-command -p thespade failed with exit"),
+            "{failed}"
+        );
+        let missing = capture(&mut Command::new("no-such-program")).unwrap_err().to_string();
+        assert_eq!(missing, "cannot start no-such-program");
     }
 
     #[test]

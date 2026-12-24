@@ -49,7 +49,7 @@ pub fn serve(args: &Serve) -> Result<()> {
             bail!("{} is missing. Build and start: cargo xtask play", needed.display());
         }
     }
-    proc::run(&mut server(&program, &root, args))
+    proc::become_program(&mut server(&program, &root, args))
 }
 
 fn server(program: &Path, root: &Path, args: &Serve) -> Command {
@@ -68,7 +68,7 @@ fn server(program: &Path, root: &Path, args: &Serve) -> Command {
 /// The game in a window of its own, without browser and server.
 pub fn desktop() -> Result<()> {
     let program = Target::this_computer()?.build(GAME)?;
-    proc::run(Command::new(program).current_dir(proc::root()))
+    proc::become_program(Command::new(program).current_dir(proc::root()))
 }
 
 #[cfg(test)]

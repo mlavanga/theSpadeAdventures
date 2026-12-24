@@ -27,15 +27,27 @@ pub fn copy_folder(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
 
 /// The same for a folder that nobody but xtask writes to: what is no longer in `from` disappears.
 pub fn replace_folder(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
-    if to.exists() {
-        std::fs::remove_dir_all(to).with_context(|| format!("remove {}", to.display()))?;
-    }
+    remove_folder(to)?;
     copy_folder(from, to, skip)
 }
 
+/// With everything in it, if there is one.
+pub fn remove_folder(folder: &Path) -> Result<()> {
+    if folder.exists() {
+        std::fs::remove_dir_all(folder).with_context(|| format!("remove {}", folder.display()))?;
+    }
+    Ok(())
+}
+
 /// The copy is as old as the original. The server compares the times of a file and of its packed copy.
+///
+/// It is a new file: macOS ends a program at once whose file was overwritten since it last ran, and Linux does not let anybody write into
+/// one that runs.
 pub fn copy(from: &Path, to: &Path) -> Result<()> {
     let copy = || -> std::io::Result<()> {
+        if to.exists() {
+            std::fs::remove_file(to)?;
+        }
         std::fs::copy(from, to)?;
         let modified = std::fs::metadata(from)?.modified()?;
         File::options().write(true).open(to)?.set_modified(modified)
@@ -88,5 +100,27 @@ mod tests {
         assert_eq!(copy.modified().unwrap(), past);
         replace_folder(&from, &to, &["vendor"]).unwrap();
         assert_eq!(copied(), [Path::new("a.txt"), &kept]);
+    }
+
+    /// On Windows nobody can replace a program that runs. There the error names the file.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_can_be_replaced_while_it_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let sleep = ["/bin/sleep", "/usr/bin/sleep"].map(Path::new);
+        let sleep = sleep.into_iter().find(|file| file.exists()).unwrap();
+        let program = folder.path().join("sleep");
+        // The first copy is not made here: nothing runs a file that is still open for writing, and whatever another test starts at that moment
+        // would keep it open.
+        let made = std::process::Command::new("cp")
+            .args([sleep, &program])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut running = std::process::Command::new(&program).arg("60").spawn().unwrap();
+        let replaced = copy(sleep, &program);
+        running.kill().unwrap();
+        running.wait().unwrap();
+        replaced.unwrap();
     }
 }

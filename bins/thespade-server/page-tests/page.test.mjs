@@ -47,11 +47,33 @@ test('every message exists, starts hidden, explains something and offers a way o
     const markup = element(id)
     assert.match(markup, /^<[^>]*\bhidden\b/, `#${id} starts hidden`)
     assert.ok(markup.replace(/<[^>]*>/g, ' ').trim().length > 80, `#${id} explains something`)
-    assert.match(markup, /<button[^>]*data-action="reload">(Riprova|Ricarica)</)
+    // To try again leads nowhere for whoever has opened the file.
+    if (id === MESSAGES.file) assert.match(markup, /<a href="http:\/\/localhost:8080\/">/)
+    else assert.match(markup, /<button[^>]*data-action="reload">(Riprova|Ricarica)</)
   }
   assert.match(element(MESSAGES.software), /data-action="continue"/)
   assert.match(element(MESSAGES.late), /data-action="wait"/)
   assert.match(element(MESSAGES.webgl), /WebGL 2/)
+})
+
+/** Runs the script that stands in the page itself, and says which message it shows at once, and after its wait. */
+function shownWithoutBoot(protocol, window) {
+  const shown = []
+  let later = () => {}
+  const document = {
+    getElementById: id => ({ setAttribute: () => {}, removeAttribute: name => name === 'hidden' && shown.push(id) }),
+  }
+  const code = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+  new Function('document', 'location', 'window', 'setTimeout', code)(document, { protocol }, window, action => { later = action })
+  const atOnce = [...shown]
+  later()
+  return { atOnce, afterwards: shown }
+}
+
+test('whoever opens the file or has a very old browser is told so, although boot.js does not run', () => {
+  assert.deepEqual(shownWithoutBoot('file:', {}), { atOnce: [MESSAGES.file], afterwards: [MESSAGES.file] })
+  assert.deepEqual(shownWithoutBoot('http:', {}), { atOnce: [], afterwards: [MESSAGES.old] })
+  assert.deepEqual(shownWithoutBoot('http:', { __thespade: {} }), { atOnce: [], afterwards: [] })
 })
 
 test('both messages about missing acceleration give the same steps', () => {

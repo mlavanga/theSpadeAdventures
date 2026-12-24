@@ -85,6 +85,8 @@ test('what is no fault of the game is at most a remark', () => {
     '2026-12-24T02:24:01.123456Z  INFO ts_render::pace: 3D image 1408 x 792', missing, `2026-12-24T02:24:02Z ${pointer}`, `2026-12-24T02:24:03Z ${sound}`,
   ]
   assert.deepEqual(complaintsOf(messages), { faults: [], remarks: [missing, pointer, sound] })
+  // The step two-devices wants to see this answer.
+  assert.deepEqual(complaintsOf([missing.replace('404 (Not Found)', '409 (Conflict)')]), { faults: [], remarks: [] })
 })
 
 test('a game that has stopped ends the step at once with the reason, whoever noticed it', async () => {
