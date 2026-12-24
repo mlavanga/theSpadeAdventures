@@ -1,11 +1,12 @@
 //! The programs that players start, the desktop game and the server, built for this computer or for another system.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::proc;
+use crate::{linux, proc};
 
 /// The desktop program. It is a program with a window, the server one with a console.
 pub const GAME: &str = "thespade";
@@ -97,7 +98,14 @@ impl Target {
     }
 
     /// The cargo call that builds a package for players.
-    pub fn release(&self, package: &str) -> Command {
+    pub fn release(&self, package: &str) -> Result<Command> {
+        // The server needs none of them.
+        let has_doors = package == GAME && self.is_this_computer && self.triple == linux::TRIPLE;
+        let doors = has_doors.then(linux::doors).transpose()?;
+        Ok(self.call(package, doors.as_deref()))
+    }
+
+    fn call(&self, package: &str, doors: Option<&Path>) -> Command {
         let mut cargo = proc::cargo();
         if self.triple.ends_with("-msvc") {
             // Puts Microsoft's runtime into the program: a fresh Windows does not have it.
@@ -108,9 +116,16 @@ impl Target {
             // The names of all functions have to go before the linker signs the program, see `shrink` in dist.rs.
             cargo.args(["--config", r#"profile.release.strip="symbols""#]);
         }
-        cargo.args(["build", "--release", "-p", package]);
+        let action = if doors.is_some() { "rustc" } else { "build" };
+        cargo.args([action, "--release", "-p", package]);
         if !self.is_this_computer {
             cargo.args(["--target", &self.triple]).env("CARGO_TARGET_DIR", CROSS);
+        }
+        if let Some(doors) = doors {
+            // Only the last crate gets it, so nothing else is compiled again.
+            let mut argument = OsString::from("-Clink-arg=");
+            argument.push(doors);
+            cargo.args(["--bin", package, "--"]).arg(argument);
         }
         cargo
     }
@@ -133,7 +148,7 @@ impl Target {
             _ => "",
         };
         println!("{package} for {}{patience}", self.triple);
-        proc::run(&mut self.release(package))?;
+        proc::run(&mut self.release(package)?)?;
         Ok(self.program(package))
     }
 }
@@ -195,7 +210,7 @@ mod tests {
     #[test]
     fn programs_for_another_system_are_built_in_a_folder_of_their_own() {
         let windows = target("x86_64-pc-windows-gnu", false);
-        let call = windows.release(GAME);
+        let call = windows.release(GAME).unwrap();
         assert_eq!(
             arguments(&call),
             "build --release -p thespade --target x86_64-pc-windows-gnu"
@@ -207,16 +222,32 @@ mod tests {
             program.ends_with("target/cross/x86_64-pc-windows-gnu/release/thespade.exe"),
             "{program:?}"
         );
-        let here = target("x86_64-unknown-linux-gnu", true);
-        assert_eq!(arguments(&here.release(GAME)), "build --release -p thespade");
+        let here = target(linux::TRIPLE, true);
         assert!(here.program(GAME).ends_with("target/release/thespade"));
+    }
+
+    #[test]
+    fn only_the_game_for_linux_gets_the_doors_to_older_functions() {
+        let linux = target(linux::TRIPLE, true);
+        assert_eq!(
+            arguments(&linux.call(GAME, Some(Path::new("doors.o")))),
+            "rustc --release -p thespade --bin thespade -- -Clink-arg=doors.o"
+        );
+        for (system, package) in [
+            (&linux, SERVER),
+            (&target("aarch64-unknown-linux-gnu", true), GAME),
+            (&target("aarch64-apple-darwin", false), GAME),
+        ] {
+            let call = arguments(&system.release(package).unwrap());
+            assert!(call.contains(&format!("build --release -p {package}")), "{call}");
+        }
     }
 
     #[test]
     fn on_windows_the_programs_bring_the_runtime_along() {
         let windows = target("x86_64-pc-windows-msvc", true);
         for package in [GAME, SERVER] {
-            let call = arguments(&windows.release(package));
+            let call = arguments(&windows.release(package).unwrap());
             assert!(
                 call.starts_with("--config target.x86_64-pc-windows-msvc.rustflags="),
                 "{call}"

@@ -12,6 +12,7 @@ mod e2e;
 mod files;
 mod guide;
 mod licences;
+mod linux;
 mod native;
 mod platforms;
 mod play;

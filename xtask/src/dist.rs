@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{files, guide, licences, proc, site, trial, web, windows};
+use crate::{files, guide, licences, linux, proc, site, trial, web, windows};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -45,13 +45,13 @@ pub fn run(args: &Args) -> Result<()> {
         game: target.build(GAME)?,
         web: root.join(web),
     };
-    if target.system == System::Windows {
-        for (program, may_have_console) in [(&built.game, false), (&built.server, true)] {
-            println!(
-                "needs only what Windows has: {}",
-                windows::check(program, may_have_console)?
-            );
-        }
+    for (program, is_server) in [(&built.game, false), (&built.server, true)] {
+        let needs = match target.system {
+            System::Windows => windows::check(program, is_server)?,
+            System::Linux if target.triple() == linux::TRIPLE => linux::check(program)?,
+            System::Linux | System::Macos => continue,
+        };
+        println!("needs only what every {} has: {needs}", target.system.name());
     }
     let folder = root.join(&args.out).join(format!("TheSpade-{}", target.system.name()));
     pack(&root, &built, target.system, &folder)?;

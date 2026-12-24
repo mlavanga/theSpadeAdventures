@@ -60,7 +60,7 @@ pub fn run(args: &Args) -> Result<()> {
         steps.extend(SHIPPED.map(|package| {
             Step::new(format!("G5 native release {package}"), move || {
                 let target = Target::this_computer()?;
-                quiet(target.release(package).env("CARGO_TERM_QUIET", "true"))
+                quiet(target.release(package)?.env("CARGO_TERM_QUIET", "true"))
             })
         }));
         let limit = steps.len();
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn the_game_and_the_server_are_released_by_separate_calls() {
         let target = Target::this_computer().unwrap();
-        let calls = SHIPPED.map(|package| selected(&target.release(package)));
+        let calls = SHIPPED.map(|package| selected(&target.release(package).unwrap()));
         assert_eq!(calls, [["thespade"], ["thespade-server"]]);
     }
 

@@ -60,9 +60,9 @@ LA PRIMA VOLTA
 [linux] - Se il doppio clic non fa nulla o apre un testo, usa il terminale. Se il terminale risponde
 [linux]   "Permesso negato", il permesso di esecuzione si è perso durante la copia. Per ridarlo:
 [linux]      chmod +x thespade thespade-server
-[linux] - Se il terminale risponde "GLIBC ... not found", questo Linux è più vecchio di quello su cui è
-[linux]   stato preparato il gioco. Prova il secondo modo, nel browser: al server basta un sistema meno
-[linux]   recente. Altrimenti aggiorna il sistema, o gioca nel browser da un altro computer di casa.
+[linux] - Se il terminale risponde "GLIBC ... not found", questo Linux è troppo vecchio: ne serve uno
+[linux]   uscito dal 2022 in poi. Aggiorna il sistema, oppure accendi il server su un altro computer
+[linux]   di casa e gioca qui nel browser.
 
 
 DA UN ALTRO COMPUTER DI CASA

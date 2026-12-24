@@ -209,6 +209,8 @@ export class Player {
           else if (now - stand.since > 700 * this.patience) {
             detour = { angle: detour.angle > 0 ? -detour.angle - 10 : -detour.angle + 10, until: now + 1000 }
             stand = { at: hero.at, since: now }
+            // Held down, the button leads to the rim of a platform and no farther. A new click gets him down, or onto a vine.
+            await this.run(false)
           }
           const direction = turned(heading(hero.at, goal), now < detour.until ? detour.angle : 0)
           await this.pointAhead(direction, Math.min(7, Math.max(1, flatDistance(hero.at, goal))))
@@ -304,7 +306,13 @@ export class Player {
       const { hero, vines } = this.state
       const [distance, isAbove] = [flatDistance(hero.at, goal), goal[1] > hero.at[1] + 4]
       if ((distance < near && !isAbove) || isEnough(this.state)) return this.state
-      const vine = this.isHigh() && hero.is_on_ground ? nextVine(vines, hero.at, goal, used) : null
+      const isUp = this.isHigh() && hero.is_on_ground
+      let vine = isUp ? nextVine(vines, hero.at, goal, used) : null
+      if (isUp && !vine) {
+        // He may have come back with a vine instead of getting off it: then once more.
+        used.clear()
+        vine = nextVine(vines, hero.at, goal, used)
+      }
       const ladder = isAbove && vines.find(({ is_ladder, anchor }) => is_ladder && flatDistance(anchor, goal) < 6)
       if (vine && distance > 5 && flatDistance(vine.anchor, goal) < distance) {
         used.add(vine.index)

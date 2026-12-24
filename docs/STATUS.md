@@ -2,19 +2,16 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All parts are built, reviewed, repaired, improved and
-joined. Two rounds of judges have looked at the joined game. Everything that the first round found is repaired and committed, and so is what
-the judges for function, platforms and Italian found in the second one (24 December, 12:30). **Next action:** speed and loading on a quiet
-laptop, the judges for player experience, looks and speed on the final state (evidence in `artifacts/B/round-2`), then the exit criteria (B4)
-and the handover (B5). The packages are made after the last change of the code, from about 15:15 on, because both take 76 minutes.
-**Target: 24 December 2026, 18:00.**
+**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15, is finished: built, reviewed, repaired, judged twice, and
+repaired again. Its code is `62a8918` (24 December, 14:00), its packages lie in `dist/`, tag `base`. **Next action:** the full game on top of it,
+M2 to M7, after the designs in `docs/design/`: first the shared groundwork in one step, then the waves.
 
 ## Milestones
 
 | Milestone | Status | Tag | Gates | Key metrics |
 |---|---|---|---|---|
 | M0 Fondamenta | closed early by the owner's decision (plan §0.6) | `m0` | `cargo xtask ci --quick` green | ADR-001 |
-| **B Il Gioco Base** | **stages B1 to B3** | | | |
+| **B Il Gioco Base** | **done, 24 December 2026** | `base` | `cargo xtask ci` green | the table below |
 | M1 Scheletro | is part of the base game | | | |
 | M2 to M7 | on top of the base game, see the table in plan §9 | | | |
 
@@ -26,8 +23,29 @@ and the handover (B5). The packages are made after the last change of the code, 
 | B1 Eleven parts | done 2026-12-24 06:13: built, reviewed, repaired, committed |
 | B2 First playable version | played by a script in Chrome, Brave, Firefox and on the desktop, one ending included; since the repairs all quick gates are green. WebKit (the engine of Safari) played it up to the saved game |
 | B3 Improvement | done 2026-12-24 12:28: nine briefs in `docs/workflow/b3/` and one round of repairs after the first judges, all reviewed by somebody else and committed |
-| B4 Exit criteria | |
-| B5 Handover | |
+| B4 Exit criteria | done 2026-12-24 14:45: all eleven met, see the table below |
+| B5 Handover | done 2026-12-24: `dist/TheSpade-linux`, `dist/TheSpade-windows`, how to start in `README.md` |
+
+## The base game against its exit criteria (plan §9 B)
+
+Judged on 24 December 2026. Evidence: `artifacts/B/round-2/INDEX.md` and `artifacts/B/final/`.
+
+| # | Criterion | Result | Proof |
+|---|---|---|---|
+| 1 | `cargo xtask ci` green | **met**: exit code 0 at 14:35 | 24 December |
+| 2 | A script plays everywhere, one run to the ending | **met**: Chrome and the desktop program to the ending; Brave, Firefox, WebKit, and Chrome as another device up to the saved game | `artifacts/B/final/`. Firefox needed a second run: in the first one the script held the button for ever at the rim of a platform, where only a new click leads on. The script now clicks again, as a person would |
+| 3 | Every weapon and every superpower | **met** | `crates/combat/tests/fights.rs`, `crates/powers/tests/powers.rs`, `crates/ai/tests/balance.rs` |
+| 4 | Three families attack at random by the tables, Facile preset | **met** | `assets/data/encounters.ron`, tests of `ts_ai` and `ts_enemies`; 2 enemies met in every play-through |
+| 5 | Speed in Chrome, full screen | **met**: 59.0 pictures a second, 95 % within 18.8 ms, 99 % within 20.3 ms, longest 41 ms, 1280×720; title after 12.4 s, the second time after 5.9 s | `artifacts/B/round-2/speed3/` |
+| 6 | Packages and platforms | **met**, as far as it can be tried here: package for Linux started from an empty folder (window and browser), glibc 2.34 or newer; package for Windows built on Linux, never started; Windows and macOS compile (`cargo xtask platforms`) | `dist/`, `README.md` |
+| 7 | One slot, two devices, configuration | **met** | step `two-devices` in every browser, tests of `ts_net`, `ts_save` and the server |
+| 8 | Italian, superpowers in menu and guide | **met** | lint of `ts_i18n` in the gates, judge for Italian, test `the_guide_lists_every_superpower` |
+| 9 | Licences | **met** | `assets/LICENSES.md`, `licenze/` in every package |
+| 10 | Pictures at least 3.0, nothing below 2 | **met**: 3.25, nothing below 3 | below |
+| 11 | README and ARCHITECTURE | **met** | both files |
+
+Pictures, eight lines of the rubric (plan §7.2), average **3.25**, nothing below 3: light 3.5, materials 3, plants 3, vines 3, characters 3, effects
+3.5, interface 4, steadiness of the picture 3.
 
 ## What the experiments of M0 left behind
 
@@ -62,9 +80,7 @@ what it needs; decisions are in `docs/adr/ADR-001-base-game.md`.
 
 ## Known issues
 
-- Small things of B3 that nobody has repaired yet: tuning constants in `ts_combat` (`STEP`, `BRIEF`, `END`, `BRAKE`, `JERK`, `PATIENCE`) belong into the
-  data files (fights-3); Zeno's crossbow passes his neck while he aims, hardly visible from behind (looks-2); braids and bob are stiff
-  (looks-3).
+- Small things for later, sorted by crate: `docs/BACKLOG.md`.
 - Two working copies (`artifacts/wt` is a git worktree) must never share a build folder: cargo picks `target/` by the current folder, not by
   `--manifest-path`. Set `CARGO_TARGET_DIR` for the second one.
 - Cargo's unused-dependency lint is off while the crates are shells. Turn it back on when the parts are joined (root `Cargo.toml`).

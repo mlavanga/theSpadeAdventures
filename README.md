@@ -125,9 +125,9 @@ For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu` and MinG
 `sudo apt install gcc-mingw-w64-x86-64`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
 
 No registered developer has signed the programs. Windows and macOS warn at the first start; `LEGGIMI.txt` says where to click. A Windows with *Smart
-App Control* does not start them at all: play in the browser there, with the server on another computer. A package for Linux runs on
-systems whose C library (glibc) is at least as new as the one of the computer that built it, so build it on the oldest one you have. From
-Fedora 44 the desktop program needs glibc 2.43 and the server 2.39: on Ubuntu 24.04 only the server can start, and the game runs in the browser.
+App Control* does not start them at all: play in the browser there, with the server on another computer. A package for Linux (x86-64) starts on
+every system with glibc 2.35 or newer, for example Ubuntu 22.04, Debian 12 and Fedora 36: `cargo xtask dist` looks at the finished programs and
+fails if they ask for more.
 
 ## Checks
 
@@ -149,7 +149,7 @@ seed to the saved game, and found the same place, level and seeds after a restar
 
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
-| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155, Brave and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, copied into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending (test commands brought the hero to the last two seeds and to the Ceiba); also started from the package, copied in the same way |
+| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (once on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, copied into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending (test commands brought the hero to the last two seeds and to the Ceiba); also started from the package, copied in the same way. In a small Debian the server starts as well |
 | Windows | Not tried yet | Built on Linux, needs only libraries that every Windows has. Never started | The same as the server |
 | macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
 

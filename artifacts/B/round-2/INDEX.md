@@ -63,16 +63,23 @@ steadiness of the picture 3.
 | PERF-6: Firefox is less smooth | The guide says so |
 | PX-13, VR2-6: a trunk hides the hero for up to 0.7 s | Known. A shorter wait made the camera jump 13 times in 20 minutes instead of 5 (test `it_never_jumps_into_the_neck_of_the_hero`) |
 
-## Measured (`speed/`, 24 December, 12:41 to 12:51, quiet laptop, mains power, full screen, *Automatica*)
+## Measured (24 December, quiet laptop, mains power, full screen, *Automatica*)
+
+The final state, 14:00 to 14:05 (`speed3/`). Desktop and Brave are from 12:41 to 12:51 (`speed/`), before the last small repairs.
 
 | Player | Pictures a second | 95 % / 99 % / longest | 3D image at least | Title: first / second start |
 |---|---|---|---|---|
-| Chrome 155 | 58.3 | 18.9 / 20.7 / 36.7 ms | 1280 x 720 | 13.7 / 6.1 s |
+| Chrome 155 | 59.0 | 18.8 / 20.3 / 41.2 ms | 1280 x 720 | 12.4 / 5.9 s |
 | Brave 155 | 59.1 | 18.6 / 20.0 / 36.7 ms | 1280 x 720 | 12.8 / 6.1 s |
-| Firefox 151 | 53.2 | 32.2 / 37.0 / 84.9 ms | 1280 x 720 | 12.7 / 9.8 s |
+| Firefox 151 | 53.3 (44.8 before the repair below) | 31.7 / 36.7 / 55.3 ms | 1280 x 720 | 11.7 / 8.7 s |
 | Desktop program | 56.7 (40 in its first 13 s, because the window manager keeps time for itself; 58 to 60 afterwards) | 33.8 / 35.2 / 37.5 ms | 1280 x 720 | 2.7 / 2.8 s |
 
-The limits of the base game (plan section 9 B) are for Chrome. The program in `web/` is 63.4 MB and 16.4 MB packed.
+The limits of the base game (plan section 9 B) are for Chrome, and Chrome keeps all of them. The program in `web5/` is 63.4 MB and 16.4 MB
+packed. The tab takes 850 MB of memory in play and 1.45 GB for a moment while it loads (`speed2/memory-chrome.txt`).
+
+**Firefox and the first swing.** From the first swing on its WebGL thread needed 21 instead of 3.4 ms for every picture. Its own profiler named
+the function: it checks the lists of corners of the whole forest again whenever one mesh writes into the buffer that all of them share, and the
+vine that moves did so in every frame. Such a vine now has no list (`crates/world/src/ropes.rs`): 4 to 5 ms.
 
 ## Known and accepted for the base game
 
