@@ -255,7 +255,8 @@ impl Voices {
             }
         }
         let heard = self.hear(&request, ear);
-        if heard.gain < 1e-4 && !matches!(request.place, Place::Beyond(_)) {
+        // What goes on for ever may begin silently.
+        if heard.gain < 1e-4 && request.seconds.is_some() {
             return None;
         }
         let begins = now + request.delay;

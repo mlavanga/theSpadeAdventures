@@ -20,6 +20,8 @@ const BREATH: f64 = 0.35;
 const LET_GO: f32 = 4.0;
 /// Seconds in which the rush of air follows the speed. A landing ends it quickly, but not with a click.
 const CATCH_UP: f32 = 0.1;
+/// Seconds in which one stretch of the rush of air turns into the next, and in which it begins: a swing is short.
+const QUICK: f32 = 0.2;
 /// Nobody hears a bed that is softer, as a share of its loudness: it gives its voice back.
 const SILENT: f32 = 0.004;
 
@@ -68,14 +70,22 @@ pub struct Director {
     /// Place of the music that is played among the scores.
     mood: Option<usize>,
     beds: Vec<Bedding>,
-    /// Voices of the rush of air.
-    rush: Vec<Option<usize>>,
+    /// The rush of air.
+    rush: Vec<Bedding>,
     /// When it went on last.
     last: f64,
     /// The speed as it is heard.
     speed: f32,
     /// How far the music has stepped back, from 0 to 1.
     hushed: f32,
+}
+
+/// A sound that never ends, as it has to be at this moment.
+struct Endless {
+    sound: usize,
+    level: f32,
+    place: Place,
+    stretch: Stretch,
 }
 
 /// One bed as it is heard: the stretch that plays, and the one before it while that fades.
@@ -109,7 +119,7 @@ impl Director {
             composer: Composer::new(library.seed),
             mood: None,
             beds: vec![Bedding::default(); library.forest.beds.len()],
-            rush: vec![None; library.forest.rush.len()],
+            rush: vec![Bedding::default(); library.forest.rush.len()],
             last: 0.0,
             speed: 0.0,
             hushed: 0.0,
@@ -184,90 +194,37 @@ impl Director {
     /// Wind, water and insects never end, and never come round again.
     fn blow(&mut self, now: f64, passed: f32, moment: &Moment, out: &mut impl Output) {
         let (stock, beds, forest) = (&mut self.stock, &mut self.beds, &self.library.forest);
-        let Stretch { lasts, seam, pitch } = forest.stretch;
         self.life
             .sway(now, passed, forest, &moment.listener(), |index, level, place| {
-                let Some(sound) = stock.find(&forest.beds[index].sound) else {
-                    return;
-                };
-                let mut stop = |stock: &mut Stock, piece: Piece, seconds: f32| {
-                    stock.voices.dismiss_one(now, piece.slot, seconds);
-                    out.stop(piece.slot, seconds);
-                };
-                if let Some(old) = beds[index].before.take_if(|piece| piece.ends <= now) {
-                    stop(stock, old, 0.05);
-                }
-                if level < SILENT {
-                    let Bedding { now: one, before } = std::mem::take(&mut beds[index]);
-                    for piece in [one, before].into_iter().flatten() {
-                        stop(stock, piece, 0.4);
-                    }
-                    return;
-                }
-                let is_over = beds[index].now.is_none_or(|piece| piece.ends - f64::from(seam) <= now);
-                if is_over && beds[index].before.is_none() {
-                    let is_heard = |wave: usize| beds.iter().any(|bed| bed.now.is_some_and(|piece| piece.wave == wave));
-                    let (first, wave) = stock.other_take(sound, is_heard);
-                    let Some((length, _)) = stock.lengths.get(wave).copied() else {
-                        return;
-                    };
-                    let speed = libm::exp2f(pitch * stock.rng.range(-1.0, 1.0));
-                    let seconds = stock.rng.range(lasts.0, lasts.1).min(0.97 * length / speed);
-                    let asked = Asked {
-                        group: Group::Forest,
+                if let Some(sound) = stock.find(&forest.beds[index].sound) {
+                    let endless = Endless {
+                        sound,
+                        level,
                         place,
-                        gain: 0.0,
-                        speed,
-                        offset: stock.rng.unit() * length,
-                        take: Some(wave - first),
-                        ..Asked::default()
+                        stretch: forest.stretch,
                     };
-                    match stock.begin(now, &moment.ear, sound, asked, out) {
-                        Some(slot) => {
-                            let next = Piece {
-                                slot,
-                                wave,
-                                begins: now,
-                                ends: now + f64::from(seconds),
-                            };
-                            // After a long frame the old one is still there, because its wave goes round until somebody stops it.
-                            let until = now + f64::from(seam);
-                            beds[index].before = beds[index].now.replace(next).map(|old| Piece { ends: until, ..old });
-                        }
-                        // Every voice is taken. The old one goes on until there is room.
-                        None => {
-                            if let Some(piece) = &mut beds[index].now {
-                                piece.ends = now + f64::from(seam);
-                            }
-                        }
-                    }
-                }
-                let gain = level * decibel(stock.shelves[sound].recipe.gain);
-                let Bedding { now: one, before } = beds[index];
-                for piece in [one, before].into_iter().flatten() {
-                    stock.voices.change(piece.slot, gain * piece.level(now, seam), place);
+                    stock.keep_on(now, &moment.ear, (&mut *beds, index), endless, out);
                 }
             });
     }
 
-    /// The faster the hero flies, the louder the air. It begins with the first swing and then stays, silent or not.
+    /// The faster the hero flies, the louder the air. No swing sounds like the one before.
     fn rush_by(&mut self, now: f64, passed: f32, moment: &Moment, out: &mut impl Output) {
         self.speed += (passed / CATCH_UP).min(1.0) * (moment.speed - self.speed);
-        for (rush, slot) in self.library.forest.rush.iter().zip(&mut self.rush) {
-            let gain = rush.gain(self.speed);
-            let Some(sound) = self.stock.find(&rush.sound) else {
-                continue;
-            };
-            if let Some(slot) = slot {
-                let gain = gain * decibel(self.stock.shelves[sound].recipe.gain);
-                self.stock.voices.change(*slot, gain, Place::Side(0.0));
-            } else if gain > 0.01 {
-                let asked = Asked {
-                    group: Group::Forest,
-                    gain,
-                    ..Asked::default()
+        let forest = &self.library.forest;
+        for (index, rush) in forest.rush.iter().enumerate() {
+            if let Some(sound) = self.stock.find(&rush.sound) {
+                let endless = Endless {
+                    sound,
+                    level: rush.gain(self.speed),
+                    place: Place::Side(0.0),
+                    stretch: Stretch {
+                        seam: QUICK,
+                        ..forest.stretch
+                    },
                 };
-                *slot = self.stock.begin(now, &moment.ear, sound, asked, out);
+                self.stock
+                    .keep_on(now, &moment.ear, (&mut self.rush, index), endless, out);
             }
         }
     }
@@ -374,6 +331,82 @@ impl Stock {
         let all = (0..count).map(|index| waves.start + (from + index) % count);
         let best = all.min_by_key(|wave| u32::from(is_heard(*wave)) * 2 + u32::from(wave == last));
         (waves.start, best.unwrap_or(waves.start))
+    }
+
+    /// Keeps a sound going that never ends: one stretch after the other, each from anywhere in its waves. It gives its voices back while
+    /// nobody can hear it.
+    fn keep_on(
+        &mut self,
+        now: f64,
+        ear: &Ear,
+        (beds, index): (&mut [Bedding], usize),
+        endless: Endless,
+        out: &mut impl Output,
+    ) {
+        let Endless {
+            sound,
+            level,
+            place,
+            stretch,
+        } = endless;
+        let Stretch { lasts, seam, pitch } = stretch;
+        let mut stop = |voices: &mut Voices, piece: Piece, seconds: f32| {
+            voices.dismiss_one(now, piece.slot, seconds);
+            out.stop(piece.slot, seconds);
+        };
+        if let Some(old) = beds[index].before.take_if(|piece| piece.ends <= now) {
+            stop(&mut self.voices, old, 0.05);
+        }
+        if level < SILENT {
+            let Bedding { now: one, before } = std::mem::take(&mut beds[index]);
+            for piece in [one, before].into_iter().flatten() {
+                stop(&mut self.voices, piece, 0.4);
+            }
+            return;
+        }
+        let is_over = beds[index].now.is_none_or(|piece| piece.ends - f64::from(seam) <= now);
+        if is_over && beds[index].before.is_none() {
+            let is_heard = |wave: usize| beds.iter().any(|bed| bed.now.is_some_and(|piece| piece.wave == wave));
+            let (first, wave) = self.other_take(sound, is_heard);
+            let Some((length, _)) = self.lengths.get(wave).copied() else {
+                return;
+            };
+            let speed = libm::exp2f(pitch * self.rng.range(-1.0, 1.0));
+            let seconds = self.rng.range(lasts.0, lasts.1).min(0.97 * length / speed);
+            let asked = Asked {
+                group: Group::Forest,
+                place,
+                gain: 0.0,
+                speed,
+                offset: self.rng.unit() * length,
+                take: Some(wave - first),
+                ..Asked::default()
+            };
+            match self.begin(now, ear, sound, asked, out) {
+                Some(slot) => {
+                    let next = Piece {
+                        slot,
+                        wave,
+                        begins: now,
+                        ends: now + f64::from(seconds),
+                    };
+                    // After a long frame the old one is still there, because its wave goes round until somebody stops it.
+                    let until = now + f64::from(seam);
+                    beds[index].before = beds[index].now.replace(next).map(|old| Piece { ends: until, ..old });
+                }
+                // Every voice is taken. The old one goes on until there is room.
+                None => {
+                    if let Some(piece) = &mut beds[index].now {
+                        piece.ends = now + f64::from(seam);
+                    }
+                }
+            }
+        }
+        let gain = level * decibel(self.shelves[sound].recipe.gain);
+        let Bedding { now: one, before } = beds[index];
+        for piece in [one, before].into_iter().flatten() {
+            self.voices.change(piece.slot, gain * piece.level(now, seam), place);
+        }
     }
 
     /// Chooses a wave and a voice for a sound. Returns the voice.

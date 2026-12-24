@@ -509,23 +509,35 @@ fn no_bed_comes_round_again() {
     library.forest.calls.clear();
     // One after the other alone, without gusts, because those are a slow wave of their own.
     let beds = std::mem::take(&mut library.forest.beds);
+    let rushes = std::mem::take(&mut library.forest.rush);
+    let mut alone = Vec::new();
     for mut bed in beds {
         bed.sway = 0.0;
         bed.home = None;
         bed.above = None;
-        let name = bed.sound.clone();
-        let longest = library.sounds[&name].repeats;
         let mut one = library.clone();
-        one.forest.beds = vec![bed];
+        one.forest.beds = vec![bed.clone()];
+        alone.push((bed.sound, one));
+    }
+    for rush in rushes {
+        let mut one = library.clone();
+        one.forest.rush = vec![rush.clone()];
+        alone.push((rush.sound, one));
+    }
+    // Only somebody who flies hears the air.
+    let moment = Moment { speed: 14.0, ..STILL };
+    for (name, one) in alone {
+        let longest = one.sounds[&name].repeats;
         let mut stage = Stage::new(one);
-        stage.listen(6.0, &STILL);
-        let [left, _] = stage.listen(24.0, &STILL);
+        stage.listen(6.0, &moment);
+        let [left, _] = stage.listen(24.0, &moment);
         // Loudness of short pieces is what one recognises: its likeness with itself after one round of the wave, and near it.
         let pieces: Vec<f32> = left
             .chunks(RATE as usize / 100)
             .map(|piece| piece.iter().map(|x| x * x).sum::<f32>().sqrt())
             .collect();
         let mean = pieces.iter().sum::<f32>() / pieces.len() as f32;
+        assert!(mean > 1e-4, "{name} is silent: {mean}");
         let alike = |shift: usize| {
             let pairs = pieces.iter().zip(&pieces[shift..]);
             let (mut both, mut own) = (0.0, 0.0);
