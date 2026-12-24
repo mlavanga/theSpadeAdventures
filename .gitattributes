@@ -3,6 +3,7 @@
 *.jpg binary
 *.glb binary
 *.clips binary
+*.body binary
 *.ktx2 binary
 *.ogg binary
 *.ttf binary
