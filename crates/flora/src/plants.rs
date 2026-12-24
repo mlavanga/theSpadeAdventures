@@ -388,7 +388,7 @@ impl Pen<'_> {
             let (winding, tall) = (rng.range(-0.09, 0.09), highest * rng.range(0.35, 1.0));
             let leaf = kinds[rng.below(kinds.len())];
             // Leaves in the shade of a trunk are of a deeper green than those of the crown.
-            let deep = tree.fresh * vec3(0.60, 0.80, 0.56) * rng.range(0.85, 1.15);
+            let deep = tree.fresh * vec3(0.52, 0.72, 0.48) * rng.range(0.85, 1.15);
             let way = |above: f32| start + winding * above + 0.22 * libm::sinf(0.9 * above + phase);
             let is_free = |place: Vec3| {
                 let ladders = routes.ladders.iter();
@@ -435,11 +435,13 @@ impl Pen<'_> {
                 let side = if index % 2 == 0 { 1.0 } else { -1.0 };
                 let across = aside(out) * side;
                 // Larger ones below, and the last ones point upwards.
-                let size = rng.range(0.42, 0.78) * (1.15 - 0.55 * share) * self.level.plant_size;
-                let up = rng.range(0.1, 0.9) + share;
+                let size = rng.range(0.32, 0.70) * (1.15 - 0.55 * share) * self.level.plant_size;
+                let up = rng.range(-0.5, 1.1) + share;
                 let ahead = (across + Vec3::Y * up + out * rng.range(0.12, 0.4)).normalize();
-                let foot = tree.bark(above, out) + out * 0.03;
-                let tone = self.light(above) * rng.range(0.72, 1.05);
+                // They lie one upon the other, and it is dark below.
+                let top = rng.unit();
+                let foot = tree.bark(above, out) + out * (0.02 + 0.08 * top);
+                let tone = self.light(above) * rng.range(0.85, 1.05) * (0.45 + 0.55 * top);
                 let wide = ahead.cross(out).normalize_or(across);
                 parts
                     .at(Layer::Foliage)
