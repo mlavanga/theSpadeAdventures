@@ -144,8 +144,8 @@ impl Default for Keys {
 impl Keys {
     pub fn new(settings: &Settings, is_listening: bool) -> Self {
         let mut settings = settings.clone();
-        // A file can say anything: a key that nobody may take, or one key for two controls, of which the first one gets it. And as long as
-        // Esc is the key that `ts_core` shows for the pause, `Settings::bind` hands it on to whoever loses his own to the pause.
+        // A file can say anything: a key that nobody may take, or one key for two controls, of which the first one gets it. In an older one Esc
+        // may even belong to somebody else, because `ts_core` once named it as the key of the pause that can be handed on.
         for control in Control::ALL.iter().copied() {
             let shown = settings.code_of(control);
             if is_offered(shown) && owner(&settings, shown) == Some(control) {
@@ -273,7 +273,7 @@ mod tests {
         }
     }
 
-    /// P looks free, because the pause shows Esc. So somebody else has it before the pause itself gets another key.
+    /// Somebody takes P, the key that the pause shows, before the pause itself gets another one.
     #[test]
     fn a_new_key_for_the_pause_works_and_costs_nobody_his_own_after_p_was_given_away() {
         let mut faults = Vec::new();

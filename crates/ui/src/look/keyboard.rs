@@ -68,7 +68,7 @@ mod tests {
         let mut settings = Settings::default();
         let labels: Vec<_> = Control::ALL.iter().map(|control| label(&settings, *control)).collect();
         let usual = [
-            "W", "S", "A", "D", "Invio", "Tab", "Maiusc", "Spazio", "1", "2", "H", "G", "M", "C", "Esc", "F",
+            "W", "S", "A", "D", "Invio", "Tab", "Maiusc", "Spazio", "1", "2", "H", "G", "M", "C", "P", "F",
         ];
         assert_eq!(labels, usual);
         for (control, code, written) in [

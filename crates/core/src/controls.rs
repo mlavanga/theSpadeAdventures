@@ -61,7 +61,7 @@ impl Control {
             Self::Viaggio => &["KeyG"],
             Self::Mappa => &["KeyM"],
             Self::Scheda => &["KeyC"],
-            Self::Pausa => &["Escape", "KeyP"],
+            Self::Pausa => &["KeyP", "Escape"],
             Self::Schermo => &["KeyF"],
         }
     }
