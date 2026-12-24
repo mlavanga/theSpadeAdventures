@@ -33,6 +33,10 @@ fn main() {
         if is_wanted(&name) {
             film(*kind, &name);
         }
+        let name = format!("{}-traces", kind.key());
+        if is_wanted(&name) {
+            traces(*kind, &name);
+        }
         let name = format!("{}-shock", kind.key());
         if is_wanted(&name) {
             shock(*kind, &name);
@@ -108,6 +112,18 @@ fn film(kind: EnemyKind, name: &str) {
             .get::<Body>(foe)
             .map_or(center, |body| body.mover.center());
         look(&mut stage, at + Vec3::new(4.2, 0.5, 1.6), at);
+        picture(&mut stage, &format!("{name}-{shot:02}"));
+    }
+}
+
+/// What it throws and what is left of that around the hero: one picture every third of a second.
+fn traces(kind: EnemyKind, name: &str) {
+    let Set { mut stage, center } = set(9.0);
+    ts_enemies::summon(stage.world(), kind, center + Vec3::Y * 0.3, Vec3::Z);
+    let hero = center + Vec3::Z * 9.0;
+    look(&mut stage, hero + Vec3::new(2.4, 2.0, 3.2), hero + Vec3::Y * 0.5);
+    for shot in 0..24 {
+        play(&mut stage, 0.33);
         picture(&mut stage, &format!("{name}-{shot:02}"));
     }
 }

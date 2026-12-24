@@ -15,6 +15,7 @@ use ts_core::EnemyKind;
 
 use crate::foes::{self, DISSOLVES, Foe, LIES};
 use crate::rig::{Motion, Now};
+use crate::shape::Shape;
 use crate::shots::{Missile, Trace};
 use crate::skin::{Finish, Painting};
 use crate::{gleam, kinds};
@@ -51,6 +52,8 @@ struct Ammunition {
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
     size: f32,
+    /// What stays on the ground, and its radius.
+    splash: (Handle<Mesh>, Handle<StandardMaterial>),
     trace: f32,
 }
 
@@ -130,13 +133,22 @@ impl Looks {
             // Bones move the points far away from where the mesh was made.
             let mesh = model.mesh.with_generated_skinned_mesh_bounds();
             let mesh = mesh.unwrap_or_else(|error| panic!("the model of {kind:?}: {error}"));
-            let thrown = kinds::thrown(*kind).map(|thrown| Ammunition {
-                mesh: stores.meshes.add(thrown.shape.into_stiff_mesh(0.4)),
-                material: stores
-                    .materials
-                    .add(thrown.material.unwrap_or_else(|| material.clone())),
-                size: thrown.size,
-                trace: thrown.trace,
+            let thrown = kinds::thrown(*kind).map(|thrown| {
+                let mut store = |shape: Shape, material: StandardMaterial| {
+                    (
+                        stores.meshes.add(shape.into_stiff_mesh(0.4)),
+                        stores.materials.add(material),
+                    )
+                };
+                let (mesh, coat) = store(thrown.shape, thrown.material.unwrap_or_else(|| material.clone()));
+                let splash = thrown.splash.map(|(shape, material)| store(shape, material));
+                Ammunition {
+                    splash: splash.unwrap_or_else(|| (mesh.clone(), coat.clone())),
+                    mesh,
+                    material: coat,
+                    size: thrown.size,
+                    trace: thrown.trace,
+                }
             });
             self.kinds.insert(
                 *kind,
@@ -245,18 +257,14 @@ fn prepare(
             dress.put_on(&mut commands, on, material);
         }
     }
-    for (i, thrown) in looks
-        .kinds
-        .values()
-        .filter_map(|dress| dress.thrown.as_ref())
-        .enumerate()
-    {
+    let ammunition = looks.kinds.values().filter_map(|dress| dress.thrown.as_ref());
+    let flying = ammunition.clone().map(|thrown| (&thrown.mesh, &thrown.material));
+    let lying = ammunition.map(|thrown| (&thrown.splash.0, &thrown.splash.1));
+    for (i, (mesh, material)) in flying.chain(lying).enumerate() {
         let on = place(3.5 + i as f32, &mut commands);
-        commands.entity(on).insert((
-            Mesh3d(thrown.mesh.clone()),
-            MeshMaterial3d(thrown.material.clone()),
-            NotShadowCaster,
-        ));
+        commands
+            .entity(on)
+            .insert((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster));
     }
     if let Some(gleam) = looks.gleam() {
         let on = place(3.0, &mut commands);
@@ -301,16 +309,18 @@ fn dress(
             age: foe.id as f32 * 3.7,
         });
     }
-    let missiles = missiles.iter().map(|(entity, missile)| (entity, missile.kind));
-    for (entity, kind) in missiles.chain(traces.iter().map(|(entity, trace)| (entity, trace.kind))) {
-        if let Some(thrown) = looks.thrown(kind) {
-            let look = (
-                Mesh3d(thrown.mesh.clone()),
-                MeshMaterial3d(thrown.material.clone()),
-                NotShadowCaster,
-            );
-            commands.entity(entity).insert(look);
-        }
+    let flying = missiles
+        .iter()
+        .filter_map(|(entity, missile)| Some((entity, looks.thrown(missile.kind)?)))
+        .map(|(entity, thrown)| (entity, &thrown.mesh, &thrown.material));
+    let lying = traces
+        .iter()
+        .filter_map(|(entity, trace)| Some((entity, looks.thrown(trace.kind)?)))
+        .map(|(entity, thrown)| (entity, &thrown.splash.0, &thrown.splash.1));
+    for (entity, mesh, material) in flying.chain(lying) {
+        commands
+            .entity(entity)
+            .insert((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster));
     }
 }
 

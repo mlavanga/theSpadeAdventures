@@ -611,6 +611,21 @@ pub fn mud() -> Shape {
     shape
 }
 
+/// What is left of it where it lands: a flat heap that has run in all directions.
+pub fn splash() -> Shape {
+    let mut rng = Rng::new(7, "splash");
+    let mut shape = Shape::default();
+    let mut drop = |at: Vec3, radius: f32| {
+        shape.ball(at, radius, 8, Hold::by(0), |_| Look::new([46, 33, 22], 1.0, 0.0));
+    };
+    drop(Vec3::ZERO, 0.6);
+    for _ in 0..13 {
+        let away = rng.range(0.45, 0.95);
+        drop(rng.heading() * away, rng.range(0.36, 0.46) * (1.15 - away));
+    }
+    shape
+}
+
 /// Some strands of moss: narrow, pointed, hanging down.
 fn tuft(shape: &mut Shape, rng: &mut Rng, root: &Point, look: Look) {
     let along = root.normal.cross(Vec3::Y).normalize_or(Vec3::X);

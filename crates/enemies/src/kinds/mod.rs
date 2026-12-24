@@ -18,8 +18,11 @@ pub struct Thrown {
     pub shape: Shape,
     /// That of the body if there is none.
     pub material: Option<StandardMaterial>,
-    /// Size in the air as a factor of the radius that hits, and radius of the trace on the ground in metres.
+    /// Size in the air as a factor of the radius that hits.
     pub size: f32,
+    /// What stays on the ground if it does not look like what flies, also 1 m in radius. A tenth of its height is seen.
+    pub splash: Option<(Shape, StandardMaterial)>,
+    /// Radius of what stays, in metres.
     pub trace: f32,
 }
 
@@ -71,6 +74,7 @@ pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
                 ..default()
             }),
             size: 1.5,
+            splash: None,
             trace: 0.9,
         }),
         EnemyKind::DroneSegatore => None,
@@ -78,6 +82,15 @@ pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
             shape: troll::mud(),
             material: None,
             size: 1.0,
+            splash: Some((
+                troll::splash(),
+                StandardMaterial {
+                    // It lies flat under the open sky and must not mirror it.
+                    perceptual_roughness: 0.95,
+                    reflectance: 0.2,
+                    ..default()
+                },
+            )),
             trace: 0.75,
         }),
     }
