@@ -7,6 +7,7 @@ It needs Python with numpy and Pillow, and only whoever changes the pictures nee
 JPEG: the colours in the upper half, and below them, in grey, the height of the relief or the outline of the leaves. Colours are brought
 to the brightness that the light of the game (assets/data/graphics.ron) was tuned for.
 """
+import copy
 import os
 import sys
 import numpy as np
@@ -49,6 +50,17 @@ class Atlas:
         while self.levels[-1].shape[0] > 128:
             side = self.levels[-1].shape[0] // 2
             self.levels.append(self.levels[-1].reshape(side, 2, side, 2, 4).mean((1, 3)))
+
+    def evened(self, wide=45):
+        """The same photograph with the same mean colour everywhere on a leaf. The rims of striped leaves are the brightest thing in the
+        picture: drawn small, the stripes become one green, and only bright rings would remain."""
+        even = copy.copy(self); color, mask = self.premultiplied[..., :3], self.premultiplied[..., 3]
+        around = np.dstack([blur(color[..., i], wide) for i in range(3)]) / np.maximum(blur(mask, wide), 1e-2)[..., None]
+        rim = np.clip(2 - 2 * blur(mask, 14), 0, 1)[..., None]
+        color = color * (color.sum((0, 1)) / mask.sum() / np.maximum(around, 1e-3)) ** 0.9 * (1 - 0.4 * rim)
+        even.premultiplied = np.dstack([color, mask]).astype(np.float32)
+        even.shrink()
+        return even
 
     def leaf(self, foot, tip, width, length, bend=0.0):
         """Cuts out what lies along foot -> tip (0 to 1) and `width` across, and stands it up `length` pixels high."""
@@ -193,6 +205,7 @@ class Leaves:
             gain = 0.21 / luminance(mean)
             atlas.premultiplied[..., :3] *= gain
             atlas.shrink()
+        self.atlas['striped'] = self.atlas['calathea'].evened()
         self.cuts = {
             'fern': [((.408, .765), (.372, .024), .15), ((.604, .497), (.600, .024), .125), ((.795, .895), (.780, .108), .13), ((.170, .950), (.185, .108), .15), ((.578, .960), (.570, .505), .125)],
             'anthurium': [((.482, .163), (.988, .127), .215), ((.034, .080), (.455, .148), .19), ((.606, .294), (.985, .362), .17), ((.220, .336), (.645, .420), .19), ((.916, .952), (.837, .418), .20), ((.690, .543), (.016, .636), .25), ((.046, .886), (.716, .884), .26)],
@@ -209,7 +222,7 @@ class Leaves:
         }
 
     def cut(self, kind, index, length, narrow=1.0):
-        name = {'yellow': 'dock', 'blade': 'calathea', 'frond': 'fern'}.get(kind, kind)
+        name = {'yellow': 'dock', 'calathea': 'striped', 'blade': 'calathea', 'frond': 'fern'}.get(kind, kind)
         cuts = self.cuts[kind]; foot, tip, width = cuts[index % len(cuts)]
         leaf = self.atlas[name].leaf(foot, tip, width, length * PICTURE * SUPER)
         own = luminance(leaf[..., :3]).sum() / max(leaf[..., 3].sum(), 1); leaf[..., :3] *= (0.21 / max(own, 0.02)) ** 0.7

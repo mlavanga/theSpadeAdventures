@@ -293,6 +293,8 @@ impl Pen<'_> {
         let height = plant.height * self.level.plant_size;
         // Two would hide behind each other if they stood opposite.
         let step = if cards == 2 { 0.27 * TAU } else { TAU / cards as f32 };
+        // A cushion is much wider than high. Its pictures cross in the middle, because around the foot they would be a ring with a hole.
+        let cross = if plant.leaf == Leaf::Clover { 0.6 } else { 0.0 };
         for index in 0..cards {
             let uneven = libm::sinf(7.0 * plant.turn + 2.3 * index as f32);
             let out = heading(plant.turn + step * (index as f32 + 0.2 * uneven));
@@ -301,18 +303,19 @@ impl Pen<'_> {
                 Vec3::Y * cos + out * sin
             };
             let height = height * (0.92 + 0.08 * uneven);
+            let foot = plant.foot - (way(0.5 * (low + high)) * (cross * height)).with_y(0.0);
             let color = |share: f32| tint(plant.fresh, plant.light * (0.42 + 0.58 * share.min(0.7) / 0.7));
             let normal = |share: f32, side: f32| {
                 let normal = Vec3::Y * 0.8 + out * (0.7 * share) + aside(out) * (0.3 * side);
                 (normal.normalize(), color(share))
             };
             if high - low > 18.0 && self.far < 2 {
-                let knee = plant.foot + way(low) * (0.5 * height);
+                let knee = foot + way(low) * (0.5 * height);
                 let tips = knee + way(high) * (0.5 * height);
-                geometry.shoot(&[plant.foot, knee, tips], aside(out), habit.width, plant.leaf, normal);
+                geometry.shoot(&[foot, knee, tips], aside(out), habit.width, plant.leaf, normal);
             } else {
-                let tips = plant.foot + way(0.5 * (low + high)) * height;
-                geometry.shoot(&[plant.foot, tips], aside(out), habit.width, plant.leaf, normal);
+                let tips = foot + way(0.5 * (low + high)) * height;
+                geometry.shoot(&[foot, tips], aside(out), habit.width, plant.leaf, normal);
             }
         }
     }
