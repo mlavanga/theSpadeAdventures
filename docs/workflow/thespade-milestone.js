@@ -17,7 +17,10 @@ export const meta = {
 // recheck: false trusts the owner's repair of an item, because integration and judges look at everything again.
 // buildOnly: true stops after the items, so that items can start in several runs while others still work; the last run gets their
 // results as args.prior and integrates and judges the whole.
-const cfg = Object.assign({ maxParallel: 4, maxFixRounds: 2, maxVerifyRounds: 3, lenses: null, note: '', recheck: true, buildOnly: false }, args || {})
+// integrated: true: the orchestrator has joined the items and run the gates, nobody does it again.
+// evidence: { dir, report }: what the orchestrator has collected for the first round, so that the judges start at once.
+const cfg = Object.assign({ maxParallel: 4, maxFixRounds: 2, maxVerifyRounds: 3, lenses: null, note: '', recheck: true, buildOnly: false,
+  integrated: false, evidence: null }, args || {})
 const M = cfg.milestone
 if (!M) throw new Error('args.milestone is required, e.g. { milestone: "M1" }')
 
@@ -91,7 +94,7 @@ const area = p => { // map a finding's owner to the crate or folder one repairer
 // To continue an interrupted run in a new one, pass its plan as args.plan (the items) and what was finished as
 // args.prior ({ itemId: { report, review } }), both taken from its journal: they are neither planned nor built again.
 phase('Plan')
-const plan = cfg.plan ? { items: cfg.plan } : await ask(
+const plan = cfg.plan || cfg.integrated ? { items: cfg.plan || [] } : await ask(
   'You are the planner for milestone ' + M + ' of TheSpade Adventures. Read CLAUDE.md, ' + PLAN + ' in full (the milestone is in ' +
   'section 9), docs/STATUS.md if present, and the repository as it is now. Split ' + M + ' into work items that ' +
   'engineers can build at the same time. Rules: two items may touch the same crate only if one lists the other in ' +
@@ -100,7 +103,7 @@ const plan = cfg.plan ? { items: cfg.plan } : await ask(
   'verified; give each item a self-contained brief and acceptance criteria that can be checked by running ' +
   'commands. Do not write code.',
   { label: 'plan:' + M, schema: ITEMS, ...MAX })
-if (!plan || !plan.items.length) return { milestone: M, status: 'nothing-to-do' }
+if (!plan || !(plan.items.length || cfg.integrated)) return { milestone: M, status: 'nothing-to-do' }
 
 // ---- Implement → Review → Fix ---------------------------------------------------------------------
 // Every item starts as soon as the items it depends on are finished, a slot is free and nobody works in its paths.
@@ -192,7 +195,7 @@ if (cfg.buildOnly) return { milestone: M, status: lost.length ? 'needs-attention
 phase('Integrate')
 const shaky = results.filter(r => !r.review || r.review.findings.some(isBlocking)).map(r => r.id)
 if (shaky.length) log('Entering integration with open or unverified findings: ' + shaky.join(', '))
-const integration = await ask(
+const integration = cfg.integrated ? { status: 'done' } : await ask(
   'You are the integrator for milestone ' + M + '. ' + RULES + ' Exception: you alone may edit ' + SHARED_TEXT +
   '. The items below were built side by side in ' +
   'this working tree. 1) Apply the contract requests that are justified and adapt their callers. 2) Wire the new ' +
@@ -210,9 +213,10 @@ let found = []
 let unverified = []
 while (round < cfg.maxVerifyRounds) {
   round++
-  const dir = 'artifacts/' + M + '/round-' + round
+  const given = round === 1 && cfg.evidence
+  const dir = given ? cfg.evidence.dir : 'artifacts/' + M + '/round-' + round
   phase('Evidence')
-  const evidence = await ask(
+  const evidence = given ? cfg.evidence.report : await ask(
     'You are the evidence runner for milestone ' + M + ', round ' + round + '. Nothing else is running, so your ' +
     'measurements are valid. ' + RULES + ' Follow plan section 7.1: build what the gates need, start the server on ' +
     'the test ports with a temporary data directory, run the browser E2E suite in headed Chrome on the real GPU, ' +
