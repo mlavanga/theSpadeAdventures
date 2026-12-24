@@ -1,20 +1,28 @@
-//! Vines that can be grabbed. They have to stand out from the ones that only decorate: two thick strands wound around each
-//! other, fresh leaves, and flowers where the hands belong. A ladder vine has rungs instead.
+//! Vines that can be grabbed. They have to stand out from the ones that only decorate: thick strands wound around each other, fresh
+//! leaves, and a wreath of flowers where the hands belong. A ladder has two ropes twisted from fibres, with rungs tied into them.
 
 use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
 
-use crate::geometry::{Geometry, Tint, circle, tint};
+use crate::geometry::{Geometry, Ring, circle, tint};
 
 /// Metres of the vine that hang on below its lower end.
 const TAIL: f32 = 0.45;
 
-const STEM: Vec3 = vec3(0.42, 0.78, 0.14);
-const FRESH: Vec3 = vec3(0.50, 1.0, 0.15);
-const PETAL: Vec3 = vec3(1.0, 0.20, 0.04);
-const HEART: Vec3 = vec3(1.0, 0.72, 0.10);
+/// Pale old fibre and young green one, side by side in every rope, so that one sees how it is twisted.
+const FIBRE: Vec3 = vec3(0.86, 0.76, 0.48);
+const GREEN: Vec3 = vec3(0.50, 0.72, 0.22);
+/// Leaves in the shade and in the light.
+const LEAF: Vec3 = vec3(0.30, 0.62, 0.12);
+const FRESH: Vec3 = vec3(0.62, 0.98, 0.20);
+const PETAL: Vec3 = vec3(1.0, 0.17, 0.05);
+const EDGE: Vec3 = vec3(1.0, 0.38, 0.12);
+const HEART: Vec3 = vec3(1.0, 0.86, 0.20);
+/// Freshly peeled wood, and what ties it.
+const RUNG: Vec3 = vec3(1.0, 0.84, 0.58);
+const LASHING: Vec3 = vec3(0.60, 0.48, 0.28);
 
 /// A vine at rest, and how each of its points hangs on it.
 pub struct GrabVine {
@@ -24,6 +32,11 @@ pub struct GrabVine {
     points: Vec<(f32, Vec3)>,
     normals: Vec<Vec3>,
     length: f32,
+}
+
+/// A horizontal direction.
+fn heading(angle: f32) -> Vec3 {
+    vec3(libm::cosf(angle), 0.0, libm::sinf(angle))
 }
 
 /// Point of a vine at a share of its length: 0 at the anchor, 1 at the tip, and a little more at the tail. It hangs more steeply near
@@ -37,7 +50,8 @@ pub fn bend(anchor: Vec3, tip: Vec3, length: f32, share: f32) -> Vec3 {
 }
 
 impl GrabVine {
-    /// `aside` is the horizontal direction of the rungs of a ladder; other vines have none. `far` is 0 for the finest version.
+    /// `aside` is the horizontal direction of the rungs of a ladder, `perp()` of the one in which it faces; other vines have none. `far` is 0
+    /// for the finest version.
     pub fn new(length: f32, aside: Option<Vec2>, seed: u64, far: usize) -> Self {
         let mut vine = Self {
             geometry: Geometry::default(),
@@ -60,83 +74,118 @@ impl GrabVine {
     }
 
     fn rope(&mut self, rng: &mut Rng, far: usize) {
-        /// Turns of the strands around each other, in radians per metre.
-        const TWIST: f32 = 3.6;
         let whole = self.length + TAIL;
-        let (rings, sides) = [(46, 6), (14, 4)][far.min(1)];
-        for strand in 0..2 {
-            let turn = PI * strand as f32;
+        let (rings, sides) = [(46, 5), (14, 3)][far.min(1)];
+        let phase = rng.range(0.0, TAU);
+        // Two strands as thick as an arm, and a young one that climbs up around them.
+        for (turn, twist, away, radius, sides, color) in [
+            (0.0, 3.6, 0.05, 0.058, sides, FIBRE),
+            (PI, 3.6, 0.05, 0.054, sides, GREEN),
+            (phase, -2.7, 0.105, 0.019, 3, LEAF * 1.25),
+        ] {
             let path = move |down: f32| {
-                let angle = turn + TWIST * down;
-                vec3(libm::cosf(angle) * 0.055, -down, libm::sinf(angle) * 0.055)
+                let angle = turn + twist * down;
+                vec3(libm::cosf(angle) * away, -down, libm::sinf(angle) * away)
             };
-            let thick = move |down: f32| 0.06 * (1.0 - 0.75 * ((down - whole + 0.5) / 0.5).clamp(0.0, 1.0));
-            self.strand(path, thick, whole, rings, sides);
+            let thick = move |down: f32| {
+                let knots = 1.0 + 0.13 * libm::sinf(4.3 * down + turn + phase);
+                radius * knots * (1.0 - 0.75 * ((down - whole + 0.5) / 0.5).clamp(0.0, 1.0))
+            };
+            self.strand(path, thick, whole, rings, sides, color);
         }
-        let count = [30, 12][far.min(1)];
-        for i in 0..count {
-            let down = 0.6 + (whole - 2.0) * (i as f32 + rng.unit()) / count as f32;
-            let out = rng.heading();
-            let size = rng.range(0.17, 0.30);
-            self.leaf(
-                out * 0.08 - Vec3::Y * down,
-                (out + Vec3::Y * rng.range(-0.6, 0.4)).normalize(),
-                size,
-                FRESH * rng.range(0.75, 1.0),
-            );
+        for i in 0..[20, 9][far.min(1)] {
+            let down = 0.6 + (whole - 2.0) * (i as f32 + rng.unit()) / [20.0, 9.0][far.min(1)];
+            let out = (rng.heading() + Vec3::Y * rng.range(-0.5, 0.3)).normalize();
+            let size = rng.range(0.20, 0.34);
+            self.leaf(out * 0.08 - Vec3::Y * down, out, size, LEAF.lerp(FRESH, rng.unit()));
         }
-        // A wreath of larger leaves above the hands, with flowers in it.
-        for i in 0..9 {
-            let angle = TAU * i as f32 / 9.0 + rng.range(-0.2, 0.2);
-            let out = vec3(libm::cosf(angle), rng.range(0.0, 0.5), libm::sinf(angle)).normalize();
-            let height = 0.78 + 0.16 * (i % 2) as f32;
+        // A wreath of larger leaves above the hands, and the flowers in it.
+        for i in 0..7 {
+            let angle = TAU * i as f32 / 7.0 + rng.range(-0.3, 0.3);
+            let out = (heading(angle) + Vec3::Y * rng.range(-0.1, 0.5)).normalize();
+            let height = 0.80 + 0.2 * (i % 2) as f32;
+            let color = LEAF.lerp(FRESH, 0.5 + 0.5 * rng.unit());
             self.leaf(
                 out * 0.07 - Vec3::Y * (self.length - height),
                 out,
-                rng.range(0.36, 0.48),
-                FRESH,
+                rng.range(0.34, 0.46),
+                color,
             );
         }
-        for i in 0..4 {
-            let angle = 0.4 + TAU * i as f32 / 4.0;
-            let out = vec3(libm::cosf(angle), 0.12, libm::sinf(angle)).normalize();
-            let height = 0.66 + 0.14 * (i % 2) as f32;
-            self.flower(out * 0.13 - Vec3::Y * (self.length - height), out, 0.24);
+        for i in 0..5 {
+            let angle = 0.4 + TAU * i as f32 / 5.0 + rng.range(-0.15, 0.15);
+            let out = (heading(angle) + Vec3::Y * rng.range(-0.15, 0.35)).normalize();
+            let height = 0.62 + 0.24 * (i % 2) as f32;
+            self.flower(
+                out * 0.13 - Vec3::Y * (self.length - height),
+                out,
+                rng.range(0.22, 0.31),
+            );
         }
-        self.flower(Vec3::NEG_Y * whole, Vec3::NEG_Y, 0.2);
+        // A few smaller ones farther up lead the eye to the wreath, and a last one hangs from the end.
+        for i in 0..2 {
+            let out = (rng.heading() + Vec3::Y * 0.2).normalize();
+            let height = 2.3 + 1.9 * i as f32 + rng.range(-0.4, 0.4);
+            self.flower(
+                out * 0.11 - Vec3::Y * (self.length - height),
+                out,
+                rng.range(0.17, 0.22),
+            );
+        }
+        self.flower(Vec3::NEG_Y * whole, Vec3::NEG_Y, 0.16);
     }
 
     fn ladder(&mut self, aside: Vec3, rng: &mut Rng, far: usize) {
+        /// Distance between two rungs.
+        const STEP: f32 = 0.42;
         let whole = self.length + 0.1;
-        let (rings, sides) = [(18, 6), (8, 4)][far.min(1)];
+        // To whoever stands before it.
+        let ahead = vec3(aside.z, 0.0, -aside.x);
+        let (rings, sides) = [(48, 4), (12, 3)][far.min(1)];
+        // Half of the distance between the ropes, which do not hang as straight as if they were made of steel.
+        let wide = |side: f32, down: f32| 0.21 + 0.016 * libm::sinf(1.9 * down + side);
         for side in [-1.0, 1.0] {
-            let path = move |down: f32| aside * (side * (0.2 + 0.018 * libm::sinf(2.1 * down))) - Vec3::Y * down;
-            self.strand(path, |_| 0.042, whole, rings, sides);
-        }
-        let rungs = (whole / 0.42) as usize;
-        for i in 1..rungs {
-            let down = 0.42 * i as f32;
-            let tilt = Vec3::Y * rng.range(-0.03, 0.03);
-            let (from, to) = (
-                aside * -0.25 + tilt - Vec3::Y * down,
-                aside * 0.25 - tilt - Vec3::Y * down,
-            );
-            self.stick(from, to, 0.032);
-            if i % 2 == 0 && far == 0 {
-                let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
-                let out = (aside * side + Vec3::Y * rng.range(-0.5, 0.2)).normalize();
-                self.leaf(
-                    aside * (0.23 * side) - Vec3::Y * down,
-                    out,
-                    rng.range(0.13, 0.22),
-                    FRESH * rng.range(0.75, 1.0),
-                );
+            for (turn, color) in [(0.0, FIBRE), (PI, GREEN)] {
+                let path = move |down: f32| {
+                    let angle = turn + side * 5.2 * down;
+                    aside * (side * wide(side, down) + 0.027 * libm::cosf(angle)) + ahead * (0.027 * libm::sinf(angle))
+                        - Vec3::Y * down
+                };
+                self.strand(path, |_| 0.032, whole, rings, sides, color);
             }
         }
-        // Flowers at the height of the eyes, for whoever stands before it.
-        for side in [-1.0, 1.0] {
-            let out = (aside * side + Vec3::Y * 0.3).normalize();
-            self.flower(aside * (0.25 * side) - Vec3::Y * (self.length - 1.4), out, 0.18);
+        for i in 1..(whole / STEP) as usize {
+            let down = STEP * i as f32;
+            let tilt = Vec3::Y * rng.range(-0.02, 0.02);
+            let end = |side: f32, more: f32| (aside * side) * (wide(side, down) + more) + tilt * side - Vec3::Y * down;
+            let more = [rng.range(0.07, 0.12), rng.range(0.07, 0.12)];
+            let color = RUNG * rng.range(0.8, 1.0);
+            self.stick(end(-1.0, more[0]), end(1.0, more[1]), rng.range(0.030, 0.037), color);
+            if far == 0 {
+                for side in [-1.0, 1.0] {
+                    self.lashing(end(side, -0.045), end(side, 0.045), 0.05);
+                }
+            }
+            if i % 3 == 0 && far == 0 {
+                let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
+                let out = (aside * side + ahead * rng.range(-0.5, 0.5) + Vec3::Y * rng.range(-0.5, 0.2)).normalize();
+                let color = LEAF.lerp(FRESH, rng.unit());
+                self.leaf(end(side, 0.03), out, rng.range(0.15, 0.25), color);
+            }
+        }
+        // Flowers at the height of the eyes, for whoever stands before it, and some farther up.
+        for (side, height, size) in [
+            (-1.0, 1.35, 0.20),
+            (1.0, 1.55, 0.18),
+            (1.0, 4.1, 0.17),
+            (-1.0, 6.9, 0.17),
+        ] {
+            let out = (aside * (0.55 * side) + ahead + Vec3::Y * 0.25).normalize();
+            self.flower(
+                aside * (0.26 * side) - Vec3::Y * (self.length - height).max(0.3),
+                out,
+                size,
+            );
         }
     }
 
@@ -147,78 +196,118 @@ impl GrabVine {
         whole: f32,
         rings: usize,
         sides: usize,
+        color: Vec3,
     ) {
         let (points, sides) = circle(sides);
         let first = self.geometry.positions.len() as u32;
         // From the lower end upwards, so that the faces look outwards.
         for ring in 0..rings {
             let down = whole * (1.0 - ring as f32 / (rings - 1) as f32);
+            let middle = path(down);
             for (k, point) in points[..=sides].iter().enumerate() {
                 let out = vec3(point.x, 0.0, -point.y);
                 let uv = vec2(k as f32 / sides as f32, down / 0.9);
-                let shade = 0.72 + 0.28 * point.x.abs();
-                self.geometry
-                    .vertex(path(down) + out * thick(down), out, uv, tint(STEM, shade));
+                let place = middle + out * thick(down);
+                // Dark where the strands touch each other.
+                let away =
+                    vec2(place.x - middle.x, place.z - middle.z).dot(vec2(middle.x, middle.z).normalize_or_zero());
+                let shade = 0.74 + 0.26 * (away / thick(down)).clamp(-1.0, 1.0);
+                self.geometry.vertex(place, out, uv, tint(color, shade));
             }
         }
         self.geometry.weave(first, sides as u32 + 1, rings as u32);
     }
 
-    fn stick(&mut self, from: Vec3, to: Vec3, radius: f32) {
-        let ring = |center: Vec3, v: f32| crate::Ring { center, radius, v };
+    fn stick(&mut self, from: Vec3, to: Vec3, radius: f32, color: Vec3) {
+        let ring = |center: Vec3, v: f32| Ring { center, radius, v };
         self.geometry
             .tube(&[ring(from, 0.0), ring(to, 0.5)], 5, 1.0, |_, normal| {
-                tint(STEM, 0.75 + 0.2 * normal.y)
+                tint(color, 0.8 + 0.2 * normal.y)
             });
         let axis = (to - from).normalize_or(Vec3::X);
-        self.geometry.disc(from, -axis, radius, 5, tint(FRESH, 0.7));
-        self.geometry.disc(to, axis, radius, 5, tint(FRESH, 0.7));
+        self.geometry.disc(from, -axis, radius, 5, tint(color, 0.95));
+        self.geometry.disc(to, axis, radius, 5, tint(color, 0.95));
     }
 
-    /// Two triangles that are seen from both sides.
-    fn blade(&mut self, corners: [Vec3; 4], colors: [Tint; 4]) {
-        let normal = (corners[1] - corners[0])
-            .cross(corners[3] - corners[0])
-            .normalize_or(Vec3::Y);
-        // Lit from above whichever side is seen.
+    /// The cord around a rung and its rope.
+    fn lashing(&mut self, from: Vec3, to: Vec3, radius: f32) {
+        let ring = |share: f32, radius: f32| Ring {
+            center: from.lerp(to, share),
+            radius,
+            v: 0.3 * share,
+        };
+        let rings = [ring(0.0, 0.7 * radius), ring(0.5, radius), ring(1.0, 0.7 * radius)];
+        self.geometry
+            .tube(&rings, 5, 1.0, |_, normal| tint(LASHING, 0.75 + 0.25 * normal.y));
+    }
+
+    /// Triangles between corners that are seen from both sides and lit from above, whichever side is seen.
+    fn blade<const CORNERS: usize, const FACES: usize>(
+        &mut self,
+        corners: [(Vec3, Vec3); CORNERS],
+        normal: Vec3,
+        faces: [[usize; 3]; FACES],
+    ) {
         let lit = (normal * normal.y.signum() + Vec3::Y * 0.4).normalize_or(Vec3::Y);
-        let uvs = [vec2(0.0, 0.0), vec2(0.4, 0.0), vec2(0.4, 0.4), vec2(0.0, 0.4)];
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.geometry.vertex(corners[i], lit, uvs[i], colors[i]));
-        self.geometry.indices.extend([a, b, c, a, c, d, a, c, b, a, d, c]);
+        let middle = corners[0].0;
+        let places = corners.map(|(place, color)| {
+            let uv = vec2(0.5, 0.5) + vec2(place.x - middle.x, place.y + place.z - middle.y - middle.z);
+            self.geometry.vertex(place, lit, uv, tint(color, 1.0))
+        });
+        for [a, b, c] in faces.map(|face| face.map(|corner| places[corner])) {
+            self.geometry.indices.extend([a, b, c, a, c, b]);
+        }
     }
 
-    /// A pointed leaf that is folded along its middle.
+    /// A pointed leaf that is folded along its middle and hangs over at its tip.
     fn leaf(&mut self, from: Vec3, out: Vec3, size: f32, color: Vec3) {
-        let side = out.cross(Vec3::Y).normalize_or(Vec3::X) * (0.34 * size);
-        let (middle, tip) = (
-            from + out * (0.45 * size) - Vec3::Y * 0.02,
-            from + out * size - Vec3::Y * (0.28 * size),
-        );
-        let lift = Vec3::Y * (0.12 * size);
-        let [dark, bright, end] = [0.62, 1.0, 0.85].map(|shade| tint(color, shade));
-        self.blade([from, middle + side + lift, tip, middle], [dark, bright, end, dark]);
-        self.blade([from, middle, tip, middle - side + lift], [dark, dark, end, bright]);
+        let side = out.cross(Vec3::Y).normalize_or(Vec3::X);
+        let place = |ahead: f32, wide: f32| {
+            let hangs = 0.38 * ahead * ahead - 0.22 * wide.abs();
+            from + (out * ahead + side * wide - Vec3::Y * hangs) * size
+        };
+        let (deep, bright) = (color * 0.62, color);
+        let corners = [
+            (place(0.0, 0.0), deep),
+            (place(0.36, 0.0), deep * 1.15),
+            (place(0.72, 0.0), color * 0.8),
+            (place(1.0, 0.0), bright),
+            (place(0.34, 0.27), bright),
+            (place(0.70, 0.19), bright),
+            (place(0.34, -0.27), bright * 0.88),
+            (place(0.70, -0.19), bright * 0.88),
+        ];
+        let half = |near: usize, far: usize| [[0, near, 1], [1, near, far], [1, far, 2], [2, far, 3]];
+        let normal = side.cross(out);
+        self.blade(corners, normal, half(4, 5));
+        self.blade(corners, normal, half(6, 7));
     }
 
+    /// Six rounded petals around a yellow middle.
     fn flower(&mut self, center: Vec3, facing: Vec3, size: f32) {
         let (side, other) = crate::geometry::across(facing);
         for i in 0..6 {
-            let angle = |turn: f32| {
+            let place = |turn: f32, away: f32, up: f32| {
                 let angle = TAU * (i as f32 + turn) / 6.0;
-                side * libm::cosf(angle) + other * libm::sinf(angle)
+                let out = side * libm::cosf(angle) + other * libm::sinf(angle);
+                center + (out * away + facing * up) * size
             };
-            let base = center + facing * 0.02;
             let corners = [
-                base,
-                center + (angle(-0.42) * 0.62 + facing * 0.30) * size,
-                center + (angle(0.0) + facing * 0.22) * size,
-                center + (angle(0.42) * 0.62 + facing * 0.30) * size,
+                (place(0.0, 0.05, 0.06), HEART),
+                (place(-0.44, 0.62, 0.32), PETAL),
+                (place(-0.18, 0.98, 0.24), EDGE),
+                (place(0.18, 0.98, 0.24), EDGE),
+                (place(0.44, 0.62, 0.32), PETAL),
             ];
-            let [deep, wide, end] = [tint(HEART, 0.95), tint(PETAL, 0.92), tint(PETAL, 1.0)];
-            self.blade(corners, [deep, wide, end, wide]);
+            self.blade(corners, facing, [[0, 1, 2], [0, 2, 3], [0, 3, 4]]);
         }
-        self.geometry
-            .disc(center + facing * (0.16 * size), facing, 0.2 * size, 6, tint(HEART, 1.0));
+        self.geometry.disc(
+            center + facing * (0.17 * size),
+            facing,
+            0.19 * size,
+            6,
+            tint(HEART, 1.0),
+        );
     }
 
     /// Bends the vine so that its lower end is at `tip`.
@@ -327,5 +416,25 @@ mod tests {
             .map(|point| point[0].abs())
             .fold(0.0, f32::max);
         assert!((0.24..0.6).contains(&widest), "{widest}");
+    }
+
+    /// Vines that hold are found by their form and by their flowers, not by one flat colour.
+    #[test]
+    fn vines_have_the_colours_of_plants_and_flowers_where_the_hands_belong() {
+        for aside in [None, Some(Vec2::X)] {
+            let vine = GrabVine::new(12.0, aside, 5, 0);
+            let mesh = &vine.geometry;
+            let green = |color: &&crate::Tint| color[1] > color[0] && color[1] > color[2];
+            let greens = mesh.colors.iter().filter(green).count() as f32 / mesh.colors.len() as f32;
+            assert!((0.15..0.75).contains(&greens), "{greens} of it is green");
+            let is_petal = |color: &crate::Tint| color[0] > 240 && color[1] < 160 && color[2] < 80;
+            let petals = mesh
+                .colors
+                .iter()
+                .zip(&mesh.positions)
+                .filter(|(color, _)| is_petal(color));
+            let near = petals.filter(|(_, place)| (-12.5..-10.3).contains(&place[1])).count();
+            assert!(near >= 24, "{near} corners of petals near the hands");
+        }
     }
 }

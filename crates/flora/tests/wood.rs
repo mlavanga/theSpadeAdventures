@@ -43,7 +43,7 @@ fn nobody_runs_into_the_wood_of_a_trunk() {
             .min_by(|a, b| a.foot.distance(stop.foot).total_cmp(&b.foot.distance(stop.foot)))
             .expect("a tree carries the platform");
         let mut trunk = Geometry::default();
-        tree.draw_trunk(&mut trunk, (Vec3::ONE, 0.0), |_| 1.0, &level);
+        tree.draw_trunk(&mut trunk, &forest.land, (Vec3::ONE, 0.0), |_| 1.0, &level);
         let (mut inside, mut deepest, mut at) = (0, 0.0_f32, Vec3::ZERO);
         for i in 0..24 {
             let out = Vec2::from_angle(TAU * i as f32 / 24.0);
@@ -114,16 +114,39 @@ fn the_solid_wood_lies_where_the_wood_is_drawn() {
         let mut solids = Vec::new();
         tree.solids(&forest.land, &mut solids);
         trunk.clear(Vec3::ZERO);
-        tree.draw_trunk(&mut trunk, (Vec3::ONE, 0.0), |_| 1.0, &level);
-        for up in [0.1, 0.5, 0.9, 1.3, 1.8] {
-            let axis = tree.point(up / tree.height).with_y(tree.foot.y + up);
+        tree.draw_trunk(&mut trunk, &forest.land, (Vec3::ONE, 0.0), |_| 1.0, &level);
+        // Lower than the first of these heights are roots over which everybody steps. The great tree has walls instead.
+        let lowest = if tree.is_walled { 0.1 } else { 0.2 };
+        for up in [lowest, 0.5, 0.9, 1.3, 1.8] {
             for i in 0..32 {
                 let out = Vec2::from_angle(TAU * i as f32 / 32.0);
                 let out = vec3(out.x, 0.0, out.y);
-                let bark = axis + out * drawn_radius(&trunk, axis, out);
+                // The height counts from the ground on which somebody stands before the bark: it rises and falls around a tree, and
+                // low roots follow it. The walls of the great tree begin at one height.
+                let bark_at = |height: f32| {
+                    let axis = tree.point((height - tree.foot.y) / tree.height).with_y(height);
+                    axis + out * drawn_radius(&trunk, axis, out)
+                };
+                let mut height = tree.foot.y + up;
+                let mut bark = bark_at(height);
+                if !tree.is_walled {
+                    // The lowest bark that is so high above the ground.
+                    let mut step = 0.8;
+                    for _ in 0..9 {
+                        let at = bark_at(height);
+                        let is_high = at.y - forest.land.height(at.x, at.z) >= up;
+                        if is_high {
+                            bark = at;
+                        }
+                        height += if is_high { -step } else { step };
+                        step *= 0.5;
+                    }
+                }
+                // Nobody walks up the ridge.
+                if forest.land.outside(Vec2::new(bark.x, bark.z)) > 0.0 {
+                    continue;
+                }
                 let gap = above(&solids, bark);
-                // Knees and chest have to stay outside, the feet are allowed a little more.
-                let gap = if up < 0.5 { gap - 0.08 } else { gap };
                 if gap > bare.0 {
                     bare = (gap, bark);
                 }

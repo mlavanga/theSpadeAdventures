@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::{BLOCK, Land, Role, Ways};
+use ts_worldgen::{BLOCK, HEART_ROOTS, Land, Role, Ways};
 
 use crate::net::neighbours;
 use crate::{Ladder, NEAR, Near, Routes, Stop, Swing};
@@ -211,7 +211,17 @@ fn ladder(land: &Land, stops: &[Stop], swings: &[Swing], index: usize) -> Ladder
         // Vines leave a gap of 40 degrees at least.
         0.6 * fits - 4.0 * (nearest - 0.76).max(0.0) - if is_dry { 0.0 } else { 0.5 }
     };
-    let directions = (0..48).map(|i| Vec2::new(libm::cosf(TAU * i as f32 / 48.0), libm::sinf(TAU * i as f32 / 48.0)));
+    // At the great tree it hangs in the middle between two roots, and the seeds are planted there as well.
+    let is_heart = stop.place == Some(land.data.heart());
+    let (first, count) = if is_heart {
+        (land.to_heart_spot(), HEART_ROOTS)
+    } else {
+        (Vec2::X, 48)
+    };
+    let directions = (0..count).map(|i| {
+        let (sin, cos) = libm::sincosf(TAU * i as f32 / count as f32);
+        first.rotate(vec2(cos, sin))
+    });
     let out = directions
         .max_by(|a, b| score(a).total_cmp(&score(b)))
         .unwrap_or(Vec2::X);

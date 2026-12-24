@@ -3,6 +3,7 @@
 use std::f32::consts::TAU;
 
 use glam::{Vec2, Vec3, vec2, vec3};
+use ts_worldgen::Leaf;
 
 /// Colour times baked shade. Everything is opaque, so on cards the last number says which picture they show: see [`Leaf`].
 pub type Tint = [u8; 4];
@@ -12,45 +13,31 @@ pub fn tint(color: Vec3, light: f32) -> Tint {
     [byte(color.x), byte(color.y), byte(color.z), 255]
 }
 
-/// Which plant a card with holes shows. The vertex colours of the card carry its number as alpha, and the texture has all of them, four
-/// in a row, in this order. `tools/surfaces/bake.py` makes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Leaf {
-    /// Twigs are seen from above, with the branch in the middle. All others grow from the lower edge.
-    Ficus,
-    Fern,
-    /// Large round leaves with stripes.
-    Calathea,
-    Grass,
-    RoundTwig,
-    FeatherTwig,
-    LongTwig,
-    /// Its leaves are like hands.
-    HandTwig,
-    Bracken,
-    Rosette,
-    Dock,
-    Nettle,
-    Seedling,
-    /// A low cushion.
-    Clover,
-    Reed,
-    /// Stalks with one large leaf each.
-    Tall,
+/// A colour for a card with this picture: the vertex colours carry its number as alpha.
+fn dye(leaf: Leaf, [red, green, blue, _]: Tint) -> Tint {
+    [red, green, blue, leaf as u8]
 }
 
-impl Leaf {
-    pub const TWIGS: [Self; 5] = [
-        Self::Ficus,
-        Self::RoundTwig,
-        Self::FeatherTwig,
-        Self::LongTwig,
-        Self::HandTwig,
-    ];
+/// Leafy shoots and plants grow from here in their pictures: a little above the lower edge, in the middle.
+const FOOT: f32 = 0.945;
 
-    /// A colour for a card with this picture.
-    pub(crate) fn dye(self, [red, green, blue, _]: Tint) -> Tint {
-        [red, green, blue, self as u8]
+/// Where the drawn part of a picture begins, as a share of its height from above.
+fn top(leaf: Leaf) -> f32 {
+    match leaf {
+        Leaf::Ficus | Leaf::Nettle => 0.05,
+        Leaf::Fern => 0.165,
+        Leaf::Calathea => 0.15,
+        Leaf::Grass => 0.04,
+        Leaf::RoundTwig => 0.115,
+        Leaf::FeatherTwig => 0.06,
+        Leaf::LongTwig => 0.16,
+        Leaf::HandTwig | Leaf::Seedling => 0.005,
+        Leaf::Bracken => 0.25,
+        Leaf::Rosette => 0.095,
+        Leaf::Dock => 0.26,
+        Leaf::Clover => 0.565,
+        Leaf::Reed => 0.18,
+        Leaf::Tall => 0.19,
     }
 }
 
@@ -67,7 +54,7 @@ pub struct Geometry {
 }
 
 /// One cross-section of a tube.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Ring {
     pub center: Vec3,
     pub radius: f32,
@@ -103,12 +90,13 @@ impl Geometry {
 
     /// Size of the mesh in bytes.
     pub fn bytes(&self) -> usize {
-        let index = if self.positions.len() > usize::from(u16::MAX) {
-            4
-        } else {
-            2
-        };
-        self.positions.len() * 36 + self.indices.len() * index
+        Self::bytes_of(self.end())
+    }
+
+    /// Size of a mesh with so many vertices and indices.
+    pub fn bytes_of((vertices, indices): (usize, usize)) -> usize {
+        let index = if vertices > usize::from(u16::MAX) { 4 } else { 2 };
+        vertices * 36 + indices * index
     }
 
     /// Empties it and keeps its memory for the next mesh.
@@ -122,8 +110,18 @@ impl Geometry {
     }
 
     /// How many vertices and indices there are so far.
-    pub(crate) fn end(&self) -> (usize, usize) {
+    pub fn end(&self) -> (usize, usize) {
         (self.positions.len(), self.indices.len())
+    }
+
+    /// Takes away what came before an [`end`](Self::end) between two steps of drawing.
+    pub fn drop_first(&mut self, (vertices, indices): (usize, usize)) {
+        self.positions.drain(..vertices);
+        self.normals.drain(..vertices);
+        self.uvs.drain(..vertices);
+        self.colors.drain(..vertices);
+        self.indices.drain(..indices);
+        self.indices.iter_mut().for_each(|index| *index -= vertices as u32);
     }
 
     /// Adds everything that another geometry with the same origin got since `start`.
@@ -161,6 +159,22 @@ impl Geometry {
 
     /// A round tube through `rings`. `color` tints by position and normal.
     pub fn tube(&mut self, rings: &[Ring], sides: usize, repeat_u: f32, color: impl Fn(Vec3, Vec3) -> Tint) {
+        let corner = |ring: usize, out: Vec3| (rings[ring].center + out * rings[ring].radius, out);
+        self.limb(rings, sides, repeat_u, corner, |_, position, normal| {
+            color(position, normal)
+        });
+    }
+
+    /// A tube of any form: `corner` says where a corner of a ring is and which way the surface looks there, from the number of the ring
+    /// and a direction across the tube. `color` tints by the number of the ring, the position and the normal.
+    pub(crate) fn limb(
+        &mut self,
+        rings: &[Ring],
+        sides: usize,
+        repeat_u: f32,
+        corner: impl Fn(usize, Vec3) -> (Vec3, Vec3),
+        color: impl Fn(usize, Vec3, Vec3) -> Tint,
+    ) {
         let along = |i: usize| {
             let way = rings[(i + 1).min(rings.len() - 1)].center - rings[i.saturating_sub(1)].center;
             way.normalize_or(Vec3::Y)
@@ -173,10 +187,9 @@ impl Geometry {
             side = (side - axis * side.dot(axis)).normalize_or(side);
             let other = axis.cross(side);
             for (k, point) in points[..=sides].iter().enumerate() {
-                let normal = side * point.x + other * point.y;
-                let position = ring.center + normal * ring.radius;
+                let (position, normal) = corner(i, side * point.x + other * point.y);
                 let uv = vec2(k as f32 / sides as f32 * repeat_u, ring.v);
-                self.vertex(position, normal, uv, color(position, normal));
+                self.vertex(position, normal, uv, color(i, position, normal));
             }
         }
         self.weave(first, sides as u32 + 1, rings.len() as u32);
@@ -209,10 +222,15 @@ impl Geometry {
 
     /// A flat face with four corners, counted anticlockwise as seen from the front.
     pub fn quad(&mut self, corners: [Vec3; 4], size: Vec2, color: Tint) {
+        self.picture(corners, [Vec2::ZERO, size], color);
+    }
+
+    /// The same with a certain part of the texture, given by its upper left and its lower right corner.
+    pub(crate) fn picture(&mut self, corners: [Vec3; 4], [low, high]: [Vec2; 2], color: Tint) {
         let normal = (corners[1] - corners[0])
             .cross(corners[3] - corners[0])
             .normalize_or(Vec3::Y);
-        let uvs = [vec2(0.0, size.y), size, vec2(size.x, 0.0), Vec2::ZERO];
+        let uvs = [vec2(low.x, high.y), high, vec2(high.x, low.y), low];
         let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.vertex(corners[i], normal, uvs[i], color));
         self.indices.extend([a, b, c, a, c, d]);
     }
@@ -278,10 +296,59 @@ impl Geometry {
             let offset = right * across + up * upwards;
             let (normal, color) = look(offset);
             let uv = vec2(0.5 + 0.5 * across, 0.5 - 0.5 * upwards);
-            self.vertex(center + offset, normal, uv, leaf.dye(color))
+            self.vertex(center + offset, normal, uv, dye(leaf, color))
         };
         let [a, b, c, d] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| corner(x, y));
         self.indices.extend([a, b, c, a, c, d]);
+    }
+
+    /// The drawn part of a picture along a line of two or three points, from the foot of the plant to its tips. `aside` is a unit vector
+    /// across it, and `width` compares the width with that of the picture. `look` says the normal and the colour at a share of the way
+    /// and at a side, -1 or 1.
+    pub fn shoot(
+        &mut self,
+        spine: &[Vec3],
+        aside: Vec3,
+        width: f32,
+        leaf: Leaf,
+        look: impl Fn(f32, f32) -> (Vec3, Tint),
+    ) {
+        let long: f32 = spine.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
+        let (top, first) = (top(leaf), self.positions.len() as u32);
+        // As wide as the picture is, if it is as high as the line is long.
+        let half = aside * (0.5 * width * long / (FOOT - top));
+        for (row, point) in spine.iter().enumerate() {
+            let share = row as f32 / (spine.len() - 1) as f32;
+            for side in [-1.0, 1.0] {
+                let (normal, color) = look(share, side);
+                let uv = vec2(0.5 + 0.5 * side, FOOT + (top - FOOT) * share);
+                self.vertex(*point + half * side, normal, uv, dye(leaf, color));
+            }
+        }
+        self.weave(first, 2, spine.len() as u32);
+    }
+
+    /// A single feathered frond along a line of points, from its stem to its tip: one of those that the picture of the bracken consists
+    /// of. `aside` is a unit vector across it, and `width` is half of its greatest width.
+    pub fn frond(&mut self, spine: &[Vec3], aside: Vec3, width: f32, look: impl Fn(f32) -> (Vec3, Tint)) {
+        let first = self.positions.len() as u32;
+        for (row, point) in spine.iter().enumerate() {
+            let share = row as f32 / (spine.len() - 1) as f32;
+            // Where its stem is in the picture, and how far its leaves reach to both sides.
+            let stem = vec2(0.487, 0.93).lerp(vec2(0.355, 0.265), share);
+            let reach = 0.2 + 3.2 * share * (1.0 - 0.75 * share);
+            let (normal, color) = look(share);
+            for side in [-1.0, 1.0] {
+                let uv = stem + vec2(0.98, -0.2) * (0.15 * reach.min(1.0) * side);
+                self.vertex(
+                    *point + aside * (width * reach.min(1.0) * side),
+                    normal,
+                    uv,
+                    dye(Leaf::Bracken, color),
+                );
+            }
+        }
+        self.weave(first, 2, spine.len() as u32);
     }
 
     /// Feeds every bit of the mesh into an FNV-1a hash.
@@ -360,5 +427,22 @@ mod tests {
         assert_eq!(geometry.uvs, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
         assert_eq!(geometry.colors[0], [127, 127, 127, 11]);
         assert_eq!(geometry.colors[2], [255, 255, 255, 11]);
+    }
+
+    /// What is drawn in the picture stands on the ground and is as high as wanted, without an empty border that costs time.
+    #[test]
+    fn a_shoot_grows_from_its_foot_to_its_tips() {
+        let mut geometry = Geometry::default();
+        let spine = [Vec3::ONE, Vec3::ONE + Vec3::Y, Vec3::ONE + Vec3::Y + Vec3::X];
+        geometry.shoot(&spine, Vec3::Z, 1.0, Leaf::Clover, |share, _| {
+            (Vec3::Y, tint(Vec3::ONE, share))
+        });
+        assert_eq!(geometry.triangles(), 4);
+        let place = |index: usize| Vec3::from(geometry.positions[index]);
+        assert!(place(0).midpoint(place(1)).distance(spine[0]) < 1e-5);
+        assert!(place(4).midpoint(place(5)).distance(spine[2]) < 1e-5);
+        assert!(geometry.uvs[0][1] > 0.93 && (0.5..0.58).contains(&geometry.uvs[4][1]));
+        // The cushion is much wider than high.
+        assert!(place(0).distance(place(1)) > 4.0);
     }
 }

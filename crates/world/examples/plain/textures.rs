@@ -1,6 +1,6 @@
 //! Simple textures for the pictures of this example. The game gets its own from `ts_materials`.
 //!
-//! The one for leaves holds four plants side by side, in the order of `ts_flora::Leaf`.
+//! The one for leaves holds four plants side by side. They stand for the sixteen photographs of the game (`ts_flora::Leaf`).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};

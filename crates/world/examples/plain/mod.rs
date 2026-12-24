@@ -36,7 +36,7 @@ fn light(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut material
     let leaves = StandardMaterial {
         alpha_mode: AlphaMode::Mask(textures::CUT_OFF),
         cull_mode: None,
-        // Four plants side by side, see `ts_flora::Leaf`.
+        // Four plants side by side, which stand for the sixteen of `ts_flora::Leaf`.
         uv_transform: Affine2::from_scale(vec2(0.25, 1.0)),
         reflectance: 0.05,
         ..plain(images.add(textures::plants()), 0.9)

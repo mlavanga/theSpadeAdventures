@@ -1,258 +1,456 @@
-//! Everything green: leafy clumps on the branches, plants on the ground, and the vines that only decorate.
+//! Everything green: the leaves of trees, plants on the ground, on trunks and on branches, and the vines that only decorate.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
-use glam::{Vec3, vec2, vec3};
+use glam::{Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::{CELL, Kind, noise, smooth};
+use ts_worldgen::{CELL, Habit, Kind, Leaf, Spot, smooth};
 
-use crate::draw::Pen;
-use crate::geometry::{Geometry, Leaf, Ring, tint};
-use crate::tree::{Branch, Clump};
+use crate::draw::{Layer, Parts, Pen};
+use crate::geometry::{Geometry, Ring, tint};
+use crate::thing::Thing;
+use crate::tree::{Branch, Tree, Twig};
 
-/// Area of the cards per cross-section of a clump. With the holes in the texture it hides most of what is behind it.
-const LAYERS: f32 = 4.2;
+/// The cards of a leafy shoot, from the most important one: how far it turns away from the shoot, in radians, its length and where it
+/// begins, as shares of the shoot, and how far it is rolled around it.
+const FAN: [(f32, f32, f32, f32); 4] = [
+    (0.0, 1.0, 0.0, 0.0),
+    (0.8, 0.84, 0.08, 0.5),
+    (-0.75, 0.78, 0.2, -0.6),
+    (0.2, 0.7, 0.4, 1.4),
+];
 
-/// A random direction.
-fn direction(rng: &mut Rng) -> Vec3 {
-    loop {
-        let point = vec3(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
-        let length = point.length_squared();
-        if length > 0.01 && length <= 1.0 {
-            return point / length.sqrt();
-        }
-    }
+/// One plant that grows from a foot.
+#[derive(Clone, Copy)]
+pub(crate) struct Plant {
+    pub leaf: Leaf,
+    pub foot: Vec3,
+    /// Length of its leaves.
+    pub height: f32,
+    pub turn: f32,
+    pub fresh: Vec3,
+    pub light: f32,
+}
+
+/// Horizontal and across a direction.
+fn aside(way: Vec3) -> Vec3 {
+    vec3(-way.z, 0.0, way.x).normalize_or(Vec3::X)
+}
+
+fn heading(angle: f32) -> Vec3 {
+    vec3(libm::cosf(angle), 0.0, libm::sinf(angle))
 }
 
 impl Pen<'_> {
-    /// One of `parts` shares of the leaves on trees, shrubs and tree ferns.
+    /// One of `parts` equal shares of the leaves on trees, shrubs and tree ferns.
     pub(crate) fn canopy(&self, part: usize, parts: usize, geometry: &mut Geometry) {
-        let mut rng = self.rng("canopy");
-        let mut count = 0;
-        let mut is_mine = || {
-            count += 1;
-            count % parts == part
-        };
         for tree in &self.cell.trees {
-            // Every tree has leaves of one kind.
-            let kind = Leaf::TWIGS[rng.below(Leaf::TWIGS.len())];
-            for clump in &tree.clumps {
-                // A stream of its own: so the few cards of a coarse level are where the first ones of a fine level are.
-                let mut rng = Rng::new(rng.bits(), "clump");
-                if !is_mine() {
-                    continue;
-                }
-                let light = self.light(clump.center.y - tree.foot.y);
-                let fresh = tree.fresh * rng.range(0.85, 1.12);
-                self.clump(clump, fresh, light, kind, geometry, &mut rng);
+            for (index, twig) in tree.twigs.iter().enumerate().skip(part).step_by(parts) {
+                let light = self.light(twig.from.y - tree.foot.y);
+                // Leaves close to the trunk lie in the shade of the others.
+                let trunk = tree.point((twig.from.y - tree.foot.y) / tree.height);
+                let out = (twig.from + twig.way - trunk).with_y(0.0);
+                let open = 0.66 + 0.34 * smooth(0.04, 0.16, out.length() / tree.height);
+                self.shoot(twig, index, tree.leaf, tree.fresh, light * open, out, geometry);
             }
         }
-        for thing in self.cell.things.iter().filter(|_| is_mine()) {
-            let mut rng = Rng::new(thing.seed, "leaves");
-            let mix =
-                |(a, b): (ts_worldgen::Color, ts_worldgen::Color), share: f32| Vec3::from(a).lerp(b.into(), share);
-            match thing.kind {
-                Kind::Shrub => {
-                    let fresh = mix(self.look.leaves, rng.unit());
-                    let kinds = [Leaf::HandTwig, Leaf::RoundTwig, Leaf::LongTwig, Leaf::Ficus];
-                    let leaf = kinds[rng.below(kinds.len())];
-                    for _ in 0..1 + rng.below(3) {
-                        let mut rng = Rng::new(rng.bits(), "clump");
-                        let radius = thing.size * rng.range(0.7, 1.1);
-                        let center = thing.at + rng.heading() * (0.6 * thing.size) + Vec3::Y * (0.5 * radius);
-                        let clump = Clump {
-                            center,
-                            radius,
-                            is_crown: false,
-                        };
-                        self.clump(&clump, fresh, self.light(1.5), leaf, geometry, &mut rng);
-                    }
+        for (index, thing) in self.cell.things.iter().enumerate() {
+            if index % parts == part {
+                match thing.kind {
+                    Kind::Shrub => self.shrub(thing, geometry),
+                    Kind::TreeFern => self.tree_fern(thing, geometry),
+                    _ => {}
                 }
-                Kind::TreeFern => self.tree_fern(thing.at + Vec3::Y * thing.size, thing.length, geometry, &mut rng),
-                _ => {}
             }
         }
     }
 
-    /// Fills an ellipsoid with the ends of branches, which point outwards.
-    fn clump(&self, clump: &Clump, fresh: Vec3, light: f32, leaf: Leaf, geometry: &mut Geometry, rng: &mut Rng) {
-        let size = if clump.is_crown {
+    /// Draws a leafy shoot. A coarser level has the first ones of the cards of a finer one, only larger. `index` counts the shoots of a
+    /// tree, and `out` points away from its trunk.
+    #[expect(clippy::too_many_arguments, reason = "all of them differ from shoot to shoot")]
+    fn shoot(
+        &self,
+        twig: &Twig,
+        index: usize,
+        leaf: Leaf,
+        fresh: Vec3,
+        light: f32,
+        out: Vec3,
+        geometry: &mut Geometry,
+    ) {
+        let (cards, size) = if twig.is_crown {
             self.level.crown
         } else {
             self.level.leaf
         };
-        let size = size.min(1.3 * clump.radius);
-        let cards = LAYERS * PI * clump.radius * clump.radius / (size * size);
-        // Clumps are flatter than balls.
-        let reach = vec3(1.0, 0.6, 1.0) * clump.radius;
-        for _ in 0..(cards as u32).max(3) {
-            let out = direction(rng);
-            let depth = 0.45 + 0.55 * rng.unit().sqrt();
-            let half = 0.5 * size * rng.range(0.8, 1.25);
-            let up = (out * vec3(1.0, 0.6, 1.0) + direction(rng) * 0.45).normalize_or(Vec3::Y);
-            let right = up.cross(Vec3::Y * 0.4 + direction(rng)).normalize_or(Vec3::X);
-            // Most leaves are at the end of a shoot.
-            let middle = out * depth * reach - up * (0.3 * half);
-            let bright = rng.range(0.82, 1.12) * light;
-            geometry.card(clump.center + middle, right * half, up * half, leaf, |corner| {
-                let inside = (middle + corner) / reach;
-                let (out, depth) = (inside.normalize_or(Vec3::Y), inside.length().min(1.1));
-                let shade = (0.22 + 0.78 * depth * depth) * (0.74 + 0.26 * out.y);
-                ((out + Vec3::Y * 0.4).normalize_or(Vec3::Y), tint(fresh, shade * bright))
+        // With less than one card per shoot some have none.
+        let until = |index: usize| (index as f32 * cards) as usize;
+        let cards = (until(index + 1) - until(index)).min(FAN.len());
+        if cards == 0 {
+            return;
+        }
+        let place = u64::from(twig.from.x.to_bits()) << 32 | u64::from(twig.way.z.to_bits());
+        let mut rng = Rng::new(place, "shoot");
+        let length = twig.way.length();
+        let ahead = twig.way / length;
+        let (side, rise) = (aside(ahead), ahead.cross(aside(ahead)));
+        let out = out.normalize_or(ahead);
+        let tone = fresh * (light * rng.range(0.82, 1.14));
+        for (turn, long, start, roll) in &FAN[..cards] {
+            let (turn, roll) = (turn + rng.range(-0.2, 0.2), roll + rng.range(-0.8, 0.8));
+            let across = side * libm::cosf(roll) + rise * libm::sinf(roll);
+            let (sin, cos) = libm::sincosf(turn);
+            let (way, across) = (ahead * cos + across * sin, across * cos - ahead * sin);
+            let foot = twig.from + twig.way * *start;
+            let tips = foot + way * (length * long * size);
+            geometry.shoot(&[foot, tips], across, 1.0, leaf, |share, side| {
+                // Lit as a part of the round crown, not as a flat card.
+                let normal = out * 0.5 + Vec3::Y * 0.7 + way * (0.7 * share - 0.2) + across * (0.3 * side);
+                (normal.normalize_or(Vec3::Y), tint(tone, 0.58 + 0.42 * share))
             });
         }
     }
 
-    fn tree_fern(&self, top: Vec3, reach: f32, geometry: &mut Geometry, rng: &mut Rng) {
-        let fresh = Vec3::from(self.look.plants.0).lerp(self.look.plants.1.into(), rng.unit());
-        let light = self.light(top.y - self.forest.land.height(top.x, top.z) + 2.0);
-        // The crown begins inside the trunk, with a few young fronds in the middle.
-        let foot = top - Vec3::Y * (0.06 * reach);
-        let young = 0.5 * reach / self.level.plant_size;
-        self.plant(foot, young, Leaf::Fern, rng.heading(), fresh, light, geometry);
-        let count = self.level.fronds;
-        let start = rng.range(0.0, PI);
-        for i in 0..count {
-            let angle = start + 2.0 * PI * i as f32 / count as f32;
-            let out = vec3(libm::cosf(angle), 0.0, libm::sinf(angle));
-            let side = vec3(-out.z, 0.0, out.x) * (0.25 * reach);
-            // Every frond rises first and then hangs down.
-            let knee = top + out * (0.42 * reach) + Vec3::Y * (0.34 * reach * rng.range(0.7, 1.2));
-            let end = top + out * reach * rng.range(0.85, 1.05) - Vec3::Y * (0.12 * reach);
-            let [dark, bright] = [0.62, 0.95].map(|shade| Leaf::Fern.dye(tint(fresh, shade * light)));
-            // The picture of the fern runs to a point at its lower edge, so the strip becomes narrow together with the picture.
-            // Whole pictures would join to a dark plate in the crown.
-            let rows = [
-                (foot, 0.94, dark, 0.3),
-                (knee, 0.45, bright, 1.0),
-                (end, 0.0, bright, 1.0),
-            ];
-            let first = geometry.positions.len() as u32;
-            for (point, v, color, wide) in rows {
-                let normal = (Vec3::Y + out * 0.3).normalize();
-                let half = 0.5 * wide;
-                geometry.vertex(point + side * wide, normal, vec2(0.5 - half, v), color);
-                geometry.vertex(point - side * wide, normal, vec2(0.5 + half, v), color);
-            }
-            geometry.weave(first, 2, 3);
-        }
-    }
-
-    /// One of `parts` shares of the plants on the ground.
-    pub(crate) fn undergrowth(&self, part: usize, parts: usize, geometry: &mut Geometry) {
-        let land = &self.forest.land;
-        let seed = land.data.seed;
-        let mut rng = self.rng("undergrowth");
-        let count = (self.look.growth * self.level.plants) as usize;
+    /// A bush: shoots that spread from one foot, the outer ones lower.
+    fn shrub(&self, thing: &Thing, geometry: &mut Geometry) {
+        let mut rng = Rng::new(thing.seed, "leaves");
+        let look = self.look;
+        let leaf = look.twigs[rng.below(look.twigs.len())];
+        let fresh = Vec3::from(look.leaves.0).lerp(look.leaves.1.into(), rng.unit());
+        let count = 8 + rng.below(5);
         for index in 0..count {
-            let at = self.center + vec2(rng.range(-0.5, 0.5), rng.range(-0.5, 0.5)) * CELL;
-            let (keep, kind, size, lean) = (rng.unit(), rng.range(-0.25, 0.25), rng.unit(), rng.heading());
-            let shade = rng.unit();
-            if index % parts != part {
-                continue;
-            }
-            // Plants stand in groups, with open ground between them and on the trails.
-            let crowd =
-                0.5 + 0.45 * noise(seed ^ 31, at.x / 5.5, at.y / 5.5) + 0.3 * noise(seed ^ 32, at.x / 1.9, at.y / 1.9);
-            let shore = land.shore(at);
-            let crowd = crowd * (1.0 - self.trail(at)) + if (0.0..1.6).contains(&shore) { 0.35 } else { 0.0 };
-            if keep > smooth(0.12, 0.72, crowd) || shore < -0.2 {
-                continue;
-            }
-            let kind = kind + noise(seed ^ 33, at.x / 7.5, at.y / 7.5);
-            // Neighbours are mostly of the same kind.
-            let leaf = if shore < 1.6 {
-                Leaf::Reed
-            } else if land.room(at) < 0.5 {
-                Leaf::Clover
-            } else {
-                const KINDS: [Leaf; 11] = [
-                    Leaf::Tall,
-                    Leaf::Calathea,
-                    Leaf::Dock,
-                    Leaf::Clover,
-                    Leaf::Grass,
-                    Leaf::Bracken,
-                    Leaf::Fern,
-                    Leaf::Seedling,
-                    Leaf::Fern,
-                    Leaf::Nettle,
-                    Leaf::Rosette,
-                ];
-                let row = (0.5 + 0.5 * kind).clamp(0.0, 0.999) * KINDS.len() as f32;
-                KINDS[row as usize]
+            let out = heading(2.4 * index as f32 + rng.range(-0.4, 0.4));
+            // From the upright ones in the middle to those that nearly lie on the ground.
+            let lean = 0.15 + 1.05 * index as f32 / count as f32;
+            let way = Vec3::Y * libm::cosf(lean) + out * libm::sinf(lean);
+            let twig = Twig {
+                from: thing.at + out * (0.12 * thing.size) - Vec3::Y * 0.05,
+                way: way * (thing.size * rng.range(0.95, 1.55)),
+                is_crown: false,
             };
-            let share = match leaf {
-                Leaf::Clover => 0.55,
-                Leaf::Dock | Leaf::Grass => 0.75,
-                Leaf::Calathea | Leaf::Rosette => 0.9,
-                Leaf::Seedling | Leaf::Tall | Leaf::Reed => 1.25,
-                _ => 1.0,
-            };
-            let height = self.look.height * share * (0.5 + 0.95 * size * size) * (0.6 + 0.6 * crowd.min(1.2));
-            let height = if land.room(at) < 0.5 { height.min(0.32) } else { height };
-            let fresh = land.blend(at, |look| Vec3::from(look.plants.0).lerp(look.plants.1.into(), shade));
-            self.plant(
-                land.on(at) - Vec3::Y * 0.04,
-                height,
-                leaf,
-                lean,
-                fresh,
-                self.light(0.0),
-                geometry,
-            );
+            self.shoot(&twig, index, leaf, fresh, self.light(1.0), out, geometry);
         }
     }
 
-    /// The plants on the branches.
-    pub(crate) fn perches(&self, geometry: &mut Geometry) {
+    /// The crown of a tree fern: young fronds that still rise, grown ones that arch, and old ones that hang along the trunk.
+    fn tree_fern(&self, thing: &Thing, geometry: &mut Geometry) {
+        let mut rng = Rng::new(thing.seed, "leaves");
+        let top = thing.top();
+        let fresh = Vec3::from(self.look.plants.0).lerp(self.look.plants.1.into(), rng.unit());
+        let light = self.light(thing.size + 2.0);
+        let start = rng.range(0.0, TAU);
+        let count = self.level.fronds;
+        for index in 0..count {
+            let out = heading(start + 2.4 * index as f32 + rng.range(-0.2, 0.2));
+            let reach = thing.length * rng.range(0.8, 1.1);
+            // Middle and end of its way outwards and upwards, how green it is, and how bright.
+            let (knee, end, green, shade) = match index * 7 / count {
+                0 | 1 => ((0.22, 0.62), (0.80, 0.66), 1.0, 1.05),
+                2..=4 => ((0.48, 0.42), (1.05, -0.06), 0.9, 0.95),
+                _ => ((0.42, 0.10), (0.72, -0.60), 0.35, 0.66),
+            };
+            let place = |(ahead, up): (f32, f32)| top + (out * ahead + Vec3::Y * up) * reach;
+            let (knee, end) = (place(knee), place(end));
+            let bend = |share: f32| top.lerp(knee, share).lerp(knee.lerp(end, share), share);
+            let points = if self.far < 2 { 5 } else { 3 };
+            let mut spine = [top; 5];
+            for (i, point) in spine.iter_mut().enumerate().take(points) {
+                *point = bend(i as f32 / (points - 1) as f32);
+            }
+            let color = fresh.lerp(vec3(1.0, 0.72, 0.38) * fresh.y, 1.0 - green);
+            let tilt = rng.range(-0.25, 0.25);
+            let across = (aside(out) + Vec3::Y * tilt).normalize();
+            geometry.frond(&spine[..points], across, 0.24 * reach, |share| {
+                let normal = Vec3::Y + out * (0.8 * share - 0.1);
+                (
+                    normal.normalize(),
+                    tint(color, light * shade * (0.55 + 0.45 * share.min(0.6) / 0.6)),
+                )
+            });
+        }
+    }
+
+    /// Distance from a place on the ground to the nearest trunk. Negative inside.
+    fn beside_trunk(&self, at: Vec2) -> f32 {
+        let around = self.forest.land.grid.around(self.place, 1);
+        let trees = around.flat_map(|cell| &self.forest.cells[cell].trees);
+        trees
+            .map(|tree| vec2(tree.foot.x, tree.foot.z).distance(at) - 1.2 * tree.radius)
+            .fold(f32::MAX, f32::min)
+    }
+
+    /// How well a place suits a plant. Below -1 it does not grow there.
+    fn liking(&self, habit: &Habit, at: Vec2) -> f32 {
+        let likes = habit.likes;
+        let shore = self.forest.land.shore(at);
+        if likes == Spot::Mud {
+            return -(shore - 0.5).abs();
+        }
+        let trunk = self.beside_trunk(at);
+        let suits = match likes {
+            Spot::Trunks => -0.25 * (trunk - 0.7).abs().min(3.0),
+            Spot::Sun => 0.25 * trunk.min(4.0),
+            _ => 0.0,
+        };
+        // A carpet does not mind being trodden on.
+        let trodden = if habit.height.1 < 0.35 {
+            0.0
+        } else {
+            0.8 * self.trail(at)
+        };
+        suits - trodden - if shore < 0.6 { 2.0 } else { 0.0 }
+    }
+
+    /// One of `parts` shares of the plants on the ground. They stand in groups of one kind, and the ground between the groups is seen.
+    pub(crate) fn undergrowth(&self, part: usize, parts: usize, geometry: &mut Geometry) {
+        let mut rng = self.rng("undergrowth");
+        let mut index = 0;
+        for (leaf, rate) in &self.look.growth {
+            for _ in 0..(rate + rng.unit()) as usize {
+                let mut rng = Rng::new(rng.bits(), "group");
+                if index % parts == part {
+                    self.group(*leaf, geometry, &mut rng);
+                }
+                index += 1;
+            }
+        }
+    }
+
+    /// Plants of one kind that stand together: old and tall ones in the middle, young ones around them.
+    fn group(&self, leaf: Leaf, geometry: &mut Geometry, rng: &mut Rng) {
+        let land = &self.forest.land;
+        let habit = &land.data.habits[&leaf];
+        let places = (0..4).map(|_| {
+            let at = self.center + vec2(rng.range(-0.5, 0.5), rng.range(-0.5, 0.5)) * CELL;
+            (self.liking(habit, at), at)
+        });
+        let best = places.max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, middle)) = best.filter(|(liking, _)| *liking > -1.0) else {
+            return;
+        };
+        let (least, most) = habit.group;
+        let count = least + rng.below(most + 1 - least);
+        let spread = habit.spread * (count as f32 / most as f32).sqrt();
+        // Far away a few larger ones stand for all.
+        let drawn = libm::ceilf(count as f32 * self.level.plants) as usize;
+        let tone = rng.unit();
+        for index in 0..count {
+            let away = if count < 3 {
+                rng.unit()
+            } else {
+                ((index as f32 + rng.unit()) / count as f32).sqrt()
+            };
+            let out = rng.heading();
+            let at = middle + vec2(out.x, out.z) * (spread * away);
+            let (age, turn, shade) = (rng.unit(), rng.range(0.0, TAU), rng.range(-0.25, 0.25));
+            let luck = rng.unit();
+            if index >= drawn {
+                continue;
+            }
+            let shore = land.shore(at);
+            let is_dry = if habit.likes == Spot::Mud {
+                shore > -0.8
+            } else {
+                shore > 0.3
+            };
+            if !is_dry || self.beside_trunk(at) < 0.0 {
+                continue;
+            }
+            let age = (1.0 - 0.7 * away) * (0.4 + 0.6 * age);
+            let height = habit.height.0 + (habit.height.1 - habit.height.0) * age;
+            // Trails and the spots where somebody has to stand are trodden down: little grows there, and it stays low.
+            let trodden = self.trail(at).max(smooth(0.6, -0.4, land.room(at)));
+            let height = (height * self.look.lush).min(0.3 / trodden.max(0.1));
+            if luck < 0.6 * trodden {
+                continue;
+            }
+            let tone = (tone + shade).clamp(0.0, 1.0);
+            let fresh = land.blend(at, |look| Vec3::from(look.plants.0).lerp(look.plants.1.into(), tone));
+            let plant = Plant {
+                leaf,
+                foot: land.on(at) - Vec3::Y * 0.03,
+                height,
+                turn,
+                fresh,
+                // Leaves turn to the light, so they are brighter than the ground below them.
+                light: self.light(7.0),
+            };
+            self.plant(&plant, geometry);
+        }
+    }
+
+    /// Draws a plant as it grows on the ground.
+    pub(crate) fn plant(&self, plant: &Plant, geometry: &mut Geometry) {
+        let lean = self.forest.land.data.habits[&plant.leaf].lean;
+        self.spread(plant, lean, geometry);
+    }
+
+    /// Draws a plant whose leaves lean by these angles at the foot and at the tips: its picture several times around the foot, so that it
+    /// is round from every side and full from above.
+    fn spread(&self, plant: &Plant, (low, high): (f32, f32), geometry: &mut Geometry) {
+        let habit = &self.forest.land.data.habits[&plant.leaf];
+        let cards = habit.cards.min(self.level.cards);
+        let height = plant.height * self.level.plant_size;
+        // Two would hide behind each other if they stood opposite.
+        let step = if cards == 2 { 0.27 * TAU } else { TAU / cards as f32 };
+        for index in 0..cards {
+            let uneven = libm::sinf(7.0 * plant.turn + 2.3 * index as f32);
+            let out = heading(plant.turn + step * (index as f32 + 0.2 * uneven));
+            let way = |lean: f32| {
+                let (sin, cos) = libm::sincosf((lean * (1.0 + 0.12 * uneven)).to_radians());
+                Vec3::Y * cos + out * sin
+            };
+            let height = height * (0.92 + 0.08 * uneven);
+            let color = |share: f32| tint(plant.fresh, plant.light * (0.42 + 0.58 * share.min(0.7) / 0.7));
+            let normal = |share: f32, side: f32| {
+                let normal = Vec3::Y * 0.8 + out * (0.7 * share) + aside(out) * (0.3 * side);
+                (normal.normalize(), color(share))
+            };
+            if high - low > 18.0 && self.far < 2 {
+                let knee = plant.foot + way(low) * (0.5 * height);
+                let tips = knee + way(high) * (0.5 * height);
+                geometry.shoot(&[plant.foot, knee, tips], aside(out), habit.width, plant.leaf, normal);
+            } else {
+                let tips = plant.foot + way(0.5 * (low + high)) * height;
+                geometry.shoot(&[plant.foot, tips], aside(out), habit.width, plant.leaf, normal);
+            }
+        }
+    }
+
+    /// A small plant on old wood.
+    pub(crate) fn small_plant(&self, foot: Vec3, height: f32, light: f32, rng: &mut Rng, geometry: &mut Geometry) {
+        let leaf = [Leaf::Fern, Leaf::Fern, Leaf::Clover, Leaf::Seedling, Leaf::Rosette][rng.below(5)];
+        let plant = Plant {
+            leaf,
+            foot,
+            height: if leaf == Leaf::Clover { 0.45 * height } else { height },
+            turn: rng.range(0.0, TAU),
+            fresh: Vec3::from(self.look.plants.0).lerp(self.look.plants.1.into(), rng.unit()),
+            light,
+        };
+        self.plant(&plant, geometry);
+    }
+
+    /// What lives on the trees: ferns on their branches, some of which hang down, and leaves that climb up the trunks.
+    pub(crate) fn perches(&self, parts: &mut Parts) {
         let mut rng = self.rng("perched");
         for tree in self.cell.trees.iter().filter(|tree| tree.is_giant()) {
-            for branch in tree.branches.iter().filter(|branch| branch.from.y - tree.foot.y < 34.0) {
+            let mut climbing = Rng::new(rng.bits(), "climbing");
+            self.climb(tree, parts, &mut climbing);
+            let geometry = parts.at(Layer::Foliage);
+            let low = |branch: &&Branch| branch.radius > 0.13 && branch.from.y - tree.foot.y < 30.0;
+            for branch in tree.branches.iter().filter(low) {
                 let mut rng = Rng::new(rng.bits(), "branch");
                 let light = self.light(branch.from.y - tree.foot.y);
-                self.perch(branch, tree.fresh, light, geometry, &mut rng);
+                for index in 0..self.level.perched {
+                    let share = rng.range(0.04, 0.7);
+                    let radius = branch.radius_at(share);
+                    let (height, hangs) = (rng.range(0.35, 0.85), index % 3 == 1);
+                    let leaf = [Leaf::Fern, Leaf::Rosette, Leaf::Bracken, Leaf::Fern][rng.below(4)];
+                    let plant = Plant {
+                        leaf: if hangs { Leaf::Fern } else { leaf },
+                        foot: branch.point(share) + Vec3::Y * (radius * if hangs { -0.5 } else { 0.8 }),
+                        height,
+                        turn: rng.range(0.0, TAU),
+                        fresh: tree.fresh * rng.range(0.85, 1.05),
+                        light,
+                    };
+                    if hangs {
+                        self.spread(&plant, (95.0, 150.0), geometry);
+                    } else {
+                        self.plant(&plant, geometry);
+                    }
+                }
             }
         }
     }
 
-    /// A few crossed cards that grow from one foot.
-    #[expect(clippy::too_many_arguments, reason = "all of them differ from plant to plant")]
-    fn plant(&self, foot: Vec3, height: f32, leaf: Leaf, lean: Vec3, fresh: Vec3, light: f32, geometry: &mut Geometry) {
-        let height = height * self.level.plant_size;
-        let cards = if leaf == Leaf::Grass { 2 } else { self.level.cards };
-        // The pictures are square and end a little above the lower edge.
-        let wide = 0.5;
-        // Turning by 60 or 90 degrees.
-        let (cos, sin) = if cards == 3 { (0.5, 0.866) } else { (0.0, 1.0) };
-        let mut across = lean;
-        for i in 0..cards {
-            let up = (Vec3::Y + lean * 0.22 * (i as f32 - 0.5)) * (0.5 * height);
-            let [dark, bright] = [0.34, 1.0].map(|shade| tint(fresh, shade * light));
-            geometry.card(foot + up, across * (wide * height), up, leaf, |corner| {
-                // Round, as a plant is
-                let normal = (Vec3::Y + corner.with_y(0.0) * (0.8 / height)).normalize_or(Vec3::Y);
-                (normal, if corner.y < 0.0 { dark } else { bright })
-            });
-            across = vec3(across.x * cos - across.z * sin, 0.0, across.x * sin + across.z * cos);
+    /// Climbing plants on a trunk: stems that wind upwards, with leaves on both sides that lie on the bark. They leave ladders and
+    /// platforms free.
+    fn climb(&self, tree: &Tree, parts: &mut Parts, rng: &mut Rng) {
+        const STEMS: usize = 3;
+        let routes = &self.forest.routes;
+        let platform = self.cell.stops.iter().map(|stop| &routes.stops[*stop]);
+        let platform = platform.filter(|stop| stop.foot.distance(tree.foot) < 1.0);
+        let highest = platform.map(|stop| stop.center.y - 1.0 - tree.foot.y);
+        let highest = highest.chain(tree.hut.map(|hut| hut.floor.y - 0.8 - tree.foot.y));
+        let highest = highest.fold(11.0, f32::min);
+        let kinds = [Leaf::Ficus, Leaf::LongTwig, Leaf::RoundTwig, Leaf::FeatherTwig];
+        for _ in 0..STEMS {
+            let mut rng = Rng::new(rng.bits(), "stem");
+            let (start, phase) = (rng.range(0.0, TAU), rng.range(0.0, TAU));
+            let (winding, tall) = (rng.range(-0.09, 0.09), highest * rng.range(0.35, 1.0));
+            let leaf = kinds[rng.below(kinds.len())];
+            // Leaves in the shade of a trunk are of a deeper green than those of the crown.
+            let deep = tree.fresh * vec3(0.60, 0.80, 0.56) * rng.range(0.85, 1.15);
+            let way = |above: f32| start + winding * above + 0.22 * libm::sinf(0.9 * above + phase);
+            let is_free = |place: Vec3| {
+                let ladders = routes.ladders.iter();
+                ladders
+                    .map(|ladder| ladder.anchor - place)
+                    .all(|away| away.with_y(0.0).length_squared() > 1.7)
+            };
+            // It ends below a place that has to stay free.
+            let pieces = 8;
+            let place = |piece: usize| {
+                let above = tall * piece as f32 / pieces as f32;
+                tree.bark(above, heading(way(above)))
+            };
+            let free = (0..=pieces).take_while(|piece| is_free(place(*piece))).count();
+            if free < 3 {
+                continue;
+            }
+            let tall = tall * (free - 1) as f32 / pieces as f32;
+            if self.far == 0 {
+                let mut stem = [Ring {
+                    center: Vec3::ZERO,
+                    radius: 0.0,
+                    v: 0.0,
+                }; 9];
+                for (piece, ring) in stem.iter_mut().enumerate().take(free) {
+                    let radius = 0.034 * (1.0 - 0.7 * piece as f32 / pieces as f32);
+                    *ring = Ring {
+                        center: place(piece),
+                        radius,
+                        v: 0.4 * piece as f32,
+                    };
+                }
+                let light = self.light(1.0);
+                parts.at(Layer::Wood).tube(&stem[..free], 3, 1.0, |_, normal| {
+                    tint(vec3(0.62, 0.62, 0.36), light * (0.75 + 0.25 * normal.y))
+                });
+            }
+            let count = self.level.climbing / STEMS;
+            for index in 0..count {
+                let mut rng = Rng::new(rng.bits(), "leaf");
+                let share = (index as f32 + rng.range(0.1, 0.9)) / count as f32;
+                let above = 0.05 + tall * share;
+                let out = heading(way(above));
+                let side = if index % 2 == 0 { 1.0 } else { -1.0 };
+                let across = aside(out) * side;
+                // Larger ones below, and the last ones point upwards.
+                let size = rng.range(0.42, 0.78) * (1.15 - 0.55 * share) * self.level.plant_size;
+                let up = rng.range(0.1, 0.9) + share;
+                let ahead = (across + Vec3::Y * up + out * rng.range(0.12, 0.4)).normalize();
+                let foot = tree.bark(above, out) + out * 0.03;
+                let tone = self.light(above) * rng.range(0.72, 1.05);
+                let wide = ahead.cross(out).normalize_or(across);
+                parts
+                    .at(Layer::Foliage)
+                    .shoot(&[foot, foot + ahead * size], wide, 1.0, leaf, |share, side| {
+                        let normal = out + Vec3::Y * 0.6 + wide * (0.35 * side);
+                        (normal.normalize(), tint(deep, tone * (0.55 + 0.45 * share)))
+                    });
+            }
         }
     }
 
-    /// Small plants that live on a branch.
-    fn perch(&self, branch: &Branch, fresh: Vec3, light: f32, geometry: &mut Geometry, rng: &mut Rng) {
-        for _ in 0..self.level.perched {
-            let share = rng.range(0.05, 0.75);
-            let (size, lean) = (rng.range(0.35, 0.8), rng.heading());
-            let foot = branch.point(share) + Vec3::Y * (0.8 * branch.radius_at(share));
-            let leaf = if rng.chance(0.6) { Leaf::Fern } else { Leaf::Rosette };
-            self.plant(foot, size, leaf, lean, fresh, light, geometry);
-        }
-    }
-
-    pub(crate) fn lianas(&self, geometry: &mut Geometry) {
+    /// Vines that only decorate: thin strands that hang side by side, aerial roots down to the ground, garlands from branch to branch, and
+    /// thick old ones that wind up from the ground.
+    pub(crate) fn lianas(&self, parts: &mut Parts) {
         let mut rng = self.rng("lianas");
         let land = &self.forest.land;
-        let trees = self.cell.trees.iter().filter(|tree| !tree.clumps.is_empty());
+        let trees = self.cell.trees.iter().filter(|tree| !tree.twigs.is_empty());
         let branches: Vec<&Branch> = trees
             .flat_map(|tree| &tree.branches)
             .filter(|branch| branch.length > 2.5)
@@ -261,51 +459,144 @@ impl Pen<'_> {
             return;
         }
         let count = self.look.lianas as usize;
-        for i in 0..count {
-            let mut hook = || branches[rng.below(branches.len())].point(rng.range(0.25, 1.0));
-            let (from, other) = (hook(), hook());
-            // Two of three hang down, the others swing from branch to branch.
-            let is_bridge = i % 3 == 2 && from.distance(other) > 2.0;
-            let ground = land.height(from.x, from.z);
-            let length = rng.range(5.0, 21.0).min(from.y - ground - 2.6).max(1.0);
-            let drift = rng.heading() * rng.range(0.2, 1.6);
-            let sag = rng.range(1.5, 4.5);
-            let radius = rng.range(0.022, 0.05);
-            let shade = rng.range(0.7, 1.0);
-            let point = |share: f32| {
-                if is_bridge {
-                    from.lerp(other, share) - Vec3::Y * (4.0 * sag * share * (1.0 - share))
-                } else {
-                    from + drift * (share * share) - Vec3::Y * (length * share)
-                }
-            };
-            // They leave the ways free, so that nobody takes them for vines that hold.
-            let is_clear = (0..=10).all(|step| {
-                let point = point(step as f32 / 10.0);
-                self.forest.routes.clearance(point) > 1.8 && self.forest.routes.rope_clearance(point) > 1.2
-            });
-            if !is_clear || i as f32 >= count as f32 * self.level.lianas {
+        for index in 0..count {
+            let mut rng = Rng::new(rng.bits(), "liana");
+            if index as f32 >= count as f32 * self.level.lianas {
                 continue;
             }
-            let (sides, rings) = self.level.liana;
-            let mut tube = [Ring {
-                center: from,
-                radius,
-                v: 0.0,
-            }; 24];
-            let rings = rings.min(tube.len());
-            for (i, ring) in tube.iter_mut().enumerate().take(rings) {
-                let share = i as f32 / (rings - 1) as f32;
-                let thin = if is_bridge { 1.0 } else { 1.0 - 0.75 * share * share };
-                *ring = Ring {
-                    center: point(share),
-                    radius: radius * thin,
-                    v: share * length / 1.2,
-                };
+            let branch = branches[rng.below(branches.len())];
+            let place = rng.range(0.15, 0.95);
+            let from = branch.point(place);
+            let ground = land.height(from.x, from.z);
+            let high = from.y - ground;
+            match index % 6 {
+                0 | 3 | 4 => {
+                    let is_root = rng.chance(0.3);
+                    for strand in 0..2 + rng.below(2) {
+                        let from = branch.point((place + rng.range(-0.09, 0.09)).clamp(0.05, 1.0));
+                        let drift = rng.heading() * rng.range(0.2, 1.3);
+                        // Whoever runs below does not run against its end.
+                        let hangs = rng.range(3.0, 14.0).min(high - 2.7).max(1.0);
+                        let length = if is_root { high + 0.1 } else { hangs };
+                        let radius = rng.range(0.009, 0.02);
+                        // The first one of them is alive.
+                        let leaves = if strand == 0 { 0.8 } else { 0.0 };
+                        // None hangs like a cable.
+                        let (sway, turn) = (
+                            heading(rng.range(0.0, TAU)) * rng.range(0.06, 0.24),
+                            rng.range(0.0, TAU),
+                        );
+                        self.liana(
+                            |share| {
+                                let wave = libm::sinf(7.5 * share + turn) * (4.0 * share).min(1.0);
+                                from + drift * (share * share) + sway * wave - Vec3::Y * (length * share)
+                            },
+                            (radius, if is_root { 0.8 } else { 0.35 }),
+                            length,
+                            leaves,
+                            parts,
+                            &mut rng,
+                        );
+                    }
+                }
+                1 | 5 => {
+                    let to = branches[rng.below(branches.len())].point(rng.range(0.25, 1.0));
+                    let sag = rng.range(0.10, 0.28) * from.distance(to) + 0.6;
+                    if from.distance(to) > 2.0 {
+                        let leaves = if rng.chance(0.6) { 1.0 } else { 0.0 };
+                        self.liana(
+                            |share| from.lerp(to, share) - Vec3::Y * (4.0 * sag * share * (1.0 - share)),
+                            (rng.range(0.012, 0.034), 1.0),
+                            from.distance(to) + sag,
+                            leaves,
+                            parts,
+                            &mut rng,
+                        );
+                    }
+                }
+                _ => {
+                    let out = rng.heading() * rng.range(0.6, 2.6);
+                    let foot = land.on(vec2(from.x + out.x, from.z + out.z)) - Vec3::Y * 0.2;
+                    let (wide, phase) = (rng.range(0.25, 0.6), rng.range(0.0, TAU));
+                    self.liana(
+                        |share| {
+                            let turn = phase + 9.0 * share;
+                            let wound = heading(turn) * (wide * libm::sinf(PI * share));
+                            from.lerp(foot, share) + wound - Vec3::Y * (0.12 * high * libm::sinf(PI * share))
+                        },
+                        (rng.range(0.028, 0.05), 1.25),
+                        1.1 * high,
+                        if rng.chance(0.5) { 0.7 } else { 0.0 },
+                        parts,
+                        &mut rng,
+                    );
+                }
             }
-            geometry.tube(&tube[..rings], sides, 1.0, |position, _| {
-                tint(vec3(0.62, 0.56, 0.38), shade * self.light(position.y - ground))
+        }
+    }
+
+    /// Draws a vine along a line, unless it hangs in a way, so that nobody takes it for one that holds. It has two radii, at its beginning
+    /// and as a share of that at its end, and so many leafy shoots per metre.
+    fn liana(
+        &self,
+        point: impl Fn(f32) -> Vec3,
+        (radius, thin): (f32, f32),
+        length: f32,
+        leaves: f32,
+        parts: &mut Parts,
+        rng: &mut Rng,
+    ) {
+        let routes = &self.forest.routes;
+        let is_clear = (0..=10).all(|step| {
+            let point = point(step as f32 / 10.0);
+            routes.clearance(point) > 1.8 && routes.rope_clearance(point) > 1.2
+        });
+        if !is_clear {
+            return;
+        }
+        let ground = self.forest.land.height(point(0.0).x, point(0.0).z);
+        let shade = rng.range(0.7, 1.0);
+        let (sides, rings) = self.level.liana;
+        let sides = if radius < 0.03 { 3 } else { sides };
+        let mut tube = [Ring {
+            center: Vec3::ZERO,
+            radius,
+            v: 0.0,
+        }; 24];
+        let rings = rings.min(tube.len());
+        for (i, ring) in tube.iter_mut().enumerate().take(rings) {
+            let share = i as f32 / (rings - 1) as f32;
+            *ring = Ring {
+                center: point(share),
+                radius: radius * (1.0 + (thin - 1.0) * share),
+                v: share * length / 1.2,
+            };
+        }
+        parts
+            .at(Layer::Wood)
+            .tube(&tube[..rings], sides, 1.0, |position, normal| {
+                let light = self.light(position.y - ground) * (0.8 + 0.2 * normal.y);
+                tint(vec3(1.0, 0.88, 0.62), shade * light)
             });
+        let fresh = Vec3::from(self.look.leaves.0).lerp(self.look.leaves.1.into(), rng.unit());
+        let leaf = if rng.chance(0.5) { Leaf::RoundTwig } else { Leaf::Ficus };
+        for index in 0..(leaves * length) as usize {
+            let foot = point(rng.range(0.05, 0.95));
+            let twig = Twig {
+                from: foot,
+                way: (rng.heading() + Vec3::Y * rng.range(-0.9, 0.3)).normalize() * rng.range(0.3, 0.55),
+                is_crown: true,
+            };
+            let light = self.light(foot.y - ground);
+            self.shoot(
+                &twig,
+                index,
+                leaf,
+                fresh,
+                light,
+                twig.way.with_y(0.0),
+                parts.at(Layer::Foliage),
+            );
         }
     }
 }

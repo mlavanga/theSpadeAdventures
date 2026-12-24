@@ -135,13 +135,13 @@ impl Forest {
             }
             let passage = if look.giants > 0.9 { 2.6 } else { 4.4 };
             if let Some(at) = self.find(index, 1.6, passage, &mut rng) {
-                let tree = Tree::giant(&self.land, &self.routes, at, &look, &mut rng);
+                let tree = Tree::giant(&self.land, &self.routes, at, self.land.look(at), &mut rng);
                 self.add_tree(tree);
             }
         }
         for _ in 0..small {
             if let Some(at) = self.find(index, 0.35, PASSAGE, &mut rng) {
-                let tree = Tree::small(&self.land, &self.routes, at, &look, &mut rng);
+                let tree = Tree::small(&self.land, &self.routes, at, self.land.look(at), &mut rng);
                 self.add_tree(tree);
             }
         }
@@ -154,7 +154,7 @@ impl Forest {
         let look: Look = self.land.look(center).clone();
         for (kind, rate) in &look.things {
             for _ in 0..(rate + rng.unit()) as usize {
-                let mut thing = Thing::new(*kind, &mut rng);
+                let mut thing = Thing::new(*kind, self.land.data.sizes[kind], &mut rng);
                 if *kind == Kind::Web {
                     self.hang_web(index, &mut rng);
                     continue;

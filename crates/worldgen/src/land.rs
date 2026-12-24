@@ -10,6 +10,9 @@ use crate::noise::{noise, smooth};
 /// Land behind the crest of the ridge, in metres. Its trees hide the end of the world.
 const BEHIND: f32 = 14.0;
 
+/// Roots of the great tree. Between two of them is a room wide enough for the seeds, and between two others hangs its ladder.
+pub const HEART_ROOTS: usize = 8;
+
 /// Where the important things of a place are, seen from above.
 #[derive(Clone, Copy, Debug)]
 pub struct Site {
@@ -108,6 +111,12 @@ impl Land {
             pools,
             data,
         }
+    }
+
+    /// Direction from the great tree to where the seeds are planted.
+    pub fn to_heart_spot(&self) -> Vec2 {
+        let site = &self.sites[self.data.heart()];
+        (site.spot.unwrap_or(site.stop) - site.stop).normalize_or(Vec2::NEG_Y)
     }
 
     /// Side of the whole land in metres, with what lies behind the ridge.

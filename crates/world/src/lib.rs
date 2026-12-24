@@ -201,18 +201,27 @@ fn realm(forest: &Forest) -> (Realm, Vines) {
 
 /// Copies a finished geometry into a mesh of exactly its size.
 pub(crate) fn mesh_of(geometry: &Geometry) -> Mesh {
+    mesh_until(geometry, geometry.end())
+}
+
+/// The same with the first so many vertices and indices.
+pub(crate) fn mesh_until(geometry: &Geometry, (vertices, indices): (usize, usize)) -> Mesh {
     let mut packed_color = Mesh::ATTRIBUTE_COLOR;
     packed_color.format = VertexFormat::Unorm8x4;
-    let indices = if geometry.positions.len() <= usize::from(u16::MAX) {
-        Indices::U16(geometry.indices.iter().map(|index| *index as u16).collect())
+    let corners = &geometry.indices[..indices];
+    let indices = if vertices <= usize::from(u16::MAX) {
+        Indices::U16(corners.iter().map(|index| *index as u16).collect())
     } else {
-        Indices::U32(geometry.indices.clone())
+        Indices::U32(corners.to_vec())
     };
     // The copy in main memory stays: without it WebGL2 needs twice the time on the main thread (ADR-001).
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions.clone())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, geometry.normals.clone())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs.clone())
-        .with_inserted_attribute(packed_color, VertexAttributeValues::Unorm8x4(geometry.colors.clone()))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions[..vertices].to_vec())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, geometry.normals[..vertices].to_vec())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs[..vertices].to_vec())
+        .with_inserted_attribute(
+            packed_color,
+            VertexAttributeValues::Unorm8x4(geometry.colors[..vertices].to_vec()),
+        )
         .with_inserted_indices(indices)
 }

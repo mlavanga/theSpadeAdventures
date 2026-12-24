@@ -3,14 +3,17 @@
 //!
 //! **The next place** is one entry under `places` in `assets/data/world.ron`, with a look of its own under `looks` if it shall look
 //! different. Platforms, vines, altars, trees and meshes follow by themselves, for any size of the area and any number of places.
-//! A new kind of thing that stands around is one value of [`Kind`], drawn and made solid in `ts_flora`.
+//! **The next plant of the ground** is one entry under `habits`, and its share in the looks where it grows. A new kind of thing that
+//! stands around is one value of [`Kind`], drawn and made solid in `ts_flora`.
 
 mod data;
 mod grid;
 mod land;
 mod noise;
 
-pub use data::{Color, Kind, Level, Look, Place, Role, SeedSpot, Stream, Ways, WorldData};
+pub use data::{
+    Color, Habit, Kind, Leaf, Level, Look, Place, Role, SeedSpot, Size, Spot, Stream, Trees, Ways, WorldData,
+};
 pub use grid::{BLOCK, CELL, CELLS, Grid};
-pub use land::{Land, Pool, Site};
+pub use land::{HEART_ROOTS, Land, Pool, Site};
 pub use noise::{cell_rng, noise, smooth};

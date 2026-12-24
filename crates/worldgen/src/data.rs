@@ -25,6 +25,10 @@ pub struct WorldData {
     pub wild: String,
     pub edge: String,
     pub looks: BTreeMap<String, Look>,
+    /// How the plants of the ground grow. A new one is an entry here and in the looks.
+    pub habits: BTreeMap<Leaf, Habit>,
+    pub trees: Trees,
+    pub sizes: BTreeMap<Kind, Size>,
     pub ways: Ways,
     /// From near to far.
     pub levels: [Level; 3],
@@ -42,12 +46,18 @@ pub struct Stream {
     /// The two nearer levels are built so many metres before they are needed, and dropped again as many metres later.
     pub ahead: f32,
     pub behind: f32,
-    /// Milliseconds per frame for building: usually, when the ground right under the camera is missing, and while loading.
+    /// Milliseconds per frame for building: usually, when the ground right under the camera is missing, and while loading. No piece of the
+    /// work begins that is expected to take longer than what is left of them.
     pub calm: f32,
     pub urgent: f32,
     pub loading: f32,
+    /// Most kilobytes of meshes that go to the graphics card in one frame, except while loading. No mesh is larger than that, so what
+    /// grows in a block may be several ones. The engine works longer on a mesh than it takes to build it.
+    pub sent: f32,
     /// Most megabytes of meshes. Nearer levels are left out when there are more, and never the farthest one.
     pub most: f32,
+    /// A block changes back to a coarser level only when it is so many metres farther away than where it became finer.
+    pub hysteresis: f32,
 }
 
 /// A part of the forest with a name.
@@ -103,14 +113,16 @@ pub struct Look {
     /// Giant trees and smaller ones.
     pub giants: f32,
     pub trees: f32,
-    /// Factor for the radius of the trunks and for the size of the leafy clumps.
+    /// Factor for the radius of the trunks and for the length of the leafy shoots.
     pub stout: f32,
     pub leafy: f32,
+    /// What the leaves of the trees look like. Every tree has one kind.
+    pub twigs: Vec<Leaf>,
     /// Vines that only decorate.
     pub lianas: f32,
-    /// Plants on the ground and their usual height.
-    pub growth: f32,
-    pub height: f32,
+    /// Groups of plants on the ground, and how tall they grow here compared with elsewhere.
+    pub growth: BTreeMap<Leaf, f32>,
+    pub lush: f32,
     /// Mud pools in the whole place.
     #[serde(default)]
     pub pools: u32,
@@ -119,6 +131,83 @@ pub struct Look {
     pub huts: f32,
     #[serde(default)]
     pub things: BTreeMap<Kind, f32>,
+}
+
+/// The pictures of twigs and plants. The texture has all of them, four in a row, in this order; `tools/surfaces/bake.py` makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum Leaf {
+    /// Twigs are leafy shoots of trees. They grow from the middle of the lower edge.
+    Ficus,
+    Fern,
+    /// Large round leaves with stripes.
+    Calathea,
+    Grass,
+    RoundTwig,
+    FeatherTwig,
+    LongTwig,
+    /// Its leaves are like hands.
+    HandTwig,
+    Bracken,
+    Rosette,
+    Dock,
+    Nettle,
+    Seedling,
+    /// A low cushion.
+    Clover,
+    Reed,
+    /// Stalks with one large leaf each.
+    Tall,
+}
+
+/// How a plant of the ground grows.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Habit {
+    /// Length of its leaves when it is young and when it is old.
+    pub height: (f32, f32),
+    /// Width compared with that of the picture.
+    pub width: f32,
+    /// Cards around its foot, and how far they lean outwards, in degrees: at the foot and at the tips.
+    pub cards: usize,
+    pub lean: (f32, f32),
+    /// The smallest and the largest group, and how far its plants stand from the middle of the largest one.
+    pub group: (usize, usize),
+    pub spread: f32,
+    pub likes: Spot,
+}
+
+/// Where a plant likes to grow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Spot {
+    Anywhere,
+    /// At the edge of the mud, and nowhere else.
+    Mud,
+    /// At the foot of trunks.
+    Trunks,
+    /// Away from them, where the sun comes through.
+    Sun,
+}
+
+/// Heights of the trees, from the smallest to the largest.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trees {
+    /// Those with platforms, the other giants, those of the second storey, and dead ones.
+    pub carrier: (f32, f32),
+    pub giant: (f32, f32),
+    pub small: (f32, f32),
+    pub snag: (f32, f32),
+}
+
+/// Sizes of a thing, from the smallest to the largest.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Size {
+    /// Radius of what is round, half of the height of a web, height of the trunk of a tree fern.
+    pub size: (f32, f32),
+    /// Of what is long, thickness of a wheel, height of a stump, reach of the fronds of a tree fern.
+    #[serde(default)]
+    pub length: (f32, f32),
 }
 
 /// Things that stand or lie around.
@@ -186,23 +275,25 @@ pub struct Level {
     pub liana: (usize, usize),
     /// Share of the vines that are drawn.
     pub lianas: f32,
-    /// Side of a card with leaves, in the clumps on branches and in the crowns high above.
-    pub leaf: f32,
-    pub crown: f32,
+    /// Cards of every leafy shoot, which may be less than one, and factor for their size, so that they cover the same area: on the
+    /// branches and in the crowns high above.
+    pub leaf: (f32, f32),
+    pub crown: (f32, f32),
     /// Share of the plants on the ground and factor for their size, so that they cover the same area.
     pub plants: f32,
     pub plant_size: f32,
-    /// Cards of a plant with broad leaves, and leaves of a tree fern.
+    /// Most cards of a plant, and leaves of a tree fern.
     pub cards: usize,
     pub fronds: usize,
-    /// Small plants on each branch.
+    /// Small plants on each branch, and climbing ones on each trunk.
     pub perched: usize,
+    pub climbing: usize,
     /// Which shadows fall: of trunks and platforms, and of stones and machines. A block that is drawn at a level without them
     /// borrows them from the nearest level that has them.
     pub wood_casts: bool,
     pub small_casts: bool,
-    /// Sides of the cards that throw the shade of leaves, like `leaf` and `crown`. Nobody sees them. Only one level should have
-    /// them: then this shade is the same at every distance.
+    /// The cards that throw the shade of leaves, like `leaf` and `crown`. Nobody sees them. Only one level should have them: then this
+    /// shade is the same at every distance.
     pub shade: Option<(f32, f32)>,
 }
 
@@ -227,6 +318,17 @@ impl WorldData {
             .chain([&data.wild, &data.edge]);
         if let Some(missing) = looks.into_iter().find(|look| !data.looks.contains_key(*look)) {
             return Err(format!("there is no look {missing}"));
+        }
+        for (name, look) in &data.looks {
+            if look.twigs.is_empty() {
+                return Err(format!("the trees of {name} have no leaves"));
+            }
+            if let Some(missing) = look.growth.keys().find(|leaf| !data.habits.contains_key(leaf)) {
+                return Err(format!("nobody knows how {missing:?} grows"));
+            }
+            if let Some(missing) = look.things.keys().find(|kind| !data.sizes.contains_key(kind)) {
+                return Err(format!("nobody knows how large a {missing:?} is"));
+            }
         }
         let count = |wanted: fn(&Role) -> bool| data.places.iter().filter(|place| wanted(&place.role)).count();
         if count(|role| *role == Role::Start) != 1 || count(|role| matches!(role, Role::Heart(..))) != 1 {
@@ -280,5 +382,50 @@ mod tests {
         let text = include_str!("../../../assets/data/world.ron");
         assert!(WorldData::read(&text.replace("Start", "Sight")).is_err());
         assert!(WorldData::read(&text.replace("wild: \"selva\"", "wild: \"nulla\"")).is_err());
+        assert!(
+            WorldData::read(&text.replace("Nettle: (", "Ficus: (")).is_err(),
+            "a plant without a habit"
+        );
+        assert!(
+            WorldData::read(&text.replace("Gear: (", "Web: (")).is_err(),
+            "a thing without a size"
+        );
+    }
+
+    /// What a player sees at a place is its own mixture, and no plant is an equal copy of its neighbours.
+    #[test]
+    fn every_place_has_its_own_mixture_of_plants() {
+        let data = WorldData::of_the_game();
+        let mixture = |look: &Look| -> Vec<Leaf> {
+            let mut plants: Vec<(&Leaf, &f32)> = look.growth.iter().collect();
+            plants.sort_by(|a, b| b.1.total_cmp(a.1));
+            plants.into_iter().take(3).map(|(leaf, _)| *leaf).collect()
+        };
+        let looks: Vec<(&String, Vec<Leaf>)> = data.looks.iter().map(|(name, look)| (name, mixture(look))).collect();
+        for (index, (name, plants)) in looks.iter().enumerate() {
+            assert_eq!(plants.len(), 3, "{name} has too few kinds of plants");
+            for (other, others) in &looks[..index] {
+                assert_ne!(plants, others, "{name} and {other} grow the same plants");
+            }
+        }
+        for (leaf, habit) in &data.habits {
+            assert!(habit.height.1 > 1.3 * habit.height.0, "{leaf:?} has only one size");
+            assert!(
+                habit.group.0 >= 1 && habit.group.0 <= habit.group.1 && habit.cards >= 2,
+                "{leaf:?}"
+            );
+        }
+        let lean = |leaf: Leaf| data.habits[&leaf].lean;
+        assert!(lean(Leaf::Fern).1 - lean(Leaf::Fern).0 > 20.0, "ferns arch outwards");
+        for low in [Leaf::Rosette, Leaf::Calathea, Leaf::Clover] {
+            let habit = &data.habits[&low];
+            assert!(habit.lean.0 > 40.0, "{low:?} is low and wide");
+        }
+        for upright in [Leaf::Reed, Leaf::Nettle, Leaf::Tall] {
+            assert!(lean(upright).1 < 30.0, "{upright:?} stands upright");
+            assert!(data.habits[&upright].group.0 >= 4, "{upright:?} stands in groups");
+        }
+        assert_eq!(data.habits[&Leaf::Reed].likes, Spot::Mud);
+        assert!(data.habits[&Leaf::Seedling].group.1 <= 2, "seedlings stand alone");
     }
 }

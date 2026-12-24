@@ -228,6 +228,45 @@ fn the_forest_of_the_game_keeps_its_rules() {
     check_ways(&forest);
 }
 
+/// Where the seeds are planted, nobody may stand in the wood of the great tree, whatever forest grows around it.
+#[test]
+fn the_spot_of_the_finale_is_free_in_every_forest() {
+    let sight = |at: (f32, f32)| Place {
+        name: "vista".into(),
+        at,
+        radius: 18.0,
+        role: Role::Sight,
+        look: "selva".into(),
+    };
+    let game = WorldData::of_the_game();
+    let forests = (0..24)
+        .map(|seed| (seed, None))
+        .chain([(-80.0, 84.0), (0.0, 45.0)].map(|at| (game.seed, Some(sight(at)))));
+    for (seed, more) in forests {
+        let mut data = WorldData { seed, ..game.clone() };
+        data.places.extend(more);
+        let forest = Forest::grow(data);
+        check_spots(&forest);
+        let heart = forest.routes.stop_of(forest.land.data.heart());
+        let ladder = forest
+            .routes
+            .ladders
+            .iter()
+            .find(|ladder| ladder.stop == heart)
+            .expect("a ladder");
+        let foot = ladder.anchor - Vec3::Y * (ladder.length - 0.5);
+        let gap = forest
+            .capsules()
+            .iter()
+            .map(|capsule| gap(capsule, foot, 1.0))
+            .fold(f32::MAX, f32::min);
+        assert!(
+            (0.3..1.0).contains(&gap),
+            "{gap} m from the ladder of the great tree to the wood, seed {seed}"
+        );
+    }
+}
+
 #[test]
 fn a_square_kilometre_with_ten_places_keeps_the_same_rules() {
     let place = |name: &str, x: f32, z: f32, role: Role, look: &str| Place {
@@ -402,6 +441,293 @@ fn what_is_opaque_is_seen_from_outside() {
     }
 }
 
+/// A tree has leaves of one kind, on shoots that grow out of its wood, and sky between them.
+#[test]
+fn leaves_grow_on_the_branches_and_are_of_one_kind() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut trees = 0;
+    for tree in forest
+        .cells
+        .iter()
+        .flat_map(|cell| &cell.trees)
+        .filter(|tree| !tree.twigs.is_empty())
+    {
+        trees += 1;
+        for twig in &tree.twigs {
+            let trunk = (0..=80).map(|i| tree.point(i as f32 / 80.0));
+            let branches = tree
+                .branches
+                .iter()
+                .flat_map(|branch| (0..=40).map(|i| branch.point(i as f32 / 40.0)));
+            let away = trunk
+                .chain(branches)
+                .map(|wood| wood.distance(twig.from))
+                .fold(f32::MAX, f32::min);
+            assert!(away < 0.6, "a shoot of {:.1} m in the air at {:.1}", away, twig.from);
+        }
+        // Nowhere do so many shoots begin in one spot that they look like a ball.
+        for twig in &tree.twigs {
+            let near = tree
+                .twigs
+                .iter()
+                .filter(|other| other.from.distance(twig.from) < 0.4 * twig.way.length());
+            assert!(near.count() <= 9, "a ball of leaves at {:.1}", twig.from);
+        }
+        let look = forest.land.look(vec2(tree.foot.x, tree.foot.z));
+        assert!(look.twigs.contains(&tree.leaf), "{:?} does not grow here", tree.leaf);
+    }
+    assert!(trees > 600, "{trees} trees with leaves");
+}
+
+/// Whoever walks straight on slides past a tree. Only who walks at its middle is stopped, and nobody is caught between two roots.
+/// The great tree is different: between its roots are rooms.
+#[test]
+fn nobody_is_caught_between_the_roots_of_a_tree() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let solids = forest.solids();
+    let mut nearby = Nearby::default();
+    let mut caught = Vec::new();
+    // Behind the foot of the ridge the slope stops everybody, with or without trees.
+    let is_inside = |tree: &&ts_flora::Tree| forest.land.outside(flat(tree.foot)) < -3.0;
+    let trees = forest.cells.iter().flat_map(|cell| &cell.trees).filter(is_inside);
+    let mut runs = 0;
+    for tree in trees.filter(|tree| tree.is_giant() && !tree.is_walled).step_by(3) {
+        for i in 0..12 {
+            let way = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 12.0);
+            for aside in [-0.75, -0.4, 0.4, 0.75] {
+                let from = flat(tree.foot) - way * (tree.radius + 2.6) + way.perp() * (aside * tree.radius);
+                let mut hero = Mover::at(Shape::HERO, forest.land.on(from) + Vec3::Y * 0.05);
+                let (mut still, mut before) = (0, hero.feet);
+                for _ in 0..150 {
+                    hero.walk(&solids, &mut nearby, vec3(way.x, 0.0, way.y) * 6.0);
+                    still = if hero.feet.distance(before) < 0.006 {
+                        still + 1
+                    } else {
+                        0
+                    };
+                    before = hero.feet;
+                }
+                runs += 1;
+                let offset = flat(hero.feet) - flat(tree.foot);
+                let at_the_trunk = offset.length() < tree.radius + 1.2;
+                if still > 40 && at_the_trunk && offset.dot(way) < 0.0 {
+                    caught.push(format!("{:.1} towards {way:.2}, {aside} beside the middle", hero.feet));
+                }
+            }
+        }
+    }
+    assert!(
+        caught.is_empty(),
+        "caught in {} of {runs} runs:\n{}",
+        caught.len(),
+        caught.join("\n")
+    );
+}
+
+/// Feet stand on the ground, so the stones of an altar must not lie higher.
+#[test]
+fn the_floor_of_an_altar_carries_the_feet() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut parts = Parts::default();
+    for (index, cell) in forest.cells.iter().enumerate() {
+        for altar in &cell.altars {
+            for level in 0..3 {
+                parts.clear(Vec3::ZERO);
+                (0..STEPS).for_each(|step| forest.draw(index, step, level, &mut parts));
+                let stone = parts.get(Layer::Stone);
+                let floor = stone.positions.iter().zip(&stone.normals).filter(|(place, normal)| {
+                    let place = Vec3::from(**place);
+                    normal[1] > 0.99 && flat(place).distance(flat(*altar)) < 1.7 && (place.y - altar.y).abs() < 0.4
+                });
+                let mut seen = 0;
+                for (place, _) in floor {
+                    let above = place[1] - forest.land.height(place[0], place[2]);
+                    assert!((0.0..0.025).contains(&above), "{above} m above the ground at {place:?}");
+                    seen += 1;
+                }
+                assert!(seen > 20, "no floor at {altar}");
+            }
+        }
+    }
+}
+
+/// From below nobody sees the sky through a platform, and its joints are not wide enough to flicker.
+#[test]
+fn platforms_are_closed_from_below() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut parts = Parts::default();
+    for (index, cell) in forest.cells.iter().enumerate() {
+        for stop in cell.stops.iter().map(|stop| forest.routes.stops[*stop]) {
+            let ladder = forest.routes.ladders.iter().find(|ladder| {
+                flat(ladder.anchor).distance(flat(stop.center)) < stop.radius
+                    && (ladder.anchor.y - stop.center.y).abs() < 4.0
+            });
+            for level in 0..2 {
+                parts.clear(Vec3::ZERO);
+                (0..STEPS).for_each(|step| forest.draw(index, step, level, &mut parts));
+                let planks = parts.get(Layer::Planks);
+                let corner = |index: u32| Vec3::from(planks.positions[index as usize]);
+                // Faces that are seen from below, close under the feet.
+                let faces: Vec<[Vec2; 3]> = planks
+                    .indices
+                    .chunks(3)
+                    .map(|face| [corner(face[0]), corner(face[1]), corner(face[2])])
+                    .filter(|[a, b, c]| {
+                        (b - a).cross(c - a).y < -1e-5 && [a, b, c].iter().all(|at| (at.y - stop.center.y).abs() < 0.12)
+                    })
+                    .map(|face| face.map(flat))
+                    .collect();
+                for i in 0..720 {
+                    let away = stop.trunk + (stop.radius - 0.12 - stop.trunk) * ((i * 7 % 60) as f32 / 60.0);
+                    let at = flat(stop.center) + Vec2::from_angle(std::f32::consts::TAU * i as f32 / 720.0) * away;
+                    if ladder.is_some_and(|ladder| flat(ladder.anchor).distance(at) < 0.9) {
+                        continue;
+                    }
+                    assert!(
+                        is_covered(&faces, at),
+                        "sky through the platform at {at} at level {level}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Whether one of these triangles lies over a point, both seen from above.
+fn is_covered(faces: &[[Vec2; 3]], at: Vec2) -> bool {
+    faces.iter().any(|[a, b, c]| {
+        let side = |from: Vec2, to: Vec2| (to - from).perp_dot(at - from);
+        let sides = [side(*a, *b), side(*b, *c), side(*c, *a)];
+        sides.iter().all(|side| *side <= 1e-4) || sides.iter().all(|side| *side >= -1e-4)
+    })
+}
+
+/// A gap between two boards breaks up into black dots from a few metres away. The joints belong to the picture, where they blend with
+/// distance, and nobody may see the floor change while he comes closer.
+#[test]
+fn the_boards_of_a_platform_lie_close_together_and_stay_the_same() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut parts = Parts::default();
+    let mut floors = 0;
+    for (index, cell) in forest.cells.iter().enumerate() {
+        for stop in cell.stops.iter().map(|stop| forest.routes.stops[*stop]) {
+            let center = flat(stop.center);
+            // What the hero walks on: places, places in the picture and colours.
+            let [near, next] = [0, 1].map(|level| {
+                parts.clear(Vec3::ZERO);
+                (0..STEPS).for_each(|step| forest.draw(index, step, level, &mut parts));
+                let planks = parts.get(Layer::Planks);
+                let is_floor = |corner: &u32| {
+                    let place = Vec3::from(planks.positions[*corner as usize]);
+                    planks.normals[*corner as usize][1] > 0.99
+                        && (place.y - stop.center.y).abs() < 1e-3
+                        && flat(place).distance(center) < stop.radius + 0.3
+                };
+                let faces = planks.indices.chunks(3).filter(|face| face.iter().all(is_floor));
+                faces
+                    .flatten()
+                    .map(|corner| *corner as usize)
+                    .map(|corner| (planks.positions[corner], planks.uvs[corner], planks.colors[corner]))
+                    .collect::<Vec<_>>()
+            });
+            assert!(near == next, "the floor at {} changes with the distance", stop.center);
+            let faces: Vec<[Vec2; 3]> = near
+                .chunks(3)
+                .map(|face| [0, 1, 2].map(|corner| flat(face[corner].0.into())))
+                .collect();
+            let ladder =
+                forest.routes.ladders.iter().map(|ladder| ladder.anchor).find(|anchor| {
+                    flat(*anchor).distance(center) < stop.radius && (anchor.y - stop.center.y).abs() < 4.0
+                });
+            for share in [0.1, 0.5, 0.9] {
+                let away = stop.trunk + (stop.radius - 0.12 - stop.trunk) * share;
+                // Every four millimetres.
+                let places = (std::f32::consts::TAU * away / 0.004) as usize;
+                for i in 0..places {
+                    let at = center + Vec2::from_angle(std::f32::consts::TAU * i as f32 / places as f32) * away;
+                    if ladder.is_none_or(|ladder| flat(ladder).distance(at) > 0.9) {
+                        assert!(
+                            is_covered(&faces, at),
+                            "a gap in the floor at {at}, {away} m from the middle"
+                        );
+                    }
+                }
+            }
+            floors += 1;
+        }
+    }
+    assert!(floors > 20, "{floors} platforms");
+}
+
+/// While somebody runs through the forest, no step may take so long that a frame waits for it.
+#[test]
+fn no_step_of_drawing_is_much_larger_than_the_others() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut parts = Parts::default();
+    let mut largest = (0, 0, 0, 0);
+    for cell in 0..forest.cells.len() {
+        for level in 0..2 {
+            for step in 0..STEPS {
+                parts.clear(Vec3::ZERO);
+                forest.draw(cell, step, level, &mut parts);
+                let covers: usize = Cover::ALL.map(|cover| parts.cover(cover).positions.len()).iter().sum();
+                let corners = Layer::ALL
+                    .map(|layer| parts.get(layer).positions.len())
+                    .iter()
+                    .sum::<usize>()
+                    + covers;
+                largest = largest.max((corners, cell, level, step));
+            }
+        }
+    }
+    let (corners, cell, level, step) = largest;
+    assert!(
+        corners < 5000,
+        "{corners} corners in cell {cell} at level {level} in step {step}"
+    );
+}
+
+/// From how long a step took elsewhere the game tells whether it still fits into a frame. For that the amount of work has to be known.
+#[test]
+fn the_amount_of_a_step_is_known_before_it_is_drawn() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut parts = Parts::default();
+    for step in 0..STEPS {
+        let (mut all, mut largest, mut count) = (0.0, (0.0, 0, 0), 0);
+        for cell in 0..forest.cells.len() {
+            parts.clear(Vec3::ZERO);
+            forest.draw(cell, step, 0, &mut parts);
+            let corners = Layer::ALL
+                .iter()
+                .map(|layer| parts.get(*layer).positions.len())
+                .sum::<usize>()
+                + Cover::ALL
+                    .iter()
+                    .map(|cover| parts.cover(*cover).positions.len())
+                    .sum::<usize>();
+            let amount = forest.amount(cell, step);
+            assert!(
+                amount > 0 || corners == 0,
+                "{corners} corners from nothing in cell {cell} in step {step}"
+            );
+            if corners > 0 {
+                let each = corners as f32 / amount as f32;
+                all += each;
+                count += 1;
+                if each > largest.0 {
+                    largest = (each, cell, corners);
+                }
+            }
+        }
+        let mean = all / count as f32;
+        println!("step {step}: {count} cells, {mean:.0} corners for each on average, {largest:.0?} at most");
+        // The branches and shoots of the great tree are many, and none of them is much more than elsewhere.
+        if (1..8).contains(&step) || step >= STEPS - 12 {
+            assert!(largest.0 < 2.5 * mean, "{largest:?} in step {step}, on average {mean}");
+        }
+    }
+}
+
 /// The hero stands sixteen metres from where the first level of detail ends. Not a single plant may change there, and all of them
 /// throw their own shade.
 #[test]
@@ -409,24 +735,29 @@ fn plants_are_the_same_at_both_near_levels() {
     let forest = Forest::grow(WorldData::of_the_game());
     let mut plants = 0;
     let [mut near, mut next] = [Parts::default(), Parts::default()];
+    // Steps that draw leaves without shade, and whether they are the same in every cell.
+    let mut leaves = [None::<bool>; STEPS];
     for cell in 0..forest.cells.len() {
-        for step in 0..STEPS {
+        for (step, leaves) in leaves.iter_mut().enumerate() {
             for (level, parts) in [&mut near, &mut next].into_iter().enumerate() {
                 parts.clear(Vec3::ZERO);
                 forest.draw(cell, step, level, parts);
             }
             let shade = next.cover(Cover::Plants);
-            if shade.triangles() == 0 {
-                continue;
-            }
-            plants += shade.triangles();
             let [near, next] = [&near, &next].map(|parts| parts.get(Layer::Foliage));
-            assert_eq!((&near.positions, &near.uvs), (&next.positions, &next.uvs));
-            assert_eq!((&near.colors, &near.indices), (&next.colors, &next.indices));
-            // Those on the branches come after them and throw no shade.
-            assert!(next.positions.starts_with(&shade.positions));
-            assert!(next.indices.starts_with(&shade.indices));
+            let is_same = (&near.positions, &near.uvs, &near.colors, &near.indices)
+                == (&next.positions, &next.uvs, &next.colors, &next.indices);
+            if near.triangles() + next.triangles() > 0 && shade.triangles() == 0 {
+                *leaves = Some(is_same && *leaves != Some(false));
+            }
+            if shade.triangles() > 0 {
+                assert!(is_same);
+                plants += shade.triangles();
+                assert_eq!((&next.positions, &next.indices), (&shade.positions, &shade.indices));
+            }
         }
     }
     assert!(plants > 100 * forest.cells.len(), "{plants} triangles of plants");
+    let same = leaves.iter().filter(|is_same| **is_same == Some(true)).count();
+    assert_eq!(same, 2, "what grows on the trees, and on the platforms: {leaves:?}");
 }

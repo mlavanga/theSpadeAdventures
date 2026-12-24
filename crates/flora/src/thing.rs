@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_collision::Capsule;
 use ts_core::Rng;
-use ts_worldgen::Kind;
+use ts_worldgen::{Kind, Size};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Thing {
@@ -21,23 +21,7 @@ pub struct Thing {
 
 impl Thing {
     /// Draws the size of a new thing.
-    pub fn new(kind: Kind, rng: &mut Rng) -> Self {
-        let (size, length) = match kind {
-            Kind::Rock => ((0.35, 1.25), (0.0, 0.0)),
-            Kind::Log => ((0.28, 0.55), (4.0, 8.5)),
-            Kind::Stump => ((0.55, 1.25), (0.5, 1.1)),
-            Kind::Pile => ((0.34, 0.42), (5.0, 6.5)),
-            Kind::Gear => ((1.1, 1.9), (0.28, 0.4)),
-            Kind::Blade => ((1.3, 2.0), (0.06, 0.08)),
-            Kind::Engine => ((1.0, 1.15), (5.0, 5.8)),
-            Kind::Pipe => ((0.4, 0.62), (3.0, 5.5)),
-            Kind::Web => ((1.5, 2.4), (0.0, 0.0)),
-            Kind::Cocoon => ((0.3, 0.6), (0.0, 0.0)),
-            Kind::Mushroom => ((0.14, 0.34), (0.0, 0.0)),
-            Kind::Snag => ((0.5, 0.5), (0.0, 0.0)),
-            Kind::TreeFern => ((1.2, 3.4), (1.5, 2.3)),
-            Kind::Shrub => ((0.5, 1.0), (0.0, 0.0)),
-        };
+    pub fn new(kind: Kind, Size { size, length }: Size, rng: &mut Rng) -> Self {
         Self {
             kind,
             at: Vec3::ZERO,
@@ -79,6 +63,11 @@ impl Thing {
     pub fn wheel(&self) -> (Vec3, Vec3, Vec3) {
         let up = (Vec3::Y * 0.93 + self.aside() * 0.36).normalize();
         (self.at + up * (0.42 * self.size), self.ahead.cross(up), up)
+    }
+
+    /// Where the fronds of a tree fern begin.
+    pub fn top(&self) -> Vec3 {
+        self.at + Vec3::Y * self.size + self.ahead * (0.05 * self.size)
     }
 
     /// Axes of the logs of a pile: three below, two on them, one on top. All relative to `at`.
