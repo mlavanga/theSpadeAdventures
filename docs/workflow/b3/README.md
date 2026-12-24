@@ -22,3 +22,10 @@ that runs on many computers. Judge your own work as a demanding player would.
 - Several items run at the same time in this working tree. If a crate that you do not own does not compile for a moment, wait a minute and
   try again; do not repair it.
 - Report honestly what you saw, ran and skipped.
+- **Strange compile errors before 07:43 on 24 December** (`ts_contracts` or `ts_quality` with fields or names that nobody has written, a test program
+  that does not fit its source) came from the integrator: builds of the private copy `artifacts/wt` landed in the shared `target/`. That has
+  stopped, and every crate that differed will be built again from this tree. If you started in `artifacts/wt` yourself, set
+  `CARGO_TARGET_DIR` to the `target/` of the tree whose `Cargo.toml` you name: cargo chooses that folder by the current folder.
+- **Joined by the integrator at 07:52 on 24 December:** `ts_contracts` has a sound for every weapon, power and enemy (`Sound`), `Effect::Leap` and
+  `Effect::Awakening`, `SHADE_LAYER`, `ImageSize` and the test command `{"slow":3}`; the saved game knows the last altar (`Progress::altar`, version 2).
+  The first build after that takes some minutes longer.

@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "revision": 1,
+  "saved_at": 1798093780,
+  "checksum": "50f43293149318e3",
+  "content": {"hero":"iara","weapon":1,"difficulty":"medio","seed":16045690984503098046,"level":7,"experience":42,"life":0.625,"energy":0.3,"place":[-31.25,12.5,88.0],"altar":[-31.25,12.5,88.0],"seeds_found":6,"places_found":["luogo-villaggio","luogo-tana"],"is_won":true,"enemies_defeated":23,"seconds_played":1874.5}
+}

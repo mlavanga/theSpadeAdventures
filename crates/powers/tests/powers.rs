@@ -10,7 +10,7 @@ mod combat;
 
 use arena::{Arena, blow};
 use bevy::prelude::*;
-use ts_contracts::{Body, Conditions, Deed, Energy, Game, Hero, Intent, Life, Recharge, Sound};
+use ts_contracts::{Body, Conditions, Deed, Effect, Energy, Game, Hero, Intent, Life, Recharge, Sound};
 use ts_core::{Difficulty, EnemyKind, HeroId, PowerId};
 use ts_powers::PowersPlugin;
 
@@ -72,8 +72,11 @@ fn every_power_costs_energy_once_and_recharges() {
         assert_eq!(arena.diary().sounds, [Sound::CannotCast], "{}", id.key());
         assert!(arena.diary().deeds.is_empty() && energy(&arena) >= before);
 
+        arena.get_mut::<Energy>(hero).now = full;
+        arena.diary().sounds.clear();
         arena.get_mut::<Recharge>(hero).left[slot] = 0.05;
-        arena.play(0.1);
+        arena.play(0.5);
+        assert_eq!(arena.diary().sounds, [Sound::PowerReady], "{} is ready", id.key());
         arena.get_mut::<Energy>(hero).now = power.energy - 1.0;
         arena.diary().sounds.clear();
         arena.press(key);
@@ -140,6 +143,13 @@ fn the_leap_of_the_jaguar_goes_far_and_makes_the_next_blow_critical() {
     assert!(
         (feet.x - 12.0).abs() < 0.1 && feet.z.abs() < 0.1,
         "it leaps the way the player wants: {feet}"
+    );
+    // The spirit of the jaguar appears once and knows the whole way. No other rush of a hero has one.
+    let mut bursts = arena.diary().bursts.clone();
+    bursts.retain(|burst| burst.effect == Effect::Leap);
+    assert!(
+        bursts.len() == 1 && bursts[0].toward.abs_diff_eq(Vec3::X * 12.0, 0.01),
+        "{bursts:?}"
     );
     assert!(arena.conditions(hero).is_eager);
     // The hero looks at its enemy. That is up to ts_player.

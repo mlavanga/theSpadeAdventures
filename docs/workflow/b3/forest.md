@@ -30,3 +30,7 @@ Accepted when: pictures before and after of all places, from the ground, from a 
 `cargo test -p ts_worldgen`, `-p ts_routes`, `-p ts_flora` one after the other, then `cargo test -p ts_world` and
 `cargo test -p thespade --test routes` pass; clippy natively and for wasm32 without warnings; time per frame for building meshes in the
 browser before and after in the report.
+
+**Seen by the integrator (24 December, 07:38)** in `artifacts/B3/forest/new/`, for the review and the repair: in `91-high.png` a thick branch begins in the
+air beside the trunk on the left, with its blunt end in full view. No branch may show its cut end; it has to grow out of the bark. Look for others
+like it (crowns seen from the platforms and in flight, where the player spends most of the time).

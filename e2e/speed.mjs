@@ -4,13 +4,14 @@
 //
 // Usually started by `cargo xtask bench`, which builds what it needs. The playing script goes a fixed way at full screen, and the game itself
 // notes the time of every frame. One line per part, one per limit, and everything in artifacts/speed/<player>.json. A result only counts on
-// a quiet computer on mains power; the script says so if it is not.
+// a quiet computer on mains power; the script says so if it is not. The last three columns, the work for one frame, can be compared even then.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { loadavg, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { costs } from './play/costs.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
 import { readTexts, summary } from './play/helpers.mjs'
 import { Player } from './play/player.mjs'
@@ -95,17 +96,20 @@ try {
 
   const measured = async (part, play) => {
     await driver.send({ frames: true })
+    const before = costs()
     const failure = await play().then(() => null, error => error)
+    const after = costs()
     const [{ frames }] = await driver.send({ frames: true })
     await player.letGoOfEverything().catch(() => {})
     all.push(...frames)
     const { reach, pixels } = await player.look()
-    const line = { ...summary(frames), reach, pixels }
+    const work = kind => before && after && frames.length ? Number(((after[kind] - before[kind]) / frames.length).toFixed(1)) : null
+    const line = { ...summary(frames), reach, pixels, work: { game: work('game'), drawing: work('drawing'), card: work('card') } }
     report.parts[part] = line
     console.log(`  ${part.padEnd(9)} ${text(line)}`)
     if (failure) throw failure
   }
-  console.log('            seconds   frames    rate     95 %     99 %  longest   reach  3D image')
+  console.log('            seconds   frames    rate     95 %     99 %  longest   reach  3D image     | ms of work: game, drawing, graphics card')
   for (const name of ['menu', 'new-game', 'hero']) await step(name).play(player, { hero: options.hero })
   await measured('look', () => lookAround(player))
   for (const name of ['run', 'climb', 'swing', 'fight', 'seed']) await measured(name, () => step(name).play(player, { hero: options.hero }))
@@ -118,9 +122,10 @@ try {
 }
 report.errors.push(...(driver?.errors ?? []))
 
-function text({ seconds, frames, rate, p95, p99, longest, reach, pixels }) {
+function text({ seconds, frames, rate, p95, p99, longest, reach, pixels, work }) {
   const numbers = [seconds, frames, rate, p95, p99, longest, reach?.toFixed(2)].map((value, i) => String(value ?? '').padStart(i ? 8 : 7))
-  return `${numbers.join(' ')}  ${pixels?.join(' x ') ?? ''}`
+  const costs = work && Object.values(work).map(value => String(value ?? '').padStart(6)).join('')
+  return `${numbers.join(' ')}  ${(pixels?.join(' x ') ?? '').padEnd(12)}${costs ? ` |${costs}` : ''}`
 }
 
 const whole = summary(all)

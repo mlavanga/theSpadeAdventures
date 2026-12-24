@@ -35,6 +35,8 @@ pub struct Progress {
     pub energy: f32,
     /// Where the hero stands, or `None` for the start of the forest.
     pub place: Option<[f32; 3]>,
+    /// The last altar, where the hero gets up after a defeat, or `None` for the start of the forest.
+    pub altar: Option<[f32; 3]>,
     /// Bit `n` is set once the ancient seed `n` has been found.
     pub seeds_found: u8,
     /// Keys of the places where the hero has been, the first one first, for example `luogo-fangaia`.
@@ -57,6 +59,7 @@ impl Progress {
             life: 1.0,
             energy: 1.0,
             place: None,
+            altar: None,
             seeds_found: 0,
             places_found: Vec::new(),
             is_won: false,

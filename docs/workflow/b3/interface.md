@@ -24,5 +24,8 @@ Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `assets/i18n`, `
 8. Read every Italian text once more as an Italian reader would: natural, short, no word-by-word translations, the same word for the same
    thing everywhere, the right apostrophes and accents.
 
+9. The ancient seed throws no shadow: `NotShadowCaster` for its kernel in `crates/story/src/glow.rs`. Its shadow needs a shader program of its
+   own, which the browser links in the middle of the game, on the way to the first seed that throws one (`light-6`).
+
 Accepted when: tests for 2 to 7 where a test can decide; `cargo test -p ts_i18n`, then `cargo test -p ts_ui -p ts_hud -p ts_story` pass; clippy natively and for wasm32 without warnings; pictures of every hint and changed screen at 1280×720, 1920×1080 and 2560×1080 in
 `artifacts/B3/interface/`.

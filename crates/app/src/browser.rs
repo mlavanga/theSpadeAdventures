@@ -5,6 +5,8 @@ use js_sys::{Array, Function, Object, Reflect};
 use ts_contracts::CANVAS;
 use wasm_bindgen::prelude::*;
 
+const FAILED: &str = "thespade:failed";
+
 /// Next to the bundle on the server, relative to the page.
 pub fn assets() -> String {
     "assets".into()
@@ -21,13 +23,16 @@ pub fn window() -> Window {
     }
 }
 
+/// `boot.js` has looked at the browser and its graphics card already.
+pub fn begin() {}
+
 pub fn prepare(_: &mut App) {
     // A panic ends the program without a word to the page. The page gets the message only: the place in the source belongs to the
     // console, because it is a path of the machine that built this.
     let to_console = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         to_console(info);
-        fail(info.payload_as_str().unwrap_or("panic"));
+        send(FAILED, info.payload_as_str().unwrap_or("panic"));
     }));
 }
 
@@ -35,8 +40,9 @@ pub fn ready() {
     send("thespade:ready", "");
 }
 
-pub fn fail(message: &str) {
-    send("thespade:failed", message);
+/// The page tells the player and offers to load the game again.
+pub fn fail(message: &str, _: &mut World) {
+    send(FAILED, message);
 }
 
 /// `new CustomEvent(name, { detail })`. The typed way needs one more web-sys feature, which would rebuild the engine.

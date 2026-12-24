@@ -14,6 +14,7 @@
 //! | `{"teleport":[x,y,z]}` | The hero stands there (soles) |
 //! | `{"strike":30}` | The nearest enemy takes this damage |
 //! | `{"hurt":30}` | The hero takes this damage |
+//! | `{"slow":3}` | No frame moves the game on by more than so many milliseconds, for pictures of a quick moment. `0`: as always |
 //! | `{"measure":15}` | Measures the frames of the next 15 seconds; then `state().measured` has the result |
 //! | `{"frames":true}` | `"frames":[...]` are the times between the frames since the last such command, in milliseconds. `false` stops counting |
 //! | `{"state":true}` | Desktop: `"state"` is what `state()` returns in the browser |
@@ -25,14 +26,15 @@
 //! | `{"exit":true}` | Desktop: ends the program |
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 use serde::{Deserialize, Serialize};
 use ts_contracts::{
-    Act, AppState, Body, Detail, Enemy, Energy, Game, Harm, Hero, Life, Loading, MainAction, MainCamera, Options,
-    Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines, Way,
+    Act, AppState, Body, Detail, Enemy, Energy, Game, Harm, Hero, ImageSize, LONGEST_FRAME, Life, Loading, MainAction,
+    MainCamera, Options, Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines, Way,
 };
 use ts_core::{Progress, Settings};
 
@@ -76,6 +78,8 @@ pub struct State {
     pub settings: Settings,
     /// Factor of the distances at which the forest becomes simpler.
     pub reach: f32,
+    /// Pixels of the 3D image, or nothing before there is one.
+    pub pixels: Option<[u32; 2]>,
     /// Every text that can be seen, with its middle and its size on the canvas: click there to press a button.
     pub texts: Vec<TextState>,
     pub measured: Option<Measured>,
@@ -87,6 +91,8 @@ pub struct HeroState {
     pub weapon: u8,
     /// The soles.
     pub at: [f32; 3],
+    /// Metres from the ground of the forest up to the soles.
+    pub height: f32,
     pub yaw: f32,
     /// Metres per second.
     pub velocity: [f32; 3],
@@ -153,6 +159,7 @@ enum Command {
     Teleport([f32; 3]),
     Strike(f32),
     Hurt(f32),
+    Slow(f32),
     Measure(f32),
     Frames(bool),
     State(bool),
@@ -316,6 +323,13 @@ fn obey(world: &mut World) {
                 let hero = heroes.iter(world).next().map(|(hero, body)| (hero, body.mover.feet));
                 strike(world, hero, damage);
             }
+            Command::Slow(milliseconds) => {
+                let longest = match milliseconds {
+                    0.0 => LONGEST_FRAME,
+                    longest => Duration::from_secs_f32(longest.max(0.1) / 1000.0),
+                };
+                world.resource_mut::<Time<Virtual>>().set_max_delta(longest);
+            }
             Command::Measure(seconds) => {
                 clock::restart();
                 world.insert_resource(Measurement {
@@ -365,6 +379,7 @@ struct Sight<'w, 's> {
     target: Res<'w, Target>,
     vines: Res<'w, Vines>,
     detail: Res<'w, Detail>,
+    image: Option<Res<'w, ImageSize>>,
     realm: Option<Res<'w, Realm>>,
     game: Option<Res<'w, Game>>,
     saved: Res<'w, SavedGame>,
@@ -473,6 +488,10 @@ fn describe(sight: &Sight) -> State {
             id: hero.id.key().into(),
             weapon: hero.held,
             at: body.mover.feet.to_array(),
+            height: sight.realm.as_ref().map_or(0.0, |realm| {
+                let feet = body.mover.feet;
+                feet.y - realm.solids.ground(feet.x, feet.z)
+            }),
             yaw: body.yaw,
             velocity: body.mover.velocity.to_array(),
             is_on_ground: body.mover.ground.is_some(),
@@ -500,6 +519,7 @@ fn describe(sight: &Sight) -> State {
         saving: format!("{:?}", *sight.saving),
         settings: sight.options.0.clone(),
         reach: sight.detail.reach,
+        pixels: sight.image.as_ref().map(|image| image.0.to_array()),
         texts: sight
             .texts
             .iter()

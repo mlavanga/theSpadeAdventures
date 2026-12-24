@@ -4,9 +4,11 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use ts_collision::{Mover, Shape, graze};
+use ts_traversal::{Soles, tuning};
 
 use crate::battle::Conditions;
 use crate::flow::{Phase, SimSet};
+use crate::player::Hero;
 
 /// Whoever moves by the rules of the game. `ts_player` moves the hero and `ts_enemies` the enemies, both only in
 /// [`SimSet::Movement`].
@@ -21,14 +23,20 @@ pub struct Body {
     pub yaw: f32,
     /// How far the soles are below the lowest point of the capsule, which touches a slope beside it.
     sink: f32,
-    shown: Shown,
+    /// How it is shown on its way over roots and stones, onto which the mover gets within one step. `ts_player` takes more care of
+    /// the hero and does this itself.
+    glide: Soles,
+    before: Before,
 }
 
-/// What the previous step has left, for the display.
+/// What the previous step has left.
 #[derive(Clone, Copy, Debug, Default)]
-struct Shown {
+struct Before {
+    /// As it was shown
     soles: Vec3,
     yaw: f32,
+    feet: Vec3,
+    is_on_ground: bool,
 }
 
 /// Fastest change of the sink in metres per step. The ground below changes its slope from one step to the next.
@@ -36,12 +44,17 @@ const SINK_SPEED: f32 = 0.01;
 
 impl Body {
     pub fn new(shape: Shape, feet: Vec3, yaw: f32) -> Self {
-        let shown = Shown { soles: feet, yaw };
         Self {
             mover: Mover::at(shape, feet),
             yaw,
             sink: 0.0,
-            shown,
+            glide: Soles::default(),
+            before: Before {
+                soles: feet,
+                yaw,
+                feet,
+                is_on_ground: false,
+            },
         }
     }
 
@@ -63,7 +76,7 @@ impl Body {
     }
 
     fn soles(&self) -> Vec3 {
-        self.mover.feet - Vec3::Y * self.sink
+        self.mover.feet + Vec3::Y * (self.glide.above() - self.sink)
     }
 
     /// Distance between the soles on the ground and the lowest point of the capsule.
@@ -161,7 +174,7 @@ pub(crate) fn build(app: &mut App) {
     app.add_systems(FixedFirst, remember.run_if(in_state(Phase::Running)))
         .add_systems(
             FixedUpdate,
-            sink.after(SimSet::Movement).run_if(in_state(Phase::Running)),
+            (sink, glide).after(SimSet::Movement).run_if(in_state(Phase::Running)),
         )
         // The defeated hero still falls down while everything else stands still.
         .add_systems(FixedUpdate, continue_deeds.before(SimSet::Intent).run_if(is_not_paused))
@@ -177,9 +190,11 @@ fn is_not_paused(phase: Option<Res<State<Phase>>>) -> bool {
 
 fn remember(mut bodies: Query<&mut Body>) {
     for mut body in &mut bodies {
-        body.shown = Shown {
+        body.before = Before {
             soles: body.soles(),
             yaw: body.yaw,
+            feet: body.mover.feet,
+            is_on_ground: body.mover.ground.is_some(),
         };
     }
 }
@@ -201,12 +216,28 @@ fn sink(mut bodies: Query<&mut Body>) {
     }
 }
 
+fn glide(mut bodies: Query<&mut Body, Without<Hero>>) {
+    let glide = &tuning().run.glide;
+    for mut body in &mut bodies {
+        let mut soles = body.glide;
+        if body.before.is_on_ground && body.mover.ground.is_some() {
+            // What lies ahead and beside is looked up only for the hero: nobody watches the feet of an enemy that closely.
+            let rose = body.mover.feet.y - body.before.feet.y;
+            soles.step(rose, body.mover.velocity.y, 0.0, f32::INFINITY, glide);
+        } else {
+            soles.fly(glide);
+        }
+        body.glide = soles;
+    }
+}
+
 /// Shows every body between its last two places, because frames and steps do not line up.
 fn show(fixed: Res<Time<Fixed>>, mut bodies: Query<(&Body, &mut Transform)>) {
     let share = fixed.overstep_fraction();
     for (body, mut transform) in &mut bodies {
-        transform.translation = body.shown.soles.lerp(body.soles(), share);
-        transform.rotation = Quat::from_rotation_y(body.shown.yaw + wrap(body.yaw - body.shown.yaw) * share);
+        let before = &body.before;
+        transform.translation = before.soles.lerp(body.soles(), share);
+        transform.rotation = Quat::from_rotation_y(before.yaw + wrap(body.yaw - before.yaw) * share);
     }
 }
 
@@ -252,6 +283,51 @@ mod tests {
         assert!((body.yaw + 3.0).abs() < 1e-5, "{}", body.yaw);
         body.turn_to(Vec3::Y, 1.0);
         assert!((body.yaw + 3.0).abs() < 1e-5, "straight up is no direction");
+    }
+
+    #[test]
+    fn an_enemy_glides_over_a_root_and_the_hero_is_left_alone() {
+        let mut app = App::new();
+        app.add_systems(Update, (remember, walk, sink, glide).chain());
+        /// Over level ground and a root of 0.25 m, onto which the mover gets within one step.
+        fn walk(mut bodies: Query<&mut Body>) {
+            for mut body in &mut bodies {
+                let x = body.mover.feet.x + 0.05;
+                body.mover.feet = Vec3::new(x, if (1.0..1.6).contains(&x) { 0.25 } else { 0.0 }, 0.0);
+                body.mover.ground = Some(ts_collision::Ground {
+                    normal: Vec3::Y,
+                    capsule: None,
+                });
+            }
+        }
+        let enemy = app.world_mut().spawn(Body::new(Shape::HERO, Vec3::ZERO, 0.0)).id();
+        let hero = Hero {
+            id: ts_core::HeroId::Ambra,
+            held: 0,
+        };
+        let hero = app
+            .world_mut()
+            .spawn((Body::new(Shape::HERO, Vec3::ZERO, 0.0), hero))
+            .id();
+        let (mut last, mut quickest, mut highest) = (None, 0.0_f32, 0.0_f32);
+        for _ in 0..80 {
+            app.update();
+            let height = |who| {
+                app.world()
+                    .get::<Body>(who)
+                    .map_or(f32::NAN, |body| body.soles().y + body.sink)
+            };
+            let shown = height(enemy);
+            quickest = quickest.max((shown - last.unwrap_or(shown)).abs());
+            (last, highest) = (Some(shown), highest.max(shown));
+            assert_eq!(app.world().get::<Body>(hero).map(|body| body.glide.above()), Some(0.0));
+        }
+        assert!(quickest < 0.08, "the enemy jumps by {quickest} m");
+        assert!((0.12..0.4).contains(&highest), "it rises to {highest} m");
+        assert!(
+            last.is_some_and(|height| height.abs() < 0.01),
+            "it ends {last:?} m above the ground"
+        );
     }
 
     #[test]

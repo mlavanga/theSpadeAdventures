@@ -26,6 +26,7 @@ pub const TITLE: &str = "TheSpade Adventures";
 
 /// Plays the game until the player closes it. `parts` is every part of the game (`thespade::Parts`).
 pub fn run(parts: impl PluginGroup) -> AppExit {
+    platform::begin();
     let mut app = App::new();
     app.add_plugins(engine())
         // Before all parts, because they report to `Loading` while they are built.
@@ -66,8 +67,8 @@ fn engine() -> impl PluginGroup {
     plugins
 }
 
-/// The engine would quit at once. Stopping keeps the page alive long enough to say what went wrong.
-fn stop_and_tell(error: &RenderError, _: &mut World, _: &mut World) -> RenderErrorPolicy {
-    platform::fail(&format!("{:?}: {}", error.ty, error.description));
+/// The engine would quit at once. Stopping leaves the time to say what went wrong.
+fn stop_and_tell(error: &RenderError, game: &mut World, _: &mut World) -> RenderErrorPolicy {
+    platform::fail(&format!("{:?}: {}", error.ty, error.description), game);
     RenderErrorPolicy::StopRendering
 }

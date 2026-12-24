@@ -15,6 +15,7 @@ struct Heard {
     banners: Vec<&'static str>,
     sounds: Vec<Sound>,
     seeds: Vec<u8>,
+    bursts: Vec<Burst>,
     keeps: usize,
 }
 
@@ -23,11 +24,13 @@ fn listen(
     mut banners: MessageReader<Banner>,
     mut sounds: MessageReader<PlaySound>,
     mut seeds: MessageReader<SeedFound>,
+    mut bursts: MessageReader<Burst>,
     mut keeps: MessageReader<Keep>,
 ) {
     heard.banners.extend(banners.read().map(|banner| banner.text));
     heard.sounds.extend(sounds.read().map(|sound| sound.sound));
     heard.seeds.extend(seeds.read().map(|seed| seed.0));
+    heard.bursts.extend(bursts.read());
     heard.keeps += keeps.read().count();
 }
 
@@ -155,6 +158,13 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
     test.play(TALE.ending.seconds);
     assert_eq!(test.phase(), Phase::Won);
     assert_eq!(test.heard().keeps, keeps + 1);
+    // One calm light at the heart, and nothing beside it.
+    let bursts = test.heard().bursts.iter();
+    let lights: Vec<_> = bursts.filter(|burst| burst.at.distance(places.heart) < 6.0).collect();
+    assert!(
+        lights.len() == 1 && lights[0].effect == Effect::Awakening && lights[0].at == places.heart,
+        "{lights:?}"
+    );
     assert_eq!(
         test.heard()
             .sounds

@@ -15,7 +15,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_contracts::{
     AppState, Banner, Body, Burst, Conditions, Defeat, Effect, Game, Hero, Intent, Keep, MainAction, Phase, PlaySound,
-    Realm, Respawn, SeedFound, Shake, SimSet, Sound,
+    Realm, Respawn, SeedFound, SimSet, Sound,
 };
 use ts_core::SEEDS;
 use ts_rules::{learn, seed_worth, worth};
@@ -221,28 +221,13 @@ fn rekindle(
     mut course: ResMut<Course>,
     mut next: ResMut<NextState<Phase>>,
     mut keep: MessageWriter<Keep>,
-    mut shakes: MessageWriter<Shake>,
     mut reward: Reward,
 ) {
     let Some(realm) = realm else { return };
-    let heart = realm.places.heart;
     if let Some(seconds) = &mut course.ending {
-        let before = *seconds;
         *seconds += time.delta_secs();
         // The seeds are planted: nobody offers that again.
         action.set_if_neq(MainAction::Attack);
-        // Light rises around the trunk, faster and faster.
-        let beats = |seconds: f32| (seconds * seconds) as u32;
-        if beats(before) != beats(*seconds) {
-            let angle = beats(*seconds) as f32 * 2.4;
-            let at = heart + Vec3::new(angle.cos(), 0.4, angle.sin()) * 2.5;
-            reward.bursts.write(Burst {
-                effect: Effect::LevelUp,
-                at,
-                toward: Vec3::Y,
-            });
-            shakes.write(Shake(0.15));
-        }
         if *seconds >= TALE.ending.seconds {
             course.ending = None;
             // Not earlier: whoever leaves before plants the seeds again and does not miss the end.
@@ -263,6 +248,6 @@ fn rekindle(
         reward.banners.write(Banner {
             text: TALE.ending.text.name(),
         });
-        reward.celebrate(Effect::Seed, Sound::Victory, heart + Vec3::Y);
+        reward.celebrate(Effect::Awakening, Sound::Victory, realm.places.heart);
     }
 }

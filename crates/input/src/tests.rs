@@ -163,3 +163,62 @@ fn clicks_on_a_button_stay_there_and_clicks_on_a_text_reach_the_forest() {
         assert_eq!(held > 0, reaches_hero, "at {x}");
     }
 }
+
+#[test]
+fn a_click_waits_until_the_camera_knows_the_size_of_the_page() {
+    use bevy::camera::{CameraProjection, ComputedCameraValues, RenderTargetInfo};
+    let mut app = game(Duration::from_millis(17));
+    go_to(&mut app, AppState::InGame);
+    #[derive(Resource, Default)]
+    struct Clicks(Vec<Option<Ray3d>>);
+    app.init_resource::<Clicks>().add_systems(
+        FixedUpdate,
+        (|intent: Res<Intent>, mut clicks: ResMut<Clicks>| {
+            if intent.click {
+                clicks.0.push(intent.pointer);
+            }
+        })
+        .in_set(SimSet::Movement),
+    );
+    let window = app.world_mut().spawn(Window::default()).id();
+    let camera = app.world_mut().spawn((MainCamera, Camera::default())).id();
+    let size = app.world().get::<Window>(window).expect("just made").size();
+    app.world_mut().write_message(WindowEvent::CursorMoved(CursorMoved {
+        window,
+        position: 0.5 * size,
+        delta: None,
+    }));
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut()
+            .write_message(WindowEvent::MouseButtonInput(MouseButtonInput {
+                button: MouseButton::Left,
+                state,
+                window,
+            }));
+    }
+    // As right after full screen: the camera does not know yet how large its picture is.
+    (0..10).for_each(|_| app.update());
+    assert!(
+        app.world().resource::<Clicks>().0.is_empty(),
+        "nobody could aim with it"
+    );
+    app.world_mut().get_mut::<Camera>(camera).expect("just made").computed = ComputedCameraValues {
+        clip_from_view: PerspectiveProjection {
+            aspect_ratio: size.x / size.y,
+            ..default()
+        }
+        .get_clip_from_view(),
+        target_info: Some(RenderTargetInfo {
+            physical_size: size.as_uvec2(),
+            scale_factor: 1.0,
+        }),
+        ..default()
+    };
+    (0..10).for_each(|_| app.update());
+    let clicks = &app.world().resource::<Clicks>().0;
+    assert_eq!(clicks.len(), 1, "the click arrives once: {clicks:?}");
+    assert!(
+        clicks[0].is_some_and(|ray| ray.direction.abs_diff_eq(Vec3::NEG_Z, 1e-3)),
+        "{clicks:?}"
+    );
+}

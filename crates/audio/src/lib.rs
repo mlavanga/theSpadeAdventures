@@ -12,9 +12,11 @@
 //!                 └ native (mixer) or browser     whoever makes it audible
 //! ```
 
+use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use ts_contracts::{AppState, Body, Enemy, Hero, Life, Loading, MainCamera, Options, Phase, PlaySound, Realm, Sound};
+use ts_core::{EnemyKind, PowerId, WeaponId};
 
 use crate::director::{Director, Moment};
 use crate::library::Library;
@@ -77,53 +79,85 @@ impl Plugin for AudioPlugin {
     }
 }
 
-/// Connects the sounds of the game with their entries in the data.
-macro_rules! names {
-    ($($sound:ident),+ $(,)?) => {
-        const SOUNDS: &[Sound] = &[$(Sound::$sound),+];
-
-        const fn name(sound: Sound) -> &'static str {
-            match sound { $(Sound::$sound => stringify!($sound)),+ }
-        }
-    };
+/// Every sound of the game and the name of its entry in the data.
+fn names() -> impl Iterator<Item = (Sound, &'static str)> {
+    macro_rules! names {
+        ($($sound:ident),+ $(,)?) => { [$((Sound::$sound, stringify!($sound))),+] };
+    }
+    let plain = names!(
+        Step,
+        Land,
+        Whoosh,
+        VineGrab,
+        VineRelease,
+        Scratch,
+        HeroHurt,
+        Evaded,
+        Fallen,
+        Cast,
+        PowerReady,
+        CannotCast,
+        SpiderHiss,
+        DroneSaw,
+        TrollRoar,
+        Ambush,
+        Seed,
+        LevelUp,
+        Altar,
+        Victory,
+        MenuMove,
+        MenuAccept,
+        MenuBack,
+    );
+    let weapons = WeaponId::ALL.iter().map(|id| (Sound::Weapon(*id), of_weapon(*id)));
+    let powers = PowerId::ALL.iter().map(|id| (Sound::Power(*id), of_power(*id)));
+    let enemies = EnemyKind::ALL.iter();
+    let enemies = enemies.flat_map(|kind| [(Sound::Struck(*kind), "Hit"), (Sound::EnemyDown(*kind), "EnemyDown")]);
+    plain
+        .into_iter()
+        .map(stand_in)
+        .chain(weapons)
+        .chain(powers)
+        .chain(enemies)
 }
-names!(
-    Step,
-    Land,
-    Whoosh,
-    VineGrab,
-    VineRelease,
-    Blade,
-    Heavy,
-    Bow,
-    Water,
-    Spark,
-    Hit,
-    HeroHurt,
-    EnemyDown,
-    Fallen,
-    Cast,
-    CannotCast,
-    Shockwave,
-    Heal,
-    SpiderHiss,
-    DroneSaw,
-    TrollRoar,
-    Ambush,
-    Seed,
-    LevelUp,
-    Altar,
-    Victory,
-    MenuMove,
-    MenuAccept,
-    MenuBack,
-);
+
+/// Not every weapon, power and enemy has a sound of its own yet. This is the nearest one.
+fn stand_in((sound, name): (Sound, &'static str)) -> (Sound, &'static str) {
+    let name = match sound {
+        Sound::Scratch => "Hit",
+        Sound::Evaded => "Whoosh",
+        Sound::PowerReady => "MenuMove",
+        _ => name,
+    };
+    (sound, name)
+}
+
+fn of_weapon(id: WeaponId) -> &'static str {
+    match id {
+        WeaponId::ArcoDiOssidiana | WeaponId::BalestraARampino => "Bow",
+        WeaponId::LameGemelle | WeaponId::FalceDiLuna => "Blade",
+        WeaponId::MartelloSismico | WeaponId::AsciaBipenne => "Heavy",
+        WeaponId::BastoneDelleMaree => "Water",
+        WeaponId::GuantoVoltaico => "Spark",
+    }
+}
+
+fn of_power(id: PowerId) -> &'static str {
+    match id {
+        PowerId::PioggiaDiSpine | PowerId::BalzoDelGiaguaro => "Whoosh",
+        PowerId::ScossaTellurica => "Shockwave",
+        PowerId::CortecciaDiFerro => "Heavy",
+        PowerId::MareaCurativa => "Heal",
+        PowerId::SpiritoDellAnaconda => "Water",
+        PowerId::ImpulsoEmp | PowerId::SciameDiLucciole => "Spark",
+    }
+}
 
 #[derive(Resource)]
 struct Studio {
     director: Director,
-    /// Entry of every sound of the game, in the order of [`Sound`].
-    entries: Vec<usize>,
+    /// Entry of every sound of the game.
+    entries: HashMap<Sound, usize>,
     is_ready: bool,
     /// Seconds that went into making the waves.
     work: f32,
@@ -134,10 +168,8 @@ struct Studio {
 impl Studio {
     fn new(library: Library) -> Self {
         let director = Director::new(library);
-        let mut entries = vec![usize::MAX; SOUNDS.len()];
-        for sound in SOUNDS {
-            entries[*sound as usize] = director.find(name(*sound)).unwrap_or(usize::MAX);
-        }
+        let entries = names().filter_map(|(sound, name)| Some((sound, director.find(name)?)));
+        let entries = entries.collect();
         Self {
             director,
             entries,
@@ -207,9 +239,9 @@ fn perform(
         ahead: camera.forward().into(),
     });
     for PlaySound { sound, at } in sounds.read() {
-        studio
-            .director
-            .play(now, &ear, studio.entries[*sound as usize], *at, &mut *speaker);
+        if let Some(entry) = studio.entries.get(sound) {
+            studio.director.play(now, &ear, *entry, *at, &mut *speaker);
+        }
     }
 
     let phase = phase.map(|phase| *phase.get());
@@ -316,25 +348,20 @@ mod tests {
     #[test]
     fn every_sound_of_the_game_has_an_entry_and_the_frequent_ones_have_variants() {
         let library = library();
-        for sound in SOUNDS {
-            assert!(library.sounds.contains_key(name(*sound)), "{sound:?} is missing");
-        }
-        for sound in [
-            Sound::Step,
-            Sound::Blade,
-            Sound::Heavy,
-            Sound::Bow,
-            Sound::Water,
-            Sound::Spark,
-            Sound::Hit,
-            Sound::HeroHurt,
-        ] {
-            assert!(library.sounds[name(sound)].takes >= 3, "{sound:?} is always the same");
+        for (sound, name) in names() {
+            assert!(library.sounds.contains_key(name), "{sound:?} is missing");
+            let is_frequent = matches!(
+                sound,
+                Sound::Step | Sound::Weapon(_) | Sound::Struck(_) | Sound::HeroHurt
+            );
+            assert!(
+                !is_frequent || library.sounds[name].takes >= 3,
+                "{sound:?} is always the same"
+            );
         }
         let studio = Studio::new(library);
-        for (index, sound) in SOUNDS.iter().enumerate() {
-            assert_eq!(index, *sound as usize, "another order than in the contracts");
-            assert_eq!(studio.director.find(name(*sound)), Some(studio.entries[index]));
+        for (sound, name) in names() {
+            assert_eq!(studio.director.find(name), studio.entries.get(&sound).copied());
         }
     }
 
@@ -384,8 +411,7 @@ mod tests {
             app.world_mut()
                 .resource_mut::<NextState<AppState>>()
                 .set(AppState::InGame);
-            for frame in 0..60 {
-                let sound = SOUNDS[frame % SOUNDS.len()];
+            for (sound, _) in names() {
                 app.world_mut().write_message(PlaySound {
                     sound,
                     at: Some(Vec3::X),

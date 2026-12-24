@@ -254,7 +254,7 @@ pub(crate) fn fly(
                 toward: hit.normal,
             });
             sounds.write(PlaySound {
-                sound: Sound::Hit,
+                sound: Sound::Scratch,
                 at: Some(at),
             });
             flourishes.write(Flourish::Stuck {

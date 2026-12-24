@@ -5,8 +5,10 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use serde::Deserialize;
-use ts_collision::{Nearby, Solids};
+use ts_collision::{Capsule, Nearby, Solids};
 use ts_contracts::{FrameInput, Way};
+
+use super::crowd::{Crowd, Foe, View, over};
 
 #[derive(Deserialize, Clone, Copy, Debug)]
 pub struct Follow {
@@ -26,6 +28,8 @@ pub struct Follow {
     pub around: f32,
     pub level: f32,
     pub back: f32,
+    pub closer: f32,
+    pub soon: f32,
     pub patience: f32,
     pub radius: f32,
 }
@@ -37,6 +41,10 @@ pub struct Swing {
     pub lag_up: f32,
     pub turn: f32,
     pub blend: f32,
+    /// Seconds, and metres at most.
+    pub ahead: (f32, f32),
+    pub fast: (f32, f32),
+    pub open: f32,
 }
 
 /// What the camera sees of the hero in this frame.
@@ -72,19 +80,35 @@ pub struct Rig {
     wanted: f32,
     distance: f32,
     reach: f32,
+    /// How fast the last one changes
+    pull: f32,
     /// Seconds for which a trunk has been between it and the hero
     hidden: f32,
     /// Seconds until it follows by itself again
     rest: f32,
     /// By itself, in radians per second
     turning: f32,
-    /// Side on which it passes what is in the way: -1, 1 or 0
+    /// Side on which it passes what is in the way: -1, 1 or 0. And whether that is an enemy
     side: f32,
+    is_around_foe: bool,
+    /// The sides on which it did not get past the enemy who hides him now: -1 and 1
+    closed: [bool; 2],
     /// From 0 on the ground to 1 on a vine
     swing: f32,
     /// How much it looks down from above for want of room, from 0 to 1
     steep: f32,
+    /// How much farther it looks down than the player wants, to see him over the enemies, and how fast that changes
+    rise: f32,
+    rising: f32,
+    /// The enemies in this frame. Whoever moves the camera writes them before each step.
+    pub foes: Vec<Foe>,
+    /// How far ahead of the hero it looks while he swings or flies
+    pub ahead: Vec3,
+    /// How fast the hero flies, from 0 to 1. The angle of view opens with it.
+    pub rush: f32,
     nearby: Nearby,
+    /// Trunks around the camera, only while it looks for room
+    trunks: Vec<Capsule>,
 }
 
 impl Rig {
@@ -117,13 +141,22 @@ impl Rig {
             wanted: follow.distance,
             distance: follow.distance,
             reach: free,
+            pull: 0.0,
             hidden: 0.0,
             rest: 0.0,
             turning: 0.0,
             side: 0.0,
+            is_around_foe: false,
+            closed: [false; 2],
             swing: 0.0,
             steep: (1.0 - free * pitch.cos() / TIGHT).clamp(0.0, 1.0),
+            rise: 0.0,
+            rising: 0.0,
+            foes: Vec::with_capacity(16),
+            ahead: Vec3::ZERO,
+            rush: 0.0,
             nearby,
+            trunks: Vec::with_capacity(32),
         }
     }
 
@@ -141,6 +174,7 @@ impl Rig {
         seconds: f32,
         follow: &Follow,
         swing: &Swing,
+        crowd: &Crowd,
     ) -> Transform {
         self.soles = hero.soles;
         let is_swinging = matches!(hero.way, Way::Vine(_));
@@ -151,45 +185,70 @@ impl Rig {
         }
         self.obey(input, follow);
         self.turn(hero, seconds, follow, swing);
+        self.fly_along(hero, seconds, swing);
         let head = hero.soles + Vec3::Y * follow.height;
         self.approach(solids, head, seconds, follow, swing);
 
         let wanted = self.wanted * 1.0_f32.lerp(swing.wider, self.swing);
         self.distance += (wanted - self.distance) * ease(seconds, 0.2);
+        let is_blocked = self.look_over(solids, hero, seconds, follow, crowd);
         // With no room behind the hero it looks over his head from above.
         let steep = smooth(self.steep);
-        let pitch = self.pitch.lerp(STEEP.max(self.pitch), steep);
+        let pitch = self.pitch + self.rise;
+        let pitch = pitch.lerp(STEEP.max(pitch), steep);
         let lift = Vec3::Y * LIFT * steep;
         let from = self.focus + lift.normalize_or_zero() * self.probe(solids, self.focus, lift, follow.radius);
-        let arm = arm(self.yaw, pitch);
+        let mut arm = arm(self.yaw, pitch);
         // Under a platform the arm ends below it, unless the hero is on the way through.
-        let ceiling = if hero.is_on_ground {
-            ceiling(solids, from, arm)
-        } else {
-            f32::MAX
+        let below = |arm: Vec3| {
+            if hero.is_on_ground {
+                ceiling(solids, from, arm)
+            } else {
+                f32::MAX
+            }
         };
-        let length = self.distance;
+        let ceiling = below(arm);
+        // Beside a trunk it may be farther away than it wants to be.
+        let length = self.distance.max(self.reach);
         let hit = solids.cast(&mut self.nearby, from, arm * length, follow.radius);
         let mut free = (length * hit.map_or(1.0, |hit| hit.time)).min(ceiling);
-        self.give_way(solids, hero, free, pitch, follow);
         let is_hidden = free < self.reach - 0.05 && hit.is_some_and(|hit| hit.capsule.is_some());
         self.hidden = if is_hidden { self.hidden + seconds } else { 0.0 };
-        // A trunk that only passes by does not move the camera, as long as it has room where it is: in a moment it sees the hero
-        // again. Otherwise it would jump to and fro at every trunk.
-        if is_hidden
-            && self.hidden < follow.patience
-            && self.reach < ceiling
-            && has_room(solids, from + arm * self.reach, follow.radius)
-        {
-            free = self.reach;
-        }
-        self.reach += (free - self.reach) * ease(seconds, follow.back);
-        // Whatever comes, never into something solid
-        self.reach = self.reach.min(free);
-        let room = (1.0 - free * pitch.cos() / TIGHT).clamp(0.0, 1.0);
+        // The camera gives way to what comes between the two before it is there.
+        let soon = self.look_ahead(solids, from, pitch, hero, follow);
+        self.give_way(solids, hero, (free.min(soon), is_blocked), pitch, follow, crowd);
+        // A trunk that only passes by does not move the camera: in a moment it sees the hero again. Otherwise it would jump to and
+        // fro at every trunk. If there is another one where it is, it slides past that. On its way around what hides the hero it is
+        // more patient still.
+        let patience = follow.patience * if self.side == 0.0 { 1.0 } else { 2.0 };
+        let kept = (is_hidden && self.hidden < patience && self.reach < ceiling)
+            .then(|| self.slide(solids, from + arm * self.reach, follow.radius))
+            .flatten();
+        let mut eye = if let Some(eye) = kept {
+            let way = (eye - from).with_y(0.0);
+            self.yaw = way.x.atan2(way.z);
+            (self.reach, self.pull) = (way.length() / pitch.cos(), 0.0);
+            eye
+        } else {
+            // It has to come closer now. Rather than into the neck of the hero it jumps to a place beside the trunk.
+            let is_tight = is_hidden && free < follow.nearest && self.rest <= 0.0;
+            if let Some((aside, room)) = is_tight.then(|| self.beside(solids, from, pitch, follow)).flatten() {
+                self.yaw = wrap(self.yaw + aside);
+                arm = arm_beside(self.yaw, pitch, 0.0);
+                free = room.min(below(arm));
+            }
+            let goal = free.min(self.distance);
+            let lag = if goal < self.reach { follow.closer } else { follow.back };
+            glide(&mut self.reach, &mut self.pull, goal, seconds, lag);
+            // Whatever comes, never into something solid
+            if self.reach > free {
+                (self.reach, self.pull) = (free, self.pull.min(0.0));
+            }
+            from + arm * self.reach
+        };
+        let room = (1.0 - self.reach.max(free) * pitch.cos() / TIGHT).clamp(0.0, 1.0);
         self.steep += (room - self.steep) * ease(seconds, 0.25);
 
-        let mut eye = from + arm * self.reach;
         // Beyond the border of the forest nothing solid is left to stop it.
         eye.y = eye.y.max(solids.ground(eye.x, eye.z) + follow.radius);
         let ahead = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos()) * steep;
@@ -230,7 +289,8 @@ impl Rig {
                 let level = follow.pitch.to_radians();
                 self.pitch += (level - self.pitch) * ease(seconds, follow.level) * speed.min(1.0);
             }
-            rate += self.side * follow.around;
+            // The longer it has not seen him, the faster it goes around.
+            rate += self.side * follow.around * (1.0 + (self.hidden / follow.patience).min(1.0));
         }
         self.turning += (rate - self.turning) * ease(seconds, 0.14);
         if self.rest <= 0.0 {
@@ -238,23 +298,154 @@ impl Rig {
         }
     }
 
+    /// On a vine and in the air it looks a little ahead to where the hero flies, and sees more at high speed.
+    fn fly_along(&mut self, hero: &Seen, seconds: f32, swing: &Swing) {
+        let way = hero.velocity.with_y(0.0);
+        let goal = (way * swing.ahead.0).clamp_length_max(swing.ahead.1) * self.swing;
+        self.ahead += (goal - self.ahead) * ease(seconds, swing.open);
+        let is_flying = !hero.is_on_ground && !matches!(hero.way, Way::Climb(..) | Way::Dash);
+        let (slow, fast) = swing.fast;
+        let speed = if is_flying { hero.velocity.length() } else { 0.0 };
+        let rush = smooth(((speed - slow) / (fast - slow)).clamp(0.0, 1.0));
+        self.rush += (rush - self.rush) * ease(seconds, swing.open);
+    }
+
     /// Brings the focus closer to the head of the hero.
     fn approach(&mut self, solids: &Solids, head: Vec3, seconds: f32, follow: &Follow, swing: &Swing) {
         let lag = follow.lag.lerp(swing.lag, self.swing);
         let lag_up = follow.lag_up.lerp(swing.lag_up, self.swing);
         let share = Vec3::new(ease(seconds, lag), ease(seconds, lag_up), ease(seconds, lag));
-        self.focus += (head - self.focus) * share;
-        // Around a trunk the way that lies behind may lead through it.
+        self.focus += (head + self.ahead - self.focus) * share;
+        // Around a trunk the way that lies behind may lead through it. What lies below the head does not matter: a platform through
+        // which the hero climbs would stop the view for a moment and then let it jump.
         let behind = (self.focus - head).clamp_length_max(follow.most);
-        let way = solids.probe(&mut self.nearby, head, behind, follow.radius);
-        self.focus = head + behind.normalize_or_zero() * way;
+        let level = behind.with_y(behind.y.max(0.0));
+        let way = solids.probe(&mut self.nearby, head, level, follow.radius);
+        self.focus = head + level.normalize_or_zero() * way + Vec3::Y * behind.y.min(0.0);
     }
 
-    /// Chooses a side on which to pass what is in the way of the arm, and stays with it.
-    fn give_way(&mut self, solids: &Solids, hero: &Seen, free: f32, pitch: f32, follow: &Follow) {
+    fn view(&self, hero: &Seen, yaw: f32, crowd: &Crowd) -> View {
+        View {
+            chest: hero.soles + Vec3::Y * crowd.chest,
+            way: arm(yaw, 0.0),
+            far: self.distance,
+        }
+    }
+
+    /// Rises until it sees the hero over the enemies. Tells whether one of them hides him from everywhere up to where it can go.
+    fn look_over(&mut self, solids: &Solids, hero: &Seen, seconds: f32, follow: &Follow, crowd: &Crowd) -> bool {
+        /// So much of its way up lies ahead of it when it has to stop.
+        const AHEAD: f32 = 0.12;
+        let view = self.view(hero, self.yaw, crowd);
+        let steepest = crowd.steepest.to_radians().max(self.pitch);
+        let needed = |room: f32, soon: f32| over(&self.foes, &view, self.pitch, room, soon);
+        let least = needed(crowd.room, follow.soon);
+        // As long as it sees him well it stays where it is, whatever steps they take.
+        let most = needed(crowd.room + crowd.spare, follow.soon).max(least);
+        let is_too_close = needed(crowd.room, 0.0) > steepest;
+        let mut goal = self
+            .rise
+            .clamp(least.min(steepest) - self.pitch, most.min(steepest) - self.pitch);
+        // Not into a branch or the wider part of a trunk: it would lose him there.
+        let mut is_under_wood = false;
+        if goal > self.rise {
+            let arm = arm(self.yaw, (self.pitch + self.rise + AHEAD).min(steepest)) * self.reach;
+            is_under_wood = self.probe(solids, self.focus, arm, follow.radius) < self.reach - 0.05;
+            if is_under_wood {
+                goal = self.rise;
+            }
+        }
+        let lag = if goal > self.rise || is_under_wood {
+            crowd.up
+        } else {
+            crowd.down
+        };
+        glide(&mut self.rise, &mut self.rising, goal, seconds, lag);
+        is_too_close || is_under_wood
+    }
+
+    /// How far the camera sees the hero in a moment, if he goes on like this and the camera too.
+    fn look_ahead(&mut self, solids: &Solids, from: Vec3, pitch: f32, hero: &Seen, follow: &Follow) -> f32 {
+        let way = hero.velocity.with_y(0.0) * follow.soon;
+        if way.length() < 1.0 * follow.soon {
+            return f32::MAX;
+        }
+        let from = from + way.normalize() * self.probe(solids, from, way, follow.radius);
+        let arm = arm(self.yaw + self.turning * follow.soon, pitch) * self.distance;
+        let hit = solids.cast(&mut self.nearby, from, arm, follow.radius);
+        // The ground rises and falls slowly. Only trunks come suddenly.
+        let hit = hit.filter(|hit| hit.capsule.is_some());
+        hit.map_or(f32::MAX, |hit| hit.time * self.distance)
+    }
+
+    /// The smallest turn after which it sees the hero from a good distance, and that distance.
+    fn beside(&mut self, solids: &Solids, from: Vec3, pitch: f32, follow: &Follow) -> Option<(f32, f32)> {
+        /// Not more, because the keys lead where the camera looks.
+        const TURNS: [f32; 6] = [0.15, 0.3, 0.45, 0.6, 0.8, 1.0];
+        let first = if self.side < 0.0 { -1.0 } else { 1.0 };
+        let turns = TURNS.iter().flat_map(|turn| [turn * first, turn * -first]);
+        turns.into_iter().find_map(|turn| {
+            let arm = arm_beside(self.yaw, pitch, turn) * self.distance;
+            let room = solids.probe(&mut self.nearby, from, arm, follow.radius);
+            (room > follow.nearest).then_some((turn, room))
+        })
+    }
+
+    /// The place beside all trunks that is closest to this one, if there is one near by.
+    fn slide(&mut self, solids: &Solids, eye: Vec3, radius: f32) -> Option<Vec3> {
+        /// Farther than this it would be seen as a jump.
+        const MOST: f32 = 0.35;
+        // This looks at all trunks, but only while one of them hides the hero.
+        self.trunks.clear();
+        let is_near = |trunk: &&Capsule| {
+            let (a, b, reach) = (trunk.segment.a, trunk.segment.b, trunk.radius + radius + MOST);
+            let is_beside = |a: f32, b: f32, place: f32| a.min(b) - reach < place && place < a.max(b) + reach;
+            is_beside(a.x, b.x, eye.x) && is_beside(a.z, b.z, eye.z)
+        };
+        self.trunks.extend(solids.capsules().iter().filter(is_near));
+        let mut place = eye;
+        for _ in 0..4 {
+            let mut is_open = true;
+            place.y = place.y.max(solids.ground(place.x, place.z) + radius);
+            for trunk in &self.trunks {
+                let (foot, line) = (trunk.segment.a, trunk.segment.b - trunk.segment.a);
+                let share = (place - foot).dot(line) / line.length_squared().max(1e-6);
+                let out = place - (foot + line * share.clamp(0.0, 1.0));
+                let inside = trunk.radius + radius - out.length();
+                if inside > 0.0 {
+                    place += out.normalize_or(Vec3::Y) * (inside + 0.01);
+                    is_open = false;
+                }
+            }
+            if is_open {
+                return (place.distance(eye) < MOST).then_some(place);
+            }
+        }
+        None
+    }
+
+    /// Chooses a side on which to pass what is in the way of the arm, and stays with it: a trunk that leaves only so much free, or an
+    /// enemy whom it cannot look over.
+    fn give_way(
+        &mut self,
+        solids: &Solids,
+        hero: &Seen,
+        (free, is_blocked): (f32, bool),
+        pitch: f32,
+        follow: &Follow,
+        crowd: &Crowd,
+    ) {
+        // The side that led around an enemy may lead behind a trunk, and the other way round.
+        if is_blocked != self.is_around_foe {
+            (self.side, self.is_around_foe, self.closed) = (0.0, is_blocked, [false; 2]);
+        }
+        if is_blocked {
+            self.side = self.side_of_foes(solids, hero, pitch, follow, crowd);
+            return;
+        }
         let is_running = hero.velocity.with_y(0.0).length() > 1.0;
         // A hero who stands still is only left alone as long as he can be seen well.
-        let least = if is_running || self.side != 0.0 {
+        let least = if is_running || self.side != 0.0 || self.hidden > 0.0 {
             self.distance * 0.75
         } else {
             TIGHT * 1.3
@@ -266,11 +457,16 @@ impl Rig {
             // hinders on the other.
             let aside = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
             let passing = hero.velocity.dot(aside) / (free + 1.0);
+            let enough = least.max(free + 0.5);
+            let steepest = crowd.steepest.to_radians().max(self.pitch);
             let mut seconds = |side: f32| {
                 let rate = follow.around + side * passing;
                 let is_free = |angle: &&f32| {
-                    let arm = arm_beside(self.yaw, pitch, side * **angle) * self.distance;
-                    solids.probe(&mut self.nearby, self.focus, arm, follow.radius) > least.max(free + 0.5)
+                    let turn = side * **angle;
+                    let view = self.view(hero, self.yaw + turn, crowd);
+                    let arm = arm_beside(self.yaw, pitch, turn) * self.distance;
+                    over(&self.foes, &view, self.pitch, crowd.room, follow.soon) <= steepest
+                        && solids.probe(&mut self.nearby, self.focus, arm, follow.radius) > enough
                 };
                 let angle = [0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.25, 1.5].iter().find(is_free);
                 angle.filter(|_| rate > 0.1).map_or(f32::MAX, |angle| angle / rate)
@@ -282,19 +478,67 @@ impl Rig {
         }
     }
 
+    /// The side on which it sees the hero past the enemies after the smaller turn, or 0. It stays with the side it has chosen, and
+    /// tries each one only once.
+    fn side_of_foes(&mut self, solids: &Solids, hero: &Seen, pitch: f32, follow: &Follow, crowd: &Crowd) -> f32 {
+        let chosen = self.side;
+        if chosen != 0.0 {
+            if self.turns_past(chosen, solids, hero, pitch, follow, crowd).is_some() {
+                return chosen;
+            }
+            self.closed[usize::from(chosen > 0.0)] = true;
+        }
+        let mut best = (0.0, usize::MAX);
+        for side in [-1.0, 1.0] {
+            if self.closed[usize::from(side > 0.0)] {
+                continue;
+            }
+            let turns = self.turns_past(side, solids, hero, pitch, follow, crowd);
+            if let Some(turns) = turns.filter(|turns| *turns < best.1) {
+                best = (side, turns);
+            }
+        }
+        best.0
+    }
+
+    /// After how many small turns to this side it sees the hero past the enemies. Nothing solid may stand on the way there: it would
+    /// get stuck, lose him and jump.
+    fn turns_past(
+        &mut self,
+        side: f32,
+        solids: &Solids,
+        hero: &Seen,
+        pitch: f32,
+        follow: &Follow,
+        crowd: &Crowd,
+    ) -> Option<usize> {
+        const TURN: f32 = 0.15;
+        /// So many turns more until it stands still.
+        const MORE: usize = 2;
+        let (reach, steepest) = (self.reach, crowd.steepest.to_radians().max(self.pitch));
+        let mut found = None;
+        for turn in 1..=12 {
+            let yaw = self.yaw + side * TURN * turn as f32;
+            let view = self.view(hero, yaw, crowd);
+            let needed = over(&self.foes, &view, self.pitch, crowd.room, follow.soon);
+            // There it may have to be higher than here, and a trunk may be wider up there.
+            let up = if needed > steepest { pitch } else { pitch.max(needed) };
+            if self.probe(solids, self.focus, arm(yaw, up) * reach, follow.radius) < reach - 0.05 {
+                return None;
+            }
+            if needed <= steepest {
+                found = found.or(Some(turn));
+            }
+            if found.is_some_and(|found| turn >= found + MORE) {
+                break;
+            }
+        }
+        found
+    }
+
     fn probe(&mut self, solids: &Solids, from: Vec3, way: Vec3, radius: f32) -> f32 {
         solids.probe(&mut self.nearby, from, way, radius)
     }
-}
-
-/// Whether the camera touches no trunk there. This looks at all of them, but only while one of them hides the hero.
-fn has_room(solids: &Solids, eye: Vec3, radius: f32) -> bool {
-    let eye = eye.with_y(eye.y.max(solids.ground(eye.x, eye.z) + radius));
-    solids.capsules().iter().all(|trunk| {
-        let (foot, line) = (trunk.segment.a, trunk.segment.b - trunk.segment.a);
-        let share = (eye - foot).dot(line) / line.length_squared().max(1e-6);
-        eye.distance(foot + line * share.clamp(0.0, 1.0)) > trunk.radius + radius
-    })
 }
 
 /// How long an arm may be under the floors above the hero. For the collision they are open from below.
@@ -324,6 +568,16 @@ fn arm_beside(yaw: f32, pitch: f32, angle: f32) -> Vec3 {
 /// Share of the way to a goal after some seconds, when most of it takes `lag` seconds.
 fn ease(seconds: f32, lag: f32) -> f32 {
     1.0 - (-seconds / lag).exp()
+}
+
+/// The same for a value that keeps its speed, so that it neither starts nor stops with a jerk.
+fn glide(value: &mut f32, speed: &mut f32, goal: f32, seconds: f32, lag: f32) {
+    let rate = 2.0 / lag;
+    let kept = (-rate * seconds).exp();
+    let away = *value - goal;
+    let pull = *speed + rate * away;
+    *value = goal + (away + pull * seconds) * kept;
+    *speed = (*speed - rate * pull * seconds) * kept;
 }
 
 fn smooth(share: f32) -> f32 {

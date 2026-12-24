@@ -5,16 +5,20 @@
 //! a section in `hero.ron`, and a variant of `Mode` in `ts_player`.
 
 mod flight;
+mod moment;
 mod reach;
 mod release;
 mod rope;
+mod settle;
 mod tuning;
 
 pub use flight::{Flight, bend, is_free, leap, place_after, velocity_to};
+pub use moment::Moment;
 pub use reach::{distance_to_grip, from_the_air, from_the_ground};
 pub use release::{Mark, Release, ledge, release};
-pub use rope::{Rope, push_towards};
-pub use tuning::{Help, Tuning, tuning};
+pub use rope::{Rope, push_off, push_towards};
+pub use settle::{Settling, Soles};
+pub use tuning::{Glide, Help, Tuning, tuning};
 
 use glam::{Vec3, vec3};
 

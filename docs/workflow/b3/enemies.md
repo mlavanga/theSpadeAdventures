@@ -22,3 +22,11 @@ drone and the troll already look good; improve only what you find weak, mainly m
 Accepted when: a test for each of 1 to 5 fails without the change and passes with it; the numbers of 6 are in the report for each difficulty
 and hero; `cargo test -p ts_ai`, `cargo test -p ts_rules`, then `cargo test -p ts_enemies` pass; clippy natively and for wasm32 without
 warnings; pictures of anything you changed in `artifacts/B3/enemies/`.
+
+**Note of the integrator, 24 December 07:12, for the repair.** `assets/data/weapons.ron` and `assets/data/powers.ron` in the main tree already
+carry new numbers that answer the finding `difficile-by-weapon`: twin blades, scythe, axe and hammer gain, glove and crossbow lose a little
+(before the repair of `shock-cancels-strike`: Difficile 56 % on average, every weapon between 37 and 77 %). Measure with them. When the shock is
+repaired, tune `rules.ron` and `enemies.ron` until the bands hold: Facile ≥ 95 % also for a beginner, Medio 80 to 92 %, Difficile 40 to 70 % on
+average and every weapon between 25 and 85 %. A combination that brought Medio to 93 %: enemy life 1.15, cooldown 0.85, apart 0.5, with
+`enemy_damage` left at 1.0. If a single weapon falls out of the band because of the shock, change it in `weapons.ron` yourself and say so: you have that file
+for this repair. The integrator writes the ADR with your final table.

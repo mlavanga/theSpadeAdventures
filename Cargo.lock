@@ -6647,6 +6647,7 @@ dependencies = [
  "serde_json",
  "ts_contracts",
  "ts_core",
+ "ts_i18n",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -6721,6 +6722,7 @@ dependencies = [
  "libm",
  "ts_collision",
  "ts_core",
+ "ts_traversal",
  "ts_unify",
 ]
 

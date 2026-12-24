@@ -6,16 +6,16 @@
 use bevy::prelude::*;
 use ts_audio::AudioPlugin;
 use ts_contracts::{AppState, ContractsPlugin, Enemy, Hero, Life, MainCamera, Options, Phase, PlaySound, Sound};
-use ts_core::{EnemyKind, HeroId};
+use ts_core::{EnemyKind, HeroId, PowerId, WeaponId};
 
 const FIGHT: [(f32, Sound); 7] = [
     (0.0, Sound::Ambush),
     (1.0, Sound::SpiderHiss),
     (2.2, Sound::TrollRoar),
     (3.5, Sound::DroneSaw),
-    (4.0, Sound::Spark),
-    (5.0, Sound::Shockwave),
-    (6.5, Sound::EnemyDown),
+    (4.0, Sound::Weapon(WeaponId::GuantoVoltaico)),
+    (5.0, Sound::Power(PowerId::ScossaTellurica)),
+    (6.5, Sound::EnemyDown(EnemyKind::TrollDiFango)),
 ];
 
 fn main() {
@@ -117,14 +117,14 @@ fn keys(
         });
     } else if keys.just_pressed(KeyCode::Enter) {
         const ALL: [Sound; 12] = [
-            Sound::Blade,
-            Sound::Heavy,
-            Sound::Bow,
-            Sound::Water,
-            Sound::Spark,
-            Sound::Hit,
+            Sound::Weapon(WeaponId::LameGemelle),
+            Sound::Weapon(WeaponId::MartelloSismico),
+            Sound::Weapon(WeaponId::ArcoDiOssidiana),
+            Sound::Weapon(WeaponId::BastoneDelleMaree),
+            Sound::Weapon(WeaponId::GuantoVoltaico),
+            Sound::Struck(EnemyKind::RagnoTessitore),
             Sound::Cast,
-            Sound::Heal,
+            Sound::Power(PowerId::MareaCurativa),
             Sound::Seed,
             Sound::LevelUp,
             Sound::Altar,
@@ -196,8 +196,13 @@ fn fight(
                 });
             }
         }
-        for sound in [Sound::Blade, Sound::Hit, Sound::Heavy] {
-            if time.delta_secs() * 1.2 > rand(*clock + sound as usize as f32) {
+        let blows = [
+            Sound::Weapon(WeaponId::LameGemelle),
+            Sound::Struck(EnemyKind::RagnoTessitore),
+            Sound::Weapon(WeaponId::MartelloSismico),
+        ];
+        for (index, sound) in blows.into_iter().enumerate() {
+            if time.delta_secs() * 1.2 > rand(*clock + index as f32) {
                 sounds.write(PlaySound {
                     sound,
                     at: Some(Vec3::Z),

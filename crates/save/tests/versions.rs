@@ -23,6 +23,7 @@ fn game() -> Progress {
         life: 0.625,
         energy: 0.3,
         place: Some([-31.25, 12.5, 88.0]),
+        altar: Some([-31.25, 12.5, 88.0]),
         seeds_found: 0b110,
         places_found: vec!["luogo-villaggio".into(), "luogo-tana".into()],
         is_won: true,
@@ -76,7 +77,7 @@ fn saved_games_and_settings_of_every_version_load() {
     }
 }
 
-/// A look into the future: the world has several areas, and what was a number has got a name.
+/// Another history after version 1, to see what a step can do: the world has several areas, and what was a number has got a name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct LaterGame {
     hero: HeroId,
@@ -119,7 +120,7 @@ const TO_2: &[Step] = &[areas_and_named_seeds];
 const TO_3: &[Step] = &[areas_and_named_seeds, a_better_start];
 
 #[test]
-fn an_imaginary_version_2_loads_the_game_of_version_1() {
+fn imaginary_versions_load_the_game_of_version_1() {
     let later = Schema::<LaterGame>::new(TO_2, |game| game);
     let expected = LaterGame {
         hero: HeroId::Iara,
@@ -140,8 +141,9 @@ fn an_imaginary_version_2_loads_the_game_of_version_1() {
         let new = later.write(&expected);
         assert_eq!((new.version, later.read(&new)), (2, Ok(expected.clone())));
         assert_eq!(much_later.read(&new).unwrap().level, 8);
-        // The other way round it is refused and not damaged.
-        assert!(SAVE.read(&new).unwrap_err().to_string().contains("newer"));
+        // A game that knows less refuses it and does not damage it.
+        let newer = much_later.write(&expected);
+        assert!(later.read(&newer).unwrap_err().to_string().contains("newer"));
     }
 }
 

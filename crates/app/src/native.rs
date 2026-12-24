@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use bevy::window::WindowResolution;
 
+#[cfg(not(feature = "testhooks"))]
+#[path = "notice.rs"]
+mod notice;
+
 /// The folder `assets` beside the program, as in the packages. While the game is being built it is the folder of the project.
 pub fn assets() -> String {
     let program = std::env::current_exe().ok();
@@ -37,6 +41,13 @@ pub fn window() -> Window {
     }
 }
 
+/// Before the engine looks for a graphics card.
+pub fn begin() {
+    // Nobody would close the message while a script plays.
+    #[cfg(not(feature = "testhooks"))]
+    notice::watch();
+}
+
 pub fn prepare(_app: &mut App) {
     #[cfg(feature = "testhooks")]
     crate::hooks::listen_to_stdin(_app);
@@ -47,8 +58,12 @@ pub fn ready() {
     crate::hooks::set_ready();
 }
 
-pub fn fail(message: &str) {
+/// The game cannot draw any more. It tells the player and ends, because nothing in its window would ever move again.
+pub fn fail(message: &str, world: &mut World) {
     error!("{message}");
     #[cfg(feature = "testhooks")]
     crate::hooks::set_failure(message);
+    #[cfg(not(feature = "testhooks"))]
+    notice::tell(message);
+    world.write_message(AppExit::error());
 }

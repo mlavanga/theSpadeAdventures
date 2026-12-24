@@ -71,6 +71,10 @@ impl Default for Detail {
     }
 }
 
+/// Pixels of the 3D image, which can be fewer than those of the window. Written by `ts_render`, for whoever watches the speed.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageSize(pub UVec2);
+
 /// How much of the forest around the camera is built, from 0 to 1. Written by `ts_world` in every frame, after the camera has
 /// moved. When the camera has jumped, `ts_ui` keeps the picture dark until everything is there, though not for ever.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]

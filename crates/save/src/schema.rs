@@ -12,11 +12,17 @@ use crate::Document;
 pub type Step = fn(&mut Map<String, Value>);
 
 /// From version 1 to 2, from 2 to 3 and so on.
-const SAVE_STEPS: &[Step] = &[];
+const SAVE_STEPS: &[Step] = &[altar_beside_place];
 const SETTINGS_STEPS: &[Step] = &[];
 
 pub const SAVE: Schema<Progress> = Schema::new(SAVE_STEPS, sound_progress);
 pub const SETTINGS: Schema<Settings> = Schema::new(SETTINGS_STEPS, sound_settings);
+
+/// Version 1 knew one place, where the hero went on and also got up after a defeat.
+fn altar_beside_place(game: &mut Map<String, Value>) {
+    let place = game.get("place").cloned().unwrap_or_default();
+    game.insert("altar".into(), place);
+}
 
 /// Reads and writes one kind of content.
 pub struct Schema<T: 'static> {
@@ -81,13 +87,15 @@ fn share(value: f32, otherwise: f32) -> f32 {
 fn sound_progress(game: Progress) -> Progress {
     // Nobody starts dead.
     let life = share(game.life, 1.0);
+    // The start of the forest is always a good place.
+    let sound = |place: Option<[f32; 3]>| place.filter(|place| place.iter().all(|axis| axis.is_finite()));
     Progress {
         weapon: game.weapon.min(1),
         level: game.level.max(1),
         life: if life > 0.0 { life } else { 1.0 },
         energy: share(game.energy, 1.0),
-        // The start of the forest is always a good place.
-        place: game.place.filter(|place| place.iter().all(|axis| axis.is_finite())),
+        place: sound(game.place),
+        altar: sound(game.altar),
         seconds_played: if game.seconds_played.is_finite() {
             game.seconds_played.max(0.0)
         } else {
@@ -118,6 +126,7 @@ mod tests {
             level: 6,
             life: 0.123_456_79,
             place: Some([12.5, -3.25, 1e-30]),
+            altar: Some([-7.75, 0.0, 41.0]),
             seeds_found: 0b101,
             seconds_played: 1234.567,
             // JSON readers that count with floating point numbers would lose the last digits.
@@ -140,7 +149,7 @@ mod tests {
     #[test]
     fn a_later_version_is_named_and_not_guessed() {
         let document = Document::new(SAVE.version() + 1, "{}".into());
-        assert_eq!(SAVE.read(&document), Err(Unreadable::TooNew { found: 2, known: 1 }));
+        assert_eq!(SAVE.read(&document), Err(Unreadable::TooNew { found: 3, known: 2 }));
     }
 
     #[test]
@@ -166,11 +175,13 @@ mod tests {
             life: 0.0,
             energy: f32::NAN,
             place: Some([1.0, f32::INFINITY, 1.0]),
+            altar: Some([f32::NAN; 3]),
             seconds_played: f32::NAN,
             ..game()
         };
         let loaded = SAVE.read(&SAVE.write(&broken)).unwrap();
-        assert_eq!((loaded.weapon, loaded.level, loaded.place), (1, 1, None));
+        assert_eq!((loaded.weapon, loaded.level), (1, 1));
+        assert_eq!((loaded.place, loaded.altar), (None, None));
         assert_eq!((loaded.life, loaded.energy, loaded.seconds_played), (1.0, 1.0, 0.0));
         let loud = Settings {
             volume: 40.0,

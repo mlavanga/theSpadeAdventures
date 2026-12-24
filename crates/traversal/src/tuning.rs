@@ -14,7 +14,10 @@ pub struct Tuning {
     pub leap: Leap,
     pub swing: Swing,
     pub catch: Catch,
+    pub moment: Waiting,
     pub climb: Climb,
+    pub press: Press,
+    pub pointer: Pointer,
     facile: Help,
     medio: Help,
     difficile: Help,
@@ -31,6 +34,18 @@ pub struct Run {
     pub turn: f32,
     pub busy: f32,
     pub stride: f32,
+    pub glide: Glide,
+    pub caught: f32,
+}
+
+/// How steps up and down are shown.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Glide {
+    pub settle: f32,
+    /// Down and up, in m/s2.
+    pub bend: (f32, f32),
+    pub ahead: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,6 +55,7 @@ pub struct Dodge {
     pub seconds: f32,
     pub untouchable: f32,
     pub pause: f32,
+    pub patience: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -50,6 +66,8 @@ pub struct Leap {
     pub shortest: f32,
     pub rise: f32,
     pub ahead: f32,
+    pub best: f32,
+    pub waits: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,7 +78,10 @@ pub struct Swing {
     pub steer: f32,
     pub widest: f32,
     pub air: f32,
-    pub slide: f32,
+    pub settle: f32,
+    pub good: f32,
+    /// Ahead and up.
+    pub off: (f32, f32),
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,10 +95,46 @@ pub struct Catch {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Waiting {
+    pub little: f32,
+    pub least: f32,
+    pub waits: f32,
+    pub grows: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Climb {
     pub speed: f32,
     pub reach: f32,
     pub aside: f32,
+    pub beside: f32,
+    pub done: f32,
+}
+
+/// When a press is a click, and when the hero follows the pointer.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Press {
+    pub hold: f32,
+    pub slow: f32,
+    pub still: f32,
+    pub again: f32,
+    pub same: f32,
+    pub search: f32,
+}
+
+/// How the pointer finds what it shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pointer {
+    pub reach: f32,
+    pub ahead: f32,
+    pub hidden: f32,
+    pub grip: f32,
+    /// At its place, and per metre of distance.
+    pub width: (f32, f32),
+    pub right_on: f32,
 }
 
 /// What the game does for a player who is a little off. Depends on the difficulty.

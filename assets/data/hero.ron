@@ -5,15 +5,22 @@
     run: (
         speed: 6.0,
         // Change of velocity per second: to get going or turn, and to stop.
-        start: 45.0, stop: 60.0,
+        start: 41.0, stop: 52.0,
         // Radians per second.
         turn: 14.0,
         // Share of the speed while the hero strikes or casts.
         busy: 0.35,
         // How far the hero runs from one step that is heard to the next.
         stride: 2.0,
+        // The body of the rules takes a step up or down at once. It is shown as a glide, most of which takes twice `settle` seconds. Its
+        // speed changes by at most `bend` per second: the first number when he sinks from a stone, the second when he comes to the ground.
+        // He sees a root or a stone this many seconds before his body is on it and lifts his feet in time.
+        glide: (settle: 0.035, bend: (28.0, 110.0), ahead: 0.08),
+        // Seconds without getting on after which he steers to the free side of what stands in his way.
+        caught: 0.2,
     ),
-    dodge: (length: 4.0, seconds: 0.42, untouchable: 0.35, pause: 0.2),
+    // A press that comes too early counts for `patience` seconds: he rolls as soon as he can.
+    dodge: (length: 4.0, seconds: 0.42, untouchable: 0.35, pause: 0.2, patience: 0.5),
     // A leap from the ground to a vine.
     leap: (
         // Farthest vine, and the speed over the ground.
@@ -22,6 +29,9 @@
         shortest: 0.3, rise: 8.0,
         // Cosine of the angle between the way the hero looks and a vine that is offered.
         ahead: 0.35,
+        // After a click he leaps from this distance on. Farther leaps begin only where the way ends. There he waits up to so many
+        // seconds for a vine that still sways, about as long as one swing to and fro takes.
+        best: 6.0, waits: 6.0,
     ),
     swing: (
         // From the soles up to the hands that hold the vine.
@@ -32,8 +42,12 @@
         widest: 0.36,
         // How quickly an empty vine comes to rest, as a share of its speed per second.
         air: 0.45,
-        // Hands that caught the vine beside its grip slide there with this speed.
-        slide: 9.0,
+        // The vine gives way when it takes the weight, and hands that caught it beside its grip slide there: most of it takes twice
+        // as many seconds.
+        settle: 0.12,
+        // Whoever lets go pushes himself off with this speed ahead and up. In full while the swing carries him up with `good` metres
+        // per second or more, less towards the turning point, and not at all on the way down.
+        off: (1.0, 2.6), good: 2.0,
     ),
     catch: (
         // Part of the vine above its end that can be caught.
@@ -43,8 +57,22 @@
         // The vine that was just left cannot be caught for this long, and a click that meets it means something else for this long.
         again: 0.7, clear: 2.0,
     ),
-    // Vines that lead up along a trunk.
-    climb: (speed: 4.0, reach: 3.0, aside: 0.42),
+    // After a click on what lies beyond the vine the hero lets go by himself. A change of the velocity by `little` is not worth
+    // waiting for a better moment, and up to `least` he gets on every difficulty. After `waits` seconds that grows every second.
+    moment: (little: 0.7, least: 2.0, waits: 3.5, grows: 1.5),
+    // Vines that lead up along a trunk. `reach` counts for Enter, `beside` for whoever runs there after a click. One that he has just
+    // climbed is offered again after `done` metres.
+    climb: (speed: 4.0, reach: 3.0, aside: 0.42, beside: 1.0, done: 2.5),
+    // A button held for `hold` seconds makes the hero follow the pointer, and after `slow` seconds he stops where it is let go. Fingers
+    // never rest: up to `still` (a share of the distance) the pointer rests where it was. Whoever taps on at one place means the same,
+    // up to `again` seconds after the last tap on the way over a vine. The hero looks for another way when the place that is held has
+    // moved by `same` metres, every `search` seconds.
+    press: (hold: 0.22, slow: 0.5, still: 0.02, again: 1.0, same: 0.6, search: 0.12),
+    // How far a click reaches, how far ahead somebody goes who points at the sky, and how far behind a trunk an enemy or a vine still
+    // counts. A vine can be clicked up to `grip` metres above its end, and is this wide for the pointer: at its place, and per metre.
+    // Share of that width for a vine in front of the next platform or beneath the feet: whoever is not right on it means what lies
+    // behind it.
+    pointer: (reach: 90.0, ahead: 25.0, hidden: 1.5, grip: 7.0, width: (0.3, 0.03), right_on: 0.3),
     // Help for whoever lets go of a vine or misses a platform: largest change of the velocity, height of a ledge that the hero
     // pulls itself up to, and whether the vine that the flight leads to is caught without Enter.
     facile: (bend: 8.0, ledge: 1.6, catches: true),

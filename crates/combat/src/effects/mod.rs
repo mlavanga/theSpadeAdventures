@@ -13,10 +13,9 @@ mod looks;
 mod sprite;
 
 use bevy::prelude::*;
-use ts_arsenal::{Look, Spell, power};
+use ts_arsenal::Look;
 use ts_contracts::{
-    Act, AppState, Body, Burst, Conditions, Dash, Deed, Detail, Effect, Hero, Loading, MainCamera, Phase, Realm, Shake,
-    ShowSet,
+    Act, AppState, Body, Burst, Conditions, Detail, Effect, Hero, Loading, MainCamera, Phase, Realm, Shake, ShowSet,
 };
 
 use super::shots::{Ropes, Shots};
@@ -114,12 +113,6 @@ fn show_specimens(
     loading.report(PART, *frames as f32 / ENOUGH as f32);
 }
 
-/// Whether a hero is casting the leap of the jaguar. A dodge and a step towards an enemy are dashes as well, and `ts_contracts::Effect` has
-/// no value for the leap yet that `ts_powers` could write.
-fn leaps(hero: &Hero, act: &Act) -> bool {
-    matches!(act.deed, Some(Deed::Cast(slot)) if matches!(power(hero.power(slot)).form, Spell::Leap { .. }))
-}
-
 type Bodies<'a> = (
     Entity,
     &'a Transform,
@@ -141,7 +134,6 @@ fn show_all(
     bodies: Query<Bodies>,
     mut bursts: MessageReader<Burst>,
     mut flourishes: MessageReader<Flourish>,
-    mut dashes: MessageReader<Dash>,
     mut shakes: MessageWriter<Shake>,
     mut canvas: ResMut<Canvas>,
     mut show: ResMut<Show>,
@@ -158,8 +150,15 @@ fn show_all(
     show.amount = detail.reach.clamp(0.5, 1.4);
     show.flow = 1.0;
 
+    let middle = |body: &Body, place: &Transform| place.translation + Vec3::Y * 0.5 * body.mover.shape.height;
     let hero = bodies.iter().find(|(.., hero)| hero.is_some());
     for burst in bursts.read() {
+        if burst.effect == Effect::Leap {
+            if let Some((who, place, body, ..)) = hero {
+                show.leap(who, middle(body, place), burst.toward, eye.translation, realm);
+            }
+            continue;
+        }
         let is_near = |(who, place, ..): (Entity, &Transform, &Body, &Conditions, &Act, Option<&Hero>)| {
             (place.translation.distance(burst.at) < 1.5).then_some(who)
         };
@@ -176,15 +175,7 @@ fn show_all(
     for flourish in flourishes.read() {
         show.flourish(*flourish, realm);
     }
-    let middle = |body: &Body, place: &Transform| place.translation + Vec3::Y * 0.5 * body.mover.shape.height;
     let place = |entity| bodies.get(entity).ok().map(|(_, place, body, ..)| middle(body, place));
-    for dash in dashes.read() {
-        if let Some((who, place, body, _, act, Some(hero))) = hero
-            && leaps(hero, act)
-        {
-            show.leap(who, middle(body, place), dash.way, eye.translation, realm);
-        }
-    }
     show.flow = (60.0 * step).min(3.0);
     show.go_on(step, canvas, realm, place);
     for (_, place, body, conditions, act, hero) in &bodies {
@@ -211,32 +202,4 @@ fn show_all(
         }
     }
     canvas.sort();
-}
-
-#[cfg(test)]
-mod tests {
-    use ts_core::{HeroId, PowerId};
-
-    use super::*;
-
-    #[test]
-    fn only_the_leap_of_the_jaguar_looks_like_one() {
-        let mut leaping = Vec::new();
-        for id in HeroId::ALL {
-            let hero = Hero { id: *id, held: 0 };
-            let mut act = Act::default();
-            assert!(!leaps(&hero, &act));
-            for deed in [Deed::Dodge, Deed::Attack(0), Deed::Windup] {
-                act.begin(deed, 0.3);
-                assert!(!leaps(&hero, &act), "{deed:?}");
-            }
-            for slot in 0..2 {
-                act.begin(Deed::Cast(slot), 0.3);
-                if leaps(&hero, &act) {
-                    leaping.push(hero.power(slot));
-                }
-            }
-        }
-        assert_eq!(leaping, [PowerId::BalzoDelGiaguaro]);
-    }
 }

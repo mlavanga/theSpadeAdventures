@@ -6,7 +6,7 @@
 //! - [`Store`]: revisions, the backup copy and what happens to damaged data. Below it lies a [`Medium`]: a database or files.
 //!
 //! **What a saved game contains has changed:** change the type in `ts_core`, append the step from the old version to the new one to
-//! `SAVE_STEPS` in `schema.rs`, and put a sample of the new version into `samples/`. `tests/versions.rs` shows it with an imaginary version 2.
+//! `SAVE_STEPS` in `schema.rs`, and put a sample of the new version into `samples/`. `tests/versions.rs` shows what a step can do.
 //! **One more thing to keep:** a value in [`Slot`]. **One more way to keep it:** a [`Medium`] with two functions, and a value in [`Backend`].
 
 mod document;

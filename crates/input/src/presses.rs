@@ -81,6 +81,11 @@ impl Presses {
         }
     }
 
+    /// Puts back the click that was taken last.
+    pub fn click_again(&mut self, position: Vec2) {
+        self.clicks.push_front(position);
+    }
+
     /// The presses for the next step. An action that was pressed twice since the previous step comes out in this step and in the
     /// one after it.
     pub fn take(&mut self) -> (ActionSet, Option<Vec2>) {

@@ -23,6 +23,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vines::Ropes>()
+            .init_resource::<hero::Altar>()
             .add_systems(PreUpdate, motion::know_the_ways.run_if(resource_added::<Realm>))
             .add_systems(OnEnter(AppState::InGame), hero::enter)
             .add_systems(
@@ -33,7 +34,12 @@ impl Plugin for PlayerPlugin {
                 )
                     .run_if(resource_exists::<motion::Paths>),
             )
-            .add_systems(PostUpdate, (hero::keep, hero::respawn).chain());
+            // After `ts_contracts` has shown the body, and before anybody looks at it.
+            .add_systems(
+                RunFixedMainLoop,
+                motion::show_soles.after(RunFixedMainLoopSystems::AfterFixedMainLoop),
+            )
+            .add_systems(PostUpdate, (hero::count_time, hero::keep, hero::respawn).chain());
         // Tests run without a renderer.
         if app.is_plugin_added::<bevy::render::RenderPlugin>() {
             app.add_plugins(marks::MarksPlugin);

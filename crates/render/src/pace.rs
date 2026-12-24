@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::PrimaryWindow;
-use ts_contracts::{AppState, Detail, MainCamera, Options, Surroundings};
+use ts_contracts::{AppState, Detail, ImageSize, MainCamera, Options, Surroundings};
 use ts_core::Quality;
 use ts_quality::{Director, Frame, Picture, graphics};
 
@@ -83,6 +83,7 @@ pub fn plugin(app: &mut App) {
     let watch = Watch::new();
     app.init_resource::<Pace>()
         .init_resource::<Detail>()
+        .init_resource::<ImageSize>()
         .insert_resource(watch.clone())
         .add_systems(First, measure)
         .add_systems(PreUpdate, apply)
@@ -137,6 +138,7 @@ pub fn apply(
     options: Option<Res<Options>>,
     mut pace: ResMut<Pace>,
     mut detail: ResMut<Detail>,
+    mut image: ResMut<ImageSize>,
     mut cameras: Query<(&Camera, &mut MainPassSize), With<MainCamera>>,
     mut suns: Query<&mut CascadeShadowConfig, With<Sun>>,
     mut applied: Local<Option<Picture>>,
@@ -151,6 +153,7 @@ pub fn apply(
     pace.director.set(window.into(), quality, is_smooth);
     let picture = pace.director.picture();
     size.set_if_neq(MainPassSize(picture.size.into()));
+    image.set_if_neq(ImageSize(picture.size.into()));
     // Forest, haze and air follow the reach between the rows as well.
     detail.set_if_neq(Detail {
         reach: picture.step.reach,

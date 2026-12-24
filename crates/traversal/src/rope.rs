@@ -46,9 +46,11 @@ impl Rope {
         0.5 * self.velocity.length_squared() + gravity * (self.tip.y - self.anchor.y + self.length)
     }
 
-    /// Somebody takes hold with this velocity. The pull of the rope takes away what leads along it.
-    pub fn take_hold(&mut self, velocity: Vec3) {
+    /// Somebody takes hold with this velocity. Returns the part of it that leads along the rope: the pull of the rope takes that
+    /// away, and [`Settling`](crate::Settling) shows how.
+    pub fn take_hold(&mut self, velocity: Vec3) -> Vec3 {
         self.velocity = self.across(velocity);
+        velocity - self.velocity
     }
 
     /// Puts the lower end near a place, for a swing that ran into something. The rope keeps its length.
@@ -104,11 +106,58 @@ pub fn push_towards(rope: &Rope, wish: Vec3, gravity: f32, tuning: &Swing) -> Ve
     (ahead * pump - aside * tuning.steer) * strength.min(1.0)
 }
 
+/// The velocity with which a hero lets go. While the swing carries him upwards he pushes himself off, most of all in the good
+/// moment. On the way down and at the turning points nothing is there to push against.
+pub fn push_off(velocity: Vec3, tuning: &Swing) -> Vec3 {
+    let ahead = flat(velocity).normalize_or_zero();
+    let share = (velocity.y / tuning.good).clamp(0.0, 1.0);
+    let share = share * share * (3.0 - 2.0 * share);
+    velocity + (ahead * tuning.off.0 + Vec3::Y * tuning.off.1) * share
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tuning;
     use glam::vec3;
+
+    #[test]
+    fn whoever_lets_go_in_the_good_moment_flies_farther_and_higher() {
+        let tuning = tuning();
+        let mut rope = swinging(vec3(8.5, 0.0, 0.0));
+        let start = rope.tip.y;
+        // How far beyond the vine and how high above its lowest point the hands get until they are at that height again
+        let mut flights = Vec::new();
+        while rope.velocity.x > 0.05 {
+            let velocity = push_off(rope.velocity, &tuning.swing);
+            let up = rope.tip.y - start;
+            let seconds = (velocity.y + (velocity.y * velocity.y + 2.0 * tuning.gravity * up).sqrt()) / tuning.gravity;
+            let high = up + velocity.y * velocity.y / (2.0 * tuning.gravity);
+            flights.push((rope.tip.x - rope.anchor.x + velocity.x * seconds, high));
+            rope.step(tuning.gravity, Vec3::ZERO);
+        }
+        let farthest = flights.iter().map(|flight| flight.0).fold(0.0, f32::max);
+        let highest = flights.iter().map(|flight| flight.1).fold(0.0, f32::max);
+        let last = flights[flights.len() - 1];
+        assert!(
+            farthest > 10.0 && farthest > last.0 + 3.0,
+            "{farthest} m, at the turning point {}",
+            last.0
+        );
+        assert!(
+            highest > last.1 + 0.3,
+            "{highest} m high, at the turning point {}",
+            last.1
+        );
+        assert_eq!(
+            push_off(Vec3::NEG_Y * 3.0, &tuning.swing),
+            Vec3::NEG_Y * 3.0,
+            "on the way down"
+        );
+        // A quarter of a second before and after the best moment it is still nearly as good.
+        let good = flights.iter().filter(|flight| flight.0 > 0.85 * farthest).count();
+        assert!(good > 25, "only {good} steps are good");
+    }
 
     fn swinging(speed: Vec3) -> Rope {
         let mut rope = Rope::at_rest(vec3(3.0, 23.0, -9.0), 12.0);

@@ -13,6 +13,8 @@ use ts_traversal::flat;
 
 use crate::PlayerPlugin;
 
+mod feel;
+
 struct Play(App);
 
 impl Play {
@@ -22,12 +24,16 @@ impl Play {
     }
 
     fn within(realm: Realm, vines: Vines, difficulty: Difficulty) -> Self {
+        Self::go_on(realm, vines, Progress::new(HeroId::Ambra, difficulty, 1))
+    }
+
+    fn go_on(realm: Realm, vines: Vines, progress: Progress) -> Self {
         let mut app = App::new();
         app.add_plugins((TimePlugin, StatesPlugin, ContractsPlugin, PlayerPlugin))
             .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
             .insert_resource(realm)
             .insert_resource(vines)
-            .insert_resource(Game(Progress::new(HeroId::Ambra, difficulty, 1)));
+            .insert_resource(Game(progress));
         app.finish();
         app.cleanup();
         app.update();
@@ -293,23 +299,25 @@ fn a_click_on_a_platform_leads_there_by_the_vine_in_between() {
         });
         play.until("the first platform", 12.0, |play| play.stands_on(0));
         for next in 1..5 {
-            // The player clicks on a part of the next platform that is not behind the trunk.
-            let (center, eye) = (play.floor(next), play.feet() + Vec3::new(0.0, 3.5, 5.0));
+            // The player clicks on a part of the next platform that is not behind the trunk. If need be the camera looks past it.
+            let (center, feet) = (play.floor(next), play.feet());
             let (solids, vines) = (
                 &play.0.world().resource::<Realm>().solids,
                 play.0.world().resource::<Vines>(),
             );
-            let pointer = [0.0, 2.5, -2.5, 1.5, -1.5]
-                .map(|aside| Ray3d::new(eye, Dir3::new(center + Vec3::X * aside - eye).unwrap()))
-                .into_iter()
-                .find(|ray| {
-                    let mut nearby = ts_collision::Nearby::default();
-                    // Not on the vine: that one would only be grabbed.
-                    match crate::pointer::look(*ray, solids, &mut nearby, [], vines, |_| 1.0) {
-                        crate::pointer::Spot::Place(place) => flat(place - center).length() < 3.2,
-                        _ => false,
-                    }
-                });
+            let eyes = [0.0, 3.0, -3.0].map(|aside: f32| feet + Vec3::new(aside, 3.5, 5.0 - 0.3 * aside.abs()));
+            let to = |eye: Vec3| {
+                [0.0, 2.5, -2.5, 1.5, -1.5]
+                    .map(|aside| Ray3d::new(eye, Dir3::new(center + Vec3::X * aside - eye).unwrap()))
+            };
+            let pointer = eyes.into_iter().flat_map(to).find(|ray| {
+                let mut nearby = ts_collision::Nearby::default();
+                // Not on the vine: that one would only be grabbed.
+                match crate::pointer::look(*ray, solids, &mut nearby, feet, [], vines, |_| 1.0) {
+                    crate::pointer::Spot::Place(place) => flat(place - center).length() < 3.2,
+                    _ => false,
+                }
+            });
             assert!(pointer.is_some(), "platform {next} is hidden");
             play.step(Intent {
                 pointer,
@@ -721,34 +729,73 @@ fn a_kept_game_goes_on_where_it_was_kept() {
         progress.seconds_played
     );
 
-    // On, away, defeated, and back again.
-    play.0
-        .world_mut()
-        .resource_mut::<NextState<Phase>>()
-        .set(Phase::Running);
-    play.steps(2);
-    play.click(Vec3::new(-6.0, 0.0, 14.0));
-    play.steps(150);
-    set(&mut play, 0.0);
-    play.0.world_mut().resource_mut::<NextState<Phase>>().set(Phase::Fallen);
-    play.steps(2);
-    play.0.world_mut().write_message(Respawn);
-    play.0
-        .world_mut()
-        .resource_mut::<NextState<Phase>>()
-        .set(Phase::Running);
-    play.steps(20);
-    assert!(play.feet().distance(kept) < 0.1, "{} instead of {kept}", play.feet());
-    assert_eq!((play.hero::<Life>().share(), play.hero::<Energy>().now), (1.0, 100.0));
+    // Whoever loads the game goes on right there, with what he had.
+    let (realm, vines) = course();
+    let mut again = Play::go_on(realm, vines, progress);
+    assert!(again.feet().distance(kept) < 0.1, "{} instead of {kept}", again.feet());
+    assert!((again.hero::<Life>().share() - 0.4).abs() < 0.01);
 
     // The hero leaves with the game.
-    play.0
+    again
+        .0
         .world_mut()
         .resource_mut::<NextState<AppState>>()
         .set(AppState::MainMenu);
-    play.steps(2);
-    let world = play.0.world_mut();
+    again.steps(2);
+    let world = again.0.world_mut();
     assert_eq!(world.query::<&Hero>().iter(world).count(), 0);
+}
+
+/// "Continua dall'ultimo altare" is meant literally, wherever the player has saved since then.
+#[test]
+fn after_a_defeat_the_hero_gets_up_at_the_last_altar() {
+    let altar = course().0.places.altars[0];
+    let keep_at = |play: &mut Play, place: Vec3| {
+        let world = play.0.world_mut();
+        let mut bodies = world.query_filtered::<&mut Body, With<Hero>>();
+        bodies.single_mut(world).unwrap().teleport(place + Vec3::Y * 0.05, 0.0);
+        play.steps(20);
+        play.0.world_mut().write_message(Keep);
+        play.steps(1);
+        play.feet()
+    };
+    let fall = |play: &mut Play| {
+        let world = play.0.world_mut();
+        world.query::<&mut Life>().single_mut(world).unwrap().now = 0.0;
+        world.resource_mut::<NextState<Phase>>().set(Phase::Fallen);
+        play.steps(2);
+        play.0.world_mut().write_message(Respawn);
+        play.0
+            .world_mut()
+            .resource_mut::<NextState<Phase>>()
+            .set(Phase::Running);
+        play.steps(20);
+        assert_eq!((play.hero::<Life>().share(), play.hero::<Energy>().now), (1.0, 100.0));
+        play.feet()
+    };
+    let far = Vec3::new(20.0, 1.0, 20.0);
+    let start = Play::new(Difficulty::Facile).feet();
+    // No altar yet: at the start of the forest
+    let mut play = Play::new(Difficulty::Facile);
+    keep_at(&mut play, far);
+    let up = fall(&mut play);
+    assert!(up.distance(start) < 0.1, "{up} instead of {start}");
+    // Rests, and saves twice on the way: still at the altar, also after the second defeat
+    let rest = keep_at(&mut play, altar + Vec3::X * 2.0);
+    for place in [far, -far.with_y(-1.0)] {
+        keep_at(&mut play, place);
+        let up = fall(&mut play);
+        assert!(up.distance(rest) < 0.1, "{up} instead of {rest}");
+    }
+    // The game that was saved on the way is loaded, and he is defeated then: near the altar that he knows
+    let on_the_way = keep_at(&mut play, altar + Vec3::new(8.0, 0.0, 3.0));
+    let mut progress = play.0.world().resource::<Game>().0.clone();
+    let (realm, vines) = course();
+    progress.places_found = realm.places.landmarks.iter().map(|place| place.name.into()).collect();
+    let mut again = Play::go_on(realm, vines, progress);
+    assert!(again.feet().distance(on_the_way) < 0.1, "goes on where he was");
+    let up = fall(&mut again);
+    assert!(flat(up - altar).length() < 0.5, "{up} instead of {altar}");
 }
 
 #[test]

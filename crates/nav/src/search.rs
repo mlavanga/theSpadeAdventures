@@ -123,6 +123,32 @@ impl Ways {
         place
     }
 
+    /// For somebody who wants to go straight `ahead`, a horizontal direction, and is held up by a trunk or by the pocket between a
+    /// trunk and its root: fills `route` with the way around it, to where it goes on in his direction. Returns whether there is one
+    /// that is not much longer than the way through.
+    pub fn around(&mut self, solids: &Solids, from: Vec3, ahead: Vec3, route: &mut Vec<Vec3>) -> bool {
+        /// Where the way through would begin, and how much longer the way around may be: a share, and metres.
+        const BEGIN: f32 = 0.6;
+        const LONGER: (f32, f32) = (2.0, 4.0);
+        let ahead = flat(ahead).normalize_or_zero();
+        let there = self.beyond(solids, from + ahead * BEGIN, ahead);
+        let is_free = self.ground.is_free(there, LEAST_ROOM) && self.ground.level(solids, there, CELL).is_some();
+        if ahead == Vec3::ZERO || !is_free || self.find(solids, from, there, route) != Arrival::There {
+            route.clear();
+            return false;
+        }
+        let mut here = from;
+        let corners = route.iter();
+        let length: f32 = corners
+            .map(|corner| flat(*corner - std::mem::replace(&mut here, *corner)).length())
+            .sum();
+        let is_short = length < LONGER.0 * flat(there - from).length() + LONGER.1;
+        if !is_short {
+            route.clear();
+        }
+        is_short
+    }
+
     /// Fills `route` with the corners of the way to `goal`, its end included. Both places are for the soles.
     pub fn find(&mut self, solids: &Solids, from: Vec3, goal: Vec3, route: &mut Vec<Vec3>) -> Arrival {
         route.clear();
@@ -391,6 +417,44 @@ mod tests {
             let place = ways.beyond(&solids, vec3(0.0, 10.0, 0.5), Vec3::NEG_Z);
             assert!(place.distance(vec3(0.0, 10.0, end)) < 0.2, "{place}");
         }
+    }
+
+    #[test]
+    fn a_way_leads_out_of_the_pocket_between_a_trunk_and_its_root() {
+        // The root is too high to step over and leads away from the trunk, against the way of whoever runs ahead.
+        let root = Capsule::new(vec3(1.2, 0.3, -6.0), vec3(2.6, 0.2, -3.6), 0.35);
+        let (solids, mut ways) = world(vec![trunk(0.0, -6.0, 1.3), root], vec![]);
+        let mut mover = Mover::at(Shape::HERO, on_hills(0.9, 0.0) + Vec3::Y * 0.05);
+        let mut nearby = Nearby::default();
+        (0..120).for_each(|_| mover.walk(&solids, &mut nearby, Vec3::NEG_Z * 6.0));
+        assert!(mover.feet.z > -5.5, "nobody gets on there: {}", mover.feet);
+        let mut route = vec![];
+        assert!(ways.around(&solids, mover.feet, Vec3::NEG_Z, &mut route));
+        assert!(route[route.len() - 1].z < -7.0, "{route:?}");
+        for corner in &route {
+            for _ in 0..200 {
+                mover.walk(
+                    &solids,
+                    &mut nearby,
+                    flat(corner - mover.feet).normalize_or_zero() * 6.0,
+                );
+                if flat(corner - mover.feet).length() < 0.2 {
+                    break;
+                }
+            }
+            assert!(
+                flat(corner - mover.feet).length() < 0.3,
+                "at {} on {route:?}",
+                mover.feet
+            );
+        }
+        // Nothing leads on from the rim of a platform.
+        let floor = Floor {
+            center: vec3(20.0, 10.0, 20.0),
+            radius: 3.2,
+        };
+        let (solids, mut ways) = world(vec![], vec![floor]);
+        assert!(!ways.around(&solids, vec3(20.0, 10.0, 17.0), Vec3::NEG_Z, &mut route) && route.is_empty());
     }
 
     #[test]

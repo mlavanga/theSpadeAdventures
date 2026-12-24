@@ -7,8 +7,8 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_collision::{Mover, Shape};
 use ts_contracts::{
-    Act, AppState, Body, Conditions, ContractsPlugin, Dash, Deed, Defeat, Enemy, Energy, Figure, Game, Hero, Intent,
-    Life, PlaySound, Recharge, SimSet, Sound, Strike, Way, Wound,
+    Act, AppState, Body, Burst, Conditions, ContractsPlugin, Dash, Deed, Defeat, Enemy, Energy, Figure, Game, Hero,
+    Intent, Life, PlaySound, Recharge, SimSet, Sound, Strike, Way, Wound,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
 
@@ -31,6 +31,7 @@ pub struct Diary {
     pub defeats: Vec<Defeat>,
     pub sounds: Vec<Sound>,
     pub dashes: Vec<Dash>,
+    pub bursts: Vec<Burst>,
     /// Deeds of the hero that have begun.
     pub deeds: Vec<Deed>,
 }
@@ -251,12 +252,14 @@ fn write_diary(
     mut defeats: MessageReader<Defeat>,
     mut sounds: MessageReader<PlaySound>,
     mut dashes: MessageReader<Dash>,
+    mut bursts: MessageReader<Burst>,
     heroes: Query<&Act, With<Hero>>,
 ) {
     diary.wounds.extend(wounds.read());
     diary.defeats.extend(defeats.read());
     diary.sounds.extend(sounds.read().map(|play| play.sound));
     diary.dashes.extend(dashes.read());
+    diary.bursts.extend(bursts.read());
     let begun = heroes
         .iter()
         .filter(|act| act.seconds == 0.0)

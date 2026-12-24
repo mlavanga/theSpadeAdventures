@@ -1,16 +1,21 @@
 //! `ts_camera` (engine): the eye of the player. It creates the [`MainCamera`] and moves it, nothing else does.
 //!
-//! [`rig`] follows the hero, [`scenes`] holds the views of the title and of the choice of a hero. The next view, for example of a
-//! boss or a place, is one more function in [`scenes`] and one more line in [`look`]. All numbers are in `assets/data/camera.ron`.
+//! [`rig`] follows the hero, [`crowd`] knows how to look over the enemies around him, [`scenes`] holds the views of the title and of the
+//! choice of a hero. The next view, for example of a boss or a place, is one more function in [`scenes`] and one more line in [`look`].
+//! All numbers are in `assets/data/camera.ron`.
 
 use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
 use serde::Deserialize;
-use ts_contracts::{AppState, Body, FrameInput, Hero, Loading, MainCamera, Options, Phase, Realm, Shake, ShowSet, Way};
+use ts_contracts::{
+    AppState, Body, Enemy, FrameInput, Hero, Loading, MainCamera, Options, Phase, Realm, Shake, ShowSet, Way,
+};
 
+mod crowd;
 mod rig;
 mod scenes;
 
+use crowd::{Crowd, Foe};
 use rig::{Follow, Rig, Seen, Swing};
 use scenes::Scenes;
 
@@ -23,6 +28,7 @@ impl Plugin for CameraPlugin {
         let tuning = Tuning::read();
         app.insert_resource(tuning)
             .init_resource::<Shaken>()
+            .init_resource::<Rush>()
             .add_systems(PreStartup, create)
             // Whoever enters the choice of a hero finds the camera where it will stay.
             .add_systems(
@@ -52,6 +58,7 @@ const PART: &str = "camera";
 struct Tuning {
     lens: Lens,
     follow: Follow,
+    crowd: Crowd,
     swing: Swing,
     shake: Shaking,
     flight: scenes::FlightTuning,
@@ -68,6 +75,7 @@ impl Tuning {
 struct Lens {
     fov: f32,
     narrowest: f32,
+    wider: f32,
     near: f32,
     far: f32,
 }
@@ -114,7 +122,13 @@ fn stand_still(
     }
 }
 
+/// How fast the hero flies, from 0 to 1.
+#[derive(Resource, Default)]
+struct Rush(f32);
+
 type ShownHero = (Entity, &'static Transform, &'static Body, &'static Way);
+/// Whoever is defeated is no `Enemy` any longer: it lies on the ground and hides nobody.
+type IsEnemy = (With<Enemy>, Without<Hero>, Without<MainCamera>);
 
 fn look(
     time: Res<Time>,
@@ -124,7 +138,9 @@ fn look(
     realm: Res<Realm>,
     tuning: Res<Tuning>,
     input: Res<FrameInput>,
+    mut rush: ResMut<Rush>,
     heroes: Query<ShownHero, (With<Hero>, Without<MainCamera>)>,
+    enemies: Query<(&Transform, &Body), IsEnemy>,
     mut cameras: Query<&mut Transform, With<MainCamera>>,
     mut rig: Local<Option<(Entity, Rig)>>,
     mut flown: Local<f32>,
@@ -155,11 +171,26 @@ fn look(
             if *known != entity || rig.is_lost(&seen) {
                 (*known, *rig) = (entity, Rig::behind(&realm.solids, &seen, &tuning.follow));
             }
-            rig.step(&realm.solids, &seen, &input, seconds, &tuning.follow, &tuning.swing)
+            rig.foes.clear();
+            rig.foes.extend(enemies.iter().map(|(shown, enemy)| {
+                let shift = shown.translation - enemy.mover.feet;
+                Foe {
+                    core: enemy.mover.core().map(|end| end + shift),
+                    radius: enemy.mover.shape.radius,
+                    velocity: (enemy.mover.velocity - seen.velocity).with_y(0.0),
+                }
+            }));
+            let Tuning {
+                follow, swing, crowd, ..
+            } = &*tuning;
+            let place = rig.step(&realm.solids, &seen, &input, seconds, follow, swing, crowd);
+            rush.0 = rig.rush;
+            place
         }
     };
     if *state.get() != AppState::InGame {
         *rig = None;
+        rush.0 = 0.0;
     }
     for mut camera in &mut cameras {
         camera.set_if_neq(place);
@@ -205,24 +236,35 @@ fn shake(
     }
 }
 
-/// A window that is high and narrow shows more above and below, so that the forest beside the hero stays in the picture.
-fn fit_lens(tuning: Res<Tuning>, mut cameras: Query<(&Camera, &mut Projection), With<MainCamera>>) {
+/// A window that is high and narrow shows more above and below, so that the forest beside the hero stays in the picture. At high
+/// speed on the vines everybody sees more.
+fn fit_lens(
+    tuning: Res<Tuning>,
+    rush: Res<Rush>,
+    mut known: Local<Option<f32>>,
+    mut cameras: Query<(&Camera, &mut Projection), With<MainCamera>>,
+) {
     for (camera, mut projection) in &mut cameras {
-        let Some(size) = camera.logical_viewport_size().filter(|size| size.min_element() > 0.0) else {
-            continue;
-        };
-        let fov = angle_of_view(&tuning.lens, size.x / size.y);
-        let is_new = matches!(&*projection, Projection::Perspective(lens) if (lens.fov - fov).abs() > 1e-3);
+        // For a moment the size may be unknown, and in tests it always is.
+        let size = camera.logical_viewport_size().filter(|size| size.min_element() > 0.0);
+        *known = size.map(|size| size.x / size.y).or(*known);
+        let aspect = known.unwrap_or(16.0 / 9.0);
+        let fov = (angle_of_view(&tuning.lens, aspect) + tuning.lens.wider.to_radians() * rush.0).min(WIDEST);
+        // So small a change nobody sees, and the forest need not be sorted anew for it.
+        let is_new = matches!(&*projection, Projection::Perspective(lens) if (lens.fov - fov).abs() > 2e-3);
         if let (true, Projection::Perspective(lens)) = (is_new, &mut *projection) {
             lens.fov = fov;
         }
     }
 }
 
+/// Largest angle from top to bottom.
+const WIDEST: f32 = 1.9;
+
 /// From top to bottom in radians, for a picture that is `aspect` times as wide as high.
 fn angle_of_view(lens: &Lens, aspect: f32) -> f32 {
     let half = (lens.narrowest.to_radians() * 0.5).tan() / aspect;
-    (lens.fov.to_radians()).max(2.0 * half.atan()).min(1.9)
+    (lens.fov.to_radians()).max(2.0 * half.atan()).min(WIDEST)
 }
 
 #[cfg(test)]

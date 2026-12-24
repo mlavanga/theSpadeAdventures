@@ -69,7 +69,10 @@ fn every_weapon_defeats_a_standing_enemy_in_a_plausible_time() {
         let defeat = arena.diary().defeats[0];
         assert_eq!((defeat.who, defeat.enemy), (enemy, Some(SPIDER)));
         assert_eq!(arena.app.world().resource::<Game>().0.enemies_defeated, 1);
-        assert!(arena.diary().sounds.contains(&Sound::EnemyDown));
+        let sounds = &arena.diary().sounds;
+        for sound in [Sound::Weapon(id), Sound::Struck(SPIDER), Sound::EnemyDown(SPIDER)] {
+            assert!(sounds.contains(&sound), "{}: {sound:?} is not heard", id.key());
+        }
     }
     println!("{times:#?}");
 }
@@ -505,6 +508,8 @@ fn conditions_change_what_a_blow_costs_and_run_out() {
         }),
         0.0
     );
+    let heard = &arena.diary().sounds;
+    assert_eq!(heard.iter().filter(|sound| **sound == Sound::Evaded).count(), 1);
     // The time is up, and nothing is left of it.
     arena.play(1.1);
     assert_eq!(arena.conditions(hero), Conditions::default());

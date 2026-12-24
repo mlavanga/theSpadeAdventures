@@ -3,8 +3,9 @@
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
 **Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are built, reviewed by somebody
-else, repaired and joined, and all 71 quick gates are green (24 December, 06:22). The improvement round (B3) is running. **Next action:** test
-and commit every item of B3 when it is finished, start the remaining ones (briefs in `docs/workflow/b3/`), then their joint check with
+else, repaired and joined, and all 71 quick gates were green (24 December, 06:22). The improvement round (B3) is running: fights and enemies are
+finished, movement and looks are being repaired, surfaces reviewed, forest, interface and sound built. **Next action:** test and commit every item
+of B3 when it is finished, start the last one (platforms, brief in `docs/workflow/b3/`), then their joint check with
 `docs/workflow/thespade-milestone.js`, the exit criteria (B4) and the handover (B5). **Target: 24 December 2026, 18:00.**
 
 ## Milestones
@@ -23,7 +24,7 @@ and commit every item of B3 when it is finished, start the remaining ones (brief
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
 | B1 Eleven parts | done 2026-12-24 06:13: built, reviewed, repaired, committed |
 | B2 First playable version | played by a script in Chrome, Brave, Firefox and on the desktop, one ending included; since the repairs all quick gates are green. WebKit (the engine of Safari) played it up to the saved game |
-| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Running: fights, enemies, movement, looks, surfaces, forest. To start: interface, sound, platforms |
+| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Finished: fights, enemies. Running: movement, looks, surfaces, forest, interface, sound. To start: platforms |
 | B4 Exit criteria | |
 | B5 Handover | |
 
@@ -60,6 +61,11 @@ what it needs; decisions are in `docs/adr/ADR-001-base-game.md`.
 
 ## Known issues
 
+- Small things of B3 that nobody has repaired yet: tuning constants in `ts_combat` (`STEP`, `BRIEF`, `END`, `BRAKE`, `JERK`, `PATIENCE`) belong into the
+  data files (fights-3); Zeno's crossbow passes his neck while he aims, hardly visible from behind (looks-2); braids and bob are stiff
+  (looks-3).
+- Two working copies (`artifacts/wt` is a git worktree) must never share a build folder: cargo picks `target/` by the current folder, not by
+  `--manifest-path`. Set `CARGO_TARGET_DIR` for the second one.
 - Cargo's unused-dependency lint is off while the crates are shells. Turn it back on when the parts are joined (root `Cargo.toml`).
 - Chrome 155 crashes when a script closes it while the game still runs. Players are not affected. `e2e/tools/run-page.mjs` closes the page first; since
   then one crash in 45 starts. Each crash also upsets KDE's crash notifier, a fault that was on this laptop before the project. The dumps of

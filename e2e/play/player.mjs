@@ -289,7 +289,7 @@ export class Player {
 
   /** On a platform, where the ground is far below. */
   isHigh({ hero } = this.state) {
-    return hero.at[1] > 6
+    return hero.height > 5
   }
 
   /**

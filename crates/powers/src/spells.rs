@@ -104,7 +104,7 @@ impl Spells {
         let ahead = to_target.unwrap_or(hero.forward());
         let mut at = feet;
         let mut way = ahead;
-        let (effect, sound) = match power(id).form {
+        let effect = match power(id).form {
             Spell::Rain {
                 radius,
                 sight,
@@ -114,7 +114,7 @@ impl Spells {
                 let near = target.filter(|target| target.mover.feet.distance(feet) <= sight);
                 let place = near.map_or(feet + ahead * distance, |target| target.mover.feet);
                 at = below(realm, &mut start.nearby, place);
-                (Some((Effect::Thorns, at, Vec3::Y * radius)), Sound::Whoosh)
+                Some((Effect::Thorns, at, Vec3::Y * radius))
             }
             Spell::Leap { length, seconds } => {
                 way = flat(go);
@@ -127,42 +127,39 @@ impl Spells {
                 });
                 conditions.untouchable = conditions.untouchable.max(seconds);
                 conditions.is_eager = true;
-                (None, Sound::Whoosh)
+                Some((Effect::Leap, hero.mover.center(), way * length))
             }
             Spell::Wave { radius, .. } => {
                 at = below(realm, &mut start.nearby, feet);
-                (Some((Effect::Shockwave, at, ahead * radius)), Sound::Shockwave)
+                Some((Effect::Shockwave, at, ahead * radius))
             }
             Spell::Armour { seconds, .. } => {
                 conditions.guarded = conditions.guarded.max(seconds);
-                (
-                    Some((Effect::Bark, feet, Vec3::Y * hero.mover.shape.height)),
-                    Sound::Heavy,
-                )
+                Some((Effect::Bark, feet, Vec3::Y * hero.mover.shape.height))
             }
             Spell::Tide { share, seconds } => {
                 conditions.healing = seconds;
                 conditions.healing_rate = share / seconds;
                 (conditions.stunned, conditions.slowed, conditions.exposed) = (0.0, 0.0, 0.0);
-                (
-                    Some((Effect::Healing, feet, Vec3::Y * hero.mover.shape.height)),
-                    Sound::Heal,
-                )
+                Some((Effect::Healing, feet, Vec3::Y * hero.mover.shape.height))
             }
             Spell::Surge { length, .. } => {
                 at = below(realm, &mut start.nearby, feet);
-                (Some((Effect::Serpent, at, ahead * length)), Sound::Water)
+                Some((Effect::Serpent, at, ahead * length))
             }
             Spell::Pulse { radius, .. } => {
                 at = hero.mover.center();
-                (Some((Effect::Pulse, at, ahead * radius)), Sound::Spark)
+                Some((Effect::Pulse, at, ahead * radius))
             }
-            Spell::Swarm { .. } => (None, Sound::Spark),
+            Spell::Swarm { .. } => None,
         };
         if let Some((effect, at, toward)) = effect {
             start.bursts.write(Burst { effect, at, toward });
         }
-        start.sounds.write(PlaySound { sound, at: Some(at) });
+        start.sounds.write(PlaySound {
+            sound: Sound::Power(id),
+            at: Some(at),
+        });
 
         let helpers = std::array::from_fn(|i| {
             let angle = TAU * i as f32 / HELPERS as f32;

@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util'
 import { brief, complaintsOf, failureOf, readTexts } from './play/helpers.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
 import { Player } from './play/player.mjs'
+import { GALLERY } from './play/gallery.mjs'
 import { STEPS } from './play/steps.mjs'
 import { BROWSERS, serveFolder } from './tools/browser.mjs'
 
@@ -29,6 +30,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
   --program PROGRAM   desktop program with the feature testhooks (default: target/debug/thespade)
   --until STEP        stop after this step
   --ending            play on to the ending as well
+  --gallery           instead of all this: every hero with both weapons and both powers, in pictures
   --patience N        every limit N times as long, for slow computers (default: 1)
   --size WxH          size of the window (default: 1280x720)
   --out FOLDER        default: artifacts/B/play`
@@ -40,7 +42,7 @@ const { values: options } = parseArgs({
     web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
-    until: { type: 'string' }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
+    until: { type: 'string' }, gallery: { type: 'boolean', default: false }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
     size: { type: 'string', default: '1280x720' }, out: { type: 'string', default: join(ROOT, 'artifacts/B/play') },
     help: { type: 'boolean', default: false },
   },
@@ -49,8 +51,9 @@ if (options.help) {
   console.log(USAGE)
   process.exit(0)
 }
-if (options.until && !STEPS.some(({ name }) => name === options.until)) {
-  throw new Error(`no step ${options.until}; there are ${STEPS.map(({ name }) => name).join(', ')}`)
+const steps = options.gallery ? GALLERY : STEPS
+if (options.until && !steps.some(({ name }) => name === options.until)) {
+  throw new Error(`no step ${options.until}; there are ${steps.map(({ name }) => name).join(', ')}`)
 }
 const patience = Number(options.patience)
 if (!(patience > 0)) throw new Error(`--patience ${options.patience} is not a number above 0`)
@@ -94,10 +97,10 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), options.lan ? `${name}-lan` : name)
+  const folder = join(resolve(options.out), [name, options.lan && 'lan', options.gallery && 'gallery'].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
-  const hero = options.hero ?? HEROES[name]
+  const hero = options.gallery ? 'all heroes' : options.hero ?? HEROES[name]
   const report = { player: name, hero, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
   console.log(`\n${name}, ${hero}`)
   let opened = null
@@ -108,7 +111,7 @@ async function play(name) {
     if (options.lan && (await driver.isSecure?.())) throw new Error('--lan: the browser trusts this address, so this run proves nothing')
     const player = new Player(driver, texts, patience)
     let isStopped = false
-    for (const [index, step] of STEPS.entries()) {
+    for (const [index, step] of steps.entries()) {
       if ((step.isExtra && !options.ending) || (step.needsServer && !opened.saveElsewhere)) continue
       const entry = { name: step.name, about: step.about, result: 'not reached', seconds: null, reason: null, notes: [] }
       report.steps.push(entry)
@@ -121,7 +124,7 @@ async function play(name) {
       const start = Date.now()
       player.notes = entry.notes
       try {
-        await step.play(player, { hero, saveElsewhere: opened.saveElsewhere })
+        await step.play(player, { hero, folder, saveElsewhere: opened.saveElsewhere })
         entry.result = 'passed'
       } catch (error) {
         entry.result = 'failed'

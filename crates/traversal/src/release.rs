@@ -170,7 +170,7 @@ pub fn ledge(
 mod tests {
     use super::*;
     use crate::flight::place_after;
-    use crate::tuning;
+    use crate::{push_off, tuning};
     use glam::vec3;
     use ts_core::Difficulty;
 
@@ -190,7 +190,7 @@ mod tests {
         let soles = rope.tip - Vec3::Y * tuning().swing.hands;
         release(
             soles,
-            rope.velocity,
+            push_off(rope.velocity, &tuning().swing),
             Vec3::ZERO,
             most,
             &[PLATFORM],
@@ -229,10 +229,20 @@ mod tests {
         let mut rope = swinging(8.5);
         let mut good = 0;
         assert!(let_go(&rope, most).is_none(), "too early");
+        let mut angles = Vec::new();
         while rope.velocity.x > 0.5 {
-            good += u32::from(let_go(&rope, most).is_some());
+            let is_good = let_go(&rope, most).is_some();
+            good += u32::from(is_good);
+            if is_good {
+                angles.push(
+                    (rope.tip.x - rope.anchor.x)
+                        .atan2(rope.anchor.y - rope.tip.y)
+                        .to_degrees(),
+                );
+            }
             rope.step(tuning.gravity, Vec3::ZERO);
         }
+        println!("good at {angles:.0?} degrees");
         assert!((10..60).contains(&good), "{good} steps lead to the platform");
     }
 

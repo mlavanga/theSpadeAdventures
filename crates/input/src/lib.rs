@@ -130,11 +130,17 @@ fn publish_step(
         level(place.right()) * step.go.x + level(place.forward()) * step.go.y
     });
     let has = |action: Action| step.pressed.contains(action);
+    // For a moment nobody may know what a place on the screen shows, for example while the page changes its size after full
+    // screen. The click waits until then.
+    let clicked = step.click.and_then(ray);
+    if let Some(position) = step.click {
+        mapper.wait(position, clicked.is_some());
+    }
     *intent = Intent {
         go: go.clamp_length_max(1.0),
         // A click counts where it happened, even if the pointer has moved on since.
-        pointer: step.click.or(step.pointer).and_then(ray),
-        click: step.click.is_some(),
+        pointer: clicked.or_else(|| step.pointer.and_then(ray)),
+        click: clicked.is_some(),
         is_held: step.is_held,
         main: has(Action::Main),
         is_main_held: step.is_main_held,

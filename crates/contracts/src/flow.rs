@@ -87,7 +87,7 @@ pub enum ShowSet {
 }
 
 /// When one frame takes longer than this, the game becomes slower for a moment instead of leaping ahead: six steps at most.
-const LONGEST_FRAME: Duration = Duration::from_millis(100);
+pub const LONGEST_FRAME: Duration = Duration::from_millis(100);
 
 pub(crate) fn build(app: &mut App) {
     let steps = (

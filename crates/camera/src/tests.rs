@@ -1,9 +1,22 @@
 use std::f32::consts::{PI, TAU};
 
-use ts_collision::{Capsule, Floor, Nearby, STEP_SECONDS, Solids};
+use ts_collision::{Capsule, Floor, Nearby, STEP_SECONDS, Shape, Solids, graze};
 use ts_contracts::course;
 
+use super::crowd::{View, over};
 use super::*;
+
+/// Like the drone and the troll in `assets/data/enemies.ron`.
+const DRONE: Shape = Shape {
+    radius: 0.5,
+    height: 1.0,
+    ..Shape::HERO
+};
+const TROLL: Shape = Shape {
+    radius: 0.75,
+    height: 2.8,
+    ..Shape::HERO
+};
 
 fn tuning() -> Tuning {
     Tuning::read()
@@ -49,8 +62,11 @@ impl Shot {
     }
 
     fn step(&mut self, hero: &Seen, input: &FrameInput) -> Transform {
-        let Tuning { follow, swing, .. } = &self.tuning;
-        self.rig.step(&self.solids, hero, input, STEP_SECONDS, follow, swing)
+        let Tuning {
+            follow, swing, crowd, ..
+        } = &self.tuning;
+        self.rig
+            .step(&self.solids, hero, input, STEP_SECONDS, follow, swing, crowd)
     }
 
     fn rest(&mut self, hero: &Seen, seconds: f32) -> Transform {
@@ -173,7 +189,134 @@ fn it_is_never_inside_a_trunk_or_below_the_ground() {
         jumps += u32::from(step > 0 && eye.distance(last) > 0.8);
         last = eye;
     }
-    assert!(jumps < 20, "{jumps} jumps in three minutes");
+    println!("{jumps} jumps in three minutes");
+    assert!(jumps < 8, "{jumps} jumps in three minutes");
+}
+
+/// The body of the hero passes a platform from below, and the view goes on with him.
+#[test]
+fn it_rises_through_a_platform_with_the_hero() {
+    let floor = Floor {
+        center: Vec3::new(0.0, 8.0, -3.0),
+        radius: 3.2,
+    };
+    let trunk = trunk(0.0, -3.0, 1.1);
+    let mut hero = standing(Vec3::new(0.0, 0.0, -1.2));
+    (hero.way, hero.is_on_ground) = (Way::Climb(0, 3.0), false);
+    let mut shot = Shot::new(plain(vec![trunk], vec![floor]), &hero);
+    shot.rest(&hero, 1.0);
+    let mut places = vec![];
+    for step in 0..60 * 4 {
+        if hero.soles.y < 8.0 {
+            hero.velocity = Vec3::Y * 3.0;
+            hero.soles.y += 3.0 * STEP_SECONDS;
+        } else {
+            hero.velocity = Vec3::ZERO;
+            (hero.way, hero.is_on_ground) = (Way::Free, true);
+        }
+        let eye = shot.step(&hero, &FrameInput::default()).translation;
+        assert!(is_free(&shot.solids, eye), "step {step}: {eye}");
+        places.push(eye);
+    }
+    let jerks = places
+        .windows(3)
+        .map(|three| (three[2] - 2.0 * three[1] + three[0]).length());
+    let worst = jerks.fold(0.0, f32::max);
+    assert!(worst < 0.04, "{worst} m from one step to the next");
+}
+
+/// One trunk hides the hero while another one comes to where the camera is.
+#[test]
+fn it_slides_past_a_trunk_that_stands_where_it_is() {
+    for aside in [0.5, 0.2, -0.2, -0.5] {
+        let start = Vec3::X * -5.0;
+        let mut hero = standing(start);
+        let mut shot = Shot::new(plain(vec![trunk(0.0, 2.0, 0.6), trunk(aside, 5.4, 0.5)], vec![]), &hero);
+        shot.rest(&hero, 1.0);
+        hero.velocity = Vec3::X * 6.0;
+        let mut places = vec![];
+        let mut hidden = 0;
+        for _ in 0..110 {
+            hero.soles += hero.velocity * STEP_SECONDS;
+            let eye = shot.step(&hero, &FrameInput::default()).translation;
+            assert!(is_free(&shot.solids, eye), "{eye}");
+            let chest = hero.soles + Vec3::Y * 1.3;
+            let hit = shot.solids.cast(&mut Nearby::default(), chest, eye - chest, 0.0);
+            hidden += u32::from(hit.is_some());
+            places.push(eye);
+        }
+        let jerks = places
+            .windows(3)
+            .map(|three| (three[2] - 2.0 * three[1] + three[0]).length());
+        let worst = jerks.fold(0.0, f32::max);
+        println!("{aside}: {worst:.2} m from one step to the next, hidden for {hidden} steps");
+        assert!(worst < 0.3, "{aside}: {worst} m from one step to the next");
+        assert!(hidden < 45, "{aside}: hidden for {hidden} steps");
+    }
+}
+
+/// Runs through a dense forest between banks of earth. Where a trunk hides the hero for long, the camera shows him from beside it
+/// and does not jump into his neck.
+#[test]
+fn it_never_jumps_into_the_neck_of_the_hero() {
+    let spread = |index: i32, share: f32| (index as f32 * share).fract();
+    let trunks = (0..260).map(|index| {
+        let (x, z) = (spread(index, 0.754_878), spread(index, 0.569_840));
+        trunk(x * 100.0 - 50.0, z * 100.0 - 50.0, 0.4 + spread(index, 0.618_034))
+    });
+    let height = |x: f32, z: f32| 1.6 * (x * 0.35).sin() * (z * 0.3).cos();
+    let solids = Solids::new(120.0, 241, height, trunks.collect(), vec![]);
+    let mut mover = ts_collision::Mover::at(ts_collision::Shape::HERO, Vec3::Y * 3.0);
+    let (mut nearby, mut shot) = (Nearby::default(), Shot::new(solids, &standing(Vec3::Y * 3.0)));
+    let (mut last, mut far, mut jumps, mut close) = (Vec3::ZERO, 5.5, 0, vec![]);
+    for step in 0..60 * 1200 {
+        let angle = (step as f32 * 0.0053).sin() * 2.5 + step as f32 * 0.0011;
+        let home = -mover.feet.with_y(0.0);
+        let way = if home.length() > 45.0 {
+            home.normalize()
+        } else {
+            Vec3::new(angle.sin(), 0.0, angle.cos())
+        };
+        mover.walk(&shot.solids, &mut nearby, way * 6.0);
+        let mut hero = standing(mover.feet);
+        hero.velocity = mover.velocity;
+        let eye = shot.step(&hero, &FrameInput::default()).translation;
+        assert!(is_free(&shot.solids, eye), "step {step}: {eye}");
+        let arm = eye.distance(mover.feet + Vec3::Y * shot.tuning.follow.height);
+        let is_jump = step > 0 && eye.distance(last) > 0.8;
+        jumps += u32::from(is_jump);
+        if is_jump && arm < 1.8 {
+            close.push((step, far, arm));
+        }
+        (last, far) = (eye, arm);
+    }
+    println!("{jumps} jumps in twenty minutes, into his neck: {close:.1?}");
+    assert!(
+        close.is_empty() && jumps < 12,
+        "{jumps} jumps, into his neck: {close:.1?}"
+    );
+}
+
+/// Speed on a vine is seen: the picture opens and shows where one goes. On foot it stays as it is.
+#[test]
+fn it_sees_more_and_looks_ahead_at_high_speed() {
+    let mut hero = standing(Vec3::Y * 9.0);
+    let mut shot = Shot::new(plain(vec![], vec![]), &hero);
+    let follow = |shot: &mut Shot, hero: &mut Seen, seconds: f32| {
+        for _ in 0..(seconds / STEP_SECONDS) as u32 {
+            hero.soles += hero.velocity * STEP_SECONDS;
+            shot.step(hero, &FrameInput::default());
+        }
+        shot.rig.rush
+    };
+    hero.velocity = Vec3::NEG_Z * 6.0;
+    assert_eq!(follow(&mut shot, &mut hero, 1.0), 0.0, "on foot");
+    (hero.way, hero.is_on_ground) = (Way::Vine(0), false);
+    hero.velocity = Vec3::NEG_Z * 10.5;
+    assert!(follow(&mut shot, &mut hero, 1.5) > 0.8, "at full speed");
+    assert!(shot.rig.ahead.z < -1.0, "{}", shot.rig.ahead);
+    hero.velocity = Vec3::NEG_Z * 1.0;
+    assert!(follow(&mut shot, &mut hero, 1.5) < 0.05, "at the end of the swing");
 }
 
 #[test]
@@ -219,6 +362,295 @@ fn it_moves_smoothly_over_steps_and_when_a_vine_is_let_go() {
         last = Some(eye);
     }
     assert!(roughest < 45.0, "{roughest} m/s2");
+}
+
+/// `docs/workflow/b3/movement.md`, part 1: a troll between the two hides the hero completely. The camera rises or moves aside until the
+/// hero is seen again.
+#[test]
+fn a_troll_does_not_hide_the_hero() {
+    use bevy::state::app::StatesPlugin;
+    use bevy::time::{TimePlugin, TimeUpdateStrategy};
+    use ts_collision::{Shape, graze};
+    use ts_contracts::{ContractsPlugin, Enemy, Places};
+    /// As in `assets/data/enemies.ron`.
+    const TROLL: Shape = Shape {
+        radius: 0.75,
+        height: 2.8,
+        ..Shape::HERO
+    };
+    // Right behind the hero, and a little to either side. He stands still, or runs on with the troll at his heels.
+    for (aside, speed) in [(0.0, 0.0), (0.3, 0.0), (-0.3, 0.0), (0.0, 3.6)] {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, StatesPlugin, ContractsPlugin, CameraPlugin))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(Realm {
+                solids: plain(vec![], vec![]),
+                places: Places::default(),
+            });
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        let hero = Hero {
+            id: ron::from_str("ambra").expect("a hero"),
+            held: 0,
+        };
+        let kind = ron::from_str("troll_di_fango").expect("an enemy");
+        let world = app.world_mut();
+        let hero = world
+            .spawn((hero, Body::new(Shape::HERO, Vec3::ZERO, 0.0), Way::default()))
+            .id();
+        let troll = Vec3::new(aside, 0.0, 2.2);
+        let troll = world.spawn((Enemy { kind }, Body::new(TROLL, troll, 0.0))).id();
+        // One second for the camera to notice, and after that he has to be seen nearly all the time.
+        let mut hidden = 0;
+        for step in 0..60 * 4 {
+            let world = app.world_mut();
+            for body in [hero, troll] {
+                let mut body = world.get_mut::<Body>(body).expect("just made");
+                body.mover.velocity = Vec3::NEG_Z * speed;
+                body.mover.feet += Vec3::NEG_Z * speed * STEP_SECONDS;
+            }
+            app.update();
+            let world = app.world_mut();
+            let eye = world
+                .query_filtered::<&Transform, With<MainCamera>>()
+                .single(world)
+                .expect("one camera")
+                .translation;
+            let chest = world.get::<Transform>(hero).expect("just made").translation + Vec3::Y * 1.3;
+            let troll = world.get::<Body>(troll).expect("just made").mover.core();
+            let is_hidden = graze(troll, TROLL.radius, eye, chest - eye).is_some();
+            hidden += u32::from(step >= 60 && is_hidden);
+        }
+        assert!(
+            hidden < 18,
+            "troll {aside} m aside, {speed} m/s: it hides the hero for {hidden} of 180 steps"
+        );
+    }
+}
+
+fn foe(shape: Shape, soles: Vec3) -> Foe {
+    Foe {
+        core: ts_collision::Mover::at(shape, soles).core(),
+        radius: shape.radius,
+        velocity: Vec3::ZERO,
+    }
+}
+
+/// Whether one of the enemies is between the camera and the chest of the hero.
+fn is_hidden(foes: &[Foe], hero: &Seen, eye: Vec3) -> bool {
+    let chest = hero.soles + Vec3::Y * 1.3;
+    let mut foes = foes.iter();
+    foes.any(|foe| graze(foe.core, foe.radius, eye, chest - eye).is_some())
+}
+
+/// The largest change of speed from one step to the next, in metres per step.
+fn jerk(places: &[Vec3]) -> f32 {
+    let jerks = places
+        .windows(3)
+        .map(|three| (three[2] - 2.0 * three[1] + three[0]).length());
+    jerks.fold(0.0, f32::max)
+}
+
+/// It looks over everybody who is in its way, and not higher than that. Nobody else matters.
+#[test]
+fn it_looks_just_over_the_enemies_in_its_way() {
+    const ROOM: f32 = 0.2;
+    const LEVEL: f32 = 0.3;
+    let view = View {
+        chest: Vec3::Y * 1.2,
+        way: Vec3::Z,
+        far: 5.5,
+    };
+    let needed = |foes: &[Foe]| over(foes, &view, LEVEL, ROOM, 0.35);
+    let sees = |foes: &[Foe], pitch: f32| {
+        let arm = Vec3::new(0.0, pitch.sin(), pitch.cos()) * view.far;
+        let mut foes = foes.iter();
+        foes.all(|foe| graze(foe.core, foe.radius + ROOM, view.chest, arm).is_none())
+    };
+    let troll = |x: f32, z: f32| foe(TROLL, Vec3::new(x, 0.0, z));
+    let drone = |y: f32, z: f32| foe(DRONE, Vec3::new(0.0, y, z));
+    // The last one flies over the head of the troll.
+    let in_the_way = [
+        vec![troll(0.0, 2.2)],
+        vec![troll(0.6, 3.0)],
+        vec![troll(0.0, 4.5), troll(0.3, 2.5)],
+        vec![drone(1.4, 2.0)],
+        vec![troll(0.0, 2.2), drone(3.0, 2.5)],
+    ];
+    for foes in in_the_way {
+        let pitch = needed(&foes);
+        assert!(pitch > LEVEL && sees(&foes, pitch + 0.01), "{pitch}: {foes:?}");
+        assert!(!sees(&foes, pitch - 0.01), "{pitch} is more than enough: {foes:?}");
+    }
+    // Beside the view, in front of the hero, behind the camera and above the view
+    for foe in [troll(1.1, 2.2), troll(0.0, -1.5), troll(0.0, 8.0), drone(4.0, 2.0)] {
+        assert_eq!(needed(&[foe]), LEVEL, "{foe:?}");
+    }
+    let runs_past = Foe {
+        velocity: Vec3::X * 5.0,
+        ..troll(0.0, 2.2)
+    };
+    assert_eq!(needed(&[runs_past]), LEVEL);
+}
+
+/// It rises over a troll who walks up to the hero from behind, stays calm while he stands there, and comes down again.
+#[test]
+fn it_rises_over_a_troll_and_comes_down_again() {
+    let hero = standing(Vec3::ZERO);
+    let mut shot = Shot::new(plain(vec![], vec![]), &hero);
+    let before = shot.rest(&hero, 1.0).translation;
+    let (mut far, mut hidden, mut places) = (9.4, 0, vec![]);
+    for step in 0..60 * 12 {
+        let speed = match step {
+            0..120 => -3.6,
+            120..300 => 0.0,
+            _ => 3.6,
+        };
+        far += speed * STEP_SECONDS;
+        let mut troll = foe(TROLL, Vec3::Z * far);
+        troll.velocity = Vec3::Z * speed;
+        shot.rig.foes = vec![troll];
+        let eye = shot.step(&hero, &FrameInput::default()).translation;
+        hidden += u32::from(is_hidden(&shot.rig.foes, &hero, eye));
+        places.push(eye);
+    }
+    let (worst, still) = (jerk(&places), places[299].distance(places[270]));
+    println!("{worst:.3} m from one step to the next, hidden for {hidden} steps, still to {still:.3} m");
+    assert!(worst < 0.04, "{worst} m from one step to the next");
+    assert!(hidden < 12, "hidden for {hidden} steps");
+    assert!(still < 0.1, "it moves by {still} m while nothing happens");
+    let after = places[719];
+    assert!(after.distance(before) < 0.05, "{before} and {after}");
+}
+
+/// Nobody can look over a troll who stands at the back of the hero. The camera goes around him, on the shorter way.
+#[test]
+fn it_goes_around_a_troll_who_stands_too_close() {
+    let hero = standing(Vec3::ZERO);
+    for aside in [0.0, 0.25, -0.25] {
+        let mut shot = Shot::new(plain(vec![], vec![]), &hero);
+        shot.rest(&hero, 1.0);
+        shot.rig.foes = vec![foe(TROLL, Vec3::new(aside, 0.0, 0.95))];
+        let mut step = || shot.step(&hero, &FrameInput::default()).translation;
+        let places: Vec<Vec3> = (0..180).map(|_| step()).collect();
+        let late = places[60..].iter();
+        let hidden = late.filter(|eye| is_hidden(&shot.rig.foes, &hero, **eye)).count();
+        let (worst, yaw) = (jerk(&places), shot.rig.yaw);
+        println!("{aside}: turned by {yaw:.2}, {worst:.3} m from one step to the next, hidden for {hidden} steps");
+        assert!(hidden == 0, "{aside}: hidden for {hidden} steps after the first second");
+        assert!(worst < 0.04, "{aside}: {worst} m from one step to the next");
+        assert!((0.2..1.6).contains(&yaw.abs()) && yaw * aside <= 0.0, "{aside}: {yaw}");
+    }
+}
+
+/// While it rises over a troll, a giant trunk beside it gets wider. It does not rise into the wood, where it would lose the hero and
+/// jump to him in the end.
+#[test]
+fn it_rises_beside_a_giant_without_a_jump() {
+    let hero = standing(Vec3::ZERO);
+    let (mut worst, mut touched) = ((0.0, Vec3::ZERO), 0);
+    for index in 0..80 {
+        let (x, z) = (-5.0 + (index % 10) as f32 * 0.4, 2.0 + (index / 10) as f32 * 0.5);
+        let foot = Vec3::new(x, 6.3, z);
+        let giant = Capsule::new(foot, foot + Vec3::Y * 1.7, 3.1);
+        let mut shot = Shot::new(plain(vec![giant], vec![]), &hero);
+        let start = shot.rest(&hero, 1.0).translation;
+        if start.distance(Vec3::Y * 1.5) < 5.4 {
+            continue;
+        }
+        shot.rig.foes = vec![foe(TROLL, Vec3::new(0.7, 0.0, 1.5))];
+        let mut places = vec![];
+        for step in 0..180 {
+            let eye = shot.step(&hero, &FrameInput::default()).translation;
+            assert!(is_free(&shot.solids, eye), "{foot}, step {step}: {eye}");
+            places.push(eye);
+        }
+        touched += u32::from(shot.rig.yaw.abs() > 0.02);
+        if jerk(&places) > worst.0 {
+            worst = (jerk(&places), foot);
+        }
+    }
+    println!("{worst:.3?} from one step to the next, {touched} giants in its way");
+    assert!(touched > 5, "{touched} giants in its way");
+    assert!(worst.0 < 0.2, "{worst:.3?} from one step to the next");
+}
+
+/// Six enemies turn up anywhere, even in the hero and in the camera itself.
+#[test]
+fn whatever_the_enemies_do_it_keeps_its_place_behind_the_hero() {
+    let spread = |index: usize, share: f64| (index as f64 * share).fract() as f32 * 2.0 - 1.0;
+    let hero = standing(Vec3::ZERO);
+    let mut shot = Shot::new(plain(vec![trunk(3.0, 3.0, 1.2)], vec![]), &hero);
+    for step in 0..60 * 200 {
+        if step % 20 == 0 {
+            shot.rig.foes.clear();
+            shot.rig.foes.extend((step..step + 6).map(|index| {
+                let (x, z) = (spread(index, 0.754_877_666), spread(index, 0.569_840_291));
+                // Every third one right where the hero is
+                let far = if index % 3 == 0 { 0.0 } else { 6.5 };
+                let shape = if index % 2 == 0 { TROLL } else { DRONE };
+                let mut foe = foe(shape, Vec3::new(x * far, spread(index, 0.618_034) + 1.0, z * far));
+                foe.velocity = Vec3::new(z, 0.0, x) * 8.0;
+                foe
+            }));
+        }
+        let eye = shot.step(&hero, &FrameInput::default());
+        let (place, arm) = (eye.translation, eye.translation.distance(Vec3::Y * 1.5));
+        assert!(eye.is_finite() && is_free(&shot.solids, place), "step {step}: {eye:?}");
+        assert!((1.0..6.5).contains(&arm), "step {step}: {arm} m from the hero");
+    }
+}
+
+/// The hero runs through a dense forest with two trolls at his heels.
+#[test]
+fn between_trolls_and_trunks_it_neither_jumps_nor_loses_him() {
+    let spread = |index: i32, share: f32| (index as f32 * share).fract();
+    let trunks = (0..200).map(|index| {
+        let (x, z) = (spread(index, 0.754_878), spread(index, 0.569_840));
+        trunk(x * 100.0 - 50.0, z * 100.0 - 50.0, 0.4 + spread(index, 0.618_034))
+    });
+    let solids = plain(trunks.collect(), vec![]);
+    let mut mover = ts_collision::Mover::at(Shape::HERO, Vec3::Y);
+    let (mut nearby, mut shot) = (Nearby::default(), Shot::new(solids, &standing(Vec3::Y)));
+    let (mut path, mut last) = (vec![Vec3::Y; 2], Vec3::ZERO);
+    let (mut hidden, mut jumps) = (0, 0);
+    for step in 0..60 * 300 {
+        let angle = (step as f32 * 0.0053).sin() * 2.5 + step as f32 * 0.0011;
+        let home = -mover.feet.with_y(0.0);
+        let way = if home.length() > 45.0 {
+            home.normalize()
+        } else {
+            Vec3::new(angle.sin(), 0.0, angle.cos())
+        };
+        mover.walk(&shot.solids, &mut nearby, way * 5.0);
+        let mut hero = standing(mover.feet);
+        hero.velocity = mover.velocity;
+        path.push(mover.feet);
+        // They come after him on his own way.
+        shot.rig.foes.clear();
+        for late in [26, 50] {
+            let now = (path.len() - 1).saturating_sub(late).max(1);
+            let mut troll = foe(TROLL, path[now - 1]);
+            troll.velocity = (path[now] - path[now - 1]) / STEP_SECONDS - hero.velocity;
+            shot.rig.foes.push(troll);
+        }
+        let eye = shot.step(&hero, &FrameInput::default()).translation;
+        assert!(is_free(&shot.solids, eye), "step {step}: {eye}");
+        jumps += u32::from(step > 0 && eye.distance(last) > 0.8);
+        hidden += u32::from(step > 60 && is_hidden(&shot.rig.foes, &hero, eye));
+        last = eye;
+    }
+    let share = hidden as f32 / 18_000.0;
+    println!(
+        "{jumps} jumps in five minutes, the trolls hide him {:.1} % of the time",
+        share * 100.0
+    );
+    assert!(jumps < 6, "{jumps} jumps in five minutes");
+    assert!(share < 0.1, "the trolls hide him {:.0} % of the time", share * 100.0);
 }
 
 #[test]

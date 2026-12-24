@@ -140,6 +140,15 @@ conflitto-altra = L'altra partita
 conflitto-si = Sì, tieni questa
 conflitto-no = No, torna al menu
 
+## Guasto del programma
+
+guasto-finestra =
+    Il gioco si è fermato. La partita salvata non è andata persa.
+
+    Quasi sempre dipende dalla scheda grafica: aggiorna il suo driver e il sistema, poi riavvia il computer. Se non basta, gioca nel browser: il programma si chiama thespade-server ed è nella stessa cartella.
+
+    Dettaglio tecnico: { $motivo }
+
 ## Sconfitta
 
 caduta-titolo = { $eroe ->

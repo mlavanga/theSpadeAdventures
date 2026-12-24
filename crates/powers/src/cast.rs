@@ -10,12 +10,25 @@ use ts_contracts::{
 use super::spells::{Spells, Start};
 
 /// What the hero is about to cast. Every hero has it. Whatever the player presses leads to the power or to [`Sound::CannotCast`].
-#[derive(Component, Clone, Copy, Debug, Default)]
+#[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Caster {
     /// Seconds for which each power has been waiting for the end of another deed since its key was pressed.
     waiting: [Option<f32>; 2],
     /// A power whose movement has begun. It breaks loose at [`Act::LANDS`].
     casting: Option<u8>,
+    /// Recharged, and there is energy for it.
+    is_ready: [bool; 2],
+}
+
+impl Default for Caster {
+    fn default() -> Self {
+        Self {
+            waiting: [None; 2],
+            casting: None,
+            // Whoever begins with everything he needs is not told so.
+            is_ready: [true; 2],
+        }
+    }
 }
 
 /// Longest wait of a press for the end of another deed. No deed of a hero takes longer, so a press is only lost if several follow each other.
@@ -25,10 +38,11 @@ const PATIENCE: f32 = 1.0;
 pub(crate) fn refill(
     time: Res<Time>,
     game: Option<Res<Game>>,
-    mut heroes: Query<(&Hero, &Life, &mut Energy, &mut Recharge)>,
+    mut heroes: Query<(&Hero, &Life, &mut Energy, &mut Recharge, &mut Caster)>,
+    mut sounds: MessageWriter<PlaySound>,
 ) {
     let step = time.delta_secs();
-    for (hero, life, mut energy, mut recharge) in &mut heroes {
+    for (hero, life, mut energy, mut recharge, mut caster) in &mut heroes {
         if life.now <= 0.0 {
             continue;
         }
@@ -40,10 +54,21 @@ pub(crate) fn refill(
             }
         }
         energy.now = (energy.now + energy_per_second() * step).min(energy.full);
+        let mut is_told = false;
         for slot in 0..2 {
-            recharge.whole[usize::from(slot)] = power(hero.power(slot)).recharge;
-            let left = &mut recharge.left[usize::from(slot)];
-            *left = (*left - step).max(0.0);
+            let power = power(hero.power(slot));
+            let slot = usize::from(slot);
+            recharge.whole[slot] = power.recharge;
+            recharge.left[slot] = (recharge.left[slot] - step).max(0.0);
+            let is_ready = recharge.left[slot] <= 0.0 && energy.now >= power.energy;
+            is_told |= is_ready && !caster.is_ready[slot];
+            caster.is_ready[slot] = is_ready;
+        }
+        if is_told {
+            sounds.write(PlaySound {
+                sound: Sound::PowerReady,
+                at: None,
+            });
         }
     }
 }

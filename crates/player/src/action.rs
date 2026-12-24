@@ -37,25 +37,44 @@ pub fn choose(
     let is_at_heart = is_ready && soles.distance(realm.places.heart) <= near.heart;
     // On foot the pointer may show a vine, or an enemy that the weapon in his hands reaches.
     let is_on_foot = motion.mode == Mode::Foot && body.mover.ground.is_some();
+    let reach = ts_arsenal::weapon(hero.weapon()).sight();
+    let is_in_reach = |enemy: &Body, life: Option<&Life>| {
+        let gap = body.mover.center().distance(enemy.mover.center()) - enemy.mover.shape.radius;
+        gap <= reach && life.is_none_or(|life| life.now > 0.0)
+    };
     let shown = intent.pointer.filter(|_| is_on_foot).map(|ray| {
-        let reach = ts_arsenal::weapon(hero.weapon()).sight();
-        let targets = enemies.iter().filter(|(_, enemy, life)| {
-            let gap = body.mover.center().distance(enemy.mover.center()) - enemy.mover.shape.radius;
-            gap <= reach && life.is_none_or(|life| life.now > 0.0)
-        });
+        let targets = enemies.iter().filter(|(_, enemy, life)| is_in_reach(enemy, *life));
         let targets = targets.map(|(entity, enemy, _)| (entity, enemy));
         let hands = soles + Vec3::Y * tuning().swing.hands;
-        pointer::look(ray, &realm.solids, &mut nearby, targets, &vines, |index| {
-            let is_near = ropes.0[index].tip.distance(hands) < tuning().leap.reach + 4.0;
-            f32::from(u8::from(is_near))
-        })
+        pointer::look(
+            ray,
+            &realm.solids,
+            &mut nearby,
+            body.mover.center(),
+            targets,
+            &vines,
+            |index| {
+                let way = ropes.all[index].tip - hands;
+                // The lower end of a ladder may be far below.
+                let is_near = if vines.0[index].is_ladder {
+                    ts_traversal::flat(way).length() < tuning().climb.reach + 1.0
+                } else {
+                    way.length() < tuning().leap.reach + 4.0
+                };
+                f32::from(u8::from(is_near))
+            },
+        )
     });
-    // Enter means the enemy or the seed right here, unless the pointer shows a vine.
-    let is_close = |target| {
-        let enemy = enemies.get(target);
-        enemy.is_ok_and(|(_, enemy, _)| enemy.mover.feet.distance(soles) < near.fight)
+    // Enter means the enemy or the seed right here, unless the pointer shows a vine. It also means an enemy farther away as long as
+    // he is the one that was clicked and the weapon reaches him, wherever the pointer is now.
+    let foe = motion.foe;
+    let is_meant = |target| {
+        enemies.get(target).is_ok_and(|(_, enemy, life)| {
+            let is_close = enemy.mover.feet.distance(soles) < near.fight;
+            is_close || (foe == Some(target) && is_in_reach(enemy, life))
+        })
     };
-    let is_fighting = shown == Some(Spot::Enemy) || target.0.is_some_and(is_close);
+    let is_fighting = matches!(shown, Some(Spot::Enemy(_))) || target.0.is_some_and(is_meant);
     let is_busy = is_fighting || seed.is_some() || is_at_heart;
     let radius = ts_rules::trial(game.0.difficulty).catch_radius;
     let vine = offer(
@@ -100,7 +119,7 @@ fn offer(
     let soles = body.mover.feet;
     let hands = soles + Vec3::Y * tuning.swing.hands;
     let swinging = |index: usize| !vines.0[index].is_ladder && !motion.has_just_left(index, tuning.catch.again);
-    let all = || ropes.0.iter().enumerate();
+    let all = || ropes.all.iter().enumerate();
     match motion.mode {
         Mode::Swing { .. } | Mode::Climb { .. } | Mode::Rush { .. } => None,
         Mode::Flight { vine: Some(vine), .. } => Some(vine),
@@ -116,7 +135,7 @@ fn offer(
             let (only, ahead) = match shown {
                 Some(Spot::Vine(vine)) => (
                     Some(vine),
-                    ts_traversal::flat(ropes.0[vine].tip - soles).normalize_or(body.forward()),
+                    ts_traversal::flat(ropes.all[vine].tip - soles).normalize_or(body.forward()),
                 ),
                 _ if is_busy => return None,
                 _ => (None, body.forward()),
@@ -129,7 +148,9 @@ fn offer(
                 let reach = tuning.climb.reach * if is_above { 0.5 } else { 1.0 };
                 let is_beside = soles.y > vine.tip.y - 3.0 && soles.y < vine.anchor.y;
                 let is_ahead = way.length() < 0.5 || way.normalize().dot(ahead) > tuning.leap.ahead;
-                vine.is_ladder && is_meant(*index) && is_beside && is_ahead && way.length() <= reach
+                // Whoever has just come up does not want to get down again at once, unless he points at it.
+                let is_new = only.is_some() || !motion.has_just_climbed(*index);
+                vine.is_ladder && is_meant(*index) && is_beside && is_ahead && is_new && way.length() <= reach
             });
             if let Some((ladder, _)) = ladder {
                 return Some(ladder);

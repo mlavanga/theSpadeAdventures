@@ -36,8 +36,9 @@ pub enum Saving {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Overwrite;
 
-/// The hero has reached an altar or the player wants to save: bring [`Game`] up to date. Written by `ts_story` and `ts_ui`,
-/// read by `ts_player` in `PostUpdate`, because it also counts during a pause and in the frame in which the player leaves.
+/// The hero has reached an altar or the player wants to save: bring [`Game`] up to date. *Continua* goes on where the hero stands now, and if
+/// that is at an altar, he gets up there after a defeat. Written by `ts_story` and `ts_ui`, read by `ts_player` in `PostUpdate`, because it
+/// also counts during a pause and in the frame in which the player leaves.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Keep;
 
@@ -45,9 +46,9 @@ pub struct Keep;
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SaveNow;
 
-/// The player goes on after a defeat: the hero stands where it was at the last [`Keep`], with full life and energy. It keeps
-/// its level, its experience and its seeds. Written by `ts_ui`, which also sets the phase to `Running`. `ts_player` creates the
-/// hero anew and `ts_enemies` removes every enemy, both in `PostUpdate`.
+/// The player goes on after a defeat: the hero stands at the last altar, with full life and energy. It keeps its level, its experience and
+/// its seeds. Written by `ts_ui`, which also sets the phase to `Running`. `ts_player` creates the hero anew and `ts_enemies` removes every
+/// enemy, both in `PostUpdate`.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Respawn;
 

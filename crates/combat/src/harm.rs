@@ -127,7 +127,16 @@ pub(crate) fn hurt(
         let Ok((body, mut life, mut conditions, mut act, hero, enemy)) = bodies.get_mut(strike.to) else {
             continue;
         };
-        if life.now <= 0.0 || conditions.untouchable > 0.0 {
+        if life.now <= 0.0 {
+            continue;
+        }
+        if conditions.untouchable > 0.0 {
+            if hero.is_some() && strike.damage > 0.0 {
+                tell.sounds.write(PlaySound {
+                    sound: Sound::Evaded,
+                    at: Some(strike.at),
+                });
+            }
             continue;
         }
         let origin = if is_by_hero {
@@ -200,9 +209,11 @@ pub(crate) fn hurt(
                 nerve.steady = ts_rules::steady_after_stagger();
             }
         } else if lost > 0.0 {
-            if !std::mem::replace(&mut has_sounded, true) {
+            if let Some(enemy) = enemy
+                && !std::mem::replace(&mut has_sounded, true)
+            {
                 tell.sounds.write(PlaySound {
-                    sound: Sound::Hit,
+                    sound: Sound::Struck(enemy.kind),
                     at: Some(strike.at),
                 });
             }
@@ -231,10 +242,12 @@ pub(crate) fn hurt(
                 phase.set(Phase::Fallen);
             }
         } else {
-            tell.sounds.write(PlaySound {
-                sound: Sound::EnemyDown,
-                at: Some(strike.at),
-            });
+            if let Some(enemy) = enemy {
+                tell.sounds.write(PlaySound {
+                    sound: Sound::EnemyDown(enemy.kind),
+                    at: Some(strike.at),
+                });
+            }
             if let Some(game) = &mut game {
                 game.0.enemies_defeated += 1;
             }

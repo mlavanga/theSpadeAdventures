@@ -17,6 +17,8 @@
     lens: (
         // Angle of view from top to bottom, and the smallest one from left to right for windows that are high and narrow.
         fov: 58.0, narrowest: 78.0,
+        // Opens by this much when the hero flies through the trees at full speed.
+        wider: 11.0,
         near: 0.1, far: 600.0,
     ),
     // Behind the hero.
@@ -34,13 +36,31 @@
         around: 1.5,
         // Seconds in which it finds back to its height, and to its distance once nothing is in the way any longer.
         level: 2.5, back: 0.55,
+        // Turns aside for what will come between it and the hero in this many seconds. Comes back in `closer` seconds when it was
+        // farther away than it wants to be.
+        soon: 0.35, closer: 0.12,
         // A trunk may be between it and the hero for this long before it comes closer.
         patience: 0.65,
         // Room it needs on all sides. More than the corners of its picture at `near`.
         radius: 0.25,
     ),
+    // Enemies between it and the hero: it looks over them.
+    crowd: (
+        // It wants to see him from this far above his soles on, with so much room around the bodies of the enemies: arms, legs and
+        // rotors reach out of them. Up there it stays until there is that much more to spare.
+        chest: 1.2, room: 0.2, spare: 0.3,
+        // Steepest view. Where that is not enough, it turns aside as it does for a trunk.
+        steepest: 55.0,
+        // Seconds in which it rises and comes down again.
+        up: 0.4, down: 1.4,
+    ),
     // On a vine and in the air: wider and calmer. `blend` seconds from one to the other.
-    swing: (wider: 1.25, lag: 0.12, lag_up: 0.3, turn: 0.8, blend: 0.45),
+    swing: (
+        wider: 1.25, lag: 0.12, lag_up: 0.3, turn: 0.8, blend: 0.45,
+        // Looks this many seconds ahead of the hero, but not farther than so many metres. The angle of view opens between these two
+        // speeds, and both take `open` seconds.
+        ahead: (0.22, 1.6), fast: (5.0, 11.0), open: 0.3,
+    ),
     // Largest turn in degrees, shakes per second, and how fast it fades.
     shake: (turn: 2.6, rate: 9.0, fade: 1.5),
     // The title: a round flight about the start.

@@ -440,9 +440,6 @@ impl Show {
     /// `hero` is the one who stands there, if somebody does.
     pub fn burst(&mut self, burst: Burst, hero: Option<Entity>, realm: Option<&Realm>) {
         let Burst { effect, at, toward } = burst;
-        if self.awakens(burst, realm) {
-            return;
-        }
         let floor = ground(realm, at)(at) + 0.04;
         let size = toward.length();
         match effect {
@@ -699,21 +696,10 @@ impl Show {
                 self.spirits(30, at, 1.3, 2.6, &[GOLD, LIME, WHITE.mix(GOLD, 0.5)]);
                 self.leaves(10, at + Vec3::Y * 0.4, 1.8, 4.5, floor);
             }
+            Effect::Awakening => self.awakening = realm.map(|realm| Awakening::new(realm, &mut self.nearby)),
+            // It belongs to the body of the hero: see `leap`.
+            Effect::Leap => {}
         }
-    }
-
-    /// The seeds are planted at the foot of the great Ceiba. `ts_story` has no effect of its own for that yet: it writes the one of a found
-    /// seed there and then one of a new level after the other, which would hide hero and tree behind light.
-    fn awakens(&mut self, Burst { effect, at, .. }: Burst, realm: Option<&Realm>) -> bool {
-        let Some(realm) = realm.filter(|realm| at.distance(realm.places.heart) < 4.0) else {
-            return false;
-        };
-        match effect {
-            Effect::Seed => self.awakening = Some(Awakening::new(realm, &mut self.nearby)),
-            Effect::LevelUp => {}
-            _ => return false,
-        }
-        self.awakening.is_some()
     }
 
     /// Height of what lies below a place, be it the ground, a root or a platform. Whoever hangs on a vine may be far above it.

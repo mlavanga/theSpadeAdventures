@@ -1,10 +1,15 @@
 //! What is only seen or heard. Anybody may write these messages; none of them changes the game.
 
 use bevy::prelude::*;
+use ts_core::{EnemyKind, PowerId, WeaponId};
 
 /// The camera of the forest. Created by `ts_camera` at the start, dressed by `ts_render`.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct MainCamera;
+
+/// The render layer of things that are never seen and only throw their shade on what is. The sun shines on layer 0 and on this one, and no
+/// camera looks at it.
+pub const SHADE_LAYER: usize = 1;
 
 /// A line of text in the middle of the screen for a few seconds. Shown by `ts_hud`.
 #[derive(Message, Clone, Debug)]
@@ -42,11 +47,15 @@ pub enum Effect {
     Bark,
     Serpent,
     Fireflies,
+    /// The hero leaps like a jaguar: `at` is his middle, `toward` the whole way.
+    Leap,
     /// An enemy dissolves. Written by `ts_enemies`.
     Vanish,
     /// Written by `ts_story`.
     Seed,
     LevelUp,
+    /// The seeds are planted at the foot of the great Ceiba, and its heart burns again: the reward for the whole game. Once, at the heart.
+    Awakening,
 }
 
 /// Played by `ts_audio`.
@@ -66,20 +75,25 @@ pub enum Sound {
     VineGrab,
     VineRelease,
     // by `ts_combat`
-    Blade,
-    Heavy,
-    Bow,
-    Water,
-    Spark,
-    Hit,
+    /// A blow or a shot with it: a light blade when it starts to move, everything else when it lands or leaves.
+    Weapon(WeaponId),
+    /// An enemy is struck. What it is made of is heard.
+    Struck(EnemyKind),
+    EnemyDown(EnemyKind),
+    /// A weapon meets a trunk or a stone.
+    Scratch,
     HeroHurt,
-    EnemyDown,
+    /// The hero has stepped aside in time, and the blow goes past him.
+    Evaded,
     Fallen,
     // by `ts_powers`
+    /// The movement for a power begins,
     Cast,
+    /// it breaks loose,
+    Power(PowerId),
+    /// and there is energy for it again.
+    PowerReady,
     CannotCast,
-    Shockwave,
-    Heal,
     // by `ts_enemies`
     SpiderHiss,
     DroneSaw,

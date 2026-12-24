@@ -3,19 +3,12 @@
 use bevy::prelude::*;
 use ts_collision::{Nearby, Solids, graze};
 use ts_contracts::{Body, Vines, pick};
-use ts_traversal::flat;
-
-/// How far a click reaches in metres.
-const REACH: f32 = 90.0;
-/// Where somebody wants to go who points at the sky, or at something that hides the ground.
-const AHEAD: f32 = 25.0;
-/// An enemy or a vine this far behind a trunk still counts, because parts of it can be seen.
-const HIDDEN: f32 = 1.5;
+use ts_traversal::{flat, tuning};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
     /// The fights take care of it.
-    Enemy,
+    Enemy(Entity),
     Vine(usize),
     Place(Vec3),
 }
@@ -39,21 +32,24 @@ pub struct Shown {
     pub distance: f32,
 }
 
-/// `ease` tells how easily a vine is met: 1 as a rule, less for one that a click is seldom meant for, 0 for one that is out of
-/// reach and only hangs in front of what the player wants to click.
+/// What the pointer means for a hero whose middle is at `hero`. `ease` tells how easily a vine is met: 1 as a rule, less for one that
+/// a click is seldom meant for, 0 for one that is out of reach and only hangs in front of what the player wants to click.
 pub fn look<'a>(
     ray: Ray3d,
     solids: &Solids,
     nearby: &mut Nearby,
+    hero: Vec3,
     enemies: impl IntoIterator<Item = (Entity, &'a Body)>,
     vines: &Vines,
     ease: impl Fn(usize) -> f32,
 ) -> Spot {
     let Shown { place, distance, .. } = place(ray, solids, nearby);
-    if pick(ray, enemies).is_some_and(|(_, enemy)| enemy < distance + HIDDEN) {
-        return Spot::Enemy;
+    // Parts of what stands a little behind a trunk can be seen.
+    let farthest = distance + tuning().pointer.hidden;
+    if let Some((enemy, _)) = pick(ray, enemies).filter(|(_, enemy)| *enemy < farthest) {
+        return Spot::Enemy(enemy);
     }
-    match vine(ray, vines, distance + HIDDEN, ease) {
+    match vine(ray, vines, farthest, Some(hero), ease) {
         Some((vine, _)) => Spot::Vine(vine),
         None => Spot::Place(place),
     }
@@ -63,16 +59,21 @@ pub fn look<'a>(
 pub fn place(ray: Ray3d, solids: &Solids, nearby: &mut Nearby) -> Shown {
     /// The pointer as a ball: a ray without any width slips through.
     const WIDTH: f32 = 0.03;
-    let path = ray.direction * REACH;
-    let hit = solids.cast(nearby, ray.origin, path, WIDTH);
-    let distance = hit.map_or(REACH, |hit| hit.time * REACH);
+    let pointer = &tuning().pointer;
+    let path = ray.direction * pointer.reach;
+    let mut hit = solids.cast(nearby, ray.origin, path, WIDTH);
+    if hit.is_some_and(|hit| hit.capsule.is_some()) {
+        // Close beside the bark of a trunk one sees what lies behind it.
+        hit = solids.cast(nearby, ray.origin, path, 0.0).or(hit);
+    }
+    let distance = hit.map_or(1.0, |hit| hit.time) * pointer.reach;
     if let Some((place, distance)) = underside(ray, solids, distance) {
         let met = Met::Ground;
         return Shown { met, place, distance };
     }
     let (met, end) = match hit {
         Some(hit) => (hit.capsule.map_or(Met::Ground, Met::Trunk), ray.direction * distance),
-        None => (Met::Sky, flat(*ray.direction).normalize_or_zero() * AHEAD),
+        None => (Met::Sky, flat(*ray.direction).normalize_or_zero() * pointer.ahead),
     };
     let place = below(solids, ray.origin + end);
     Shown { met, place, distance }
@@ -86,7 +87,9 @@ pub fn behind_trunks(ray: Ray3d, solids: &Solids, soles: Vec3) -> Vec3 {
     const STEEP: f32 = 0.05;
     let (eye, way) = (ray.origin, *ray.direction);
     let ahead = flat(way).normalize_or_zero();
-    let farthest = (((soles - eye).dot(ahead) + AHEAD) / flat(way).length().max(STEEP)).clamp(0.0, REACH);
+    let pointer = &tuning().pointer;
+    let farthest = ((soles - eye).dot(ahead) + pointer.ahead) / flat(way).length().max(STEEP);
+    let farthest = farthest.clamp(0.0, pointer.reach);
     let above_ground = |distance: f32| {
         let point = eye + way * distance;
         point.y - solids.ground(point.x, point.z)
@@ -116,8 +119,6 @@ pub fn behind_trunks(ray: Ray3d, solids: &Solids, soles: Vec3) -> Vec3 {
 pub fn height_on(climbed: usize, ray: Ray3d, shown: Shown, solids: &Solids, vines: &Vines) -> Option<f32> {
     /// The trunk that is so close to a vine carries it. It consists of several pieces.
     const BESIDE: f32 = 2.0;
-    /// Only who points right at the vine means it, and not what lies behind it.
-    const EASE: f32 = 0.3;
     let rope = vines.0[climbed];
     let is_its_trunk = |index: u32| {
         let trunk = solids.capsules()[index as usize];
@@ -128,8 +129,14 @@ pub fn height_on(climbed: usize, ray: Ray3d, shown: Shown, solids: &Solids, vine
         Met::Sky if ray.direction.y > 0.0 => return Some(f32::MAX),
         Met::Trunk(index) if is_its_trunk(index) => shown.distance,
         _ => {
-            let ease = |index| if index == climbed { EASE } else { 0.0 };
-            vine(ray, vines, shown.distance + HIDDEN, ease)?.1
+            let ease = |index| {
+                if index == climbed {
+                    tuning().pointer.right_on
+                } else {
+                    0.0
+                }
+            };
+            vine(ray, vines, shown.distance + tuning().pointer.hidden, None, ease)?.1
         }
     };
     Some(ray.origin.y + ray.direction.y * distance)
@@ -160,13 +167,19 @@ fn below(solids: &Solids, place: Vec3) -> Vec3 {
     place.with_y(floors.map(|floor| floor.center.y).fold(ground, f32::max))
 }
 
-/// The vine that a ray passes first, and how far from its origin that is.
-fn vine(ray: Ray3d, vines: &Vines, farthest: f32, ease: impl Fn(usize) -> f32) -> Option<(usize, f32)> {
-    /// Part of a vine above its end that belongs to its grip for the pointer.
-    const GRIP: f32 = 7.0;
-    /// Width of a vine for the pointer: at its place, and per metre of distance, about 2 degrees.
-    const WIDTH: f32 = 0.3;
-    const SPREAD: f32 = 0.03;
+/// The vine that a ray passes first, and how far from its origin that is. One that hangs between the eye and the hero is only in
+/// the way of the view, unless the ray leads right on it.
+fn vine(
+    ray: Ray3d,
+    vines: &Vines,
+    farthest: f32,
+    hero: Option<Vec3>,
+    ease: impl Fn(usize) -> f32,
+) -> Option<(usize, f32)> {
+    /// A vine this far before the hero hangs beside him.
+    const BESIDE: f32 = 1.0;
+    let (grip, (width, spread)) = (tuning().pointer.grip, tuning().pointer.width);
+    let before_him = hero.map_or(0.0, |hero| (hero - ray.origin).dot(*ray.direction) - BESIDE);
     let shown = vines.0.iter().enumerate().filter_map(|(index, vine)| {
         let ease = ease(index);
         if ease <= 0.0 {
@@ -176,14 +189,23 @@ fn vine(ray: Ray3d, vines: &Vines, farthest: f32, ease: impl Fn(usize) -> f32) -
         let part = if vine.is_ladder {
             vine.length
         } else {
-            vine.length.min(GRIP)
+            vine.length.min(grip)
         };
         let core = [vine.tip, vine.tip + up * part];
         // First with the largest width anywhere on the way, which most vines miss.
-        let widest = (WIDTH + SPREAD * farthest) * ease;
+        let widest = (width + spread * farthest) * ease;
         let along = farthest * graze(core, widest, ray.origin, ray.direction * farthest)?;
-        let width = (WIDTH + SPREAD * along) * ease;
-        graze(core, width, ray.origin, ray.direction * farthest)?;
+        let ease = if along < before_him {
+            ease * tuning().pointer.right_on
+        } else {
+            ease
+        };
+        graze(
+            core,
+            (width + spread * along) * ease,
+            ray.origin,
+            ray.direction * farthest,
+        )?;
         Some((index, along))
     });
     shown.min_by(|a, b| a.1.total_cmp(&b.1))

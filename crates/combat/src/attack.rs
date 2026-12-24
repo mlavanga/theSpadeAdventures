@@ -7,6 +7,7 @@ use ts_contracts::{
     Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Figure, Game, Harm, Hero, Intent, Life, MainAction,
     PlaySound, Realm, Sound, Strike, Target, Way,
 };
+use ts_core::WeaponId;
 
 use super::aim::gap;
 use super::effects::Flourish;
@@ -58,15 +59,9 @@ pub(crate) fn harm_of(matter: Matter) -> Harm {
     }
 }
 
-/// The sound of the weapon itself. A light blade is heard when it starts to move, everything else when it lands.
-fn sound_of(matter: Matter, blow: &Blow) -> Sound {
-    match matter {
-        Matter::Arrow => Sound::Bow,
-        Matter::Water => Sound::Water,
-        Matter::Spark => Sound::Spark,
-        Matter::Blade if blow.seconds < 0.6 => Sound::Blade,
-        _ => Sound::Heavy,
-    }
+/// A light blade is heard when it starts to move, everything else when it lands.
+fn is_heard_at_once(matter: Matter, blow: &Blow) -> bool {
+    matter == Matter::Blade && blow.seconds < 0.6
 }
 
 /// Where a shot leaves, or a chain begins.
@@ -147,6 +142,7 @@ pub(crate) fn attack(
             let landing = Landing {
                 me,
                 body,
+                weapon: hero.weapon(),
                 matter: held.matter,
                 blow: held.charged(number, charge),
                 charge,
@@ -191,9 +187,9 @@ pub(crate) fn attack(
     let held = weapon(hero.weapon());
     strike(&mut fighter, &mut act, held, number, charge);
     let blow = held.blow(number);
-    if sound_of(held.matter, blow) == Sound::Blade {
+    if is_heard_at_once(held.matter, blow) {
         out.sounds.write(PlaySound {
-            sound: Sound::Blade,
+            sound: Sound::Weapon(hero.weapon()),
             at: Some(body.mover.center()),
         });
     }
@@ -286,6 +282,7 @@ pub(crate) struct Out<'w> {
 struct Landing<'a> {
     me: Entity,
     body: &'a Body,
+    weapon: WeaponId,
     matter: Matter,
     /// As strong as its charge has made it.
     blow: Blow,
@@ -302,10 +299,9 @@ impl Landing<'_> {
         shots: &mut Shots,
         out: &mut Out,
     ) {
-        let sound = sound_of(self.matter, &self.blow);
-        if sound != Sound::Blade {
+        if !is_heard_at_once(self.matter, &self.blow) {
             out.sounds.write(PlaySound {
-                sound,
+                sound: Sound::Weapon(self.weapon),
                 at: Some(hand(self.body)),
             });
         }
@@ -442,7 +438,7 @@ impl Landing<'_> {
                 toward: hit.normal,
             });
             out.sounds.write(PlaySound {
-                sound: Sound::Hit,
+                sound: Sound::Scratch,
                 at: Some(from + path * hit.time),
             });
         }
@@ -536,11 +532,12 @@ mod tests {
         };
         let there = Body::new(Shape::HERO, Vec3::NEG_Z * 2.0, 0.0);
         let target = world.spawn((there, enemy, life)).id();
-        let (matter, blow) = (weapon.matter, weapon.charged(number, charge));
+        let (id, matter, blow) = (hero.weapon(), weapon.matter, weapon.charged(number, charge));
         let land = move |enemies: Query<Foe, With<Enemy>>, mut shots: ResMut<Shots>, mut out: Out| {
             let landing = Landing {
                 me,
                 body: &body,
+                weapon: id,
                 matter,
                 blow,
                 charge,

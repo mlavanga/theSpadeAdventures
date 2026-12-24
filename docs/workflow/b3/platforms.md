@@ -2,6 +2,19 @@
 
 Owns: `xtask`, `e2e`, `.github`, `README.md`, `web`, `config`, `bins/thespade-server`, `crates/net`, `crates/save`.
 
+**State on 24 December, 08:40.** The integrator has already done these points; use them, and repair what does not hold:
+
+| Point | Done | Still to do |
+|---|---|---|
+| 1 | `e2e/speed.mjs`, `cargo xtask bench [--desktop] [--browser NAME] [--fast]` | It runs in Chrome. The columns of work (`e2e/play/costs.mjs`: milliseconds of the processor and of the graphics card for one frame, read from Linux) stay useful while others work. Run it on the desktop, and see that the columns are right there |
+| 2 | `--hero`, `--gallery` (`e2e/play/gallery.mjs`, test hook `slow`) | See that all sixteen moves are in the pictures, with the enemy, at the moment of the blow |
+| 3 | platforms-4 to platforms-10, `build-web --example` | Look over them once. `build-web` now also puts the page and the assets beside the bundle of the game |
+| 6 | `e2e/play/webkit.mjs`, `--browser webkit` | At 08:02 it played from the title to four vines in a row, then a time limit of the integrator ended it. Play to the end including *Continua* (`--patience 5`, about ten minutes; only one minute at a time needs the screen if you let it wait for the lock per run) |
+| 7 | `bins/thespade-server/src/single.rs`, `--window` | `cargo xtask play` once from a folder without a website |
+| 8 | `--lan` and the step `two-devices`: all 12 steps passed in Chrome | Once more at the end |
+
+Points 4 and 5 are open. They matter most: nobody has read this for Windows and macOS yet.
+
 1. **A permanent check of speed**: `e2e/speed.mjs`, started by `cargo xtask bench`. It plays a fixed way through the real game in Chrome at
    full screen (start, run, climb, four vines, a fight, a seed), measures loading (cold and warm) and the time of every frame, draws them
    (JSON and one line per part: average, 95 %, 99 %, longest, size of the 3D image, step of quality), compares them with plan §6.9 and says
@@ -34,6 +47,9 @@ Owns: `xtask`, `e2e`, `.github`, `README.md`, `web`, `config`, `bins/thespade-se
    http, where the browser has no secure origin (no `AudioWorklet`, no `navigator.gpu`, no `crypto`). `localhost` hides such mistakes. Play in
    Chrome from the title to the saved game that way, with sound running (state `running` of the audio context), and once with a second page
    open under `localhost` that stores a newer game: the question about the other device has to appear.
+
+9. Checked by the integrator on 24 December: with a plain file server that answers 404 for `/api/...` the page starts, and the display says
+   *Salvataggio non riuscito* when something should be stored. Nothing to do.
 
 Accepted when: `cargo test -p xtask`, `cargo test -p ts_save`, then `cargo test -p ts_net -p thespade-server` pass; clippy without warnings;
 `cargo xtask platforms` passes; `cargo xtask e2e --browser chrome` and the gallery ran to their end and their pictures are in

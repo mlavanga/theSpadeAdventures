@@ -34,6 +34,8 @@ pub struct Mapper {
     position: Option<Vec2>,
     /// Where the primary button went down, until it is known whether the interface was there
     new_clicks: Vec<Vec2>,
+    /// Steps for which a click has waited until it can be told what it shows
+    waited: u32,
     is_held: bool,
     /// The primary button counts as the secondary one until it goes up.
     is_swapped: bool,
@@ -57,6 +59,7 @@ impl Mapper {
             pointer: Pointer::default(),
             position: None,
             new_clicks: Vec::with_capacity(8),
+            waited: 0,
             is_held: false,
             is_swapped: false,
             is_over_interface: false,
@@ -206,6 +209,17 @@ impl Mapper {
         (self.zoom, self.orbit) = (0.0, Vec2::ZERO);
         (self.toggle_pause, self.is_interrupted) = (false, false);
         frame
+    }
+
+    /// A click that nobody could aim with comes once more in the next step, for a second at most.
+    pub fn wait(&mut self, position: Vec2, is_aimed: bool) {
+        const LONGEST: u32 = 60;
+        if is_aimed || self.waited == LONGEST {
+            self.waited = 0;
+        } else {
+            self.waited += 1;
+            self.presses.click_again(position);
+        }
     }
 
     /// Input of the next fixed step.
