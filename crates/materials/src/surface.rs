@@ -5,7 +5,7 @@ use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
-use ts_contracts::{Detail, Surface};
+use ts_contracts::Surface;
 use ts_quality::graphics;
 
 use super::light::{Light, embed};
@@ -160,9 +160,8 @@ pub fn plugin(app: &mut App) {
     embed(app, "surface.wesl", include_str!("surface.wesl"));
     embed(app, "surface_shadow.wesl", include_str!("surface_shadow.wesl"));
     app.add_plugins(MaterialPlugin::<ForestMaterial>::default())
-        .init_resource::<Detail>()
         .add_systems(PreStartup, prepare)
-        .add_systems(PostUpdate, (dress, follow.run_if(resource_changed::<Detail>)));
+        .add_systems(PostUpdate, dress);
 }
 
 pub fn prepare(mut commands: Commands, images: Res<Assets<Image>>, mut materials: ResMut<Assets<ForestMaterial>>) {
@@ -178,11 +177,5 @@ fn dress(
         commands
             .entity(entity)
             .insert(MeshMaterial3d(wardrobe.material(*surface)));
-    }
-}
-
-fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<ForestMaterial>>) {
-    for (_, material) in materials.iter_mut() {
-        material.light.follow(detail.reach);
     }
 }

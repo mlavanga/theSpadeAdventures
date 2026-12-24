@@ -6,6 +6,7 @@
 
 mod director;
 mod governor;
+mod rhythm;
 
 use std::sync::LazyLock;
 
@@ -13,6 +14,7 @@ use serde::Deserialize;
 
 pub use director::{Director, Picture};
 pub use governor::{Dial, Frame, Governor, Range};
+pub use rhythm::Rhythm;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +25,7 @@ pub struct Graphics {
     /// Milliseconds per frame.
     pub smooth: f32,
     pub sharp: f32,
+    pub change: Change,
     pub steps: Vec<Step>,
     pub basso: Level,
     pub medio: Level,
@@ -32,6 +35,18 @@ pub struct Graphics {
     pub in_the_air: InTheAir,
     pub light: Light,
     pub coats: Coats,
+}
+
+/// How the automatic level changes the view, and what it does not judge.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Change {
+    pub nearer: f32,
+    pub farther: f32,
+    pub excused: f32,
+    pub jump: f32,
+    pub built: f32,
+    pub hurry: f32,
 }
 
 /// What is drawn besides pixels.
@@ -131,6 +146,20 @@ impl Graphics {
             .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
         nearest.map_or(0, |(index, _)| index)
     }
+
+    /// What is drawn at any reach, also between two rows. Shadows change with the row, because their edges would swim if their picture
+    /// changed its size in every frame.
+    pub fn at(&self, reach: f32) -> Step {
+        let above = self.steps.partition_point(|step| step.reach < reach);
+        let last = self.steps.len() - 1;
+        let (below, above) = (self.steps[above.saturating_sub(1)], self.steps[above.min(last)]);
+        let share = ((reach - below.reach) / (above.reach - below.reach).max(f32::EPSILON)).clamp(0.0, 1.0);
+        Step {
+            reach: reach.clamp(self.steps[0].reach, self.steps[last].reach),
+            air: below.air * (1.0 - share) + above.air * share,
+            ..self.steps[self.step_of(reach)]
+        }
+    }
 }
 
 /// Everything in `assets/data/graphics.ron`.
@@ -171,6 +200,23 @@ mod tests {
             "limits of ts_contracts::Detail"
         );
         assert!(steps.iter().all(|step| step.shadow_size.is_power_of_two()));
+    }
+
+    #[test]
+    fn between_two_rows_everything_that_is_seen_changes_little_by_little() {
+        let graphics = graphics();
+        for step in &graphics.steps {
+            assert_eq!(graphics.at(step.reach), *step, "a row is drawn as it is written");
+        }
+        assert_eq!(graphics.at(0.1), graphics.steps[0]);
+        assert_eq!(graphics.at(9.0), graphics.steps[graphics.steps.len() - 1]);
+        let mut last = graphics.at(0.5);
+        for i in 0..=2500 {
+            let now = graphics.at(0.5 + i as f32 / 1000.0);
+            assert!((now.air - last.air).abs() < 0.003, "{last:?} -> {now:?}");
+            assert!(now.shadow_reach >= last.shadow_reach && now.shadow_size >= last.shadow_size);
+            last = now;
+        }
     }
 
     #[test]

@@ -4,9 +4,13 @@
 //! it shares the one pass over the window. The next thing that may cost time gets a column in `steps` of that file and is applied in
 //! `pace::apply`.
 
+#[cfg(target_arch = "wasm32")]
+mod beat;
 mod finish;
 mod look;
 mod pace;
+#[cfg(not(target_arch = "wasm32"))]
+mod repeat;
 
 use bevy::prelude::*;
 
@@ -17,5 +21,9 @@ pub struct RenderPlugin;
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((look::plugin, finish::plugin, pace::plugin));
+        #[cfg(target_arch = "wasm32")]
+        app.add_plugins(beat::plugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(repeat::plugin);
     }
 }

@@ -2,17 +2,16 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use bevy::light::{CascadeShadowConfig, DirectionalLightShadowMap};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
-use bevy::winit::{UpdateMode, WinitSettings};
-use ts_contracts::{AppState, Detail, MainCamera, Options};
+use bevy::window::PrimaryWindow;
+use ts_contracts::{AppState, Detail, MainCamera, Options, Surroundings};
 use ts_core::Quality;
-use ts_quality::{Director, Frame, Picture};
+use ts_quality::{Director, Frame, Picture, graphics};
 
 use crate::finish::MainPassSize;
 use crate::look::{Sun, cascade};
@@ -68,7 +67,17 @@ impl Watch {
 }
 
 #[derive(Resource, Default)]
-struct Pace(Director);
+pub struct Pace {
+    pub director: Director,
+    is_loading: bool,
+}
+
+impl Pace {
+    /// Without "60 frames per second" every picture has to stay for the same number of refreshes. But nothing holds up the loading.
+    pub fn is_even(&self) -> bool {
+        !self.director.is_smooth() && !self.is_loading
+    }
+}
 
 pub fn plugin(app: &mut App) {
     let watch = Watch::new();
@@ -98,24 +107,39 @@ fn measure(
     mut pace: ResMut<Pace>,
     clock: Res<TimeUpdateStrategy>,
     state: Option<Res<State<AppState>>>,
+    surroundings: Option<Res<Surroundings>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<&GlobalTransform, With<MainCamera>>,
+    mut eye: Local<Option<Vec3>>,
 ) {
     let frame = watch.next();
+    let (before, now) = (*eye, cameras.iter().next().map(GlobalTransform::translation));
+    *eye = now;
+    let has_jumped = before
+        .zip(now)
+        .is_some_and(|(before, now)| before.distance(now) > graphics().change.jump);
+    let is_new_screen = state.as_ref().is_some_and(DetectChanges::is_changed);
+    // On the desktop a window without the focus gets fewer frames, and a covered one hardly any.
+    let is_aside = !cfg!(target_arch = "wasm32") && windows.iter().any(|window| !window.focused);
+    if has_jumped || is_new_screen || is_aside {
+        pace.director.excuse();
+    }
     // While loading, frames say nothing about the forest, and neither do those of a stage that plays without a clock.
-    let is_loading = state.is_some_and(|state| *state.get() == AppState::Loading);
-    if !is_loading && matches!(*clock, TimeUpdateStrategy::Automatic) {
-        pace.0.frame(frame);
+    pace.is_loading = state.is_some_and(|state| *state.get() == AppState::Loading);
+    if !pace.is_loading && matches!(*clock, TimeUpdateStrategy::Automatic) {
+        let built = surroundings.map_or(1.0, |surroundings| surroundings.0);
+        pace.director.frame(frame, built);
     }
 }
 
-fn apply(
+pub fn apply(
     mut commands: Commands,
     options: Option<Res<Options>>,
     mut pace: ResMut<Pace>,
     mut detail: ResMut<Detail>,
     mut cameras: Query<(&Camera, &mut MainPassSize), With<MainCamera>>,
     mut suns: Query<&mut CascadeShadowConfig, With<Sun>>,
-    mut loop_settings: Option<ResMut<WinitSettings>>,
-    mut applied: Local<Option<(Picture, bool)>>,
+    mut applied: Local<Option<Picture>>,
 ) {
     let (quality, is_smooth) = options.map_or((Quality::Auto, true), |options| {
         (options.0.quality, options.0.is_smooth)
@@ -124,43 +148,28 @@ fn apply(
         return;
     };
     let window = camera.physical_target_size().unwrap_or_default();
-    pace.0.set(window.into(), quality, is_smooth);
-    let picture = pace.0.picture();
+    pace.director.set(window.into(), quality, is_smooth);
+    let picture = pace.director.picture();
     size.set_if_neq(MainPassSize(picture.size.into()));
-    let is_new = |same: fn(&Picture) -> f32| applied.is_none_or(|(last, _)| same(&last) != same(&picture));
-    if is_new(|picture| picture.step.reach) {
-        info!(
-            "3D image {} x {} in {window}, reach {}",
-            picture.size.0, picture.size.1, picture.step.reach
-        );
-        detail.set_if_neq(Detail {
-            reach: picture.step.reach,
-        });
-    }
+    // Forest, haze and air follow the reach between the rows as well.
+    detail.set_if_neq(Detail {
+        reach: picture.step.reach,
+    });
+    let is_new = |same: fn(&Picture) -> f32| applied.is_none_or(|last| same(&last) != same(&picture));
     if is_new(|picture| picture.step.shadow_size as f32) {
         commands.insert_resource(DirectionalLightShadowMap {
             size: picture.step.shadow_size as usize,
         });
     }
+    // It is different in every row.
     if is_new(|picture| picture.step.shadow_reach) {
+        info!(
+            "3D image {} x {} in {window}, reach {:.2}",
+            picture.size.0, picture.size.1, picture.step.reach
+        );
         for mut shadows in &mut suns {
             *shadows = cascade(picture.step.shadow_reach);
         }
     }
-    if applied.is_none_or(|(_, last)| last != is_smooth)
-        && let Some(settings) = &mut loop_settings
-    {
-        // Every frame lasts equally long only if the loop leaves out every other picture of a 60 Hz screen.
-        settings.focused_mode = if is_smooth {
-            UpdateMode::Continuous
-        } else {
-            UpdateMode::Reactive {
-                wait: Duration::from_secs_f32(0.75 * pace.0.goal() / 1000.0),
-                react_to_device_events: false,
-                react_to_user_events: false,
-                react_to_window_events: false,
-            }
-        };
-    }
-    *applied = Some((picture, is_smooth));
+    *applied = Some(picture);
 }

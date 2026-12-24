@@ -37,6 +37,18 @@ fn glade(foot: vec2<f32>) -> f32 {
 
 // What the air between the eye and a point adds (rgb) and hides (a).
 fn haze(light: Light, eye: vec3<f32>, point: vec3<f32>, time: f32) -> vec4<f32> {
+    return closed(mist(light, eye, point, time), distance(eye, point) * light.sky.a);
+}
+
+// What `mist` adds (rgb) and hides (a) together with the haze. `far`: the distance times the haze per metre.
+fn closed(mist: vec4<f32>, far: f32) -> vec4<f32> {
+    // Clear for longer than a plain fog, and closed where the forest ends.
+    let hidden = 1.0 - exp(-far * far * (1.0 + 0.35 * far * far) - mist.a);
+    return vec4(mist.rgb * hidden, hidden);
+}
+
+// The part of the haze that is the same at every reach: its light (rgb), and how much mist is between the eye and a point (a).
+fn mist(light: Light, eye: vec3<f32>, point: vec3<f32>, time: f32) -> vec4<f32> {
     let way = point - eye;
     let distance = max(length(way), 0.001);
     let direction = way / distance;
@@ -45,10 +57,7 @@ fn haze(light: Light, eye: vec3<f32>, point: vec3<f32>, time: f32) -> vec4<f32> 
     let slope = select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 0.01);
     let density = exp(-max(point.y, 0.0) / light.haze.a) * slope;
     let banks = 1.0 + 0.55 * sin(point.x * 0.09 + time * 0.05) * sin(point.z * 0.075 - time * 0.04);
-    // Clear for longer than a plain fog, and closed where the forest ends.
-    let far = distance * light.sky.a;
-    let hidden = 1.0 - exp(-far * far * (1.0 + 0.35 * far * far) - light.bounce.a * distance * density * banks);
-    return vec4(air_light(light, direction) * hidden, hidden);
+    return vec4(air_light(light, direction), light.bounce.a * distance * density * banks);
 }
 
 // Light that the haze sends towards the eye from this direction.

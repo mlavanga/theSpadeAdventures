@@ -46,11 +46,12 @@ impl Light {
         }
     }
 
-    /// The haze closes where the forest ends, and weak machines have less in the air.
+    /// The haze closes where the forest ends, and weak machines have less in the air. Only for a material that few meshes wear, because
+    /// the engine prepares all of them again. The forest takes the haze from the camera instead.
     pub fn follow(&mut self, reach: f32) {
         let graphics = graphics();
         self.sky.w = 1.0 / graphics.light.clear_at(reach);
-        self.zenith.w = graphics.steps[graphics.step_of(reach)].air;
+        self.zenith.w = graphics.at(reach).air;
     }
 }
 
