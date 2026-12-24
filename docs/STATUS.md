@@ -21,7 +21,7 @@ built side by side by `docs/workflow/thespade-base.js`. **Next action:** join th
 | Stage | State |
 |---|---|
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
-| B1 Eleven parts | running |
+| B1 Eleven parts | running since 23:38. Built, re-tested and committed: ground, forest, hero, looks, fights, enemies. Being built: light, interface, server, sound, platforms. Then one review and one repair each |
 | B2 First playable version | |
 | B3 Improvement | |
 | B4 Exit criteria | |
