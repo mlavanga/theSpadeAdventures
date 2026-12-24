@@ -89,6 +89,8 @@ pub struct Settings {
     /// From 0 to 1.
     pub volume: f32,
     pub camera_shake: f32,
+    /// Keys of the hints that this player does not need any more, for example `impara-corri`, each of them once.
+    pub learnt: Vec<String>,
 }
 
 impl Default for Settings {
@@ -99,6 +101,7 @@ impl Default for Settings {
             is_smooth: true,
             volume: 0.8,
             camera_shake: 0.6,
+            learnt: Vec::new(),
         }
     }
 }

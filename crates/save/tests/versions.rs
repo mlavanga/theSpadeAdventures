@@ -40,6 +40,7 @@ fn settings() -> Settings {
         is_smooth: false,
         volume: 0.45,
         camera_shake: 0.0,
+        learnt: Vec::new(),
     }
 }
 

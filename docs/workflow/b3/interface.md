@@ -29,3 +29,13 @@ Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `assets/i18n`, `
 
 Accepted when: tests for 2 to 7 where a test can decide; `cargo test -p ts_i18n`, then `cargo test -p ts_ui -p ts_hud -p ts_story` pass; clippy natively and for wasm32 without warnings; pictures of every hint and changed screen at 1280×720, 1920×1080 and 2560×1080 in
 `artifacts/B3/interface/`.
+
+## Added by the integrator at 10:15, for the repair
+
+- `ts_contracts::SaveTrouble` exists and `ts_net` writes it (contract request 1); ambushes stop after the ending (3) and the very first saved
+  games can be read (4). Use the type of the contracts and delete the stand-in in `crates/ui/src/trouble.rs`.
+- `ts_core::Settings::learnt` exists (contract request 2): keys of the hints that this player does not need any more. `ts_hud` reads and writes
+  it through `Options`; `ts_net` stores it by itself. The rule of the 300 seconds can go.
+- Times and distances of the hints may stay in the code (finding interface-5): they belong together with their conditions, and nobody tunes
+  them apart from those. Decided by the integrator.
+- For pictures and for playing through do not queue for the screen: `tools/invisible.sh <command>` (see README.md in this folder).

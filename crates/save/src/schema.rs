@@ -144,6 +144,7 @@ mod tests {
         let settings = Settings {
             quality: Quality::Alto,
             volume: 0.3,
+            learnt: vec!["impara-corri".into()],
             ..Settings::default()
         };
         assert_eq!(SETTINGS.read(&SETTINGS.write(&settings)), Ok(settings));
