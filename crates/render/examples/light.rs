@@ -20,7 +20,7 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues, VertexFormat
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::NoIndirectDrawing;
-use ts_contracts::{AppState, Loading, MainCamera, Options, SHADE_LAYER, Stage, Surface};
+use ts_contracts::{AppState, Coarse, Loading, MainCamera, Options, SHADE_LAYER, Stage, Surface};
 use ts_core::Quality;
 use ts_flora::{Cover, Forest, Geometry, GrabVine, Layer, Parts, STEPS};
 use ts_render::{RenderPlugin, Rings};
@@ -524,7 +524,11 @@ fn draw(world: &mut World, forest: &Forest, eye: Vec3) {
                     Layer::Metal => Surface::Metal,
                     Layer::Planks => Surface::Planks,
                 };
-                spawn(world, parts.get(layer), parts.get(layer).origin, surface, casts);
+                let piece = spawn(world, parts.get(layer), parts.get(layer).origin, surface, casts);
+                // As in the game: whatever is not close gets the simpler shader.
+                if let Some(mut piece) = piece.filter(|_| level > 0) {
+                    piece.insert(Coarse);
+                }
             }
         }
         if let Some(shade) = shade.filter(|shade| level <= *shade) {

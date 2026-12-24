@@ -4,6 +4,7 @@
 //! The next command is one more variant of [`Command`] with a module of its own. The next system to build for is one more
 //! variant of `native::System`; the compiler then names every place that has to know about it.
 
+mod anonymous;
 mod archive;
 mod ci;
 mod denylist;

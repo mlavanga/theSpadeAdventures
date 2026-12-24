@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{archive, files, guide, licences, linux, proc, site, trial, web, windows};
+use crate::{anonymous, archive, files, guide, licences, linux, proc, site, trial, web, windows};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -138,7 +138,9 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     };
     files::remove_folder(&app)?;
     files::create_folder(&game)?;
-    files::copy(&built.game, &game.join(system.program(GAME)))?;
+    let program = game.join(system.program(GAME));
+    files::copy(&built.game, &program)?;
+    anonymous::hide_account(&program)?;
     site::copy_assets(root, &assets)?;
     if system == System::Macos {
         let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION"));
@@ -147,6 +149,7 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
 
     let server = folder.join(system.program(SERVER));
     files::copy(&built.server, &server)?;
+    anonymous::hide_account(&server)?;
     if system == System::Linux {
         let (name, content) = STARTER;
         let file = folder.join(name);

@@ -13,7 +13,7 @@ use flate2::write::GzEncoder;
 use wasm_bindgen_cli_support::Bindgen;
 use wasmparser::{Validator, WasmFeatures};
 
-use crate::{files, proc, site};
+use crate::{anonymous, files, proc, site};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum Backend {
@@ -171,6 +171,7 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
         proc::run(bind.args(is_nameless.then_some("--nameless")))?;
         let is_complete = optimiser.is_none() || optimise(&wasm);
         if is_nameless {
+            anonymous::hide_account(&wasm)?;
             check(&wasm)?;
             compress(&out)?;
         }

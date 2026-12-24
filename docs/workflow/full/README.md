@@ -13,7 +13,7 @@ game that is fluid and nice to play, and for one that runs on many computers. Ju
 - **The Ground is done** (below): all shared types exist. Nobody touches `crates/core`, `crates/contracts`, `crates/collision`, `crates/app`,
   `bins/thespade` or the root `Cargo.toml` unless his item names them. Whatever is missing there goes into `contractRequests`, with a local stand-in.
 - **The game stays playable.** After every item it starts, plays and saves, and old games load. What is only half there stays switched off.
-- **Time.** The minutes in the design are the aim. Upper limits: 90 minutes to build, 20 to review, 35 to repair. At the limit hand over what works and
+- **Time.** The game has to be finished on 25 December in the evening. Upper limits: 75 minutes to build, 15 to review, 30 to repair. At the limit hand over what works and
   say what is missing. Begin with what a player notices most. No experiment, measurement or test that cannot change a decision.
 - **Building is the bottleneck.** Six people share eight threads and one build folder. `cargo clippy -p` and `cargo test -p` for your own crates only,
   pure and engine crates never in one command. Nobody builds the page or the whole program (10 minutes for everybody) unless his item says so: the
@@ -55,3 +55,19 @@ Everything in `docs/design/README.md` §2 exists. Where the code differs from a 
 | Prompt for people | `invio-parla = Parla`; A8 turns it into "Parla con Mirta" with `names::person` |
 | Water, splash | `Surface::Water` looks like mud until M5; `Effect::Splash` already throws drops, L1 makes it better |
 | Symbols | `Symbol::Talk`, `Symbol::Flask` in `ui/src/look`, which `crates/hud` compiles too: only the integrator, E14, K4 and K5 change that folder |
+
+## What finished parts hand on
+
+Requests of builders and reviewers to those who come after them. Read the lines of your item; the reports themselves are not in the tree.
+
+| For | What |
+|---|---|
+| A8 | For the hints of the first lesson look for the quest `LESSON` in `ts_quests::open()` and ask it for `what()`. `Open::says` also needs `potere_uno` and `potere_due` for the two tasks with the superpowers, or a placeholder is shown. `ts_quests::followed` says what the compass shows (`Progress::follows` alone does not). For a chain of vines (`What::Chain`) the nearest vine is often the one just used: point to one that is still missing. `Goal::Places(names, bits)` is the nearest landmark without its bit; nobody uses it before A12. The grounds behind the compass and the enemy's name are darker since R2 (0.88 and 0.84): the sky towards the sun is nearly white now |
+| A9 | Call `begin` at every start of a game, new or loaded; `happen` for events; `Conversation` for talking; `follow` for the message `Follow`. On `News::Finished` give `quest.worth` as experience and fill the flasks. Save on every `News`. `Climbed`, `Chained`, `Rested`, `At`, `Left` may be reported in every step; `Swung`, `Cast`, `Defeated` exactly once each. `Chained(0)` when the hero touches the ground, `Left` from 45 m away or with the first seed. Keep sending `Rested` while he stays at an altar. The places of the people are `away` and `turn` in people.ron. The stand-in `village` in crates/ui/src/tests.rs belongs to T3 |
+| T3 | The module `village` in crates/ui/src/tests.rs and the last lines of pages/character.rs stand in for `ts_quests`: use the real one. After the ending `scheda-senza-doni` is no longer true, because nobody offers quests then |
+| A12 | Fill `arenas` in quests.ron in the order of the bits of the lords, then the quest `signori` with its scenes and texts. The tests check that there are enough arenas and that Mirta has a scene for every task |
+| E14, K4 | `ts_arsenal::power(id)` is rank I. `power_at(id, level)` gives the numbers of now, `rank_at` the number of dots, `ranks` the next rank and its level. For Pioggia, Corteccia and Sciame the present sentences hold no number that changes with the rank: the page needs one that does |
+| E16 | crates/ai/tests/balance.rs casts rank I at every level: use `power_at(id, level)` |
+| M3 | The uniform `Light` has 14 rows; `sharp.y`, `.z` and `.w` are free for the wind. A row of its own would be the 15th, and the test of the rows in light.rs has to follow |
+| M5 | Nobody writes the wetness of the ground yet: the alpha of the vertex colour is 255 * (1 - wet), straight, because the shader bends the curve itself. `ground()` in crates/flora/src/draw.rs knows `wet` already; then blend less towards (0.30, 0.22, 0.15) there, because the shader darkens wet ground itself. Only shores: with everything wet the ground costs up to 1 ms more. At depth 0 the water has to look like ground with alpha 0. Never read one picture through two samplers (naga refuses it for WebGL2; a test guards ts_materials). The mud pools (`Kind::Pool`) can take `mirrored_forest` |
+| All | A native example with `WGPU_SETTINGS_PRIO=webgl2` stops with "12 uniform buffers, limit 11" as soon as a material of the engine stands in it that is not ours: this is old and says nothing about your part |

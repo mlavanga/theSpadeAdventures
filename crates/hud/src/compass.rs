@@ -59,7 +59,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         padding: UiRect::bottom(px(5)),
         ..default()
     };
-    let ground = dark(Dark::Middle, 0.80);
+    let ground = dark(Dark::Middle, 0.88);
     let board = commands.spawn((board, ground, Pickable::IGNORE, ChildOf(place))).id();
     let window = Node {
         width: px(WIDTH),
@@ -147,7 +147,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     let target = commands
         .spawn((
             target,
-            BackgroundColor(NIGHT.with_alpha(0.72)),
+            BackgroundColor(NIGHT.with_alpha(0.84)),
             Pickable::IGNORE,
             ChildOf(place),
         ))

@@ -4,7 +4,7 @@
  "recheck": false,
  "maxFixRounds": 1,
  "maxParallel": 4,
- "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the world, light and display; another run with four more people works in the other crates at the same moment.",
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the world, light and display; other runs work in the other crates at the same moment, about ten people in all.",
  "plan": [
   {
    "id": "W3",
@@ -19,7 +19,8 @@
     "`cargo run -p ts_routes --example seeds` prints its table; time for 700 m in the report (indicative)",
     "cargo clippy and cargo test for ts_routes pass, cargo test -p ts_flora still passes"
    ],
-   "dependsOn": []
+   "dependsOn": [],
+   "first": 1
   },
   {
    "id": "W5",
@@ -35,7 +36,8 @@
     "The time and memory at the start on 700 m are printed (indicative) and stand in the report",
     "cargo clippy and cargo test for ts_world pass"
    ],
-   "dependsOn": []
+   "dependsOn": [],
+   "first": 1
   },
   {
    "id": "W6",
@@ -51,13 +53,14 @@
     "65 % of the speed at 0.5 m of water, 100 % at 0.2 m; dodging as on land",
     "cargo clippy and cargo test for ts_traversal, then for ts_player pass"
    ],
-   "dependsOn": []
+   "dependsOn": [],
+   "first": 1
   },
   {
    "id": "F2",
    "title": "Crowns and plants with depth",
    "owns": [
-    "crates/flora",
+    "crates/flora except src/water.rs and src/draw.rs",
     "assets/data/flora.ron"
    ],
    "brief": "Item F2 of docs/design/picture.md (sections 2, 3 and 6). Crowns are dark inside and bright outside, plants stand on the ground instead of floating above it. W7 waits for you, so keep to 60 minutes. From F1: only about 6 000 triangles are left in the worst view of the map of today. `Cut::Plain` instead of `Cut::Close` in `Pen::shoot` (plants.rs) gives about 10 000 back. A flat card keeps its look only if the `look` function passed to `Geometry::shoot` changes evenly along the card. From the review of W2: a flood's first island looks like a circle drawn with a compass, 57 m across, and on 57 of 60 seeds trees with platforms stand in the stream because it runs along a chain of platforms: that is for W7, but keep it in mind for the plants. W5 works in crates/flora/src/water.rs and draw.rs at the same moment, for fewer draw calls: leave these two files alone, and save only what compiles.",
@@ -66,7 +69,8 @@
     "Pictures before and after at the start, below a crown, on a platform and from 40 m, in artifacts/full/F2, looked at in full size",
     "cargo clippy and cargo test for ts_flora pass"
    ],
-   "dependsOn": []
+   "dependsOn": [],
+   "first": 1
   },
   {
    "id": "W7",

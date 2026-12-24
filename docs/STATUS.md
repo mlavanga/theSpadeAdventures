@@ -4,22 +4,27 @@ Single source of truth for the project's state (plan §8.7). A fresh session res
 
 **Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`, packages in `dist/` of the main folder). The plan
 is `docs/design/README.md` with its five designs; what builders have to know is `docs/workflow/full/README.md`. The work happens in the git
-worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the gates. **Next action:** see "Rounds of the
-full game" below.
+worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the gates, and goes to
+`git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** see the next section.
 
-## Rounds of the full game
+## The last day of the full game
 
-Items and their owners: `docs/workflow/full/round-*.json`. A round is built, reviewed once and repaired once by six agents side by side; then the
-integrator joins it, runs the gates, plays it in Chrome and commits.
+On 24 December at 19:00 the owner asked for the finished game **on 25 December in the evening, with an app for Android**, and offers an Android phone for
+one hour. So the rounds of `docs/workflow/full/round-*.json` are given up: whatever is ready to start starts, and extras are left out.
 
-| Round | Content | State |
+| Run | Content | State |
 |---|---|---|
-| 0 Ground | Everything that several parts need (`docs/design/README.md` §2): twelve enemies registered, people, quests, keys, water, version 3 of the saved game | done 24 December, 15:05 |
-| 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | in work |
-| 2 | W3, W5, W6, **W7 the new map** · A8, A9 **people in the village** · E9, E17, E5 Giaguaro · F2, M4, M3 · A2, A3, H2 | |
-| 3 | K2 journeys · **M5 water, E10 lords** · E7, E6, E14, E16 · F3, F4 · K4, K6 to K9 · A10, A11 | |
-| 4 | W8, W9 things worth finding · E11 to E13, E8 · K5, A12 · L1, M6, R3 · K12, W10 | |
-| 5 | G1, K11 · judges, repairs, packages, final audit (M7) | |
+| Ground | Everything that several parts need (`docs/design/README.md` §2) | done 24 December, 15:05 |
+| Round 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | nearly done |
+| `last-day-a.json` | W3, W5, W6, F2, **W7 the new map**, K2 journeys · M4, M3, **M5 water** · A8, T2, E14 the display, also for fingers | started 24 December, 19:28 |
+| `last-day-b.json` | **N1 the app for Android**, T1 fingers, T3 and K4 pages · A9 **people**, A12 · E17, E5, E6, E7, E9, **E10 the three lords**, E16 fair fights · E15 voices · K6 | starts when round 1 is done |
+| `last-day-c.json` | T4 the trial by touch, in Chrome and in the emulator · A11 the whole way, the guide | after both |
+| End | Judges and repairs (morning of the 25th) · the owner's phone (20 minutes at noon, 40 at about 17:00) · packages, final report | |
+
+**Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
+Carnivora and Torretta Laser (E7, E8), things worth finding and bridges (W8, W9, W10), Mirta's own body (A3), hair and cloth that move (H2), litter, roots and vines (F3,
+F4), music by place (A2), what the quests change in the village (A10), living prompts (K5), weight in the air (K7), more about lost connections (K9), light from effects (L1),
+T2 and T3 (M6, R3), WebGPU and https (G1, K11).
 
 ## Milestones
 
