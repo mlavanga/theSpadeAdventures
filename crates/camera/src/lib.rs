@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
 use serde::Deserialize;
 use ts_contracts::{
-    AppState, Body, Enemy, FrameInput, Hero, Loading, MainCamera, Options, Phase, Realm, Shake, ShowSet, Way,
+    AppState, Body, Enemy, FrameInput, Hero, Loading, MainCamera, Options, Phase, Realm, Shake, ShowSet, Vines, Way,
 };
 
 mod crowd;
@@ -104,9 +104,43 @@ fn create(mut commands: Commands, tuning: Res<Tuning>) {
 
 /// As soon as the forest is known, the camera takes its place at the beginning of the flight. So everything that is loaded for
 /// what it sees is loaded for the title.
-fn prepare(mut commands: Commands, realm: Res<Realm>, tuning: Res<Tuning>, mut loading: ResMut<Loading>) {
+fn prepare(
+    mut commands: Commands,
+    realm: Res<Realm>,
+    vines: Res<Vines>,
+    tuning: Res<Tuning>,
+    mut loading: ResMut<Loading>,
+) {
     commands.insert_resource(Scenes::new(&realm, &tuning.flight, &tuning.stand));
+    commands.insert_resource(Beams::of(&realm, &vines));
     loading.report(PART, 1.0);
+}
+
+/// From the trunk of a platform a beam leads over the upper end of its ladder and holds it. It is thin and stops nobody, so the solids do
+/// not know it. But a camera close above the hero has to look past it.
+#[derive(Resource)]
+struct Beams(Vec<[Vec3; 2]>);
+
+impl Beams {
+    fn of(realm: &Realm, vines: &Vines) -> Self {
+        let beam = |anchor: Vec3| {
+            let floors = realm.solids.floors().iter();
+            let floor = floors.filter(|floor| {
+                (0.0..4.0).contains(&(anchor.y - floor.center.y))
+                    && (anchor - floor.center).with_y(0.0).length() < floor.radius
+            });
+            let trunk = floor.map(|floor| floor.center).next()?;
+            // It rises towards the trunk.
+            Some([anchor, trunk.with_y(anchor.y + 1.0)])
+        };
+        let ladders = vines.0.iter().filter(|vine| vine.is_ladder);
+        Self(ladders.filter_map(|ladder| beam(ladder.anchor)).collect())
+    }
+
+    fn near(&self, soles: Vec3) -> Option<[Vec3; 2]> {
+        let is_near = |beam: &&[Vec3; 2]| beam[0].distance_squared(soles) < 16.0;
+        self.0.iter().find(is_near).copied()
+    }
 }
 
 fn stand_still(
@@ -134,7 +168,7 @@ fn look(
     time: Res<Time>,
     state: Res<State<AppState>>,
     phase: Option<Res<State<Phase>>>,
-    scenes: Res<Scenes>,
+    (scenes, beams): (Res<Scenes>, Res<Beams>),
     realm: Res<Realm>,
     tuning: Res<Tuning>,
     input: Res<FrameInput>,
@@ -171,6 +205,7 @@ fn look(
             if *known != entity || rig.is_lost(&seen) {
                 (*known, *rig) = (entity, Rig::behind(&realm.solids, &seen, &tuning.follow));
             }
+            rig.beam = beams.near(seen.soles);
             rig.foes.clear();
             rig.foes.extend(enemies.iter().map(|(shown, enemy)| {
                 let shift = shown.translation - enemy.mover.feet;

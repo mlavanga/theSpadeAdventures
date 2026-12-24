@@ -6,6 +6,8 @@ use ts_contracts::course;
 use super::crowd::{View, over};
 use super::*;
 
+mod platform;
+
 /// Like the drone and the troll in `assets/data/enemies.ron`.
 const DRONE: Shape = Shape {
     radius: 0.5,

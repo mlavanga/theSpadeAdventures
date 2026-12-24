@@ -41,6 +41,15 @@
         soon: 0.35, closer: 0.12,
         // A trunk may be between it and the hero for this long before it comes closer.
         patience: 0.65,
+        // Around a hero who stands still the player turns it past a trunk that hides him for no longer than this. For any other it
+        // comes closer at once.
+        glimpse: 0.3,
+        // With less room than this it does not leave a hero alone who stands still.
+        seen: 2.2,
+        // Closer behind him than `tight` metres over the ground it looks over his head from above, half of the way at half of this
+        // distance, where his back would fill the picture: from up to `lift` metres higher and so steep. He stands up to `lower`
+        // degrees below the middle then, where the player wants to see the forest.
+        tight: 2.0, lift: 1.5, steep: 51.6, lower: 22.9,
         // Room it needs on all sides. More than the corners of its picture at `near`.
         radius: 0.25,
     ),
