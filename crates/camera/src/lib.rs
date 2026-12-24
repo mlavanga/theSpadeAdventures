@@ -112,7 +112,7 @@ fn prepare(
     mut loading: ResMut<Loading>,
 ) {
     commands.insert_resource(Scenes::new(&realm, &tuning.flight, &tuning.stand));
-    commands.insert_resource(Beams::of(&realm, &vines));
+    commands.insert_resource(Beams::of(&vines));
     loading.report(PART, 1.0);
 }
 
@@ -122,19 +122,8 @@ fn prepare(
 struct Beams(Vec<[Vec3; 2]>);
 
 impl Beams {
-    fn of(realm: &Realm, vines: &Vines) -> Self {
-        let beam = |anchor: Vec3| {
-            let floors = realm.solids.floors().iter();
-            let floor = floors.filter(|floor| {
-                (0.0..4.0).contains(&(anchor.y - floor.center.y))
-                    && (anchor - floor.center).with_y(0.0).length() < floor.radius
-            });
-            let trunk = floor.map(|floor| floor.center).next()?;
-            // It rises towards the trunk.
-            Some([anchor, trunk.with_y(anchor.y + 1.0)])
-        };
-        let ladders = vines.0.iter().filter(|vine| vine.is_ladder);
-        Self(ladders.filter_map(|ladder| beam(ladder.anchor)).collect())
+    fn of(vines: &Vines) -> Self {
+        Self(vines.0.iter().filter_map(|vine| vine.beam).collect())
     }
 
     fn near(&self, soles: Vec3) -> Option<[Vec3; 2]> {

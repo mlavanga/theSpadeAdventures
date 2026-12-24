@@ -19,8 +19,6 @@ pub const LANDS: f32 = 0.35;
 const LOOK: f32 = 0.15;
 /// How long it still knows where the hero is after it has lost sight of him.
 const GUESS: f32 = 2.5;
-/// A guard goes back when it gets farther away from its post than this.
-const LEASH: f32 = 45.0;
 /// Longest run-up to an attack, and for how long it prefers other attacks after one that led nowhere.
 const RUN_UP: f32 = 2.6;
 const BARRED: f32 = 8.0;
@@ -62,6 +60,10 @@ pub enum Mood {
     Retreat,
     /// Staggers after a hard blow.
     Reel,
+    /// Comes out of the ground.
+    Rise,
+    /// A boss roars, and this phase begins.
+    Roar(u8),
 }
 
 /// The upright body of another enemy.
@@ -104,8 +106,12 @@ pub struct Scene<'a> {
     pub prey: Option<&'a Mover>,
     /// He is at an altar. Whoever does not know of him yet does not notice him there.
     pub is_at_altar: bool,
+    /// Where he looks. Horizontal.
+    pub gaze: Vec3,
     /// All enemies, itself included.
     pub others: &'a [Neighbour],
+    /// Share of its life that is left.
+    pub life: f32,
     /// Share of its usual speed, 0 while it is stunned.
     pub pace: f32,
     /// Fights what circles around it instead of the hero.
@@ -129,6 +135,12 @@ pub struct Plan {
     pub throw: Option<Throw>,
     /// It has just noticed the hero.
     pub notices: bool,
+    /// From now on it stands open to every blow for so many seconds.
+    pub opens: f32,
+    /// This phase of a boss begins, with a roar.
+    pub roars: Option<u8>,
+    /// It is hardly to be seen in this step.
+    pub fades: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -217,6 +229,11 @@ impl Brain {
 
     pub fn species(&self) -> &'static Species {
         species(self.kind)
+    }
+
+    /// Where its attack will land, as long as it warns or strikes: there the player sees a ring or the end of a ray.
+    pub fn mark(&self) -> Option<Vec3> {
+        matches!(self.mood, Mood::Windup(_) | Mood::Strike(_)).then_some(self.mark.feet)
     }
 
     fn attack(&self, index: u8) -> &'static Attack {
@@ -371,7 +388,7 @@ impl Brain {
             }
             Mood::Return => {
                 let post = self.post.unwrap_or(me);
-                if self.is_alert() && self.place.distance(post) < 0.8 * LEASH {
+                if self.is_alert() && self.place.distance(post) < 0.8 * species.leash {
                     self.enter(Mood::Chase, 0.0);
                 } else if flat(post - me).length() < 1.5 {
                     self.enter(Mood::Guard, 0.0);
@@ -380,7 +397,7 @@ impl Brain {
                 }
             }
             Mood::Chase => {
-                let is_far = self.post.is_some_and(|post| flat(me - post).length() > LEASH);
+                let is_far = self.post.is_some_and(|post| flat(me - post).length() > species.leash);
                 if !self.is_alert() || is_far {
                     if is_far {
                         self.unseen = f32::INFINITY;
@@ -500,7 +517,7 @@ impl Brain {
                     self.enter(Mood::Chase, 0.0);
                 }
             }
-            Mood::Reel => {
+            Mood::Reel | Mood::Rise | Mood::Roar(_) => {
                 self.hover(scene, plan);
                 if self.seconds >= self.lasts {
                     self.enter(Mood::Chase, 0.0);
@@ -525,9 +542,9 @@ impl Brain {
     /// Whether no other enemy is in the way of an attack that carries it through the air.
     fn has_a_lane(&self, attack: &Attack, scene: &Scene) -> bool {
         let beyond = match attack.form {
-            Form::Swipe { .. } | Form::Throw { .. } => return true,
+            Form::Swipe { .. } | Form::Throw { .. } | Form::Erupt { .. } | Form::Beam { .. } => return true,
             Form::Leap { .. } => 0.0,
-            Form::Dive { .. } => BEYOND,
+            Form::Dive { .. } | Form::Charge { .. } => BEYOND,
         };
         let species = self.species();
         let me = scene.body.feet;
@@ -645,6 +662,7 @@ impl Brain {
                 self.way
                     .in_the_air(field, scene.solids, nearby, body.center(), middle, species.radius)
             }
+            Gait::Rooted => Vec3::ZERO,
         };
         self.steer(direction * speed * scene.pace);
         plan.wish = self.velocity;
@@ -736,6 +754,13 @@ mod tests {
     use crate::field::tests::{plain, trunk};
     use crate::shot::{Landing, Shot};
 
+    /// The kinds whose forms of attack exist.
+    const TRIED: [EnemyKind; 3] = [
+        EnemyKind::RagnoTessitore,
+        EnemyKind::DroneSegatore,
+        EnemyKind::TrollDiFango,
+    ];
+
     /// Some enemies and a hero on open ground, without an engine.
     struct Arena {
         solids: Solids,
@@ -812,7 +837,9 @@ mod tests {
                     yaw: foe.yaw,
                     prey: Some(&self.hero),
                     is_at_altar: self.is_at_altar,
+                    gaze: Vec3::X,
                     others: &others,
+                    life: 1.0,
                     pace: foe.pace,
                     is_distracted: foe.is_distracted,
                     trial: trial(self.difficulty),
@@ -863,7 +890,7 @@ mod tests {
 
     #[test]
     fn every_attack_warns_first_and_the_warning_follows_the_difficulty() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             for difficulty in Difficulty::ALL {
                 let mut arena = Arena::new(open(), Vec3::ZERO);
                 arena.difficulty = *difficulty;
@@ -897,7 +924,7 @@ mod tests {
 
     #[test]
     fn every_attack_is_used_and_hits_a_hero_who_stands_still() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             let mut arena = Arena::new(open(), Vec3::ZERO);
             arena.add(*kind, vec3(12.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
             // From time to time he is somewhere else.
@@ -930,7 +957,7 @@ mod tests {
     fn at_most_two_attack_at_once_and_nobody_stands_in_another() {
         let mut arena = Arena::new(open(), Vec3::ZERO);
         for i in 0..6 {
-            let kind = EnemyKind::ALL[i % 3];
+            let kind = TRIED[i % TRIED.len()];
             let at = vec3(12.0 + i as f32, 0.0, 3.0 * i as f32 - 8.0);
             arena.add(kind, at, None).brain.alarm(Vec3::ZERO);
         }
@@ -980,7 +1007,7 @@ mod tests {
 
     #[test]
     fn a_hero_at_an_altar_has_peace_until_he_strikes_or_leaves_it() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             for strikes in [true, false] {
                 let mut arena = Arena::new(open(), Vec3::ZERO);
                 arena.is_at_altar = true;
@@ -1011,7 +1038,7 @@ mod tests {
 
     #[test]
     fn stunned_and_distracted_enemies_do_not_strike() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             let mut arena = Arena::new(open(), Vec3::ZERO);
             arena.add(*kind, vec3(5.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
             arena.run(3.0);
@@ -1058,7 +1085,7 @@ mod tests {
 
     #[test]
     fn blows_and_short_shocks_hold_up_a_warning_but_do_not_prevent_the_blow() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             // Seconds from the warning to the strike when something happens to it a moment after the warning has begun.
             let warned = |shock: f32, is_hit: bool| {
                 let mut arena = Arena::new(open(), Vec3::ZERO);
@@ -1098,7 +1125,7 @@ mod tests {
 
     #[test]
     fn a_short_shock_delays_a_strike_and_only_a_long_one_prevents_it() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             // How often it hits a hero who stands still, of so many strikes with each of its attacks, when something happens to it
             // in the middle of the strike.
             let hits = |happens: &dyn Fn(&mut Foe, &mut Turns) -> f32| {
@@ -1231,7 +1258,7 @@ mod tests {
     #[test]
     fn at_every_height_everybody_keeps_a_distance_from_which_it_can_strike() {
         let mut dead = Vec::new();
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             // On the stump of a tree that nobody climbs, too broad for the arms of a troll.
             for height in [0.6, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.2, 4.0] {
                 let broad = 1.7;
@@ -1336,7 +1363,7 @@ mod tests {
 
     #[test]
     fn turns_begin_and_end_gently() {
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             let mut arena = Arena::new(open(), Vec3::ZERO);
             arena.add(*kind, vec3(9.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
             let (mut yaw, mut spin, mut fastest) = (arena.foes[0].yaw, 0.0, 0.0_f32);
@@ -1359,7 +1386,7 @@ mod tests {
     #[test]
     fn a_dodge_at_the_end_of_the_warning_saves_the_hero() {
         // The hero leaps aside with 9 m/s for a third of a second when the strike begins.
-        for kind in EnemyKind::ALL {
+        for kind in &TRIED {
             let mut arena = Arena::new(open(), Vec3::ZERO);
             arena.add(*kind, vec3(7.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
             let (mut strikes, mut side, mut left) = (0, 1.0, 0.0);

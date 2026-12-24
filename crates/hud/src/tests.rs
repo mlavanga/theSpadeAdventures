@@ -6,7 +6,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    Act, Banner, Body, ContractsPlugin, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
+    Act, Banner, Body, Cause, ContractsPlugin, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
     MainCamera, Options, Realm, Recharge, SaveTrouble, Saving, Strike, Target, Vines, Way, Wound, course,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
@@ -219,7 +219,7 @@ fn it_is_only_there_while_the_game_runs() {
     test.play(3.0);
     assert!(!test.shows("Partita salvata"));
     test.go(AppState::MainMenu);
-    test.set(Saving::Failed);
+    test.set(Saving::Failed(Cause::Other));
     assert!(test.shows("Salvataggio non riuscito"));
 }
 

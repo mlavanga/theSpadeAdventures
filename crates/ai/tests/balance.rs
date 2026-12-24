@@ -264,6 +264,13 @@ struct End {
     seconds: f32,
 }
 
+/// Those who come in an ambush.
+const KINDS: [EnemyKind; 3] = [
+    EnemyKind::RagnoTessitore,
+    EnemyKind::DroneSegatore,
+    EnemyKind::TrollDiFango,
+];
+
 /// Whom the hero has to do with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Against {
@@ -280,8 +287,11 @@ impl Against {
                 let moment = Moment {
                     trial,
                     hero: Vec3::ZERO,
+                    level: 1,
                     altars: &[],
-                    seeds: &[],
+                    homes: [None; 3],
+                    ready: &KINDS,
+                    wanted: None,
                     enemies: 0,
                     is_fighting: false,
                 };
@@ -776,7 +786,7 @@ impl Fight {
             };
             let lost = ts_rules::lost_life(&blow, self.difficulty).min(foe.life);
             foe.life -= lost;
-            foe.now.stunned = foe.now.stunned.max(stun);
+            foe.now.stunned = foe.now.stunned.max(ts_rules::felt_stun(foe.kind, stun));
             let species = species(foe.kind);
             foe.push += push(level(foe.body.center() - from)) * species.weight;
             if lost > 0.0 && lost >= species.poise * self.trial.strength(self.hero.level) {
@@ -1170,7 +1180,9 @@ impl Fight {
                 yaw: foe.yaw,
                 prey: Some(&self.hero.body),
                 is_at_altar: false,
+                gaze: self.hero.forward,
                 others: &others,
+                life: 1.0,
                 pace: foe.now.pace(),
                 is_distracted: foe.now.distracted > 0.0,
                 trial: &trial,
@@ -1280,7 +1292,7 @@ fn fights(
 /// guards of this difficulty give.
 fn levels(difficulty: Difficulty) -> [u32; 3] {
     let trial = tried(difficulty);
-    let mean = EnemyKind::ALL.iter().map(|kind| ts_rules::worth(*kind)).sum::<u32>() as f32 / 3.0;
+    let mean = KINDS.iter().map(|kind| ts_rules::worth(*kind)).sum::<u32>() as f32 / KINDS.len() as f32;
     let group = 0.5 * (trial.group.0 + trial.group.1) as f32;
     let posts = &encounters().guards;
     let guards = posts.iter().map(|guard| {

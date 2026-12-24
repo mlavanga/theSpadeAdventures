@@ -1,4 +1,4 @@
-//! Heroes, weapons, powers and enemies (plan 5.3 to 5.5).
+//! Heroes, the people of the village, weapons, powers and enemies (plan 5.3 to 5.5).
 
 use serde::{Deserialize, Serialize};
 
@@ -59,10 +59,25 @@ keyed! {
 }
 
 keyed! {
+    /// Who lives in the village: the keeper of the seeds, and the guardians. The one that is played is not there.
+    PersonId { Mirta = "mirta", Ambra = "ambra", Toro = "toro", Iara = "iara", Zeno = "zeno" }
+}
+
+keyed! {
     EnemyKind {
         RagnoTessitore = "ragno_tessitore",
         DroneSegatore = "drone_segatore",
         TrollDiFango = "troll_di_fango",
+        GiaguaroDOmbra = "giaguaro_d_ombra",
+        SentinellaTrivella = "sentinella_trivella",
+        TrollDelleRadici = "troll_delle_radici",
+        PiantaCarnivora = "pianta_carnivora",
+        TorrettaLaser = "torretta_laser",
+        TrollDiPietra = "troll_di_pietra",
+        /// The lords of three zones. Nobody has to fight them.
+        Mapinguari = "mapinguari",
+        ColossoDisboscatore = "colosso_disboscatore",
+        ReDellaFangaia = "re_della_fangaia",
     }
 }
 
@@ -86,13 +101,62 @@ impl HeroId {
     }
 }
 
+impl From<HeroId> for PersonId {
+    fn from(hero: HeroId) -> Self {
+        match hero {
+            HeroId::Ambra => Self::Ambra,
+            HeroId::Toro => Self::Toro,
+            HeroId::Iara => Self::Iara,
+            HeroId::Zeno => Self::Zeno,
+        }
+    }
+}
+
+impl PersonId {
+    /// The guardian that this person is, or `None` for somebody who only lives in the village.
+    pub const fn hero(self) -> Option<HeroId> {
+        match self {
+            Self::Mirta => None,
+            Self::Ambra => Some(HeroId::Ambra),
+            Self::Toro => Some(HeroId::Toro),
+            Self::Iara => Some(HeroId::Iara),
+            Self::Zeno => Some(HeroId::Zeno),
+        }
+    }
+}
+
 impl EnemyKind {
     pub const fn family(self) -> Family {
         match self {
-            Self::RagnoTessitore => Family::Mostro,
-            Self::DroneSegatore => Family::Robot,
-            Self::TrollDiFango => Family::Troll,
+            Self::RagnoTessitore | Self::GiaguaroDOmbra | Self::PiantaCarnivora | Self::Mapinguari => Family::Mostro,
+            Self::DroneSegatore | Self::SentinellaTrivella | Self::TorrettaLaser | Self::ColossoDisboscatore => {
+                Family::Robot
+            }
+            Self::TrollDiFango | Self::TrollDelleRadici | Self::TrollDiPietra | Self::ReDellaFangaia => Family::Troll,
         }
+    }
+
+    /// The first of its family, from whom it borrows what it does not have yet: body, sounds.
+    pub const fn elder(self) -> Self {
+        match self.family() {
+            Family::Mostro => Self::RagnoTessitore,
+            Family::Robot => Self::DroneSegatore,
+            Family::Troll => Self::TrollDiFango,
+        }
+    }
+
+    /// Which of the lords it is, which is its bit in `Progress::bosses_defeated`. `None` for everybody else.
+    pub const fn lord(self) -> Option<u8> {
+        match self {
+            Self::Mapinguari => Some(0),
+            Self::ColossoDisboscatore => Some(1),
+            Self::ReDellaFangaia => Some(2),
+            _ => None,
+        }
+    }
+
+    pub const fn is_boss(self) -> bool {
+        self.lord().is_some()
     }
 }
 
@@ -115,5 +179,22 @@ mod tests {
     fn every_family_has_an_enemy() {
         let families: BTreeSet<_> = EnemyKind::ALL.iter().map(|kind| kind.family()).collect();
         assert_eq!(families.len(), Family::ALL.len());
+    }
+
+    #[test]
+    fn every_family_has_a_lord() {
+        let lords: Vec<_> = EnemyKind::ALL.iter().filter(|kind| kind.is_boss()).collect();
+        assert!(lords.iter().map(|kind| kind.lord()).eq((0..3).map(Some)), "{lords:?}");
+        let families: BTreeSet<_> = lords.iter().map(|kind| kind.family()).collect();
+        assert_eq!(families.len(), Family::ALL.len());
+    }
+
+    #[test]
+    fn every_guardian_is_a_person_of_the_village() {
+        for hero in HeroId::ALL {
+            let person = PersonId::from(*hero);
+            assert_eq!((person.hero(), person.key()), (Some(*hero), hero.key()));
+        }
+        assert_eq!(PersonId::ALL.iter().filter(|person| person.hero().is_none()).count(), 1);
     }
 }

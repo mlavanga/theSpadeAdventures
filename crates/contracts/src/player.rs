@@ -1,7 +1,7 @@
 //! The hero and what the player wants.
 
 use bevy::prelude::*;
-use ts_core::{HeroId, PowerId, WeaponId};
+use ts_core::{HeroId, PersonId, PowerId, WeaponId};
 
 /// The one hero of the running game. Created by `ts_player` together with `Body`, `Figure`, `Life`, `Energy`, `Recharge` and
 /// `Way`, from [`Game`](crate::Game) and the full values of `ts_rules`.
@@ -70,6 +70,16 @@ pub struct FrameInput {
     pub toggle_pause: bool,
     /// The page lost the focus, was hidden or left full screen: the game has to pause.
     pub is_interrupted: bool,
+    /// The key for one of these pages was pressed while the game runs. `ts_ui` opens it and pauses the game.
+    pub panel: Option<Panel>,
+}
+
+/// A page that has a key of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Map,
+    /// The hero and the quests.
+    Sheet,
 }
 
 impl Default for FrameInput {
@@ -80,6 +90,7 @@ impl Default for FrameInput {
             orbit: Vec2::ZERO,
             toggle_pause: false,
             is_interrupted: false,
+            panel: None,
         }
     }
 }
@@ -102,6 +113,10 @@ pub struct Intent {
     pub dodge: bool,
     /// Take this weapon in hand: 0 or 1.
     pub weapon: Option<u8>,
+    /// Drink Linfa.
+    pub heal: bool,
+    /// Set out for the golden marker, [`GoalAt`](crate::GoalAt).
+    pub travel: bool,
 }
 
 /// What Enter does right now (plan 5.7). Written by `ts_player` at the end of [`SimSet::Intent`](crate::SimSet), shown by
@@ -119,6 +134,26 @@ pub enum MainAction {
     TakeSeed(u8),
     /// `ts_story`: plants the three seeds at the great Ceiba.
     Rekindle,
+    /// `ts_story`: talks to this person of the village.
+    Talk(PersonId),
+}
+
+/// The hero is to go there by himself, however far that is. Written by `ts_hud` for a click on the compass and by `ts_ui` for one on the map,
+/// read by `ts_player`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Travel(pub Vec3);
+
+/// The way that the hero goes by himself. Written by `ts_player`.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Journey {
+    /// `None`: he goes nowhere by himself.
+    pub to: Option<Vec3>,
+    /// What is left of the way.
+    pub metres: f32,
+    /// Its corners that are still ahead, for the map.
+    pub route: Vec<Vec3>,
+    /// The way is still being looked for.
+    pub is_looking: bool,
 }
 
 /// The enemy that the hero aims at. Written by `ts_combat`. While the hero strikes or casts, `ts_player` turns it there.

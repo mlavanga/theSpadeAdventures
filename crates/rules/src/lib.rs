@@ -2,14 +2,15 @@
 
 mod damage;
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
 
 pub use damage::{
-    Aim, Blow, Origin, aim, average_enemy, critical_chance, hit_stop, is_heavy, lost_life, peace_after, press_lasts,
-    shakes_off, steady_after_stagger,
+    Aim, Blow, Origin, aim, average_enemy, critical_chance, felt_stun, hit_stop, is_heavy, lost_life, peace_after,
+    press_lasts, shakes_off, steady_after_stagger,
 };
 
 pub const MAX_LEVEL: u32 = 20;
@@ -47,6 +48,39 @@ struct Nature {
     energy: u32,
 }
 
+/// A flask of Linfa, the drink that heals.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flask {
+    /// Of the full life.
+    pub share: f32,
+    pub seconds: f32,
+    /// How many a hero without gifts carries.
+    pub room: u8,
+}
+
+/// What a finished quest gives for good.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub enum Gift {
+    /// Shares of the usual value: so much more life or energy, so much less time until a superpower is ready again.
+    Life(f32),
+    Energy(f32),
+    Recharge(f32),
+    /// So many more.
+    Flasks(u8),
+}
+
+/// All gifts of a hero together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boon {
+    /// Factors.
+    pub life: f32,
+    pub energy: f32,
+    pub recharge: f32,
+    /// How many flasks of Linfa the hero carries.
+    pub flasks: u8,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Numbers {
@@ -62,10 +96,10 @@ struct Numbers {
     damage_per_level: f32,
     first_level: u32,
     more_per_level: u32,
-    ragno_tessitore: u32,
-    drone_segatore: u32,
-    troll_di_fango: u32,
+    worth: BTreeMap<EnemyKind, u32>,
     seed: u32,
+    flask: Flask,
+    gifts: BTreeMap<String, Gift>,
     fight: damage::Fight,
 }
 
@@ -110,6 +144,43 @@ pub fn full_energy(hero: HeroId, level: u32) -> f32 {
     grown(nature(hero).energy as f32, NUMBERS.energy_per_level, level).round()
 }
 
+pub fn flask() -> &'static Flask {
+    &NUMBERS.flask
+}
+
+/// The gift of a quest, if it has one.
+pub fn gift(errand: &str) -> Option<Gift> {
+    NUMBERS.gifts.get(errand).copied()
+}
+
+/// What the quests that this hero has finished have given.
+pub fn boon(progress: &Progress) -> Boon {
+    let mut boon = Boon {
+        life: 1.0,
+        energy: 1.0,
+        recharge: 1.0,
+        flasks: NUMBERS.flask.room,
+    };
+    for (_, gift) in NUMBERS.gifts.iter().filter(|(errand, _)| progress.has_finished(errand)) {
+        match gift {
+            Gift::Life(share) => boon.life += share,
+            Gift::Energy(share) => boon.energy += share,
+            Gift::Recharge(share) => boon.recharge -= share,
+            Gift::Flasks(more) => boon.flasks += more,
+        }
+    }
+    boon
+}
+
+/// Full life and energy of the hero of a running game, gifts included.
+pub fn life_of(progress: &Progress) -> f32 {
+    (full_life(progress.hero, progress.level) * boon(progress).life).round()
+}
+
+pub fn energy_of(progress: &Progress) -> f32 {
+    (full_energy(progress.hero, progress.level) * boon(progress).energy).round()
+}
+
 /// Factor for everything the hero strikes with, weapons and powers.
 pub fn might(level: u32) -> f32 {
     grown(1.0, NUMBERS.damage_per_level, level)
@@ -122,11 +193,7 @@ pub fn next_level(level: u32) -> Option<u32> {
 
 /// Experience for a defeated enemy.
 pub fn worth(kind: EnemyKind) -> u32 {
-    match kind {
-        EnemyKind::RagnoTessitore => NUMBERS.ragno_tessitore,
-        EnemyKind::DroneSegatore => NUMBERS.drone_segatore,
-        EnemyKind::TrollDiFango => NUMBERS.troll_di_fango,
-    }
+    NUMBERS.worth.get(&kind).copied().unwrap_or_default()
 }
 
 /// Experience for an ancient seed.
@@ -150,7 +217,59 @@ pub fn learn(progress: &mut Progress, experience: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use ts_core::Errand;
+
     use super::*;
+
+    #[test]
+    fn everybody_is_worth_something_and_a_lord_most_of_all() {
+        let common = EnemyKind::ALL
+            .iter()
+            .filter(|kind| !kind.is_boss())
+            .map(|kind| worth(*kind));
+        let lords = EnemyKind::ALL
+            .iter()
+            .filter(|kind| kind.is_boss())
+            .map(|kind| worth(*kind));
+        let (least, most) = (common.clone().min().unwrap(), common.max().unwrap());
+        assert!(least > 0 && lords.min().unwrap() > 2 * most);
+    }
+
+    #[test]
+    fn a_lord_shakes_off_what_stops_everybody_else() {
+        // The Martello Sismico stuns with every blow.
+        assert_eq!(felt_stun(EnemyKind::TrollDiFango, 0.7), 0.7);
+        assert!(felt_stun(EnemyKind::Mapinguari, 0.7) < 0.22);
+    }
+
+    #[test]
+    fn gifts_count_once_their_quest_is_finished() {
+        let mut progress = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
+        let (life, energy) = (life_of(&progress), energy_of(&progress));
+        assert_eq!(
+            (life, energy),
+            (full_life(HeroId::Toro, 1), full_energy(HeroId::Toro, 1))
+        );
+        for (name, step) in [
+            ("campana", Errand::DONE),
+            ("rami", Errand::DONE),
+            ("ferri", 1),
+            ("acque", 0),
+        ] {
+            progress.errands.push(Errand {
+                name: name.into(),
+                step,
+                count: 0,
+            });
+        }
+        assert_eq!(life_of(&progress), (1.15 * life).round());
+        assert_eq!(energy_of(&progress), energy, "this quest is not finished");
+        let boon = boon(&progress);
+        assert!((boon.recharge - 0.85).abs() < 1e-6);
+        assert_eq!(boon.flasks, flask().room);
+        assert_eq!(gift("acque"), Some(Gift::Flasks(2)));
+        assert_eq!(gift("semi"), None);
+    }
 
     #[test]
     fn a_higher_difficulty_is_harder_in_every_way() {

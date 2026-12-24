@@ -98,6 +98,10 @@ impl Strike {
             Form::Leap { rise, lead } => self.leap(attack, (rise, lead), actor, is_first),
             Form::Dive { speed, lead } => self.dive(attack, (speed, lead), actor, is_first),
             Form::Throw { .. } => self.throw(attack, actor),
+            Form::Charge { .. } | Form::Erupt { .. } | Form::Beam { .. } => Stroke {
+                is_over: true,
+                ..Stroke::default()
+            },
         };
         stroke.is_over |= self.seconds >= attack.lasts;
         stroke

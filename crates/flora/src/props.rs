@@ -482,7 +482,7 @@ fn extrude(geometry: &mut Geometry, outline: &[Vec3], half: Vec3, color: impl Fn
 }
 
 /// A web in a frame that is tied to two trunks. Its threads are as thin as hair, and the surface draws them as wide as a pixel (`stem` in
-/// `graphics.ron`). No spider works with a ruler, and here and there a thread is torn.
+/// `surfaces.ron`). No spider works with a ruler, and here and there a thread is torn.
 fn draw_web(pen: &Pen, [middle, wide, tall]: [Vec3; 3], geometry: &mut Geometry) {
     const MOST: usize = 17;
     let (spokes, rings, thin) = [(MOST, 12, 0.002), (11, 5, 0.004)][pen.far.min(1)];
@@ -765,7 +765,7 @@ fn exits(routes: &Routes, index: usize) -> impl Iterator<Item = Vec3> + Clone {
 }
 
 /// The picture of planks: how many boards lie in it side by side, the place of the first joint as a share of its height, and how often the
-/// surface shows it per unit of the texture coordinates (`coats.planks.repeat` in `graphics.ron`).
+/// surface shows it per unit of the texture coordinates (`planks.repeat` in `surfaces.ron`).
 const PLANKS: (usize, f32, f32) = (13, 0.0391, 0.5);
 
 /// Where the texture of a rope begins. Bark is dark close to 0, where a tree meets the ground.
@@ -951,19 +951,15 @@ fn draw_platform(pen: &Pen, index: usize, parts: &mut Parts) {
     }
     // What holds the ladder.
     if let Some(ladder) = ladder {
-        let out = vec3(ladder.out.x, 0.0, ladder.out.y);
+        let [free, held] = ladder.beam(stop);
         let hook = [
             Ring {
-                center: ladder.anchor
-                    - out
-                        * (Vec2::new(ladder.anchor.x - stop.center.x, ladder.anchor.z - stop.center.z).length()
-                            - 0.5 * stop.trunk)
-                    + Vec3::Y * 0.7,
+                center: held,
                 radius: 0.12,
                 v: 0.0,
             },
             Ring {
-                center: ladder.anchor + out * 0.12,
+                center: free,
                 radius: 0.07,
                 v: 0.6,
             },
@@ -979,12 +975,12 @@ mod tests {
     /// Every board of a platform shows one board of the picture from joint to joint, so it has to know how often the surface repeats it.
     #[test]
     fn the_boards_fit_the_picture_of_the_planks() {
-        let graphics = include_str!("../../../assets/data/graphics.ron");
-        let coat = graphics.split_once("planks: (repeat: ").unwrap().1;
+        let surfaces = include_str!("../../../assets/data/surfaces.ron");
+        let coat = surfaces.split_once("planks: (repeat: ").unwrap().1;
         let repeat: f32 = coat.split_once(',').unwrap().0.parse().unwrap();
         assert_eq!(
             repeat, PLANKS.2,
-            "`PLANKS` has to follow `coats.planks.repeat` of graphics.ron"
+            "`PLANKS` has to follow `planks.repeat` of surfaces.ron"
         );
     }
 }

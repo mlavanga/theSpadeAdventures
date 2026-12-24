@@ -34,7 +34,7 @@ use bevy::window::PrimaryWindow;
 use serde::{Deserialize, Serialize};
 use ts_contracts::{
     Act, AppState, Body, Detail, Enemy, Energy, Game, Harm, Hero, ImageSize, LONGEST_FRAME, Life, Loading, MainAction,
-    MainCamera, Options, Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines, Way,
+    MainCamera, Options, Person, Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines, Way,
 };
 use ts_core::{Progress, Settings};
 
@@ -54,18 +54,20 @@ pub struct State {
     pub frame: u64,
     /// `Loading`, `Title`, `MainMenu`, `CharacterSelect` or `InGame`.
     pub screen: String,
-    /// `Running`, `Paused`, `Fallen` or `Won`, only in the game.
+    /// `Running`, `Paused`, `Talking`, `Fallen` or `Won`, only in the game.
     pub phase: Option<String>,
     /// From 0 to 1.
     pub loading: f32,
     /// Size of the canvas in pixels as pointer events count them.
     pub size: [f32; 2],
     pub hero: Option<HeroState>,
-    /// What Enter does: `Attack`, `Grab(3)`, `LetGo`, `TakeSeed(1)` or `Rekindle`.
+    /// What Enter does: `Attack`, `Grab(3)`, `LetGo`, `TakeSeed(1)`, `Rekindle` or `Talk(Mirta)`.
     pub action: String,
     /// Index in `enemies`.
     pub target: Option<usize>,
     pub enemies: Vec<EnemyState>,
+    /// Who is in the village.
+    pub people: Vec<PersonState>,
     /// The nearest ones.
     pub vines: Vec<VineState>,
     pub places: Option<PlacesState>,
@@ -73,7 +75,7 @@ pub struct State {
     pub game: Option<Progress>,
     /// What *Continua* would load.
     pub saved: Option<Progress>,
-    /// `Idle`, `Busy`, `Failed` or `Conflict`.
+    /// `Idle`, `Busy`, `Failed(Server)` or another cause, or `Conflict`.
     pub saving: String,
     pub settings: Settings,
     /// Factor of the distances at which the forest becomes simpler.
@@ -116,6 +118,12 @@ pub struct EnemyState {
     pub deed: String,
     /// Metres from the hero.
     pub distance: f32,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct PersonState {
+    pub id: String,
+    pub at: [f32; 3],
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -402,6 +410,7 @@ struct Sight<'w, 's> {
         ),
     >,
     enemies: Query<'w, 's, (Entity, &'static Enemy, &'static Body, &'static Act, &'static Life)>,
+    people: Query<'w, 's, (&'static Person, &'static Transform)>,
     texts: Query<
         'w,
         's,
@@ -507,6 +516,14 @@ fn describe(sight: &Sight) -> State {
             .0
             .and_then(|target| enemies.iter().position(|(entity, _)| *entity == target)),
         enemies: enemies.into_iter().map(|(_, enemy)| enemy).collect(),
+        people: sight
+            .people
+            .iter()
+            .map(|(person, place)| PersonState {
+                id: person.id.key().into(),
+                at: place.translation.to_array(),
+            })
+            .collect(),
         vines: vines.into_iter().map(|(_, vine)| vine).collect(),
         places: sight.realm.as_ref().map(|realm| PlacesState {
             start: realm.places.start.to_array(),

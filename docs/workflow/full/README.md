@@ -1,0 +1,53 @@
+# The full game (M2 to M7): what every builder and reviewer has to know
+
+The base game is finished (tag `base`) and in the owner's hands. Now it becomes the full game: a world of 700 m with five zones, twelve kinds of
+enemies, three lords, a village with people and quests, a map, better light, water. The owner asks for an "extremely realistic" picture, for a
+game that is fluid and nice to play, and for one that runs on many computers. Judge your own work as a demanding player would.
+
+- **Where.** The repository root of this work is `/home/mea/Documents/amazing_game/artifacts/wt`, a git worktree on the branch `full-game`. Your
+  shell starts there (look with `pwd`; if not, begin every command with `cd /home/mea/Documents/amazing_game/artifacts/wt;`, with a semicolon).
+  Stay there and write only there, because cargo takes the build folder from the current folder. The folder two levels up holds the finished
+  base game, which the owner plays: read there if you must, never write.
+- **What to read.** First `docs/design/README.md`; where a design says something else, that page wins. Then your design: the row of your item and
+  every section that it names. Then the code that you change. The plan and the specification only where these refer to them.
+- **The Ground is done** (below): all shared types exist. Nobody touches `crates/core`, `crates/contracts`, `crates/collision`, `crates/app`,
+  `bins/thespade` or the root `Cargo.toml` unless his item names them. Whatever is missing there goes into `contractRequests`, with a local stand-in.
+- **The game stays playable.** After every item it starts, plays and saves, and old games load. What is only half there stays switched off.
+- **Time.** The minutes in the design are the aim. Upper limits: 90 minutes to build, 20 to review, 35 to repair. At the limit hand over what works and
+  say what is missing. Begin with what a player notices most. No experiment, measurement or test that cannot change a decision.
+- **Building is the bottleneck.** Six people share eight threads and one build folder. `cargo clippy -p` and `cargo test -p` for your own crates only,
+  pure and engine crates never in one command. Nobody builds the page or the whole program (10 minutes for everybody) unless his item says so: the
+  integrator plays the joined game in the browser after every round. If a crate of somebody else does not compile for a moment, wait a minute
+  and try again; do not repair it. Some crates build on others (`worldgen`, `routes`, `flora`, `ai`), so save only what compiles: add first, remove last.
+- **Pictures.** Most crates have an example that makes pictures of their part, and `cargo run -p thespade --example view -- <folder> [hero]` shows
+  the whole game without a window. For a browser or the desktop program use `tools/invisible.sh <command>`. Look at your pictures yourself, in full
+  size, beside those from before your change. Keep only pictures that prove something, in `artifacts/full/<item>/`.
+- **Limits.** Chrome on this laptop: 250 draw calls with shadows and 600 000 triangles for the forest, 60 more calls for figures, effects and display,
+  3 ms of rules per step, 2 ms of building meshes per frame. Loading at most 20 s cold and 8 s warm; every part of the full game together may add
+  1.5 s (world 1.0, all others 0.5). The program has 0.6 MB left. Nothing may be prepared after the loading screen that stops a picture.
+  Timings while others work are indicative: say so, and spend no more than ten minutes on them.
+- **WebGL2 is the floor**, other devices use plain http, and Safari, Windows and macOS have to work as well (plan §0.3).
+- **The next one is one entry more** (plan §0.4): the next enemy, place, quest, key or thing in the forest is a row in a data file wherever that is possible.
+- **Texts** come with the item that shows them, in correct Italian, in the words of the design; a test refuses texts that nobody asks for.
+- **Reviewers** read the code and the pictures, run the one test that counts, and name only what a player or the next builder would really
+  suffer from. Blocker and major are for real defects. Do not repeat what the report shows with its result.
+- Report honestly what you saw, ran and skipped.
+
+## What the Ground has left for you
+
+Everything in `docs/design/README.md` §2 exists. Where the code differs from a design, the code holds:
+
+| Part | State |
+|---|---|
+| Nine new enemies (E18) | Done: names, families, `elder()`, worth, all numbers of `enemies.md` §3 and §4 in `enemies.ron`, who comes from which level on in `encounters.ron`. They are not sent before they have a body: `Moment.ready` is `kinds::BODIES` in `crates/enemies` |
+| New forms of attack | The data (`Charge`, `Erupt`, `Beam`, `Rooted`, `exposes`, `phase`, `comes`, `stalks`, `armour`, `leash`, `phases`) are read. A strike of the three new forms ends at once until E2 fills it in. `Plan.{opens, roars, fades}`, `Mood::{Rise, Roar}` and `Brain::mark()` exist and nobody uses them yet; `Scene.{gaze, life}` are filled in |
+| Tests with whole fights | They run over a list of the three old kinds (`TRIED`, `KINDS`, `BODIES`). Whoever makes a new kind work adds it there |
+| A body or a voice of its own | One more entry in `kinds::BODIES` and its arms in `kinds/mod.rs`; entries `<key>`, `<key>-voce`, `<key>-cade` in `audio.ron`. Until then both come from the elder |
+| Saved game | Version 3 is final, with its sample. Nobody changes `crates/save` before K9 |
+| Coats of the surfaces | `assets/data/surfaces.ron` and `crates/materials/src/coat.rs` |
+| Only what is near (W1) | `Solids::capsules_in` is used by enemies, camera and ladders |
+| Keys | `KeyHeard` also says `is_free`: false for a key that nobody may take. `Intent.{heal, travel}` and `FrameInput.panel` exist, nobody fills them yet |
+| Quality *Ultra* | Is *Alto* until R3; the options show it only if `Offers.ultra` |
+| Prompt for people | `invio-parla = Parla`; A8 turns it into "Parla con Mirta" with `names::person` |
+| Water, splash | `Surface::Water` looks like mud until M5; `Effect::Splash` already throws drops, L1 makes it better |
+| Symbols | `Symbol::Talk`, `Symbol::Flask` in `ui/src/look`, which `crates/hud` compiles too: only the integrator, E14, K4 and K5 change that folder |

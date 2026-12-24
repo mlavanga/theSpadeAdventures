@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use ts_core::{Difficulty, HeroId, Progress, Quality, Settings};
+use ts_core::{Difficulty, Errand, HeroId, Progress, Quality, Settings};
 use ts_save::{Backend, Document, SAVE, SETTINGS, Schema, Slot, Step, Store, Trouble};
 
 const BACKENDS: [Backend; 2] = [Backend::Sqlite, Backend::Json];
@@ -28,6 +28,12 @@ fn game() -> Progress {
         places_found: vec!["luogo-villaggio".into(), "luogo-tana".into()],
         is_won: true,
         enemies_defeated: 23,
+        errands: vec![Errand {
+            name: "passi".into(),
+            step: Errand::DONE,
+            count: 0,
+        }],
+        sap: 3,
         seconds_played: 1874.5,
         ..Progress::new(HeroId::Iara, Difficulty::Medio, 16_045_690_984_503_098_046)
     }
@@ -40,7 +46,7 @@ fn settings() -> Settings {
         is_smooth: false,
         volume: 0.45,
         camera_shake: 0.0,
-        learnt: Vec::new(),
+        ..Settings::default()
     }
 }
 

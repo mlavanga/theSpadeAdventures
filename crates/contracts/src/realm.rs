@@ -28,8 +28,8 @@ pub struct Places {
 
 /// What a mesh of the forest is made of. Whoever creates the mesh adds this, and `ts_materials` adds the material.
 ///
-/// Such a mesh has positions, normals, texture coordinates and vertex colours (tint times baked shade, opaque). It is only
-/// moved, never turned or scaled: the shaders count on that.
+/// Such a mesh has positions, normals, texture coordinates and vertex colours: tint times baked shade. On solid surfaces their alpha says how
+/// wet it is there: 255 is dry, 0 is wet. The mesh is only moved, never turned or scaled: the shaders count on that.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Surface {
     Ground,
@@ -54,6 +54,21 @@ pub enum Surface {
     Mud,
     /// Rusty metal of old machines.
     Metal,
+    /// Ponds, floods and streams. Vertex colours: red is the depth / 2.5 m, green the distance to the shore / 3 m, blue how open the roof of
+    /// leaves is; the normal carries the speed of the current in x and z.
+    Water,
+}
+
+/// This mesh is a simplified one of a distant part of the forest: nobody sees the finest marks of its material. Added by `ts_world` beside
+/// [`Surface`], read by `ts_materials`.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Coarse;
+
+/// What this machine can do that most cannot. Written by `ts_render` at the start, read by `ts_ui`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    /// The quality *Ultra*.
+    pub ultra: bool,
 }
 
 /// How far the forest is drawn in detail at the moment. Written by `ts_render` from the settings and the measured speed,
@@ -96,6 +111,13 @@ pub struct Landmark {
     pub radius: f32,
 }
 
+impl Landmark {
+    /// A whole part of the forest, with places of its own inside.
+    pub fn is_zone(&self) -> bool {
+        self.radius > 60.0
+    }
+}
+
 /// Every vine that can be grabbed. `ts_world` creates and draws them, `ts_player` lets them swing.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Vines(pub Vec<Vine>);
@@ -109,8 +131,23 @@ pub struct Vine {
     pub tip: Vec3,
     /// Leads up along a trunk and is climbed instead of swung.
     pub is_ladder: bool,
+    /// Of a ladder.
+    pub rungs: Option<Rungs>,
+    /// The beam from which a ladder hangs, from end to end.
+    pub beam: Option<[Vec3; 2]>,
     before: Vec3,
     shown: Vec3,
+}
+
+/// Where hands and feet find hold on a ladder: rung 1 is one step below its upper end, rung 2 two steps, and so on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rungs {
+    /// Horizontal, along the rungs, of length 1.
+    pub aside: Vec3,
+    /// From one rung to the next.
+    pub step: f32,
+    /// Half the length of a rung.
+    pub half: f32,
 }
 
 impl Vine {
@@ -121,6 +158,8 @@ impl Vine {
             length,
             tip,
             is_ladder: false,
+            rungs: None,
+            beam: None,
             before: tip,
             shown: tip,
         }
@@ -130,6 +169,20 @@ impl Vine {
         Self {
             is_ladder: true,
             ..Self::new(anchor, length)
+        }
+    }
+
+    pub fn with_rungs(self, rungs: Rungs) -> Self {
+        Self {
+            rungs: Some(rungs),
+            ..self
+        }
+    }
+
+    pub fn with_beam(self, beam: [Vec3; 2]) -> Self {
+        Self {
+            beam: Some(beam),
+            ..self
         }
     }
 
@@ -144,6 +197,7 @@ pub(crate) fn build(app: &mut App) {
     app.init_resource::<Vines>()
         .init_resource::<Detail>()
         .init_resource::<Surroundings>()
+        .init_resource::<Offers>()
         .add_systems(FixedFirst, remember.run_if(in_state(Phase::Running)))
         .add_systems(
             RunFixedMainLoop,

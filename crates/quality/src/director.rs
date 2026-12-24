@@ -150,7 +150,8 @@ impl Director {
             Quality::Auto => return self.governor.dial(),
             Quality::Basso => graphics.basso,
             Quality::Medio => graphics.medio,
-            Quality::Alto => graphics.alto,
+            // Ultra draws the same picture with more effects, which are not the business of this crate.
+            Quality::Alto | Quality::Ultra => graphics.alto,
         };
         // Half the frames leave time for twice the pixels.
         let lines = if self.is_smooth {

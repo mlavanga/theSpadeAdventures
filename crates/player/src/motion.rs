@@ -1692,6 +1692,8 @@ impl Step<'_, '_> {
         /// Radius of the body on its way, and its height above the soles.
         const WIDTH: f32 = 0.33;
         const MIDDLE: f32 = 0.9;
+        /// A trunk that is farther away has nothing to do with the ladder.
+        const BESIDE: f32 = 2.0;
         const SIDES: [Vec3; 8] = {
             const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
             [
@@ -1723,7 +1725,8 @@ impl Step<'_, '_> {
         };
         // Away from the trunk along which it leads. Without one, on the side where the hero is.
         let middle = ladder.tip.midpoint(ladder.anchor);
-        let trunks = self.solids.capsules().iter().map(|trunk| {
+        let around = Vec3::splat(BESIDE);
+        let trunks = self.solids.capsules_in(middle - around, middle + around).map(|trunk| {
             let (a, along) = (trunk.segment.a, trunk.segment.b - trunk.segment.a);
             let share = (middle - a).dot(along) / along.length_squared();
             let away = middle - (a + along * share.clamp(0.0, 1.0));
@@ -1731,7 +1734,7 @@ impl Step<'_, '_> {
         });
         let trunk = trunks.min_by(|one, other| one.0.total_cmp(&other.0));
         let out = trunk
-            .filter(|(gap, _)| *gap < 2.0)
+            .filter(|(gap, _)| *gap < BESIDE)
             .map_or(own, |(_, out)| out.normalize_or(own));
         // Of all sides of the vine one on which there is room all the way up
         let line_on = |side: Vec3| ladder.tip.with_y(0.0) + side * self.tuning.climb.aside;

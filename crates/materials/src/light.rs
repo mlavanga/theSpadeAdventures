@@ -7,8 +7,9 @@ use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 use bevy::shader::Shader;
-use ts_quality::{Coat, graphics};
+use ts_quality::graphics;
 
+use super::coat::Coat;
 use super::pictures::CUT_OFF;
 
 /// Metres by which shadow lookups move off a surface, against stripes.

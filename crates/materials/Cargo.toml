@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+ron.workspace = true
+serde.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
 ts_quality.workspace = true

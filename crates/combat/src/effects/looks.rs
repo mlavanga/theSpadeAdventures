@@ -471,6 +471,10 @@ impl Show {
                 self.leaves(4, at + Vec3::Y * 0.2, 0.9 * size, 2.0, floor);
             }
             Effect::Leaves => self.leaves(12, at, 1.0, 0.5, floor.min(at.y - 3.0)),
+            Effect::Splash => {
+                let up = Vec3::Y * if size > 0.1 { size.clamp(0.4, 1.6) } else { 1.0 };
+                self.drops(14, at, up, 3.2, Ink::solid(0.34, 0.42, 0.40));
+            }
             Effect::Shockwave => {
                 let speed = match power(PowerId::ScossaTellurica).form {
                     Spell::Wave { speed, .. } => speed,

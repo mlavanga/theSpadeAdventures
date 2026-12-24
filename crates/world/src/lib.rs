@@ -13,9 +13,10 @@ mod stream;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues, VertexFormat};
 use bevy::prelude::*;
-use ts_contracts::{Landmark, Loading, MainCamera, Places, Realm, ShowSet, Surface, Vine, Vines};
+use ts_contracts::{Landmark, Loading, MainCamera, Places, Realm, Rungs, ShowSet, Surface, Vine, Vines};
 use ts_core::SEEDS;
 use ts_flora::{Forest, Geometry, Layer};
+use ts_routes::Ladder;
 use ts_worldgen::WorldData;
 
 pub use stream::Streamer;
@@ -184,11 +185,18 @@ fn realm(forest: &Forest) -> (Realm, Vines) {
         .swings
         .iter()
         .map(|swing| Vine::new(swing.anchor, swing.length));
-    let ladders = forest
-        .routes
-        .ladders
-        .iter()
-        .map(|ladder| Vine::ladder(ladder.anchor, ladder.length));
+    let ladders = forest.routes.ladders.iter().map(|ladder| {
+        let aside = ladder.out.perp();
+        let rungs = Rungs {
+            aside: Vec3::new(aside.x, 0.0, aside.y),
+            step: Ladder::STEP,
+            half: Ladder::HALF,
+        };
+        let beam = ladder.beam(&forest.routes.stops[ladder.stop]);
+        Vine::ladder(ladder.anchor, ladder.length)
+            .with_rungs(rungs)
+            .with_beam(beam)
+    });
     let vines = Vines(swings.chain(ladders).collect());
     (
         Realm {

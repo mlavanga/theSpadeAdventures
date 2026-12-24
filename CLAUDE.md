@@ -5,7 +5,9 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 | Read | For |
 |---|---|
 | `videogame_specs.md` | The owner's requirements. Never edit it |
-| `videogame_plan.md` | **The base game (§0), which is being built now**, design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
+| `docs/workflow/full/README.md` | **The full game, which is being built now**: where to work, limits, what already exists |
+| `docs/design/README.md` | The one plan out of five designs: what holds where they clash, order of the items, what goes first if time runs short |
+| `videogame_plan.md` | The base game (§0, finished 24 December 2026, tag `base`), design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
 | `docs/STATUS.md` | Where the project stands, decisions, known issues, next action |
 | `docs/adr/` | Accepted decisions. An ADR overrides a plan number or tool choice marked *(initial)* or *(default)* |
 
@@ -43,7 +45,7 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 - `cargo` is not on the PATH: begin a command with `. ~/.cargo/env;`.
 - Never write `cd dir && command`: a shell hook breaks the chain and the command is silently skipped. Run from the repository
   root with absolute paths, `--manifest-path`, `npm --prefix`, `git -C`.
-- 4 cores, 8 threads, 15 GB of memory, shared with up to three other agents. Limit heavy builds to `-j 4`.
+- 4 cores, 8 threads, 15 GB of memory, shared with up to five other agents. Limit heavy builds to `-j 4`.
 - `/tmp` lies in the memory of this laptop. Large files, build folders and pictures go to `artifacts/` (ignored by git).
 - Do not waste wall-clock time. Run independent commands side by side in one call (`a & b & wait`), and write measuring or
   checking scripts so that they finish in about a minute unless a longer run is needed for a reliable answer. Never save time
@@ -95,7 +97,7 @@ Everything you need is on disk; `S=$(echo ~/.cargo/registry/src/index.crates.io-
 
 **Other devices open the game over plain http** from the address of this laptop in the home network. A browser does not count that as a
 secure origin, so these do not exist there: `AudioWorklet`, `navigator.gpu`, `crypto.subtle`, clipboard, service workers, wake lock.
-`localhost` hides the mistake. Nothing in the base game may need one of them.
+`localhost` hides the mistake. Nothing may need one of them, except what plan and designs offer only over https (WebGPU).
 
 Verified in the pinned sources for **WebGL2**: one directional light, one shadow cascade
 (`bevy_pbr/src/render/light.rs`); no compute shaders, hence no SSAO, no atmosphere, no GPU-driven batching; limits are

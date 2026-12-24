@@ -6799,6 +6799,8 @@ name = "ts_materials"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
  "ts_contracts",
  "ts_core",
  "ts_quality",
@@ -6869,10 +6871,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ts_quests"
+version = "0.1.0"
+dependencies = [
+ "ts_core",
+]
+
+[[package]]
 name = "ts_render"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
  "ts_contracts",
  "ts_core",
  "ts_flora",
@@ -6984,6 +6995,7 @@ dependencies = [
  "ts_contracts",
  "ts_core",
  "ts_flora",
+ "ts_routes",
  "ts_worldgen",
 ]
 

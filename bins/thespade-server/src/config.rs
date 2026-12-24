@@ -155,10 +155,10 @@ mod tests {
         assert_eq!((config.unwrap(), said), (Config::default(), vec![]));
         let mentioned: Table = EXAMPLE.parse().unwrap();
         let all = Table::try_from(Config::default()).unwrap();
-        // The game itself notes which hints the player no longer needs. That is nothing to configure.
+        // The game itself notes which keys the player has chosen and which hints are no longer needed. That is nothing to configure.
         assert_eq!(
             unknown(&all, &mentioned),
-            ["settings.learnt"],
+            ["settings.keys", "settings.learnt"],
             "the example has every other entry"
         );
     }
@@ -206,7 +206,7 @@ mod tests {
             error.contains("port = \"otto\"") && error.contains("thespade.toml"),
             "{error}"
         );
-        let error = read("", &[("THESPADE_SETTINGS_QUALITY", "ultra")]).0.unwrap_err();
+        let error = read("", &[("THESPADE_SETTINGS_QUALITY", "massimo")]).0.unwrap_err();
         assert!(error.to_string().contains("THESPADE_SETTINGS_QUALITY"), "{error}");
         let error = read("", &[("THESPADE_SERVER_PORT", "x y")]).0.unwrap_err();
         assert!(error.to_string().contains("THESPADE_SERVER_PORT"), "{error}");

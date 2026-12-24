@@ -21,6 +21,10 @@ eroe-zeno = Zeno
 eroe-zeno-ruolo = l'Inventore
 eroe-zeno-storia = Smonta le macchine degli invasori e ne fa meraviglie. Nessun robot è al sicuro vicino a lui.
 
+## Chi vive nel villaggio. I guardiani hanno i nomi degli eroi.
+
+persona-mirta = Mirta
+
 ## Armi: nome e uso
 
 arma-arco_di_ossidiana = Arco di Ossidiana
@@ -65,6 +69,15 @@ potere-sciame_di_lucciole-effetto = Per { $durata } s uno sciame di lucciole me
 nemico-ragno_tessitore = Ragno Tessitore
 nemico-drone_segatore = Drone Segatore
 nemico-troll_di_fango = Troll di Fango
+nemico-giaguaro_d_ombra = Giaguaro d'Ombra
+nemico-sentinella_trivella = Sentinella Trivella
+nemico-troll_delle_radici = Troll delle Radici
+nemico-pianta_carnivora = Pianta Carnivora
+nemico-torretta_laser = Torretta Laser
+nemico-troll_di_pietra = Troll di Pietra
+nemico-mapinguari = Mapinguari
+nemico-colosso_disboscatore = Colosso Disboscatore
+nemico-re_della_fangaia = Re della Fangaia
 
 ## Luoghi. I nomi delle chiavi sono in assets/data/world.ron
 
@@ -89,6 +102,7 @@ qualita-auto = Automatica
 qualita-basso = Bassa
 qualita-medio = Media
 qualita-alto = Alta
+qualita-ultra = Ultra
 
 ## Tasti, come sono scritti sulle tastiere italiane
 

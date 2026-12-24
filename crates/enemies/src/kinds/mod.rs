@@ -5,7 +5,6 @@ mod spider;
 mod troll;
 
 use bevy::prelude::*;
-use ts_contracts::Sound;
 use ts_core::EnemyKind;
 
 use crate::rig::{Model, Motion};
@@ -26,43 +25,55 @@ pub struct Thrown {
     pub trace: f32,
 }
 
+/// The kinds that have a model of their own. Nobody else is sent to the player.
+pub const BODIES: [EnemyKind; 3] = [
+    EnemyKind::RagnoTessitore,
+    EnemyKind::DroneSegatore,
+    EnemyKind::TrollDiFango,
+];
+
+/// Whose model it wears: its own, or as long as it has none that of its family.
+pub fn body_of(kind: EnemyKind) -> EnemyKind {
+    if BODIES.contains(&kind) { kind } else { kind.elder() }
+}
+
 pub fn model(kind: EnemyKind) -> Model {
-    match kind {
-        EnemyKind::RagnoTessitore => spider::model(),
+    match body_of(kind) {
         EnemyKind::DroneSegatore => drone::model(),
         EnemyKind::TrollDiFango => troll::model(),
+        _ => spider::model(),
     }
 }
 
 pub fn motion(kind: EnemyKind) -> Box<dyn Motion> {
-    match kind {
-        EnemyKind::RagnoTessitore => Box::new(spider::Spider::default()),
+    match body_of(kind) {
         EnemyKind::DroneSegatore => Box::new(drone::Drone::default()),
         EnemyKind::TrollDiFango => Box::new(troll::Troll::default()),
+        _ => Box::new(spider::Spider::default()),
     }
 }
 
 /// The surface of a kind.
 pub fn grain(kind: EnemyKind) -> Grain {
-    match kind {
-        EnemyKind::RagnoTessitore => spider::grain(),
+    match body_of(kind) {
         EnemyKind::DroneSegatore => drone::grain(),
         EnemyKind::TrollDiFango => troll::grain(),
+        _ => spider::grain(),
     }
 }
 
 /// How its eyes shine.
 pub fn eyes(kind: EnemyKind) -> LinearRgba {
-    match kind {
-        EnemyKind::RagnoTessitore => LinearRgba::rgb(3.2, 0.75, 0.06),
+    match body_of(kind) {
         EnemyKind::DroneSegatore => LinearRgba::rgb(7.0, 0.35, 0.05),
         EnemyKind::TrollDiFango => LinearRgba::rgb(3.6, 1.7, 0.12),
+        _ => LinearRgba::rgb(3.2, 0.75, 0.06),
     }
 }
 
 /// What it throws, if it throws anything.
 pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
-    match kind {
+    match body_of(kind) {
         EnemyKind::RagnoTessitore => Some(Thrown {
             shape: spider::web(),
             material: Some(StandardMaterial {
@@ -77,7 +88,6 @@ pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
             splash: None,
             trace: 0.9,
         }),
-        EnemyKind::DroneSegatore => None,
         EnemyKind::TrollDiFango => Some(Thrown {
             shape: troll::mud(),
             material: None,
@@ -93,15 +103,7 @@ pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
             )),
             trace: 0.75,
         }),
-    }
-}
-
-/// What it cries when it notices the hero and before it strikes.
-pub fn voice(kind: EnemyKind) -> Sound {
-    match kind {
-        EnemyKind::RagnoTessitore => Sound::SpiderHiss,
-        EnemyKind::DroneSegatore => Sound::DroneSaw,
-        EnemyKind::TrollDiFango => Sound::TrollRoar,
+        _ => None,
     }
 }
 
@@ -147,7 +149,7 @@ mod tests {
     #[test]
     fn whoever_is_defeated_lies_on_the_ground() {
         let mut wrong = Vec::new();
-        for kind in EnemyKind::ALL {
+        for kind in &BODIES {
             let model = model(*kind);
             let mut motion = motion(*kind);
             let mut bones = model.bind.clone();
@@ -169,7 +171,7 @@ mod tests {
 
     #[test]
     fn every_kind_has_a_model_of_the_agreed_size() {
-        for kind in EnemyKind::ALL {
+        for kind in &BODIES {
             let model = model(*kind);
             let triangles = model.mesh.indices().map_or(0, |indices| indices.len() / 3);
             println!(
@@ -205,7 +207,7 @@ mod tests {
 
     #[test]
     fn no_movement_tears_a_body_apart() {
-        for kind in EnemyKind::ALL {
+        for kind in &BODIES {
             let species = species(*kind);
             let bind = model(*kind).bind;
             let calm = [Mood::Guard, Mood::Chase, Mood::Recover, Mood::Retreat, Mood::Reel].map(|mood| (mood, None));
@@ -251,7 +253,7 @@ mod tests {
     #[test]
     #[ignore = "prints a time, proves nothing"]
     fn cost_of_making_the_models() {
-        for kind in EnemyKind::ALL {
+        for kind in &BODIES {
             let start = std::time::Instant::now();
             let model = model(*kind);
             let made = start.elapsed().as_secs_f32();

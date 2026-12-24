@@ -1,7 +1,7 @@
 //! The running game, the settings and the single saved game.
 
 use bevy::prelude::*;
-use ts_core::{Progress, Settings};
+use ts_core::{Control, Progress, Settings};
 
 /// The game that is being played. `ts_ui` creates it when the player starts or continues a game. Afterwards everybody keeps
 /// its own part up to date: `ts_story` seeds, places, ending, level and experience, `ts_combat` weapon and defeated enemies, and
@@ -41,18 +41,50 @@ pub enum Saving {
     #[default]
     Idle,
     Busy,
-    Failed,
+    /// It is tried again by itself.
+    Failed(Cause),
     /// Another device has stored a game since this one was loaded, and [`SavedGame`] holds that game now. `ts_ui` asks the
     /// player: [`Overwrite`] it, or go back to the menu, where it can be continued.
     Conflict,
 }
+
+/// Why the game could not be stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// The server does not answer.
+    Server,
+    /// There is no room left where the game is kept.
+    Full,
+    Other,
+}
+
+/// The next key belongs to this control instead of doing what it always does. Written by `ts_ui`, obeyed by `ts_input`, which answers with
+/// [`KeyHeard`].
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Listening(pub Option<Control>);
+
+/// The key that was pressed while the game was [`Listening`]. Written by `ts_input`, read by `ts_ui`.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct KeyHeard {
+    /// Its name in the DOM. `Escape` means that the player has changed his mind.
+    pub code: String,
+    /// What it writes on this keyboard, in capitals. Empty for keys that write nothing.
+    pub label: String,
+    /// Whether it may be chosen: some keys belong to the browser or to the system.
+    pub is_free: bool,
+}
+
+/// The program has started again by itself after a fault, and the player was in the middle of a game: go on without the menu. Written by
+/// `ts_app` at the start, read by `ts_ui`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resume(pub bool);
 
 /// The player's answer to [`Saving::Conflict`]: replace the game of the other device. Written by `ts_ui`, read by `ts_net`.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Overwrite;
 
 /// The hero has reached an altar or the player wants to save: bring [`Game`] up to date. *Continua* goes on where the hero stands now, and if
-/// that is at an altar, he gets up there after a defeat. Written by `ts_story` and `ts_ui`, read by `ts_player` in `PostUpdate`, because it
+/// that is at an altar, he gets up there after a defeat. Written by `ts_story`, `ts_ui` and `ts_enemies`, which has seen a boss fall, read by `ts_player` in `PostUpdate`, because it
 /// also counts during a pause and in the frame in which the player leaves.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Keep;

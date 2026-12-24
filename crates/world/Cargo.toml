@@ -15,4 +15,5 @@ bevy.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
 ts_flora.workspace = true
+ts_routes.workspace = true
 ts_worldgen.workspace = true

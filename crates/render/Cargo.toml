@@ -15,7 +15,10 @@ bevy.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
 ts_quality.workspace = true
-# These two only for examples/light.rs, which shows the forest of the game. Engine crates have no dev-dependencies.
+# These four only for examples/light.rs, which shows the forest of the game with the source of ts_materials. Engine crates have no
+# dev-dependencies.
+ron.workspace = true
+serde.workspace = true
 ts_flora.workspace = true
 ts_worldgen.workspace = true
 

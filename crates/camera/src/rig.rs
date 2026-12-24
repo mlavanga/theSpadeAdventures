@@ -558,15 +558,12 @@ impl Rig {
     fn slide(&mut self, solids: &Solids, from: Vec3, arm: Vec3, radius: f32) -> Option<Vec3> {
         /// Farther than this it would be seen as a jump.
         const MOST: f32 = 0.35;
+        /// The eye may still be lifted out of the ground, so trunks of every height count.
+        const HIGH: f32 = 1.0e4;
         let eye = from + arm;
-        // This looks at all trunks, but only while one of them hides the hero.
+        let around = Vec3::new(radius + MOST, HIGH, radius + MOST);
         self.trunks.clear();
-        let is_near = |trunk: &&Capsule| {
-            let (a, b, reach) = (trunk.segment.a, trunk.segment.b, trunk.radius + radius + MOST);
-            let is_beside = |a: f32, b: f32, place: f32| a.min(b) - reach < place && place < a.max(b) + reach;
-            is_beside(a.x, b.x, eye.x) && is_beside(a.z, b.z, eye.z)
-        };
-        self.trunks.extend(solids.capsules().iter().filter(is_near));
+        self.trunks.extend(solids.capsules_in(eye - around, eye + around));
         let mut place = eye;
         for _ in 0..4 {
             let mut is_open = true;

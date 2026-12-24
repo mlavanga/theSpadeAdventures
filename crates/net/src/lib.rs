@@ -147,7 +147,7 @@ impl Talk<'_, '_> {
         }
         self.trouble.set_if_neq(desk.trouble());
         // The indicator tells of a success only after `Busy`, so one that comes late takes this way as well.
-        let is_late = *self.saving == Saving::Failed && desk.saving() == Saving::Idle;
+        let is_late = matches!(*self.saving, Saving::Failed(_)) && desk.saving() == Saving::Idle;
         let saving = if is_late { Saving::Busy } else { desk.saving() };
         self.saving.set_if_neq(saving);
     }
@@ -207,7 +207,13 @@ fn on_top(now: &Settings, start: &Settings, stored: &Settings) -> Settings {
         quality: newer(&now.quality, &start.quality, &stored.quality),
         is_smooth: newer(&now.is_smooth, &start.is_smooth, &stored.is_smooth),
         volume: newer(&now.volume, &start.volume, &stored.volume),
+        music: newer(&now.music, &start.music, &stored.music),
+        ambience: newer(&now.ambience, &start.ambience, &stored.ambience),
+        effects: newer(&now.effects, &start.effects, &stored.effects),
         camera_shake: newer(&now.camera_shake, &start.camera_shake, &stored.camera_shake),
+        is_calm: newer(&now.is_calm, &start.is_calm, &stored.is_calm),
+        has_large_texts: newer(&now.has_large_texts, &start.has_large_texts, &stored.has_large_texts),
+        keys: newer(&now.keys, &start.keys, &stored.keys),
         learnt,
     }
 }

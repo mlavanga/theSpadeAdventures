@@ -4,13 +4,13 @@ use bevy::prelude::*;
 use ts_ai::{Brain, Field, Harm as Nature, Mood, Neighbour, Plan, Scene, Turns, is_at_altar, species};
 use ts_collision::{Nearby, STEP_SECONDS};
 use ts_contracts::{
-    Act, AppState, Body, Burst, Conditions, Deed, Defeat, Effect, Enemy, Harm, Hero, Life, PlaySound, Realm, Respawn,
-    Shake, SimSet, Sound, Strike, Wound,
+    Act, AppState, Body, Burst, Conditions, Deed, Defeat, Effect, Enemy, Harm, Hero, Hunted, Life, PlaySound, Realm,
+    Respawn, Shake, SimSet, Sound, Strike, Wound,
 };
 use ts_core::EnemyKind;
 use ts_rules::Trial;
 
-use crate::{kinds, shots};
+use crate::shots;
 
 /// How long the defeated lie on the ground, and how long they take to dissolve.
 pub const LIES: f32 = 2.0;
@@ -152,8 +152,9 @@ fn think(
     mut arena: ResMut<Arena>,
     realm: Res<Realm>,
     heroes: Prey,
-    mut foes: Query<(&mut Foe, &Body, &Conditions, &mut Act)>,
+    mut foes: Query<(&mut Foe, &Body, &Conditions, &Life, &mut Act)>,
     mut sounds: MessageWriter<PlaySound>,
+    mut hunted: ResMut<Hunted>,
 ) {
     let arena = &mut *arena;
     if realm.is_changed() {
@@ -170,10 +171,13 @@ fn think(
     let prey = heroes
         .iter()
         .find(|(_, _, life)| life.now > 0.0)
-        .map(|(_, body, _)| &body.mover);
+        .map(|(_, body, _)| body);
+    let gaze = prey.map_or(Vec3::NEG_Z, Body::forward);
+    let prey = prey.map(|body| &body.mover);
     let is_at_altar = prey.is_some_and(|prey| is_at_altar(prey.feet, &realm.places.altars));
     let mut call = None;
-    for (mut foe, body, conditions, mut act) in &mut foes {
+    let mut nearest = f32::INFINITY;
+    for (mut foe, body, conditions, life, mut act) in &mut foes {
         if foe.is_down() {
             foe.plan = Plan::default();
             continue;
@@ -184,7 +188,9 @@ fn think(
             yaw: body.yaw,
             prey,
             is_at_altar,
+            gaze,
             others: &arena.others,
+            life: life.now / life.full.max(1.0),
             pace: conditions.pace(),
             is_distracted: conditions.distracted > 0.0,
             trial: foe.trial,
@@ -195,14 +201,18 @@ fn think(
         if foe.plan.notices {
             call = Some(body.mover.feet);
         }
+        if let Some(prey) = prey.filter(|_| foe.brain.is_alert()) {
+            nearest = nearest.min(body.mover.feet.distance(prey.feet));
+        }
         show(&foe.brain, &mut act);
         if foe.plan.notices || matches!(foe.plan.begins, Some((Mood::Windup(_), _))) {
             sounds.write(PlaySound {
-                sound: kinds::voice(foe.kind),
+                sound: Sound::Voice(foe.kind),
                 at: Some(body.mover.head()),
             });
         }
     }
+    hunted.0 = nearest.is_finite().then_some(nearest);
     if let (Some(at), Some(prey)) = (call, prey) {
         alarm(&mut foes.iter_mut().map(|(foe, body, ..)| (foe, body)), at, prey.feet);
     }

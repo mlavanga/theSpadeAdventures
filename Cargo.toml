@@ -104,6 +104,7 @@ ts_player = { path = "crates/player" }
 ts_powers = { path = "crates/powers" }
 ts_quality = { path = "crates/quality" }
 ts_render = { path = "crates/render" }
+ts_quests = { path = "crates/quests" }
 ts_routes = { path = "crates/routes" }
 ts_rules = { path = "crates/rules" }
 ts_save = { path = "crates/save" }

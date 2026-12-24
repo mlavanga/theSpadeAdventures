@@ -6,7 +6,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use ts_contracts::{SaveTrouble, Saving};
+use ts_contracts::{Cause, SaveTrouble, Saving};
 use ts_save::{Document, Reading, Schema, Slot, Trouble, Unreadable, Written};
 
 /// Seconds between attempts: the first pause, which doubles each time, and the longest one.
@@ -210,7 +210,11 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         }
         self.waiting = Some(value);
         self.has_news = true;
-        self.saving = if self.is_closed { Saving::Failed } else { Saving::Busy };
+        self.saving = if self.is_closed {
+            Saving::Failed(Cause::Other)
+        } else {
+            Saving::Busy
+        };
         self.pause = 0.0;
     }
 
@@ -323,7 +327,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
                 self.trouble = SaveTrouble::TooNew;
                 self.is_closed = true;
                 if self.waiting.is_some() {
-                    self.saving = Saving::Failed;
+                    self.saving = Saving::Failed(Cause::Other);
                 }
                 return;
             }
@@ -350,7 +354,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             self.lost = Some(attempt);
         }
         if self.waiting.is_some() {
-            self.saving = Saving::Failed;
+            self.saving = Saving::Failed(Cause::Other);
             self.has_news = true;
         }
     }
@@ -465,7 +469,7 @@ mod tests {
         for _ in 0..6 {
             assert_eq!(sent(&mut desk), Some((2, Some(1))));
             desk.answered(nothing());
-            assert_eq!(desk.saving(), Saving::Failed);
+            assert_eq!(desk.saving(), Saving::Failed(Cause::Other));
             let mut seconds = 0;
             while desk.is_quiet() {
                 desk.pass(1.0);
@@ -624,7 +628,7 @@ mod tests {
             assert_eq!(sent(&mut desk), Some((3, Some(2))));
 
             let mut desk = play_on(nothing());
-            assert_eq!(desk.saving(), Saving::Failed);
+            assert_eq!(desk.saving(), Saving::Failed(Cause::Other));
             desk.store(game(3));
             assert_eq!(sent(&mut desk), Some((3, Some(1))), "not stored, known at {moment}");
         }
@@ -689,7 +693,7 @@ mod tests {
         desk.store(game(1));
         assert_eq!(desk.next(), Some(Errand::Read(Slot::Save)));
         desk.answered(nothing());
-        assert_eq!(desk.saving(), Saving::Failed);
+        assert_eq!(desk.saving(), Saving::Failed(Cause::Other));
         desk.pass(30.0);
         assert_eq!(desk.next(), Some(Errand::Read(Slot::Save)));
         desk.answered(found(None, 0));
@@ -711,7 +715,7 @@ mod tests {
         assert_eq!((desk.news(), desk.trouble()), (Some(None), SaveTrouble::TooNew));
         begin(&mut desk);
         desk.store(game(1));
-        assert_eq!((desk.saving(), desk.next()), (Saving::Failed, None));
+        assert_eq!((desk.saving(), desk.next()), (Saving::Failed(Cause::Other), None));
         assert_eq!(
             desk.news(),
             Some(Some(game(1))),

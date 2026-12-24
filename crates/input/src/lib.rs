@@ -151,6 +151,8 @@ fn publish_step(
             (_, true) => Some(1),
             _ => None,
         },
+        // Their keys come with the quests.
+        ..Intent::default()
     };
 }
 

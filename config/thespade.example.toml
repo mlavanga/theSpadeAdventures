@@ -21,7 +21,12 @@ folder = "data"
 # I valori iniziali delle Opzioni. Contano finché il giocatore non le cambia nel gioco.
 [settings]
 difficulty = "facile"  # facile | medio | difficile
-quality = "auto"       # auto | basso | medio | alto
+quality = "auto"       # auto | basso | medio | alto | ultra (solo dove il computer lo permette)
 is_smooth = true       # true: 60 immagini al secondo. false: 30, ma più nitide
-volume = 0.8           # da 0.0 a 1.0
+volume = 0.8           # da 0.0 a 1.0: il volume generale, che vale per i tre seguenti
+music = 1.0            # da 0.0 a 1.0
+ambience = 1.0         # da 0.0 a 1.0: i suoni della foresta
+effects = 1.0          # da 0.0 a 1.0: passi, colpi, nemici
 camera_shake = 0.6     # da 0.0 a 1.0
+is_calm = false        # true: l'immagine si muove il meno possibile
+has_large_texts = false  # true: testi più grandi

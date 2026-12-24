@@ -158,6 +158,13 @@ fn spectrum(samples: &[f32]) -> (usize, Vec<f32>) {
     (length, energy.collect())
 }
 
+/// The enemies that have sounds of their own.
+fn voiced() -> impl Iterator<Item = EnemyKind> {
+    let library = library();
+    let has_own = move |kind: &EnemyKind| library.sounds.contains_key(kind.key());
+    EnemyKind::ALL.iter().copied().filter(has_own)
+}
+
 fn library() -> Library {
     Library::read().unwrap_or_else(|error| panic!("assets/data/audio.ron: {error}"))
 }
@@ -187,9 +194,7 @@ fn blows() -> impl Iterator<Item = String> {
 fn close() -> Vec<String> {
     let weapons = WeaponId::ALL.iter().map(|id| id.key().to_owned());
     let powers = PowerId::ALL.iter().map(|id| id.key().to_owned());
-    let enemies = EnemyKind::ALL
-        .iter()
-        .flat_map(|kind| ["", "-voce", "-cade"].map(|end| format!("{}{end}", kind.key())));
+    let enemies = voiced().flat_map(|kind| ["", "-voce", "-cade"].map(|end| format!("{}{end}", kind.key())));
     let others = [
         "Scratch",
         "HeroHurt",
@@ -268,12 +273,7 @@ fn weapons_blows_and_enemies_are_told_apart() {
             .map(|name| (name.clone(), sample(&library, &name)))
             .collect()
     };
-    let enemies = |end: &str| {
-        EnemyKind::ALL
-            .iter()
-            .map(|kind| format!("{}{end}", kind.key()))
-            .collect::<Vec<_>>()
-    };
+    let enemies = |end: &str| voiced().map(|kind| format!("{}{end}", kind.key())).collect::<Vec<_>>();
     let weapons = WeaponId::ALL.iter().map(|id| id.key().to_owned()).collect();
     let powers = PowerId::ALL.iter().map(|id| id.key().to_owned()).collect();
     let mut alike = Vec::new();
@@ -306,7 +306,7 @@ fn a_blow_that_the_hero_takes_is_duller_than_every_blow_that_he_lands() {
     let mut dull = Vec::new();
     for blow in blows() {
         let weapon = sample(&library, &blow);
-        for kind in EnemyKind::ALL {
+        for kind in voiced() {
             let enemy = sample(&library, kind.key());
             // Both are heard together.
             let bright = weapon.above(1000.0) * power(&weapon) + enemy.above(1000.0) * power(&enemy);
@@ -452,7 +452,7 @@ fn an_enemy_that_gets_ready_is_heard_over_the_music_from_its_side() {
     let mut stage = Stage::new(library());
     stage.listen(4.0, &fight);
     let music = both(&stage.listen(6.0, &fight));
-    for kind in EnemyKind::ALL {
+    for kind in voiced() {
         let name = format!("{}-voce", kind.key());
         // On the right, a little behind the camera: nobody sees it there.
         let place = Vec3::new(12.0, 0.0, 4.0);

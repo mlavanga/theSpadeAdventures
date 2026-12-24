@@ -1,12 +1,16 @@
 //! What the single saved game and the settings contain.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::HeroId;
 use crate::cast::keyed;
+use crate::{Bound, EnemyKind, HeroId};
 
 /// Ancient seeds to be found before the heart of the forest can be rekindled.
 pub const SEEDS: u8 = 3;
+/// The forest of this program. Whoever moves places in `assets/data/world.ron` raises it: then nobody wakes up inside a tree.
+pub const MAP: u32 = 1;
 
 keyed! {
     /// Affects enemies that appear after the change (plan 5.6). The default is `Facile`.
@@ -14,8 +18,24 @@ keyed! {
 }
 
 keyed! {
-    /// `Auto` follows the measured speed of the machine.
-    Quality { Auto = "auto", Basso = "basso", Medio = "medio", Alto = "alto" }
+    /// `Auto` follows the measured speed of the machine. `Ultra` is only offered where the machine can do it.
+    Quality { Auto = "auto", Basso = "basso", Medio = "medio", Alto = "alto", Ultra = "ultra" }
+}
+
+/// A quest that somebody has given to the hero.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Errand {
+    /// Its name in `assets/data/quests.ron`.
+    pub name: String,
+    /// The task that is open, or [`Errand::DONE`].
+    pub step: u8,
+    /// How far that task is. What it counts depends on the task.
+    pub count: u32,
+}
+
+impl Errand {
+    /// The step of a quest that is finished.
+    pub const DONE: u8 = u8::MAX;
 }
 
 /// One playthrough. The saved game is exactly this, plus version and checksum.
@@ -44,6 +64,16 @@ pub struct Progress {
     /// The seeds are planted and the heart of the forest burns again. The hero may stay in the forest.
     pub is_won: bool,
     pub enemies_defeated: u32,
+    /// Bit `n` is set once the lord with this number has been beaten, see [`EnemyKind::lord`].
+    pub bosses_defeated: u8,
+    /// Quests that were accepted, finished ones as well, each of them once.
+    pub errands: Vec<Errand>,
+    /// The quest that the compass shows. `None`: the ancient seeds.
+    pub follows: Option<String>,
+    /// Flasks of Linfa that are full.
+    pub sap: u8,
+    /// The [`MAP`] for which `place` and `altar` were written.
+    pub map: u32,
     pub seconds_played: f32,
 }
 
@@ -64,6 +94,11 @@ impl Progress {
             places_found: Vec::new(),
             is_won: false,
             enemies_defeated: 0,
+            bosses_defeated: 0,
+            errands: Vec::new(),
+            follows: None,
+            sap: 0,
+            map: MAP,
             seconds_played: 0.0,
         }
     }
@@ -74,6 +109,26 @@ impl Progress {
 
     pub fn seed_count(&self) -> u8 {
         self.seeds_found.count_ones() as u8
+    }
+
+    /// Whether this lord of a zone has been beaten.
+    pub fn has_beaten(&self, boss: EnemyKind) -> bool {
+        boss.lord().is_some_and(|lord| self.bosses_defeated & (1 << lord) != 0)
+    }
+
+    /// Notes that an enemy has been beaten, if it is one of the lords.
+    pub fn beat(&mut self, enemy: EnemyKind) {
+        if let Some(lord) = enemy.lord() {
+            self.bosses_defeated |= 1 << lord;
+        }
+    }
+
+    pub fn errand(&self, name: &str) -> Option<&Errand> {
+        self.errands.iter().find(|errand| errand.name == name)
+    }
+
+    pub fn has_finished(&self, errand: &str) -> bool {
+        self.errand(errand).is_some_and(|errand| errand.step == Errand::DONE)
     }
 }
 
@@ -86,9 +141,17 @@ pub struct Settings {
     pub quality: Quality,
     /// 60 frames per second with fewer pixels, or 30 with more.
     pub is_smooth: bool,
-    /// From 0 to 1.
+    /// From 0 to 1: the one above all others, then the three kinds of sound.
     pub volume: f32,
+    pub music: f32,
+    pub ambience: f32,
+    pub effects: f32,
     pub camera_shake: f32,
+    /// The picture moves as little as possible.
+    pub is_calm: bool,
+    pub has_large_texts: bool,
+    /// The keys that the player has changed, by [`Control::key`](crate::Control::key). Unknown names do no harm.
+    pub keys: BTreeMap<String, Bound>,
     /// Keys of the hints that this player does not need any more, for example `impara-corri`, each of them once.
     pub learnt: Vec<String>,
 }
@@ -100,7 +163,13 @@ impl Default for Settings {
             quality: Quality::Auto,
             is_smooth: true,
             volume: 0.8,
+            music: 1.0,
+            ambience: 1.0,
+            effects: 1.0,
             camera_shake: 0.6,
+            is_calm: false,
+            has_large_texts: false,
+            keys: BTreeMap::new(),
             learnt: Vec::new(),
         }
     }
@@ -117,6 +186,31 @@ mod tests {
         progress.seeds_found |= 1 << 2;
         assert!(progress.has_seed(2) && !progress.has_seed(0));
         assert_eq!(progress.seed_count(), 1);
+    }
+
+    #[test]
+    fn only_the_lords_are_noted() {
+        let mut progress = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
+        progress.beat(EnemyKind::TrollDiPietra);
+        assert_eq!(progress.bosses_defeated, 0);
+        progress.beat(EnemyKind::ReDellaFangaia);
+        assert!(progress.has_beaten(EnemyKind::ReDellaFangaia));
+        assert!(!progress.has_beaten(EnemyKind::Mapinguari) && !progress.has_beaten(EnemyKind::TrollDiPietra));
+    }
+
+    #[test]
+    fn a_quest_is_finished_with_its_last_step() {
+        let mut progress = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
+        let errand = |step| Errand {
+            name: "rami".into(),
+            step,
+            count: 0,
+        };
+        assert!(progress.errand("rami").is_none() && !progress.has_finished("rami"));
+        progress.errands = vec![errand(1)];
+        assert!(!progress.has_finished("rami"));
+        progress.errands = vec![errand(Errand::DONE)];
+        assert!(progress.has_finished("rami"));
     }
 
     #[test]

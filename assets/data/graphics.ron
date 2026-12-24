@@ -89,23 +89,4 @@
         // above the ground at which nothing of it is left.
         contact: (strength: 0.60, wide: 2.2, high: 1.6),
     ),
-
-    // How the surfaces behave. What is not named is 0, except `repeat`, which is 1.
-    //   repeat: how often the picture lies on one unit of the texture coordinates, which is 3.5 m on the ground and on bark and about
-    //   1 m on everything else.
-    //   moss: how much of it grows, 1 is thick. gloss: how wet it is, 1 is water. relief: height of the bumps in metres. sway: how far
-    //   the wind moves it, in metres. again: the picture is laid over itself at this many times its size, so that it neither repeats
-    //   far away nor blurs close by; variety: how strongly. tone: how much the colour changes from tree to tree. foot: how dark it is
-    //   where a trunk meets the ground and a branch its trunk. stem: pixels by which thin stems grow in the distance, so that they do
-    //   not break up into dashes. glow: light of its own.
-    coats: (
-        ground: (repeat: 1.6, moss: 0.18, gloss: 0.07, relief: 0.028, again: 0.27, variety: 0.55, tone: 0.6),
-        bark: (repeat: 1.7, moss: 0.38, gloss: 0.20, relief: 0.050, again: 0.37, variety: 0.50, tone: 1.0, foot: 0.5, stem: 0.6),
-        leaves: (gloss: 0.12, sway: 0.045),
-        grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, stem: 0.6, glow: (0.023, 0.050, 0.008)),
-        planks: (repeat: 0.5, moss: 0.10, gloss: 0.14, relief: 0.026, again: 0.37, variety: 0.30),
-        stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35, stem: 0.6),
-        mud: (repeat: 1.4, gloss: 1.0, relief: 0.030, again: 0.31, variety: 0.35),
-        metal: (repeat: 0.7, moss: 0.12, gloss: 0.45, relief: 0.012, again: 2.7, variety: 0.35),
-    ),
 )

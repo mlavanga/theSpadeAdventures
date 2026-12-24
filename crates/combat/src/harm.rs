@@ -70,10 +70,10 @@ pub(crate) fn pass_time(
                 conditions.healing_rate = 0.0;
             }
         }
-        let (Some(hero), Some(game)) = (hero, &game) else {
+        let (Some(_), Some(game)) = (hero, &game) else {
             continue;
         };
-        let full = ts_rules::full_life(hero.id, game.0.level);
+        let full = ts_rules::life_of(&game.0);
         if full != life.full {
             // Whoever has fallen in the same moment stays on the ground.
             let is_refreshed = full > life.full && life.now > 0.0;
@@ -170,7 +170,8 @@ pub(crate) fn hurt(
         }
         life.now -= lost;
         if !is_guarded {
-            conditions.stunned = conditions.stunned.max(strike.stun);
+            let stun = enemy.map_or(strike.stun, |enemy| ts_rules::felt_stun(enemy.kind, strike.stun));
+            conditions.stunned = conditions.stunned.max(stun);
         }
         tell.wounds.write(Wound {
             strike: *strike,

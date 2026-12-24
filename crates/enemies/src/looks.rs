@@ -116,8 +116,8 @@ impl Looks {
             self.gleam = Some((stores.meshes.add(mesh), stores.materials.add(material)));
         }
         let done = self.kinds.len() as f32;
-        let all = EnemyKind::ALL.len() as f32;
-        if let Some(kind) = EnemyKind::ALL.iter().find(|kind| !self.kinds.contains_key(kind)) {
+        let all = kinds::BODIES.len() as f32;
+        if let Some(kind) = kinds::BODIES.iter().find(|kind| !self.kinds.contains_key(kind)) {
             let Some(material) = self.material.take() else {
                 let painting = self.painting.get_or_insert_with(|| Painting::new(kinds::grain(*kind)));
                 let painted = painting.go_on();
@@ -162,7 +162,11 @@ impl Looks {
                 },
             );
         }
-        self.kinds.len() as f32 / EnemyKind::ALL.len() as f32
+        self.kinds.len() as f32 / all
+    }
+
+    fn dress(&self, kind: EnemyKind) -> Option<&Dress> {
+        self.kinds.get(&kinds::body_of(kind))
     }
 
     fn gleam(&self) -> Option<impl Bundle> {
@@ -171,7 +175,7 @@ impl Looks {
     }
 
     fn thrown(&self, kind: EnemyKind) -> Option<&Ammunition> {
-        self.kinds.get(&kind)?.thrown.as_ref()
+        self.dress(kind)?.thrown.as_ref()
     }
 }
 
@@ -292,7 +296,7 @@ fn dress(
     traces: Query<(Entity, &Trace), Added<Trace>>,
 ) {
     for (entity, foe) in &foes {
-        let Some(dress) = looks.kinds.get(&foe.kind) else {
+        let Some(dress) = looks.dress(foe.kind) else {
             continue;
         };
         let material = stores.materials.add(dress.material(1.0, 0.0));
@@ -411,7 +415,7 @@ fn animate(
             });
         }
 
-        let Some(dress) = looks.kinds.get(&foe.kind) else {
+        let Some(dress) = looks.dress(foe.kind) else {
             continue;
         };
         let gone = foe.down.map_or(0.0, |down| ((down - LIES) / DISSOLVES).clamp(0.0, 1.0));

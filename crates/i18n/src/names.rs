@@ -1,6 +1,6 @@
 //! Names and descriptions of everything that `ts_core` counts up. The tests make sure that each of them has its texts.
 
-use ts_core::{Difficulty, EnemyKind, HeroId, PowerId, Quality, WeaponId};
+use ts_core::{Difficulty, EnemyKind, HeroId, PersonId, PowerId, Quality, WeaponId};
 
 use crate::Key;
 
@@ -21,6 +21,11 @@ pub fn hero_role(id: HeroId) -> Key {
 
 pub fn hero_story(id: HeroId) -> Key {
     member("eroe", id.key(), "-storia")
+}
+
+/// The guardians keep the names that they have as heroes.
+pub fn person(id: PersonId) -> Key {
+    id.hero().map_or_else(|| member("persona", id.key(), ""), hero)
 }
 
 pub fn weapon(id: WeaponId) -> Key {
@@ -68,7 +73,8 @@ pub(crate) fn all() -> Vec<Key> {
         .iter()
         .flat_map(|level| [difficulty(*level), difficulty_note(*level)]);
     let qualities = Quality::ALL.iter().map(|level| quality(*level));
-    let all = heroes.chain(weapons).chain(powers).chain(enemies);
+    let persons = PersonId::ALL.iter().map(|id| person(*id));
+    let all = heroes.chain(persons).chain(weapons).chain(powers).chain(enemies);
     all.chain(difficulties).chain(qualities).collect()
 }
 

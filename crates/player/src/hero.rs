@@ -6,7 +6,7 @@ use ts_contracts::{
     AppState, Body, Energy, Figure, Game, Hero, Keep, Life, Places, Realm, Recharge, Respawn, SaveNow, Way,
 };
 use ts_core::Progress;
-use ts_rules::{full_energy, full_life};
+use ts_rules::{energy_of, life_of};
 use ts_traversal::tuning;
 
 use crate::motion::Motion;
@@ -36,10 +36,7 @@ fn create(commands: &mut Commands, progress: &Progress, place: Option<Vec3>, pla
             body.yaw
         }
     };
-    let (life, energy) = (
-        full_life(progress.hero, progress.level),
-        full_energy(progress.hero, progress.level),
-    );
+    let (life, energy) = (life_of(progress), energy_of(progress));
     // Whoever saved a game with the last drop of life gets a chance.
     let share = progress.life.clamp(0.1, 1.0);
     commands.spawn((

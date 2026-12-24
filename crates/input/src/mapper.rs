@@ -205,6 +205,7 @@ impl Mapper {
             orbit: self.orbit,
             toggle_pause: self.toggle_pause && !self.is_interrupted,
             is_interrupted: self.is_interrupted,
+            ..FrameInput::default()
         };
         (self.zoom, self.orbit) = (0.0, Vec2::ZERO);
         (self.toggle_pause, self.is_interrupted) = (false, false);

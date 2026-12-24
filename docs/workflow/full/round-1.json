@@ -1,0 +1,231 @@
+{
+  "milestone": "FULL-1",
+  "buildOnly": true,
+  "recheck": false,
+  "maxParallel": 6,
+  "maxFixRounds": 1,
+  "note": "This is round 1 of the full game (M2 to M6 on top of the finished base game). Before anything else read docs/workflow/full/README.md and docs/design/README.md in full: they say where you work (the git worktree /home/mea/Documents/amazing_game/artifacts/wt, never the folder above it), what already exists, which design is yours, the time limits (90 minutes to build, 20 to review, 35 to repair, less where your design says so) and how to build without holding up the five others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins. Write pictures and logs to artifacts/full/<item>/.",
+  "plan": [
+    {
+      "id": "W2",
+      "title": "Zones, water, arenas and neighbour lists in the generator",
+      "owns": ["crates/worldgen", "assets/data/world.ron", "assets/data/flora.ron"],
+      "brief": "Item W2 of docs/design/world.md (sections 1 to 5, 8 and 9). The generator learns zones, flood, stream, arenas and hand-placed pieces as data, and every sample asks only for what is near (lists per block). Also move `looks` and `habits` from world.ron to the new assets/data/flora.ron (README section 1, line 10); keep the accessors of the crate, so that crates/flora and crates/routes, which others change at this moment, compile without a change. The map of the game stays the one of today until W7: the new map of 700 m exists as test data only (put it where W7 can switch to it with one line, and say where in your report). Publish the types that W3 (ways), W4 (planting, water surface, pillars, pieces) and W5 need as early as you can, with comments, because W4 starts right after you.",
+      "acceptance": [
+        "The map of today gives the same heights, places and ways to the bit as before (a test compares a stored hash or the values themselves)",
+        "On the map of 700 m: the ground around seeds, altars and arenas is dry and flat, water is never deeper than 0.9 m, the stream never flows uphill",
+        "Planning the ground of 700 m takes about as long as the prototype of world.md section 2 (print the time, indicative)",
+        "cargo clippy -p ts_worldgen --all-targets -- -D warnings, cargo test -p ts_worldgen, and cargo test -p ts_routes -p ts_flora still pass"
+      ]
+    },
+    {
+      "id": "F1",
+      "title": "Leaf cards cut to their leaves",
+      "owns": ["crates/flora", "tools/surfaces"],
+      "brief": "Item F1 of docs/design/picture.md (sections 1 to 3, and 6). The cards of leaves and plants get outlines that hug the leaves, so that the graphics chip shades fewer empty pixels. You are the first of ten items in crates/flora and W4 waits for you, so be quick (45 minutes) and leave the crate in good order. If the outlines need a file, let the tool write it into crates/flora or assets/data under a new name and say so.",
+      "acceptance": [
+        "Every corner of a cut card lies inside the old card, and the tool finds no leaf pixel outside the outline",
+        "The forest stays within 600 000 triangles in every view of the existing tests",
+        "Pictures before and after at 2, 8 and 25 m look the same (artifacts/full/F1)",
+        "cargo clippy -p ts_flora --all-targets -- -D warnings and cargo test -p ts_flora pass; the share of shaded but empty pixels before and after is in the report"
+      ]
+    },
+    {
+      "id": "W4",
+      "title": "Fast planting, water surface, pillars and hand-placed pieces",
+      "owns": ["crates/flora", "crates/worldgen"],
+      "dependsOn": ["W2", "F1"],
+      "brief": "Item W4 of docs/design/world.md (sections 2, 4, 5, 6 and 9) with lines 8, 9 and 11 of docs/design/README.md section 1: pillars of an arena are 1.4 m thick (radius 0.7) and 5.5 m high. Planting asks only for what is near, leaves are planned when a cell is drawn for the first time, the crate builds the surface of flood and stream, `Forest::solids` fills `Solids::with_water`, and props.rs becomes a folder with one file per group. crates/world and crates/render/examples/light.rs use this crate: keep them compiling, or describe the change exactly in contractRequests.",
+      "acceptance": [
+        "The leaves of a cell are the same in every order of drawing and never grow into a way",
+        "Water is never above its shore and has its depth in the solids",
+        "The time and the memory for 700 m are printed by a test or example and stand in the report (indicative); aim: all of Forest::grow in about 0.5 s native",
+        "The forest of today looks as before (pictures at the start, at a seed and at the Ceiba)",
+        "cargo clippy and cargo test for ts_worldgen and ts_flora pass, cargo clippy -p ts_world --all-targets passes"
+      ]
+    },
+    {
+      "id": "K1",
+      "title": "The far map: ways across the whole forest",
+      "owns": ["crates/nav"],
+      "brief": "Item K1 of docs/design/movement-and-shipping.md (section 4 and 11). Way-finding for goals that are far away, on the ground and over vines and platforms, in small steps per frame. Water costs 1.5 times as much (Solids::water) and nothing is closed because of it (README section 1, line 18).",
+      "acceptance": [
+        "A way out of a horseshoe that is 700 m long is found; a goal four vines away names the vines in their order; the way is the same for every number of squares per step",
+        "Every leg is walked with the real Mover in a test",
+        "The cost of `find` for six pursuers and of one far way is printed (indicative)",
+        "cargo clippy -p ts_nav --all-targets -- -D warnings and cargo test -p ts_nav pass, cargo test -p ts_ai still passes"
+      ]
+    },
+    {
+      "id": "H1",
+      "title": "Folds, skin and hair in the pictures of the heroes",
+      "owns": ["spikes/s7-character/tools", "assets/characters"],
+      "brief": "Item H1 of docs/design/picture.md (sections 2, 3 and 6). The four heroes get cloth with folds and weave, skin with depth, hair with strands. The player looks at them from 3 to 5 m all the time, so judge at that distance and in the character choice. Write down in a comment of the tool and in your report where hair, skin, cloth and metal lie in the picture of `flesh`: M4 tells them apart by that area. Sources of pictures: only our own or those already in assets/LICENSES.md.",
+      "acceptance": [
+        "npm --prefix spikes/s7-character/tools test passes; no model is larger than 1.6 MB",
+        "Pictures of all four heroes before and after, from the front, from behind and in the game's light (cargo run -p ts_animation --example heroes, cargo run -p thespade --example view), looked at in full size: artifacts/full/H1",
+        "cargo test -p ts_animation passes"
+      ]
+    },
+    {
+      "id": "K10",
+      "title": "Packages that start everywhere, one file to pass on",
+      "owns": ["xtask", ".github", "README.md", "e2e/tools", "e2e/tests"],
+      "brief": "Item K10 of docs/design/movement-and-shipping.md (section 8 and 11). The cure for the C library is done (xtask/src/linux.rs, xtask/package/glibc.s: at most GLIBC_2.34, checked by cargo xtask dist). What is left: `cargo xtask dist --archive` (.tar.gz for Linux that keeps the right to run, .zip for Windows), the page and play-through of `cargo xtask e2e` on the invisible screen by itself where no timing is measured, the line in leggimi.txt that F makes the window fit the screen, the lists in README.md of what a person can try in five minutes on Windows, on macOS and in Safari, and the workflow for GitHub in .github (never pushed). dist/ of the main folder holds the game that the owner plays: never write there; your own dist/ lies in this worktree. A package takes long to build: build it once, at the end, with nice.",
+      "acceptance": [
+        "cargo xtask dist --archive writes the archive; unpacked into an empty folder with an empty HOME the server and the desktop program start on the invisible screen, run for 20 seconds and write no error; the programs may still be run after unpacking",
+        "node --test e2e/tests/*.test.mjs and cargo test -p xtask pass, cargo clippy -p xtask --all-targets -- -D warnings is clean"
+      ]
+    },
+    {
+      "id": "R1",
+      "title": "Near things first",
+      "owns": ["crates/render", "crates/quality", "assets/data/graphics.ron"],
+      "brief": "Item R1 of docs/design/picture.md (sections 1, 3 and 6). The coats have already moved to assets/data/surfaces.ron and crates/materials/src/coat.rs. Begin with `cargo run -p ts_render --example light -- cost`. The forest is drawn from near to far in rings, so that hidden pixels cost nothing. It must also work for WebGL2 and must not add draw calls.",
+      "acceptance": [
+        "A unit test on a made-up list: rings in their order, every entry kept once, no allocation per frame",
+        "The time of the chip per part before and after, taken in turns (indicative), is in the report",
+        "cargo test -p ts_quality, then cargo test -p ts_render, clippy natively and for wasm32 (profile web) pass"
+      ]
+    },
+    {
+      "id": "R2",
+      "title": "Contrast, dark haze, glow",
+      "owns": ["crates/render", "crates/quality", "assets/data/graphics.ron"],
+      "dependsOn": ["R1"],
+      "brief": "Item R2 of docs/design/picture.md (sections 2, 3 and 6): real dark, warm light, bright gaps between the leaves that glow. It is the change of the whole picture that the owner notices most, so compare at least eight places with the pictures of the base game and with your idea of a photograph of a tropical forest in the morning. Everything has a number in graphics.ron that turns it down or off, because the integrator measures afterwards.",
+      "acceptance": [
+        "`light` prints the brightness of the darkest 5 %, the middle and the brightest 2 % of five views: darkest at most 0.05, brightest at least 0.85",
+        "The hero is clearly seen in shade and in sun; texts of the display stay readable",
+        "Pictures before and after of eight places in artifacts/full/R2, looked at in full size",
+        "cargo test -p ts_quality, then cargo test -p ts_render, clippy natively and for wasm32 (profile web) pass"
+      ]
+    },
+    {
+      "id": "M1",
+      "title": "Simpler far surfaces",
+      "owns": ["crates/materials"],
+      "brief": "Item M1 of docs/design/picture.md (sections 1, 3 and 6). Meshes with the component `Coarse` (exists in ts_contracts; crates/world does not set it yet: say in contractRequests exactly where W5 or the integrator has to insert it) get a cheaper shader program, prepared while the game loads. If it does not save about 0.3 ms at the chip, it is not kept: find out in the first twenty minutes with `cargo run -p ts_render --example light -- cost`, and if so, hand over without it and go on with nothing else.",
+      "acceptance": [
+        "Pictures at 0.95 and 1.05 of the distance of the change differ by less than 3 %",
+        "No shader program is made after loading; the time of the chip before and after is in the report (indicative)",
+        "cargo test -p ts_materials, clippy natively and for wasm32 (profile web) pass"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Ground near the eye, wetness",
+      "owns": ["crates/materials", "assets/data/surfaces.ron"],
+      "dependsOn": ["M1"],
+      "brief": "Item M2 of docs/design/picture.md (sections 2, 3 and 6): single leaves on the ground close to the camera, wet shores, gloss after rain. On solid surfaces the alpha of the vertex colour says how dry it is: 255 dry, 0 wet; W4 and the integrator write it later, so keep today's look for 255 and prove the wet look with an example.",
+      "acceptance": [
+        "`cost`: the ground is at most 0.4 ms dearer (indicative), the test that forbids slow words in the pixel part passes unchanged",
+        "Pictures from the height of the camera and from 1 m, before and after, dry and wet, in artifacts/full/M2",
+        "cargo test -p ts_materials, clippy natively and for wasm32 (profile web) pass"
+      ]
+    },
+    {
+      "id": "A1",
+      "title": "Quests, scenes and the texts of the dialogues",
+      "owns": ["crates/quests", "assets/data/quests.ron", "assets/data/people.ron", "crates/i18n", "assets/i18n/it/dialoghi.ftl"],
+      "brief": "Item A1 of docs/design/adventure.md (sections 2 to 6, 10, 12 and 15). The skeleton crates/quests exists with its types (`Quest`, `Task`, `What`, `Goal`, `open`, `followed`, `goal`, `is_here`, `is_settled`): extend it, others build against it (A8, A9 start when you are done). Unknown quests and steps of a saved game are passed over, never a panic (README section 1, line 5). The words of section 15 are the texts of the game: read them aloud, repair whatever does not sound like spoken Italian, no line above 160 characters. The test in crates/i18n that refuses unused texts must accept texts that are named in people.ron and quests.ron. Others add texts to hud.ftl and ui.ftl at the same moment: a complaint of the lint about their keys is not yours.",
+      "acceptance": [
+        "2000 random walks through events and answers: there is always a scene, every quest can be finished, also when the game was won in between",
+        "Every key of the data exists, no line above 160 characters, no text without use",
+        "cargo clippy and cargo test for ts_quests and ts_i18n pass"
+      ]
+    },
+    {
+      "id": "E3",
+      "title": "Ranks of the superpowers",
+      "owns": ["crates/arsenal", "crates/powers", "assets/data/powers.ron"],
+      "brief": "Item E3 of docs/design/enemies.md (section 6 and 10). At level 5 and 10 every superpower gets stronger and looks it. The display of the ranks comes with E14; the guide GUIDA.md is generated by a tool of xtask from the texts, so say in contractRequests if it has to change. crates/combat compiles a part of your crate in an example and you compile a part of it in a test: keep both working.",
+      "acceptance": [
+        "No rank of a power is weaker than the one before in any number that the player feels; a power that was cast at rank I ends as rank I",
+        "The fights of crates/ai/tests/balance.rs keep their results for rank I",
+        "cargo clippy and cargo test for ts_arsenal, then for ts_powers pass"
+      ]
+    },
+    {
+      "id": "A5",
+      "title": "Keys H, M and C, running to a person, talking",
+      "owns": ["crates/input", "crates/player", "assets/data/hero.ron"],
+      "brief": "Item A5 of docs/design/adventure.md (sections 2, 7, 8 and 12). `Intent.heal`, `FrameInput.panel`, `MainAction::Talk` and `Near.talk` exist and nobody fills them in yet. A click on a person makes the hero run there; nobody walks through a person. Nobody creates a `Person` in the game yet (A9 does), so prove it in tests with one that you spawn.",
+      "acceptance": [
+        "Talk is offered only near, on foot and without a fight; the order is LetGo, Grab, TakeSeed, Rekindle, Talk, Attack",
+        "A click on a person ends within 2 m of the person; the hero never stands inside one",
+        "H, M and C reach exactly one step or frame and do nothing on the title and in menus",
+        "cargo clippy and cargo test for ts_input and ts_player pass, clippy for wasm32 (profile web) of ts_input passes"
+      ]
+    },
+    {
+      "id": "K3",
+      "title": "Any key for any control",
+      "owns": ["crates/input"],
+      "dependsOn": ["A5"],
+      "brief": "Item K3 of docs/design/movement-and-shipping.md (sections 5 and 11). The controls and the keys of the settings exist in ts_core (`Control`, `Bound`, `Settings::{code_of, control_of, bind}`), `Listening` and `KeyHeard` in ts_contracts. The page for it comes with K4.",
+      "acceptance": [
+        "Every control that was moved to another key acts there, its old key is dead and goes back to the browser; Ctrl, F keys and Esc cannot be taken; while it listens nothing else happens",
+        "cargo clippy and cargo test for ts_input pass, clippy for wasm32 (profile web) passes, node --test for the page of the server still passes"
+      ]
+    },
+    {
+      "id": "A6",
+      "title": "Page of the dialogue, character sheet, entries in the pause menu",
+      "owns": ["crates/ui", "assets/i18n/it/ui.ftl"],
+      "brief": "Item A6 of docs/design/adventure.md (sections 7, 8 and 12). `Talk`, `Speech`, `Answer`, `Follow`, `Phase::Talking` and `Panel` exist in ts_contracts. A9 will write `Talk`; until then prove the page with a speech of your own in tests and in the example `screens`. The folder src/look belongs to the integrator, because crates/hud compiles it too: its symbols `Talk` and `Flask` exist; what else you need there goes into contractRequests.",
+      "acceptance": [
+        "Answers can be given with the keys alone and with the pointer alone, Esc gives Answer::SKIP, C opens the sheet and goes back to the running game",
+        "Pictures of the dialogue and the sheet at 1280 x 720 and 2560 x 1440, looked at in full size: artifacts/full/A6",
+        "cargo clippy and cargo test for ts_ui pass"
+      ]
+    },
+    {
+      "id": "A7",
+      "title": "The map",
+      "owns": ["crates/ui", "assets/data/map.ron", "assets/i18n/it/ui.ftl"],
+      "dependsOn": ["A6"],
+      "brief": "Item A7 of docs/design/adventure.md (sections 8 and 12) with line 21 of docs/design/README.md section 1: the size comes from the ground (`Solids::terrain`), zones (`Landmark::is_zone`) are written larger, only places that were found have names. It must look like a drawn map of this forest, not like a diagram, and work for today's 280 m and for 700 m.",
+      "acceptance": [
+        "A point of the world lies on the right pixel, north is up; a click on the map can become a `Travel` (K2 obeys it later)",
+        "Making the picture of the map does not stop a frame for more than 8 ms (indicative), and it is made only once per world",
+        "Pictures of the map at the beginning and with everything found, in artifacts/full/A7",
+        "cargo clippy and cargo test for ts_ui pass"
+      ]
+    },
+    {
+      "id": "A4",
+      "title": "People have bodies: they stand, talk, dance and turn",
+      "owns": ["crates/animation", "assets/data/looks.ron"],
+      "brief": "Item A4 of docs/design/adventure.md (sections 3 and 12). An entity with `Person` gets a model and changes its clip with `does`; it turns to the hero while it talks. Until A3 brings her model, Mirta wears the body of Iara, a little smaller. Her model loads at the menu and never delays the title.",
+      "acceptance": [
+        "A test spawns a `Person` of every id, sees a model and the change of the clip with `does`; nothing is loaded before the title",
+        "Pictures of the five in the village: standing, talking, dancing (artifacts/full/A4)",
+        "cargo clippy and cargo test for ts_animation pass"
+      ]
+    },
+    {
+      "id": "E2",
+      "title": "New ways to fight: charge, eruption, ray, rooted, openings, armour",
+      "owns": ["crates/ai", "assets/data/enemies.ron"],
+      "brief": "Item E2 of docs/design/enemies.md (sections 2, 3 and 10). All data and types exist (docs/workflow/full/README.md, table). Fill in the three forms in attack.rs, `exposes` and `crash` through `Plan.opens`, armour, roots that spare a platform, and use the kinds whose attacks work now in the tests of the brain (list `TRIED`). The three old kinds must fight exactly as before.",
+      "acceptance": [
+        "Every new form hits a hero who stands still, misses one who rolls aside at 90 % of the warning, and the enemy then stands open for the seconds of the data",
+        "A charge ends at a trunk and leaves the enemy open for `crash` seconds; roots spare a hero on a platform; a ray is stopped by a trunk",
+        "crates/ai/tests/balance.rs gives the same results as before for the three old kinds",
+        "cargo clippy and cargo test for ts_ai pass"
+      ]
+    },
+    {
+      "id": "E4",
+      "title": "Bodies of the enemies from files",
+      "owns": ["crates/enemies", "assets/enemies"],
+      "brief": "Item E4 of docs/design/enemies.md (sections 1, 9 and 10) with lines 13 and 27 of docs/design/README.md section 1: `--example bake -- <kind>` writes assets/enemies/<key>.body, the game reads the file instead of modelling while it loads, and the three bodies of today are baked as well, so that their modelling code leaves the web program. shape, clay, rig and skin become public for the builders of the next bodies. The file is part of the program (embedded) or loaded like the models of the heroes: choose what costs the least before the title and within the 17 MB, and give the numbers.",
+      "acceptance": [
+        "File and code of a model agree within 1 mm; a damaged file is refused with a message and its kind is not sent",
+        "The three enemies look exactly as before (pictures at 4 m and 12 m), size of the files and time of loading before and after are in the report",
+        "cargo clippy and cargo test for ts_enemies pass, clippy for wasm32 (profile web) passes"
+      ]
+    }
+  ]
+}

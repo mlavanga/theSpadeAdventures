@@ -1,11 +1,12 @@
 //! When enemies come, who comes and where they hide: `assets/data/encounters.ron`.
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use glam::{Vec3, vec3};
 use serde::Deserialize;
 use ts_collision::{Nearby, Solids};
-use ts_core::{Difficulty, EnemyKind, Rng};
+use ts_core::{Difficulty, EnemyKind, Family, Rng};
 use ts_rules::Trial;
 
 use crate::field::Field;
@@ -30,6 +31,8 @@ pub struct Encounters {
     pub high: f32,
     /// An ambush gives up at this distance after so many seconds.
     pub lost: (f32, f32),
+    /// The landmark in which each family lives, and how far around it is still home.
+    pub homes: BTreeMap<Family, String>,
     pub home_reach: f32,
     pub ambushes: Vec<Attacker>,
     /// Guards appear when the hero is closer than this to their seed, and are taken away beyond `leave`.
@@ -46,11 +49,24 @@ pub struct Encounters {
 pub struct Attacker {
     pub kind: EnemyKind,
     pub weight: f32,
-    /// The ancient seed near which it lives, and its weight there.
-    pub home: usize,
+    /// Its weight where its family lives.
     pub at_home: f32,
     /// Most of this kind in one ambush.
     pub most: usize,
+    /// It does not come before the hero has this level.
+    #[serde(default = "first_level")]
+    pub from_level: u32,
+    /// Whether it also comes without anybody else.
+    #[serde(default = "yes")]
+    pub alone: bool,
+}
+
+fn first_level() -> u32 {
+    1
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Who guards an ancient seed.
@@ -103,8 +119,15 @@ pub fn is_at_altar(place: Vec3, altars: &[Vec3]) -> bool {
 pub struct Moment<'a> {
     pub trial: &'a Trial,
     pub hero: Vec3,
+    /// Level of the hero.
+    pub level: u32,
     pub altars: &'a [Vec3],
-    pub seeds: &'a [Vec3],
+    /// Middle and radius of the home of each family, in the order of [`Family::ALL`].
+    pub homes: [Option<(Vec3, f32)>; 3],
+    /// The kinds that can be shown. All others stay at home.
+    pub ready: &'a [EnemyKind],
+    /// The family that a quest asks for.
+    pub wanted: Option<Family>,
     /// Enemies that are there, guards included.
     pub enemies: usize,
     /// Somebody fights with the hero or hunts him. The time to the next ambush counts from the end of the fight.
@@ -176,11 +199,14 @@ impl Director {
         let mut sum = 0.0;
         let mut chosen = None;
         for attacker in &data.ambushes {
-            if group.iter().filter(|kind| **kind == attacker.kind).count() >= attacker.most {
+            let is_here = moment.ready.contains(&attacker.kind) && moment.level >= attacker.from_level;
+            let is_full = group.iter().filter(|kind| **kind == attacker.kind).count() >= attacker.most;
+            if !is_here || is_full || (group.is_empty() && !attacker.alone) {
                 continue;
             }
-            let home = moment.seeds.get(attacker.home);
-            let is_home = home.is_some_and(|home| flat(moment.hero - home).length() < data.home_reach);
+            let home = moment.homes[attacker.kind.family() as usize];
+            let is_home =
+                home.is_some_and(|(middle, radius)| flat(moment.hero - middle).length() < radius + data.home_reach);
             let weight = if is_home { attacker.at_home } else { attacker.weight };
             sum += weight;
             if self.rng.unit() * sum < weight {
@@ -289,13 +315,22 @@ mod tests {
     use crate::field::tests::{plain, trunk};
 
     const STEP: f32 = 0.05;
+    /// The kinds that are in the game.
+    const TRIED: [EnemyKind; 3] = [
+        EnemyKind::RagnoTessitore,
+        EnemyKind::DroneSegatore,
+        EnemyKind::TrollDiFango,
+    ];
 
     fn moment(trial: &Trial) -> Moment<'_> {
         Moment {
             trial,
             hero: Vec3::ZERO,
+            level: 1,
             altars: &[],
-            seeds: &[],
+            homes: [None; 3],
+            ready: &TRIED,
+            wanted: None,
             enemies: 0,
             is_fighting: false,
         }
@@ -311,12 +346,22 @@ mod tests {
         );
         assert!(data.unnoticed < data.arrive && data.arrive < data.leave && data.hidden.1 < data.lost.0);
         assert!(0.0 < data.altar_peace && data.altar_peace < data.altar_quiet);
+        assert_eq!(data.homes.len(), Family::ALL.len());
         for kind in EnemyKind::ALL {
-            assert!(
-                data.ambushes.iter().any(|attacker| attacker.kind == *kind),
-                "{kind:?} never attacks"
+            assert_eq!(
+                data.ambushes.iter().filter(|attacker| attacker.kind == *kind).count(),
+                usize::from(!kind.is_boss()),
+                "{kind:?}: everybody attacks, and a boss waits"
             );
         }
+        let is_first = |attacker: &&Attacker| attacker.from_level == 1;
+        let first: Vec<EnemyKind> = data
+            .ambushes
+            .iter()
+            .filter(is_first)
+            .map(|attacker| attacker.kind)
+            .collect();
+        assert_eq!(first, TRIED, "the first two levels are those of the base game");
         for (seed, kind) in [
             (0, EnemyKind::TrollDiFango),
             (1, EnemyKind::DroneSegatore),
@@ -429,17 +474,13 @@ mod tests {
     #[test]
     fn everybody_attacks_most_often_at_home() {
         let trial = trial(Difficulty::Medio);
-        let seeds = [vec3(0.0, 0.0, 0.0), vec3(500.0, 0.0, 0.0), vec3(0.0, 0.0, 500.0)];
-        for (home, own) in [
-            (0, EnemyKind::TrollDiFango),
-            (1, EnemyKind::DroneSegatore),
-            (2, EnemyKind::RagnoTessitore),
-        ] {
+        let homes = [vec3(0.0, 0.0, 0.0), vec3(500.0, 0.0, 0.0), vec3(0.0, 0.0, 500.0)];
+        for own in TRIED {
             let mut director = Director::new(8);
             let mut counts = BTreeMap::new();
             let moment = Moment {
-                hero: seeds[home] + vec3(30.0, 0.0, 10.0),
-                seeds: &seeds,
+                hero: homes[own.family() as usize] + vec3(30.0, 0.0, 10.0),
+                homes: homes.map(|home| Some((home, 25.0))),
                 ..moment(trial)
             };
             let mut ambushes = 0;
@@ -449,11 +490,7 @@ mod tests {
                     ambushes += 1;
                 }
             }
-            assert_eq!(
-                counts.len(),
-                EnemyKind::ALL.len(),
-                "the others come as well: {counts:?}"
-            );
+            assert_eq!(counts.len(), TRIED.len(), "the others come as well: {counts:?}");
             let most = counts.iter().max_by_key(|(_, count)| **count).map(|(kind, _)| *kind);
             assert_eq!(most, Some(own), "{counts:?}");
         }

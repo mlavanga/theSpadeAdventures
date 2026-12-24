@@ -3,11 +3,14 @@
 use bevy::prelude::*;
 use ts_ai::{Director, Hiding, Moment, beside, encounters, is_at_altar, species};
 use ts_collision::STEP_SECONDS;
-use ts_contracts::{AppState, Banner, Body, Game, Hero, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound};
-use ts_core::{EnemyKind, Rng};
+use ts_contracts::{
+    AppState, Banner, Body, Game, Hero, Landmark, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound,
+};
+use ts_core::{EnemyKind, Family, Rng};
 use ts_rules::trial;
 
 use crate::foes::{Arena, Foe, appear};
+use crate::kinds;
 
 /// Enemies that know of the hero within this distance count as a fight, in metres.
 const FIGHT: f32 = 40.0;
@@ -187,6 +190,16 @@ fn rise(kind: EnemyKind) -> Vec3 {
     Vec3::Y * if species(kind).flies() { 1.4 } else { 0.05 }
 }
 
+/// Where each family lives, in the order of [`Family::ALL`].
+fn homes(landmarks: &[Landmark]) -> [Option<(Vec3, f32)>; 3] {
+    let names = &encounters().homes;
+    std::array::from_fn(|family| {
+        let name = names.get(&Family::ALL[family])?;
+        let home = landmarks.iter().find(|landmark| landmark.name == name)?;
+        Some((home.center, home.radius))
+    })
+}
+
 /// Lets an ambush come out of hiding when the director says so.
 fn ambush(
     mut commands: Commands,
@@ -215,8 +228,11 @@ fn ambush(
     let moment = Moment {
         trial,
         hero: feet,
+        level: game.0.level,
         altars: &realm.places.altars,
-        seeds: &realm.places.seeds,
+        homes: homes(&realm.places.landmarks),
+        ready: &kinds::BODIES,
+        wanted: None,
         enemies: alive().count(),
         is_fighting: alive().any(|foe| fights(&foe)),
     };
@@ -292,8 +308,11 @@ pub fn call(world: &mut World, group: Vec<EnemyKind>) {
     let nothing = Moment {
         trial: trial(ts_core::Difficulty::Medio),
         hero: Vec3::ZERO,
+        level: 1,
         altars: &[],
-        seeds: &[],
+        homes: [None; 3],
+        ready: &kinds::BODIES,
+        wanted: None,
         enemies: 0,
         is_fighting: false,
     };

@@ -56,6 +56,9 @@ pub enum Phase {
     Running,
     /// Set and ended by `ts_ui`.
     Paused,
+    /// Somebody of the village talks to the hero, and everything else waits. Set and ended by `ts_story`; the page is
+    /// [`Talk`](crate::Talk).
+    Talking,
     /// The hero has fallen. Set by `ts_combat`; `ts_ui` offers to go on from the last altar.
     Fallen,
     /// The heart of the forest burns again. Set by `ts_story`.
@@ -179,7 +182,7 @@ mod tests {
             SimSet::Outcome,
         ];
         assert_eq!(app.world().resource::<Steps>().0, order);
-        for phase in [Phase::Paused, Phase::Fallen, Phase::Won] {
+        for phase in [Phase::Paused, Phase::Talking, Phase::Fallen, Phase::Won] {
             go(&mut app, phase);
             app.update();
             assert!(app.world().resource::<Steps>().0.is_empty(), "runs in {phase:?}");

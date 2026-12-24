@@ -1,9 +1,11 @@
-//! `ts_core` (pure, no engine dependency): who is who in the game, the player's progress and settings, seeded random numbers.
+//! `ts_core` (pure, no engine dependency): who is who in the game, the player's progress, settings and keys, seeded random numbers.
 
 mod cast;
+mod controls;
 mod progress;
 mod rng;
 
-pub use cast::{EnemyKind, Family, HeroId, PowerId, WeaponId};
-pub use progress::{Difficulty, Progress, Quality, SEEDS, Settings};
+pub use cast::{EnemyKind, Family, HeroId, PersonId, PowerId, WeaponId};
+pub use controls::{Bound, Control};
+pub use progress::{Difficulty, Errand, MAP, Progress, Quality, SEEDS, Settings};
 pub use rng::Rng;

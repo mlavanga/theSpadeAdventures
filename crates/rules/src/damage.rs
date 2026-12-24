@@ -1,7 +1,7 @@
 //! What a blow costs in the end (plan 5.6 and 5.10).
 
 use serde::Deserialize;
-use ts_core::Difficulty;
+use ts_core::{Difficulty, EnemyKind};
 
 use crate::{NUMBERS, might, trial};
 
@@ -19,6 +19,7 @@ pub(crate) struct Fight {
     strong_blow: f32,
     hit_stop: (f32, f32),
     heavy: f32,
+    boss_stun: f32,
     press_lasts: f32,
     aim: Aim,
 }
@@ -112,6 +113,15 @@ pub fn press_lasts() -> f32 {
 /// Whether a body of this height is too heavy to be pulled.
 pub fn is_heavy(height: f32) -> bool {
     height >= NUMBERS.fight.heavy
+}
+
+/// Seconds for which an enemy is stunned by a blow that stuns for `seconds`.
+pub fn felt_stun(kind: EnemyKind, seconds: f32) -> f32 {
+    if kind.is_boss() {
+        seconds * NUMBERS.fight.boss_stun
+    } else {
+        seconds
+    }
 }
 
 /// Whether the hero goes on with what it does although a blow has cost this share of its full life.

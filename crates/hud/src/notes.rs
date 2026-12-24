@@ -295,7 +295,7 @@ pub fn show_saving(
         let note = match (*saving, last) {
             (Saving::Busy, _) => Some((Symbol::Busy, key!("salvataggio-corso"), GOLD, f32::INFINITY)),
             (Saving::Idle, Some(Saving::Busy)) => Some((Symbol::Done, key!("salvataggio-fatto"), GOLD, SAVED)),
-            (Saving::Failed, _) => Some((Symbol::Failed, key!("salvataggio-errore"), DANGER, NOT_SAVED)),
+            (Saving::Failed(_), _) => Some((Symbol::Failed, key!("salvataggio-errore"), DANGER, NOT_SAVED)),
             // `ts_ui` asks about the conflict.
             (Saving::Idle | Saving::Conflict, _) => None,
         };

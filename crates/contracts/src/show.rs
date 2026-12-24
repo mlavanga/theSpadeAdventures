@@ -1,7 +1,7 @@
 //! What is only seen or heard. Anybody may write these messages; none of them changes the game.
 
 use bevy::prelude::*;
-use ts_core::{EnemyKind, PowerId, WeaponId};
+use ts_core::{EnemyKind, PersonId, PowerId, WeaponId};
 
 /// The camera of the forest. Created by `ts_camera` at the start, dressed by `ts_render`.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -22,6 +22,17 @@ pub struct Banner {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Shake(pub f32);
 
+/// Something shines on the ground around it in this frame. Whoever wants a light writes it in every frame. `ts_materials` shows the few that
+/// matter most.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Shine {
+    pub at: Vec3,
+    /// Linear light.
+    pub color: Vec3,
+    /// How far it reaches in metres.
+    pub radius: f32,
+}
+
 /// Particles, rings and flashes. Drawn by `ts_combat`.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Burst {
@@ -39,6 +50,8 @@ pub enum Effect {
     Dust,
     /// Leaves come down where a vine was grabbed or left. Written by `ts_player`.
     Leaves,
+    /// Somebody steps, lands or falls into water, with the speed `toward`. Written by `ts_player` and `ts_enemies`.
+    Splash,
     /// A ring that grows to the length of `toward`. Written by `ts_powers`, like the next ones.
     Shockwave,
     Thorns,
@@ -95,15 +108,24 @@ pub enum Sound {
     PowerReady,
     CannotCast,
     // by `ts_enemies`
-    SpiderHiss,
-    DroneSaw,
-    TrollRoar,
+    /// What an enemy cries when it notices the hero and before it strikes.
+    Voice(EnemyKind),
     Ambush,
     // by `ts_story`
     Seed,
     LevelUp,
     Altar,
     Victory,
+    /// Somebody of the village murmurs while a page is read.
+    Speech(PersonId),
+    /// The hero drinks Linfa.
+    Sip,
+    /// A quest begins,
+    ErrandNew,
+    /// and is finished.
+    ErrandDone,
+    /// The bell of the village.
+    Bell,
     // by `ts_ui`
     MenuMove,
     MenuAccept,

@@ -23,8 +23,19 @@ impl Life {
     }
 }
 
+/// The lord of a zone that the hero fights at the moment. Written by `ts_enemies`. Its name and life are shown, it has music of its own,
+/// and the camera stands farther away.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BossFight(pub Option<Entity>);
+
+/// Metres to the nearest enemy that knows where the hero is. Written by `ts_enemies`, read by `ts_player`: nobody walks on by himself past an
+/// enemy that hunts him.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hunted(pub Option<f32>);
+
 /// Lasting effects on a body, each with the seconds that are left. Whoever causes one raises it, `ts_combat` counts it down.
-/// A healing power may end the harmful ones.
+/// A healing power may end the harmful ones. `ts_enemies` raises `exposed` when an enemy has missed and `guarded` for one in armour, and
+/// `healing` for a boss that was left alone.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Conditions {
     /// Neither moves nor strikes.

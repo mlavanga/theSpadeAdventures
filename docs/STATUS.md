@@ -2,9 +2,24 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15, is finished: built, reviewed, repaired, judged twice, and
-repaired again. Its code is `62a8918` (24 December, 14:00), its packages lie in `dist/`, tag `base`. **Next action:** the full game on top of it,
-M2 to M7, after the designs in `docs/design/`: first the shared groundwork in one step, then the waves.
+**Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`, packages in `dist/` of the main folder). The plan
+is `docs/design/README.md` with its five designs; what builders have to know is `docs/workflow/full/README.md`. The work happens in the git
+worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the gates. **Next action:** see "Rounds of the
+full game" below.
+
+## Rounds of the full game
+
+Items and their owners: `docs/workflow/full/round-*.json`. A round is built, reviewed once and repaired once by six agents side by side; then the
+integrator joins it, runs the gates, plays it in Chrome and commits.
+
+| Round | Content | State |
+|---|---|---|
+| 0 Ground | Everything that several parts need (`docs/design/README.md` §2): twelve enemies registered, people, quests, keys, water, version 3 of the saved game | done 24 December, 15:05 |
+| 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | in work |
+| 2 | W3, W5, W6, **W7 the new map** · A8, A9 **people in the village** · E9, E17, E5 Giaguaro · F2, M4, M3 · A2, A3, H2 | |
+| 3 | K2 journeys · **M5 water, E10 lords** · E7, E6, E14, E16 · F3, F4 · K4, K6 to K9 · A10, A11 | |
+| 4 | W8, W9 things worth finding · E11 to E13, E8 · K5, A12 · L1, M6, R3 · K12, W10 | |
+| 5 | G1, K11 · judges, repairs, packages, final audit (M7) | |
 
 ## Milestones
 
@@ -13,7 +28,7 @@ M2 to M7, after the designs in `docs/design/`: first the shared groundwork in on
 | M0 Fondamenta | closed early by the owner's decision (plan §0.6) | `m0` | `cargo xtask ci --quick` green | ADR-001 |
 | **B Il Gioco Base** | **done, 24 December 2026** | `base` | `cargo xtask ci` green | the table below |
 | M1 Scheletro | is part of the base game | | | |
-| M2 to M7 | on top of the base game, see the table in plan §9 | | | |
+| M2 to M7 | in work, see "Rounds of the full game" | | | |
 
 ## Stages of the base game
 
@@ -77,6 +92,8 @@ what it needs; decisions are in `docs/adr/ADR-001-base-game.md`.
 | 2026-12-23 | Milestones run `docs/workflow/thespade-milestone.js`: the script of plan §8.5, but an item starts as soon as its own dependencies are finished, an agent without an answer gets a second try, and an interrupted run can be taken over | `docs/workflow/` |
 | 2026-12-23 | **Owner: base game first, on several platforms, as the base for the full game** | plan §0 |
 | 2026-12-23 | Technical decisions from the experiments | `docs/adr/ADR-001-base-game.md` |
+| 2026-12-24 | The large world is 700 m wide and planned at the start | `docs/adr/ADR-002-large-world.md` |
+| 2026-12-24 | The full game is built in a worktree of its own, so that the finished base game stays untouched until something better has passed the gates | `docs/workflow/full/README.md` |
 
 ## Known issues
 

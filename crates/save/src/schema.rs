@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use thiserror::Error;
 use ts_core::{Progress, Settings};
 
@@ -12,7 +12,7 @@ use crate::Document;
 pub type Step = fn(&mut Map<String, Value>);
 
 /// From version 1 to 2, from 2 to 3 and so on.
-const SAVE_STEPS: &[Step] = &[altar_beside_place];
+const SAVE_STEPS: &[Step] = &[altar_beside_place, people_lords_and_map];
 const SETTINGS_STEPS: &[Step] = &[];
 
 pub const SAVE: Schema<Progress> = Schema::new(SAVE_STEPS, sound_progress);
@@ -25,6 +25,24 @@ fn altar_beside_place(game: &mut Map<String, Value>) {
     game.insert("altar".into(), place);
     game.entry("places_found").or_insert(Value::Array(Vec::new()));
     game.entry("is_won").or_insert(Value::Bool(false));
+}
+
+/// Version 2 knew neither the people of the village nor the lords of the zones, and there was only one forest. Whoever has already played needs
+/// no first lesson and gets the flasks with which it ends.
+fn people_lords_and_map(game: &mut Map<String, Value>) {
+    let has_place = game.get("place").is_some_and(|place| !place.is_null());
+    let seconds = game.get("seconds_played").and_then(Value::as_f64);
+    let has_played = has_place || seconds.is_some_and(|seconds| seconds >= 1.0);
+    let (errands, sap) = if has_played {
+        (json!([{ "name": "passi", "step": 255, "count": 0 }]), 3)
+    } else {
+        (json!([]), 0)
+    };
+    game.insert("errands".into(), errands);
+    game.insert("follows".into(), Value::Null);
+    game.insert("sap".into(), json!(sap));
+    game.insert("bosses_defeated".into(), json!(0));
+    game.insert("map".into(), json!(1));
 }
 
 /// Reads and writes one kind of content.
@@ -112,6 +130,9 @@ fn sound_settings(settings: Settings) -> Settings {
     let usual = Settings::default();
     Settings {
         volume: share(settings.volume, usual.volume),
+        music: share(settings.music, usual.music),
+        ambience: share(settings.ambience, usual.ambience),
+        effects: share(settings.effects, usual.effects),
         camera_shake: share(settings.camera_shake, usual.camera_shake),
         ..settings
     }
@@ -119,7 +140,7 @@ fn sound_settings(settings: Settings) -> Settings {
 
 #[cfg(test)]
 mod tests {
-    use ts_core::{Difficulty, HeroId, Quality};
+    use ts_core::{Bound, Control, Difficulty, Errand, HeroId, Quality};
 
     use super::*;
 
@@ -131,6 +152,14 @@ mod tests {
             place: Some([12.5, -3.25, 1e-30]),
             altar: Some([-7.75, 0.0, 41.0]),
             seeds_found: 0b101,
+            bosses_defeated: 0b010,
+            errands: vec![Errand {
+                name: "ferri".into(),
+                step: 1,
+                count: 2,
+            }],
+            follows: Some("ferri".into()),
+            sap: 2,
             seconds_played: 1234.567,
             // JSON readers that count with floating point numbers would lose the last digits.
             ..Progress::new(HeroId::Zeno, Difficulty::Medio, u64::MAX - 1)
@@ -141,12 +170,19 @@ mod tests {
     fn a_game_and_settings_come_back_bit_for_bit() {
         let text = SAVE.write(&game()).to_text();
         assert_eq!(SAVE.read(&Document::from_text(&text).unwrap()), Ok(game()));
-        let settings = Settings {
+        let mut settings = Settings {
             quality: Quality::Alto,
             volume: 0.3,
             learnt: vec!["impara-corri".into()],
             ..Settings::default()
         };
+        settings.bind(
+            Control::Cura,
+            Bound {
+                code: "Semicolon".into(),
+                label: "Ò".into(),
+            },
+        );
         assert_eq!(SETTINGS.read(&SETTINGS.write(&settings)), Ok(settings));
     }
 
@@ -163,9 +199,25 @@ mod tests {
     }
 
     #[test]
+    fn whoever_has_played_before_needs_no_first_lesson() {
+        let old = |place: &str, seconds: f32| {
+            let content = format!(
+                r#"{{"hero":"toro","weapon":0,"difficulty":"facile","seed":7,"level":1,"experience":0,"life":1.0,"energy":1.0,"place":{place},
+                "altar":null,"seeds_found":0,"places_found":[],"is_won":false,"enemies_defeated":0,"seconds_played":{seconds}}}"#
+            );
+            let game = SAVE.read(&Document::new(2, content)).unwrap();
+            assert_eq!((game.map, game.bosses_defeated, &game.follows), (1, 0, &None));
+            (game.has_finished("passi"), game.sap)
+        };
+        assert_eq!(old("null", 0.0), (false, 0));
+        assert_eq!(old("null", 90.0), (true, 3));
+        assert_eq!(old("[1.0,2.0,3.0]", 0.0), (true, 3));
+    }
+
+    #[test]
     fn a_later_version_is_named_and_not_guessed() {
         let document = Document::new(SAVE.version() + 1, "{}".into());
-        assert_eq!(SAVE.read(&document), Err(Unreadable::TooNew { found: 3, known: 2 }));
+        assert_eq!(SAVE.read(&document), Err(Unreadable::TooNew { found: 4, known: 3 }));
     }
 
     #[test]
@@ -201,13 +253,14 @@ mod tests {
         assert_eq!((loaded.life, loaded.energy, loaded.seconds_played), (1.0, 1.0, 0.0));
         let loud = Settings {
             volume: 40.0,
+            music: -1.0,
             camera_shake: f32::NAN,
             ..Settings::default()
         };
         let loaded = SETTINGS.read(&SETTINGS.write(&loud)).unwrap();
         assert_eq!(
-            (loaded.volume, loaded.camera_shake),
-            (1.0, Settings::default().camera_shake)
+            (loaded.volume, loaded.music, loaded.camera_shake),
+            (1.0, 0.0, Settings::default().camera_shake)
         );
     }
 }

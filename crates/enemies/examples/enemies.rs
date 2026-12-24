@@ -12,6 +12,12 @@ use ts_enemies::EnemiesPlugin;
 mod stand_in;
 
 const FOLDER: &str = "artifacts/B3/enemies";
+/// Those that have a model.
+const KINDS: &[EnemyKind] = &[
+    EnemyKind::RagnoTessitore,
+    EnemyKind::DroneSegatore,
+    EnemyKind::TrollDiFango,
+];
 
 fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
@@ -22,7 +28,7 @@ fn main() {
     if is_wanted("group") {
         group();
     }
-    for kind in EnemyKind::ALL {
+    for kind in KINDS {
         for far in [4.0, 12.0] {
             let name = format!("{}-{far}m", kind.key());
             if is_wanted(&name) {
@@ -84,7 +90,7 @@ fn loading() {
 /// A fight with all three at once.
 fn group() {
     let Set { mut stage, center } = set(9.0);
-    for (i, kind) in EnemyKind::ALL.iter().enumerate() {
+    for (i, kind) in KINDS.iter().enumerate() {
         let at = center + Vec3::new(4.0 * i as f32 - 4.0, 0.3, -2.0);
         ts_enemies::summon(stage.world(), *kind, at, Vec3::Z);
     }

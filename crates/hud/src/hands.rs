@@ -258,6 +258,7 @@ pub fn show_action(
         MainAction::LetGo => key!("invio-lascia"),
         MainAction::TakeSeed(_) => key!("invio-seme"),
         MainAction::Rekindle => key!("invio-cuore"),
+        MainAction::Talk(_) => key!("invio-parla"),
     };
     if shown.replace(label) == Some(label) {
         return;

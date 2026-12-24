@@ -40,7 +40,48 @@ pub struct Species {
     pub poise: f32,
     /// How much of a push it takes: 1 for a hero, less for the heavy ones.
     pub weight: f32,
+    /// How it gets to the hero when it attacks him in the forest.
+    #[serde(default)]
+    pub comes: Comes,
+    /// Circles where the hero does not look, hardly to be seen, and attacks from there.
+    #[serde(default)]
+    pub stalks: bool,
+    /// Blows do little to it and nothing stuns it unless it stands open.
+    #[serde(default)]
+    pub armour: bool,
+    /// It goes back when it gets farther away from its post than this.
+    #[serde(default = "usual_leash")]
+    pub leash: f32,
+    /// What changes while a boss loses its life, in this order. Phase 0 is the beginning and not in this list.
+    #[serde(default)]
+    pub phases: Vec<Phase>,
     pub attacks: Vec<Attack>,
+}
+
+fn usual_leash() -> f32 {
+    45.0
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+pub enum Comes {
+    /// Out of hiding, on its own legs or wings.
+    #[default]
+    Runs,
+    /// Out of the ground, so many metres away from the hero, as long as he stands on it.
+    Rises { ring: (f32, f32) },
+}
+
+/// A part of the fight against a boss.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Phase {
+    /// Share of its life at which it begins.
+    pub below: f32,
+    /// Factor of its speed, and of how often it attacks.
+    pub haste: f32,
+    /// Who comes to its help, and how many on each difficulty.
+    #[serde(default)]
+    pub calls: Vec<(EnemyKind, u8, u8, u8)>,
 }
 
 /// Somebody on foot runs up to the hero for a swipe if there is no more than this between the heights on which they stand.
@@ -51,6 +92,8 @@ const NEARBY: f32 = 3.5;
 pub(crate) const CLOSE: f32 = 0.72;
 /// From this height on, somebody on the ground sees a hero on a platform only from some distance.
 pub(crate) const HIGH: f32 = 2.5;
+/// The platforms in the trees are up to this high, with some reserve for the way there.
+const PLATFORM: f32 = 15.0;
 /// How far within the reach of an attack an enemy waits for its turn. The hero does not stand still.
 const RESERVE: f32 = 1.0;
 
@@ -62,6 +105,8 @@ pub enum Gait {
     Flies {
         height: f32,
     },
+    /// Turns on the spot. Its speeds only say how nimble it is.
+    Rooted,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -87,6 +132,12 @@ pub struct Attack {
     /// For how long the hero is slowed.
     #[serde(default)]
     pub slow: f32,
+    /// For how long it stands open to every blow after this attack has missed.
+    #[serde(default)]
+    pub exposes: f32,
+    /// A boss has this attack from this phase on.
+    #[serde(default)]
+    pub phase: u8,
 }
 
 /// What an attack does. Every form is one function in `attack`.
@@ -107,6 +158,12 @@ pub enum Form {
         splash: f32,
         lead: f32,
     },
+    /// Runs in a straight line through the hero, on foot. If something solid stops it, it stands open for `crash` seconds.
+    Charge { speed: f32, lead: f32, crash: f32 },
+    /// Something breaks out of the ground below the hero and hurts everybody within `radius` who does not stand far above it.
+    Erupt { radius: f32, lead: f32 },
+    /// A straight ray of this width to where the hero was. Trunks stop it.
+    Beam { width: f32 },
 }
 
 /// Kind of a blow: the part of `ts_contracts::Harm` that enemies use.
@@ -142,9 +199,21 @@ impl Species {
         matches!(self.gait, Gait::Flies { .. })
     }
 
+    pub fn is_rooted(&self) -> bool {
+        self.gait == Gait::Rooted
+    }
+
+    /// Whether it gets to a hero who stands on a platform in the trees.
+    pub fn reaches_up(&self) -> bool {
+        let is_far = |attack: &Attack| {
+            matches!(attack.form, Form::Throw { .. } | Form::Beam { .. }) && attack.reach.1 > PLATFORM
+        };
+        self.flies() || self.attacks.iter().any(is_far)
+    }
+
     /// Whether a run-up brings it right beside a hero who stands `rise` metres higher. `is_barred` says that something is in the way.
     fn runs_up(&self, rise: f32, is_barred: bool) -> bool {
-        !is_barred && (self.flies() || rise.abs() < LEVEL)
+        !is_barred && !self.is_rooted() && (self.flies() || rise.abs() < LEVEL)
     }
 
     /// Nearest and farthest distance over the ground at which an attack makes sense against a hero who stands `rise` metres higher.
@@ -157,8 +226,10 @@ impl Species {
                 .contains(&rise)
                 .then_some((0.0, CLOSE * far)),
             Form::Leap { .. } => (-4.0..=2.0).contains(&rise).then_some((near, far)),
+            Form::Charge { .. } => (rise.abs() < LEVEL && !is_barred).then_some((near, far)),
+            Form::Erupt { .. } => (rise.abs() < HIGH).then_some((near, far)),
             // The whole way counts, not only the part of it over the ground.
-            Form::Dive { .. } | Form::Throw { .. } => (rise.abs() < far).then(|| {
+            Form::Dive { .. } | Form::Throw { .. } | Form::Beam { .. } => (rise.abs() < far).then(|| {
                 let over_ground = |reach: f32| (reach * reach - rise * rise).max(0.0).sqrt();
                 (over_ground(near), over_ground(far))
             }),
@@ -173,23 +244,19 @@ impl Species {
         } else {
             self.circle
         };
-        let mut best = None;
-        for attack in &self.attacks {
-            // Nobody waits right beside the hero for a blow without a run-up.
-            if matches!(attack.form, Form::Swipe { .. }) && !self.runs_up(rise, is_barred) {
-                continue;
-            }
-            let Some((near, far)) = self.span(attack, rise, is_barred) else {
-                continue;
-            };
-            let reserve = RESERVE.min(0.5 * (far - near));
-            let place = usual.clamp(near + reserve, far - reserve);
-            let nearer = |best: f32| (place - usual).abs() < (best - usual).abs();
-            if best.is_none_or(nearer) {
-                best = Some(place);
-            }
-        }
-        best.unwrap_or(usual)
+        let runs_up = self.runs_up(rise, is_barred);
+        let place = |is_beside: bool| {
+            let needs_touch = |attack: &&Attack| matches!(attack.form, Form::Swipe { .. }) && !runs_up;
+            let places = self.attacks.iter().filter(|attack| needs_touch(attack) == is_beside);
+            let places = places.filter_map(|attack| {
+                let (near, far) = self.span(attack, rise, is_barred)?;
+                let reserve = RESERVE.min(0.5 * (far - near));
+                Some(usual.clamp(near + reserve, far - reserve))
+            });
+            places.min_by(|a, b| (a - usual).abs().total_cmp(&(b - usual).abs()))
+        };
+        // Nobody waits right beside the hero for a blow without a run-up, unless there is no other way to get at him.
+        place(false).or_else(|| place(true)).unwrap_or(usual)
     }
 }
 
@@ -224,6 +291,11 @@ mod tests {
             for is_barred in [false, true] {
                 // From a pit up to the highest platforms.
                 for rise in (-60..125).map(|rise| 0.1 * rise as f32) {
+                    let suits = |attack: &Attack| species.span(attack, rise, is_barred).is_some();
+                    if !species.reaches_up() && !species.attacks.iter().any(suits) {
+                        // Against those who only fight on the ground a platform is a safe place.
+                        continue;
+                    }
                     let keeps = species.keeps(rise, is_barred);
                     let mut spans = species
                         .attacks
@@ -246,11 +318,30 @@ mod tests {
 
     #[test]
     fn somebody_reaches_a_hero_high_up_in_the_trees() {
-        let reaches = |kind: &EnemyKind| {
+        let reaches = |kind: EnemyKind| species(kind).reaches_up();
+        assert!(reaches(EnemyKind::DroneSegatore) && reaches(EnemyKind::TrollDiFango));
+        assert!(!reaches(EnemyKind::GiaguaroDOmbra) && !reaches(EnemyKind::TrollDelleRadici));
+    }
+
+    #[test]
+    fn a_boss_gets_worse_and_everybody_else_stays_as_it_is() {
+        for kind in EnemyKind::ALL {
             let species = species(*kind);
-            let throws = |attack: &Attack| matches!(attack.form, Form::Throw { .. }) && attack.reach.1 > 15.0;
-            species.flies() || species.attacks.iter().any(throws)
-        };
-        assert!(reaches(&EnemyKind::DroneSegatore) && reaches(&EnemyKind::TrollDiFango));
+            assert_eq!(species.phases.len(), if kind.is_boss() { 2 } else { 0 }, "{kind:?}");
+            assert!(
+                species
+                    .phases
+                    .is_sorted_by(|a, b| a.below > b.below && a.haste <= b.haste),
+                "{kind:?}"
+            );
+            for (helper, facile, medio, difficile) in species.phases.iter().flat_map(|phase| &phase.calls) {
+                assert!(
+                    !helper.is_boss() && facile <= medio && medio <= difficile && *difficile <= 3,
+                    "{kind:?}"
+                );
+            }
+            let latest = species.attacks.iter().map(|attack| attack.phase).max();
+            assert_eq!(latest, Some(u8::from(kind.is_boss())), "{kind:?}");
+        }
     }
 }

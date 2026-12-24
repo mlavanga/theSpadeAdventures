@@ -10,9 +10,9 @@ use ts_core::{EnemyKind, HeroId, PowerId, WeaponId};
 
 const FIGHT: [(f32, Sound); 7] = [
     (0.0, Sound::Ambush),
-    (1.0, Sound::SpiderHiss),
-    (2.2, Sound::TrollRoar),
-    (3.5, Sound::DroneSaw),
+    (1.0, Sound::Voice(EnemyKind::RagnoTessitore)),
+    (2.2, Sound::Voice(EnemyKind::TrollDiFango)),
+    (3.5, Sound::Voice(EnemyKind::DroneSegatore)),
     (4.0, Sound::Weapon(WeaponId::GuantoVoltaico)),
     (5.0, Sound::Power(PowerId::ScossaTellurica)),
     (6.5, Sound::EnemyDown(EnemyKind::TrollDiFango)),

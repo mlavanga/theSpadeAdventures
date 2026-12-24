@@ -170,6 +170,8 @@ pub struct Near {
     pub seed: f32,
     pub heart: f32,
     pub fight: f32,
+    /// To somebody of the village, to talk.
+    pub talk: f32,
 }
 
 impl Tuning {

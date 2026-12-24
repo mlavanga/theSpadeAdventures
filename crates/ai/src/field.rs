@@ -241,6 +241,9 @@ fn index(place: Vec3) -> (i32, i32) {
 }
 
 /// Measures one piece: the ground of every cell and the distance to everything that stands around it.
+/// Nothing in the world is higher or deeper than this.
+const TOP: f32 = 1.0e4;
+
 fn measure(solids: &Solids, (column, row): (i32, i32)) -> Piece {
     let half = 0.5 * solids.terrain().scale();
     let middle = |x: i32, z: i32| {
@@ -261,14 +264,12 @@ fn measure(solids: &Solids, (column, row): (i32, i32)) -> Piece {
         })
         .collect();
     let (low, high) = (middle(0, 0), middle(PIECE - 1, PIECE - 1));
-    for capsule in solids.capsules() {
+    let near = |(x, z): (f32, f32), side: f32| vec3(x + side * ROOM, side * TOP, z + side * ROOM);
+    for capsule in solids.capsules_in(near(low, -1.0), near(high, 1.0)) {
         let Segment { a, b } = capsule.segment;
         let reach = capsule.radius + ROOM;
         let from = (a.x.min(b.x) - reach, a.z.min(b.z) - reach);
         let to = (a.x.max(b.x) + reach, a.z.max(b.z) + reach);
-        if from.0 > high.0 || from.1 > high.1 || to.0 < low.0 || to.1 < low.1 {
-            continue;
-        }
         let cell = |at: f32, low: f32| (((at - low) / CELL).round() as i32).clamp(0, PIECE - 1);
         for z in cell(from.1, low.1)..=cell(to.1, low.1) {
             for x in cell(from.0, low.0)..=cell(to.0, low.0) {

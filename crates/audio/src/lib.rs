@@ -88,7 +88,7 @@ impl Plugin for AudioPlugin {
 }
 
 /// Every sound of the game and the name of its entry in the data.
-fn names() -> impl Iterator<Item = (Sound, String)> {
+fn names(library: &Library) -> impl Iterator<Item = (Sound, String)> {
     macro_rules! names {
         ($($sound:ident),+ $(,)?) => { [$((Sound::$sound, stringify!($sound))),+] };
     }
@@ -118,22 +118,22 @@ fn names() -> impl Iterator<Item = (Sound, String)> {
     let weapons = WeaponId::ALL.iter().map(|id| (Sound::Weapon(*id), id.key().to_owned()));
     let powers = PowerId::ALL.iter().map(|id| (Sound::Power(*id), id.key().to_owned()));
     let enemies = EnemyKind::ALL.iter().flat_map(|kind| {
-        let key = kind.key();
+        let key = voice_of(library, *kind).key();
         [
             (Sound::Struck(*kind), key.to_owned()),
             (Sound::EnemyDown(*kind), format!("{key}-cade")),
-            (voice(*kind), format!("{key}-voce")),
+            (Sound::Voice(*kind), format!("{key}-voce")),
         ]
     });
     plain.chain(weapons).chain(powers).chain(enemies)
 }
 
-/// What an enemy cries when it notices the hero and before it strikes.
-fn voice(kind: EnemyKind) -> Sound {
-    match kind {
-        EnemyKind::RagnoTessitore => Sound::SpiderHiss,
-        EnemyKind::DroneSegatore => Sound::DroneSaw,
-        EnemyKind::TrollDiFango => Sound::TrollRoar,
+/// Whose sounds an enemy has: its own, or as long as it has none those of the first of its family.
+fn voice_of(library: &Library, kind: EnemyKind) -> EnemyKind {
+    if library.sounds.contains_key(kind.key()) {
+        kind
+    } else {
+        kind.elder()
     }
 }
 
@@ -160,7 +160,7 @@ struct Studio {
 impl Studio {
     fn new(library: Library) -> Self {
         let director = Director::new(library);
-        let entries = names().filter_map(|(sound, name)| Some((sound, director.find(&name)?)));
+        let entries = names(director.library()).filter_map(|(sound, name)| Some((sound, director.find(&name)?)));
         let entries = entries.collect();
         let weapons = Weapons::new(|id| director.find(&blow_of(id)));
         Self {
@@ -446,7 +446,7 @@ mod tests {
     #[test]
     fn every_sound_of_the_game_has_an_entry_and_the_frequent_ones_have_variants() {
         let library = library();
-        for (sound, name) in names() {
+        for (sound, name) in names(&library) {
             assert!(library.sounds.contains_key(&name), "{name} is missing for {sound:?}");
             let is_frequent = matches!(
                 sound,
@@ -463,14 +463,15 @@ mod tests {
             assert!(blow.takes >= 3, "{} is always the same", blow_of(*id));
         }
         for kind in EnemyKind::ALL {
-            let voice = &library.sounds[&format!("{}-voce", kind.key())];
+            let voice = &library.sounds[&format!("{}-voce", voice_of(&library, *kind).key())];
             assert!(
                 voice.speaks && voice.near > 12.0,
                 "{kind:?} is not heard before it strikes"
             );
         }
         let studio = Studio::new(library);
-        for (sound, name) in names() {
+        let library = studio.director.library();
+        for (sound, name) in names(library) {
             assert_eq!(studio.director.find(&name), studio.entries.get(&sound).copied());
         }
         let blows = WeaponId::ALL
@@ -479,9 +480,11 @@ mod tests {
         let mut entries: Vec<usize> = studio.entries.values().copied().chain(blows).collect();
         entries.sort_unstable();
         entries.dedup();
+        let borrow = |kind: &&EnemyKind| voice_of(library, **kind) != **kind;
+        let borrowed = 3 * EnemyKind::ALL.iter().filter(borrow).count();
         assert_eq!(
             entries.len(),
-            studio.entries.len() + WeaponId::ALL.len(),
+            studio.entries.len() - borrowed + WeaponId::ALL.len(),
             "two of them sound the same"
         );
     }
@@ -532,7 +535,7 @@ mod tests {
             app.world_mut()
                 .resource_mut::<NextState<AppState>>()
                 .set(AppState::InGame);
-            for (sound, _) in names() {
+            for (sound, _) in names(&library()) {
                 app.world_mut().write_message(PlaySound {
                     sound,
                     at: Some(Vec3::X),

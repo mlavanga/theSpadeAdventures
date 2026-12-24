@@ -5,6 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_core::Rng;
+use ts_routes::Ladder;
 
 use crate::geometry::{Geometry, Ring, circle, tint};
 
@@ -136,14 +137,12 @@ impl GrabVine {
     }
 
     fn ladder(&mut self, aside: Vec3, rng: &mut Rng, far: usize) {
-        /// Distance between two rungs.
-        const STEP: f32 = 0.42;
         let whole = self.length + 0.1;
         // To whoever stands before it.
         let ahead = vec3(aside.z, 0.0, -aside.x);
         let (rings, sides) = [(48, 4), (12, 3)][far.min(1)];
         // Half of the distance between the ropes, which do not hang as straight as if they were made of steel.
-        let wide = |side: f32, down: f32| 0.21 + 0.016 * libm::sinf(1.9 * down + side);
+        let wide = |side: f32, down: f32| Ladder::HALF + 0.016 * libm::sinf(1.9 * down + side);
         for side in [-1.0, 1.0] {
             for (turn, color) in [(0.0, FIBRE), (PI, GREEN)] {
                 let path = move |down: f32| {
@@ -154,8 +153,8 @@ impl GrabVine {
                 self.strand(path, |_| 0.032, whole, rings, sides, color);
             }
         }
-        for i in 1..(whole / STEP) as usize {
-            let down = STEP * i as f32;
+        for i in 1..(whole / Ladder::STEP) as usize {
+            let down = Ladder::STEP * i as f32;
             let tilt = Vec3::Y * rng.range(-0.02, 0.02);
             let end = |side: f32, more: f32| (aside * side) * (wide(side, down) + more) + tilt * side - Vec3::Y * down;
             let more = [rng.range(0.07, 0.12), rng.range(0.07, 0.12)];

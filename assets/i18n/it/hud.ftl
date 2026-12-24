@@ -9,6 +9,7 @@ invio-scendi = Scendi
 invio-lascia = Lasciati andare
 invio-seme = Raccogli il Seme Antico
 invio-cuore = Riaccendi il Cuore della Foresta
+invio-parla = Parla
 
 ## Bussola e meta
 

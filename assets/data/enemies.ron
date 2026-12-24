@@ -52,4 +52,155 @@
              warning: 0.95, lasts: 0.9, recovery: 0.6, pause: 1.7, push: 3.0),
         ],
     ),
+
+    // From here on: those who come later in the adventure. An attack that `exposes` leaves whoever has missed open to every blow.
+    // Comes from behind, hardly to be seen, and lands with its chest on the ground if the hero rolls aside.
+    giaguaro_d_ombra: (
+        life: 130, radius: 0.5, height: 1.1, eyes: 0.93,
+        gait: Walks, speed: 8.5, stroll: 3.0, haste: 28.0, turn: 7.0,
+        sight: 34.0, notices: 21.0, hearing: 12.0, memory: 9.0,
+        circle: 8.0, retreat: 1.4, poise: 10, weight: 0.9, stalks: true,
+        attacks: [
+            (form: Leap(rise: 1.1, lead: 1.0), harm: Blade, damage: 30, reach: (3.5, 10.0), chance: 3.0,
+             warning: 0.6, lasts: 0.7, recovery: 0.5, pause: 1.6, push: 5.0, exposes: 0.9),
+            (form: Swipe(arc: 1.2), harm: Blade, damage: 19, reach: (0.0, 2.2), chance: 2.0,
+             warning: 0.45, lasts: 0.4, recovery: 0.4, pause: 1.2, push: 2.0),
+        ],
+    ),
+    // Runs through whoever stands in front of it, and into the trunk behind him.
+    sentinella_trivella: (
+        life: 260, radius: 0.65, height: 2.3, eyes: 1.95,
+        gait: Walks, speed: 4.2, stroll: 1.9, haste: 9.0, turn: 2.8,
+        sight: 42.0, notices: 26.0, hearing: 14.0, memory: 10.0,
+        circle: 4.5, retreat: 0.0, poise: 28, weight: 0.3,
+        attacks: [
+            (form: Charge(speed: 11.0, lead: 0.8, crash: 2.4), harm: Blade, damage: 37, reach: (4.5, 14.0), chance: 3.0,
+             warning: 0.9, lasts: 1.3, recovery: 0.6, pause: 1.6, push: 8.0, exposes: 0.8),
+            (form: Swipe(arc: 0.6), harm: Blade, damage: 28, reach: (0.0, 3.0), chance: 2.0,
+             warning: 0.6, lasts: 0.6, recovery: 0.6, pause: 1.2, push: 4.0),
+        ],
+    ),
+    // Its arms are in the ground as long as its roots are out: run towards it.
+    troll_delle_radici: (
+        life: 270, radius: 0.65, height: 2.6, eyes: 2.2,
+        gait: Walks, speed: 3.4, stroll: 1.5, haste: 7.0, turn: 2.6,
+        sight: 36.0, notices: 21.0, hearing: 12.0, memory: 12.0,
+        circle: 5.0, retreat: 0.0, poise: 28, weight: 0.3, comes: Rises(ring: (6.0, 10.0)),
+        attacks: [
+            (form: Erupt(radius: 1.6, lead: 0.9), harm: Thorn, damage: 18, reach: (5.0, 22.0), chance: 3.0,
+             warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.8, push: 0.0, stun: 0.8, slow: 2.0, exposes: 1.4),
+            (form: Swipe(arc: 1.6), harm: Blunt, damage: 32, reach: (0.0, 4.2), chance: 2.0,
+             warning: 0.8, lasts: 0.7, recovery: 0.7, pause: 1.2, push: 7.0),
+        ],
+    ),
+    // Stands where it has sprouted, and its head lies on the ground after a bite into the air.
+    pianta_carnivora: (
+        life: 170, radius: 0.6, height: 2.2, eyes: 1.87,
+        gait: Rooted, speed: 1.0, stroll: 0.5, haste: 4.0, turn: 3.0,
+        sight: 34.0, notices: 21.0, hearing: 12.0, memory: 9.0,
+        circle: 5.0, retreat: 0.0, poise: 20, weight: 0.0, comes: Rises(ring: (5.0, 8.0)),
+        attacks: [
+            (form: Swipe(arc: 0.9), harm: Venom, damage: 33, reach: (0.0, 3.4), chance: 3.0,
+             warning: 0.7, lasts: 0.5, recovery: 0.6, pause: 1.2, push: 3.0, exposes: 1.2),
+            // Sap that sticks.
+            (form: Throw(speed: 13.0, gravity: 7.0, size: 0.3, splash: 0.0, lead: 0.9), harm: Venom, damage: 15,
+             reach: (4.0, 16.0), chance: 2.0,
+             warning: 0.8, lasts: 0.6, recovery: 0.5, pause: 2.0, push: 0.0, slow: 2.5),
+        ],
+    ),
+    // Shoots from afar and is helpless against whoever has come close.
+    torretta_laser: (
+        life: 110, radius: 0.5, height: 1.5, eyes: 1.28,
+        gait: Rooted, speed: 1.0, stroll: 0.5, haste: 4.0, turn: 2.2,
+        sight: 42.0, notices: 26.0, hearing: 14.0, memory: 10.0,
+        circle: 12.0, retreat: 0.0, poise: 15, weight: 0.0, comes: Rises(ring: (12.0, 20.0)),
+        attacks: [
+            (form: Beam(width: 0.35), harm: Spark, damage: 26, reach: (2.5, 30.0), chance: 1.0,
+             warning: 1.1, lasts: 0.35, recovery: 0.5, pause: 2.0, push: 2.0, exposes: 1.2),
+        ],
+    ),
+    // Blows bounce off its stones, except in the moment after its slam.
+    troll_di_pietra: (
+        life: 300, radius: 0.85, height: 3.0, eyes: 2.55,
+        gait: Walks, speed: 2.8, stroll: 1.2, haste: 5.5, turn: 2.0,
+        sight: 36.0, notices: 21.0, hearing: 12.0, memory: 12.0,
+        circle: 4.2, retreat: 0.0, poise: 60, weight: 0.1, armour: true,
+        attacks: [
+            (form: Swipe(arc: 3.2), harm: Blunt, damage: 39, reach: (0.0, 3.6), chance: 2.0,
+             warning: 1.2, lasts: 0.9, recovery: 1.1, pause: 1.6, push: 6.0, stun: 0.5, exposes: 2.2),
+            (form: Swipe(arc: 1.2), harm: Blunt, damage: 38, reach: (0.0, 3.3), chance: 2.0,
+             warning: 1.0, lasts: 0.8, recovery: 0.8, pause: 1.2, push: 8.0),
+            (form: Throw(speed: 17.0, gravity: 9.81, size: 0.4, splash: 1.2, lead: 0.95), harm: Blunt, damage: 30,
+             reach: (7.0, 28.0), chance: 2.0,
+             warning: 1.0, lasts: 0.9, recovery: 0.7, pause: 2.0, push: 4.0),
+        ],
+    ),
+
+    // The lords of the three zones. No single blow makes them stagger, and whoever leaves them alone finds them whole again.
+    mapinguari: (
+        life: 1500, radius: 1.3, height: 4.6, eyes: 3.9,
+        gait: Walks, speed: 5.0, stroll: 2.0, haste: 9.0, turn: 2.4,
+        sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
+        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0,
+        phases: [
+            (below: 0.65, haste: 1.0, calls: [(ragno_tessitore, 1, 2, 3)]),
+            (below: 0.30, haste: 1.2, calls: [(giaguaro_d_ombra, 0, 1, 1)]),
+        ],
+        attacks: [
+            // Its claws, a leap, and a trunk from afar.
+            (form: Swipe(arc: 1.4), harm: Blade, damage: 36, reach: (0.0, 4.5), chance: 3.0,
+             warning: 0.8, lasts: 0.7, recovery: 0.6, pause: 0.7, push: 8.0),
+            (form: Leap(rise: 1.4, lead: 0.9), harm: Blunt, damage: 38, reach: (6.0, 14.0), chance: 2.0,
+             warning: 1.0, lasts: 0.9, recovery: 0.7, pause: 1.1, push: 8.0, exposes: 1.4),
+            (form: Throw(speed: 16.0, gravity: 9.81, size: 0.5, splash: 2.0, lead: 0.9), harm: Blunt, damage: 28,
+             reach: (9.0, 34.0), chance: 2.0,
+             warning: 1.1, lasts: 0.9, recovery: 0.6, pause: 1.2, push: 4.0),
+            // The breath of the mouth in its belly. Whoever steps aside can strike there.
+            (form: Swipe(arc: 0.4), harm: Venom, damage: 24, reach: (0.0, 9.0), chance: 2.5,
+             warning: 1.2, lasts: 1.2, recovery: 0.5, pause: 1.2, push: 2.0, slow: 3.0, exposes: 2.2, phase: 1),
+        ],
+    ),
+    colosso_disboscatore: (
+        life: 1800, radius: 1.5, height: 5.2, eyes: 4.4,
+        gait: Walks, speed: 4.0, stroll: 1.6, haste: 6.0, turn: 1.8,
+        sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
+        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0,
+        phases: [
+            (below: 0.65, haste: 1.0, calls: [(drone_segatore, 1, 2, 3)]),
+            (below: 0.30, haste: 1.2),
+        ],
+        attacks: [
+            // Its saw, a stamp, and a charge that ends at a pillar.
+            (form: Swipe(arc: 1.2), harm: Blade, damage: 37, reach: (0.0, 5.0), chance: 3.0,
+             warning: 0.9, lasts: 0.8, recovery: 0.6, pause: 0.7, push: 7.0),
+            (form: Swipe(arc: 3.2), harm: Blunt, damage: 34, reach: (0.0, 4.2), chance: 1.5,
+             warning: 1.1, lasts: 0.8, recovery: 0.8, pause: 1.0, push: 6.0, stun: 0.5),
+            (form: Charge(speed: 12.0, lead: 0.8, crash: 3.0), harm: Blunt, damage: 39, reach: (7.0, 20.0), chance: 3.0,
+             warning: 1.1, lasts: 1.8, recovery: 0.8, pause: 1.2, push: 9.0, exposes: 1.0),
+            (form: Beam(width: 0.6), harm: Spark, damage: 28, reach: (5.0, 36.0), chance: 2.0,
+             warning: 1.2, lasts: 0.5, recovery: 0.5, pause: 1.3, push: 2.0, phase: 1),
+        ],
+    ),
+    re_della_fangaia: (
+        life: 1700, radius: 1.4, height: 4.8, eyes: 4.1,
+        gait: Walks, speed: 3.4, stroll: 1.4, haste: 6.0, turn: 2.0,
+        sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
+        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0,
+        phases: [
+            (below: 0.65, haste: 1.0),
+            (below: 0.30, haste: 1.2, calls: [(troll_delle_radici, 0, 1, 2)]),
+        ],
+        attacks: [
+            // Its club, an earthquake that costs it its balance, and mud from afar.
+            (form: Swipe(arc: 1.3), harm: Blunt, damage: 38, reach: (0.0, 5.0), chance: 3.0,
+             warning: 0.95, lasts: 0.8, recovery: 0.6, pause: 0.7, push: 8.0),
+            (form: Swipe(arc: 3.2), harm: Blunt, damage: 34, reach: (0.0, 6.5), chance: 1.5,
+             warning: 1.3, lasts: 0.9, recovery: 0.8, pause: 1.1, push: 6.0, stun: 0.5, exposes: 2.0),
+            (form: Throw(speed: 15.5, gravity: 9.81, size: 0.4, splash: 2.0, lead: 0.95), harm: Mud, damage: 27,
+             reach: (8.0, 34.0), chance: 2.0,
+             warning: 0.95, lasts: 0.9, recovery: 0.6, pause: 1.2, push: 3.0),
+            (form: Erupt(radius: 2.0, lead: 0.9), harm: Mud, damage: 22, reach: (5.0, 26.0), chance: 2.5,
+             warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.1, push: 5.0, phase: 1),
+        ],
+    ),
 }

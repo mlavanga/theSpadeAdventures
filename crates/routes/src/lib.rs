@@ -7,7 +7,7 @@
 mod net;
 mod plan;
 
-use glam::{Vec2, Vec3, vec2};
+use glam::{Vec2, Vec3, vec2, vec3};
 use ts_worldgen::Grid;
 
 /// A platform around a trunk.
@@ -111,6 +111,21 @@ impl Stop {
 }
 
 impl Ladder {
+    /// From one rung to the next. The first one is as far below the anchor.
+    pub const STEP: f32 = 0.42;
+    /// Half the length of a rung.
+    pub const HALF: f32 = 0.21;
+
+    /// The beam that holds it, from its free end to the trunk of its platform.
+    pub fn beam(&self, stop: &Stop) -> [Vec3; 2] {
+        let out = vec3(self.out.x, 0.0, self.out.y);
+        let away = vec2(self.anchor.x - stop.center.x, self.anchor.z - stop.center.z).length();
+        [
+            self.anchor + out * 0.12,
+            self.anchor - out * (away - 0.5 * stop.trunk) + Vec3::Y * 0.7,
+        ]
+    }
+
     /// Distance from a point to the vine.
     pub fn clearance(&self, point: Vec3) -> f32 {
         let height = point.y.clamp(self.anchor.y - self.length, self.anchor.y);

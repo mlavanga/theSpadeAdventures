@@ -19,12 +19,20 @@
     high: 4.0,
     // An ambush gives up when the hero is farther away than this for some seconds.
     lost: (55.0, 6.0),
-    // Who attacks: how often anywhere, and how much more often within `home_reach` of the ancient seed that this kind guards.
-    home_reach: 65.0,
+    // Who attacks: how often anywhere, and how much more often where its family lives, up to `home_reach` metres around that landmark.
+    // From which level of the hero on, and whether it also comes alone. The lords of the zones wait for him instead.
+    homes: { mostro: "luogo-tana", robot: "luogo-cantiere", troll: "luogo-fangaia" },
+    home_reach: 40.0,
     ambushes: [
-        (kind: ragno_tessitore, weight: 3.0, home: 2, at_home: 5.0, most: 5),
-        (kind: drone_segatore, weight: 2.2, home: 1, at_home: 6.0, most: 3),
-        (kind: troll_di_fango, weight: 1.2, home: 0, at_home: 8.0, most: 2),
+        (kind: ragno_tessitore, weight: 3.0, at_home: 5.0, most: 5),
+        (kind: drone_segatore, weight: 2.2, at_home: 6.0, most: 3),
+        (kind: troll_di_fango, weight: 1.2, at_home: 8.0, most: 2),
+        (kind: giaguaro_d_ombra, weight: 1.5, at_home: 4.5, most: 2, from_level: 3),
+        (kind: sentinella_trivella, weight: 1.0, at_home: 3.0, most: 2, from_level: 3),
+        (kind: troll_delle_radici, weight: 0.8, at_home: 2.4, most: 1, from_level: 4),
+        (kind: pianta_carnivora, weight: 0.6, at_home: 1.8, most: 1, from_level: 3, alone: false),
+        (kind: torretta_laser, weight: 0.3, at_home: 1.5, most: 2, from_level: 4, alone: false),
+        (kind: troll_di_pietra, weight: 0.4, at_home: 1.2, most: 1, from_level: 6),
     ],
     // Who guards which ancient seed, `ring` metres away from it, and how many they are on each difficulty: fewest and most. The first
     // seed that the compass shows is that of the trolls, and the hero comes there at level 1 or 2. On Facile, where most players begin,

@@ -222,13 +222,9 @@ fn when_the_hero_leaves_it_no_longer_stays_where_the_player_has_turned_it() {
 
 #[test]
 fn it_knows_the_beams_that_hold_the_ladders() {
-    let realm = Realm {
-        solids: first_platform(),
-        places: default(),
-    };
-    let ladder = Vine::ladder(BEAM[0], 13.6);
+    let ladder = Vine::ladder(BEAM[0], 13.6).with_beam(BEAM);
     let vines = Vines(vec![Vine::new(Vec3::new(2.0, 14.0, 78.0), 8.0), ladder]);
-    let beams = Beams::of(&realm, &vines);
+    let beams = Beams::of(&vines);
     assert_eq!(beams.0, [BEAM]);
     assert_eq!(beams.near(BESIDE_LADDER), Some(BEAM));
     assert_eq!(beams.near(LADDER - Vec3::Y * 8.0), None, "he still climbs");

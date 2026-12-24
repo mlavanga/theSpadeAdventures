@@ -1,8 +1,9 @@
-//! Everything solid that stands still: a heightfield, capsules for trunks, branches and roots, and floors in the trees.
+//! Everything solid that stands still: a heightfield, capsules for trunks, branches and roots, and floors in the trees. And the water, which
+//! stops nobody.
 
 use glam::{Vec3, vec3};
 use parry3d::bounding_volume::Aabb;
-use parry3d::partitioning::{Bvh, BvhBuildStrategy};
+use parry3d::partitioning::{Bvh, BvhBuildStrategy, BvhNode};
 use parry3d::shape::{Capsule, HeightField, Triangle};
 use parry3d::utils::Array2;
 
@@ -33,6 +34,8 @@ pub struct Solids {
     floors: Vec<Floor>,
     /// Finds the capsules by their index, and the floors by theirs behind the last capsule.
     bvh: Bvh,
+    /// Level of the water, one value per metre in rows along x. What is not a number is dry. Empty without any water.
+    water: Vec<f32>,
 }
 
 impl Solids {
@@ -54,7 +57,41 @@ impl Solids {
             capsules,
             floors,
             bvh: Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes),
+            water: Vec::new(),
         }
+    }
+
+    /// Adds the level of the water over x and z.
+    pub fn with_water(self, level: impl Fn(f32, f32) -> Option<f32>) -> Self {
+        let (side, half) = (self.water_side(), 0.5 * self.terrain.scale());
+        let place = |index: usize| index as f32;
+        let values = (0..side * side).map(|index| {
+            let (x, z) = (place(index % side) - half.x, place(index / side) - half.z);
+            level(x, z).unwrap_or(f32::NAN)
+        });
+        let water: Vec<f32> = values.collect();
+        let is_wet = water.iter().any(|level| !level.is_nan());
+        Self {
+            water: if is_wet { water } else { Vec::new() },
+            ..self
+        }
+    }
+
+    /// Points of the water per side.
+    fn water_side(&self) -> usize {
+        self.terrain.scale().x as usize + 1
+    }
+
+    /// Level of the water at a place, or `None` where there is none. Near a shore the ground can be higher than that: then the place is dry.
+    pub fn water(&self, x: f32, z: f32) -> Option<f32> {
+        if self.water.is_empty() {
+            return None;
+        }
+        let (side, half) = (self.water_side(), 0.5 * self.terrain.scale());
+        let (column, row) = ((x + half.x).round(), (z + half.z).round());
+        let is_inside = |index: f32| (0.0..side as f32).contains(&index);
+        let level = (is_inside(column) && is_inside(row)).then(|| self.water[row as usize * side + column as usize]);
+        level.filter(|level| !level.is_nan())
     }
 
     pub fn terrain(&self) -> &HeightField {
@@ -67,6 +104,13 @@ impl Solids {
 
     pub fn floors(&self) -> &[Floor] {
         &self.floors
+    }
+
+    /// The capsules whose boxes touch the one between two corners, in no particular order. It takes the same time in a forest of any size.
+    pub fn capsules_in(&self, low: Vec3, high: Vec3) -> impl Iterator<Item = &Capsule> {
+        let around = BvhNode::leaf(Aabb::new(low, high), 0);
+        let found = self.bvh.leaves(move |node: &BvhNode| node.intersects(&around));
+        found.filter_map(|id| self.capsules.get(id as usize))
     }
 
     /// Copies everything solid that touches `bounds`.
@@ -181,6 +225,17 @@ mod tests {
             ids.sort_unstable();
             let expected = (0..300).filter(|id| capsules[*id as usize].local_aabb().intersects(&bounds));
             assert_eq!(ids, expected.collect::<Vec<u32>>());
+            let mut found_in: Vec<f32> = solids
+                .capsules_in(bounds.mins, bounds.maxs)
+                .map(|capsule| capsule.radius)
+                .collect();
+            found_in.sort_unstable_by(f32::total_cmp);
+            let radii = ids.iter().map(|id| capsules[*id as usize].radius);
+            assert_eq!(
+                found_in,
+                radii.collect::<Vec<f32>>(),
+                "they were made in the order of their radius"
+            );
             let expected: Vec<&Floor> = floors.iter().filter(|it| it.bounds().intersects(&bounds)).collect();
             assert_eq!(nearby.floors.len(), expected.len());
             assert!(expected.iter().all(|floor| nearby.floors.contains(floor)));
@@ -193,5 +248,21 @@ mod tests {
             found[1] += expected.len();
         }
         assert!(found.iter().all(|count| *count > 100), "found only {found:?}");
+    }
+
+    #[test]
+    fn water_has_the_level_that_was_put_in() {
+        let dry = || Solids::new(64.0, 65, |_, _| 0.0, Vec::new(), Vec::new());
+        assert_eq!(dry().water(0.0, 0.0), None);
+        assert_eq!(dry().with_water(|_, _| None).water, [], "no memory for nothing");
+        let pond = dry().with_water(|x, z| (x > 10.0).then_some(0.25 * z));
+        assert_eq!(pond.water(20.0, -8.0), Some(-2.0));
+        assert_eq!(pond.water(20.3, -8.4), Some(-2.0), "the nearest point");
+        assert_eq!(pond.water(32.0, 32.0), Some(8.0), "up to the last corner");
+        assert_eq!(
+            (pond.water(9.0, 0.0), pond.water(33.0, 0.0), pond.water(20.0, 1e9)),
+            (None, None, None)
+        );
+        assert_eq!(pond.water(f32::NAN, 0.0), None);
     }
 }

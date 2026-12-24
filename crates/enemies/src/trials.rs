@@ -7,13 +7,14 @@ use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_ai::{Mood, encounters};
 use ts_collision::{Capsule, Nearby, Solids};
 use ts_contracts::{
-    Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Life, Realm,
-    Respawn, Strike, course,
+    Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Hunted, Life,
+    Realm, Respawn, Strike, course,
 };
 use ts_contracts::{Burst, Phase};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
 
 use crate::foes::Foe;
+use crate::kinds::BODIES;
 use crate::shots::Missile;
 use crate::stand_in::{self, Errand};
 
@@ -107,7 +108,7 @@ fn hidden_pair(solids: &Solids, rng: &mut Rng, apart: f32) -> (Vec3, Vec3) {
 #[test]
 fn a_hero_behind_trunks_is_found_warned_and_hurt_within_twenty_seconds() {
     let mut rng = Rng::new(3, "pairs");
-    for kind in EnemyKind::ALL {
+    for kind in &BODIES {
         for round in 0..6 {
             let mut app = game(Difficulty::ALL[round % 3]);
             let (from, to) = hidden_pair(&app.world().resource::<Realm>().solids, &mut rng, 25.0);
@@ -139,7 +140,7 @@ fn a_hero_behind_trunks_is_found_warned_and_hurt_within_twenty_seconds() {
 
 #[test]
 fn nobody_is_stuck_while_chasing_a_running_hero_for_ten_minutes() {
-    for kind in EnemyKind::ALL {
+    for kind in &BODIES {
         let mut app = game(Difficulty::Medio);
         let start = ground(&app, 0.0, 8.0);
         let prey = hero(&mut app, start, 1e9);
@@ -186,6 +187,26 @@ fn nobody_is_stuck_while_chasing_a_running_hero_for_ten_minutes() {
         println!("{kind:?}: {way:.0} m, stuck for {:.1} s at most", longest as f32 / 60.0);
         assert!(way > 600.0, "{kind:?} covers only {way} m");
     }
+}
+
+#[test]
+fn it_is_known_how_near_the_nearest_hunter_is() {
+    let mut app = game(Difficulty::Facile);
+    let start = ground(&app, 0.0, 8.0);
+    hero(&mut app, start, 1e5);
+    app.update();
+    let hunted = |app: &App| app.world().resource::<Hunted>().0;
+    assert_eq!(hunted(&app), None);
+    let from = ground(&app, 14.0, 10.0);
+    let foe = crate::summon(app.world_mut(), EnemyKind::TrollDiFango, from, Vec3::NEG_X);
+    let mut hunter = app.world_mut().get_mut::<Foe>(foe).expect("it is there");
+    hunter.brain.alarm(start);
+    app.update();
+    let metres = hunted(&app).expect("it knows where he is");
+    assert!((metres - start.distance(from)).abs() < 0.5, "{metres}");
+    app.world_mut().despawn(foe);
+    app.update();
+    assert_eq!(hunted(&app), None);
 }
 
 #[test]
@@ -294,7 +315,7 @@ fn a_whole_ambush_comes_from_out_of_sight() {
             body.turn_to(look - at, std::f32::consts::PI);
         }
         app.update();
-        crate::ambush::call(app.world_mut(), EnemyKind::ALL.to_vec());
+        crate::ambush::call(app.world_mut(), BODIES.to_vec());
         let mut known = Vec::new();
         for _ in 0..5 * 60 {
             app.update();
@@ -303,7 +324,7 @@ fn a_whole_ambush_comes_from_out_of_sight() {
                 break;
             }
         }
-        assert_eq!(known.len(), EnemyKind::ALL.len(), "round {round}");
+        assert_eq!(known.len(), BODIES.len(), "round {round}");
     }
 }
 
@@ -602,7 +623,7 @@ fn blow(app: &mut App, foe: Entity, damage: f32) {
 
 #[test]
 fn blows_push_and_stagger_and_the_defeated_dissolve_after_two_seconds() {
-    for kind in EnemyKind::ALL {
+    for kind in &BODIES {
         let mut app = game(Difficulty::Medio);
         let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 3.0, 26.0));
         hero(&mut app, at, 1e5);
@@ -645,7 +666,7 @@ fn blows_push_and_stagger_and_the_defeated_dissolve_after_two_seconds() {
 
 #[test]
 fn only_what_costs_life_hurts() {
-    for kind in EnemyKind::ALL {
+    for kind in &BODIES {
         let mut app = game(Difficulty::Medio);
         let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 3.0, 26.0));
         hero(&mut app, at, 1e5);
@@ -674,7 +695,7 @@ fn only_what_costs_life_hurts() {
 
 #[test]
 fn enemies_grow_with_the_hero() {
-    for kind in EnemyKind::ALL {
+    for kind in &BODIES {
         let [young, old] = [1, 9].map(|level| {
             let mut app = game(Difficulty::Medio);
             app.world_mut().resource_mut::<Game>().0.level = level;
@@ -753,7 +774,7 @@ fn webs_slow_the_hero_and_stunned_enemies_hold_still() {
 #[test]
 fn a_short_stun_holds_up_a_blow_and_a_long_one_prevents_it() {
     const ROUNDS: u32 = 3;
-    for kind in EnemyKind::ALL {
+    for kind in &BODIES {
         for (in_strike, stun) in [(false, 0.15), (true, 0.06), (true, 0.18), (false, 0.5), (true, 0.5)] {
             let mut landed = 0;
             for round in 0..ROUNDS {
@@ -911,7 +932,7 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
         assert!(frames < 100, "loading never ends");
     }
     // One specimen as it lives and one as it dissolves, and what they throw.
-    let kinds = EnemyKind::ALL.len();
+    let kinds = BODIES.len();
     assert_eq!(count(&mut app).1, 2 * kinds);
     app.update();
     app.update();
@@ -920,7 +941,7 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
     switch(&mut app, AppState::InGame);
     let at = ground(&app, 0.0, 14.0);
     hero(&mut app, at, 1e9);
-    for (i, kind) in EnemyKind::ALL.iter().enumerate() {
+    for (i, kind) in BODIES.iter().enumerate() {
         let from = ground(&app, 4.0 * i as f32 - 4.0, 24.0);
         crate::summon(app.world_mut(), *kind, from, at - from);
     }

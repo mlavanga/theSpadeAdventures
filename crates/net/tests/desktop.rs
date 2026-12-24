@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
-use ts_contracts::{AppState, ContractsPlugin, Game, Options, Overwrite, SaveNow, SavedGame, Saving};
+use ts_contracts::{AppState, Cause, ContractsPlugin, Game, Options, Overwrite, SaveNow, SavedGame, Saving};
 use ts_core::{Difficulty, HeroId, Progress, Settings};
 use ts_net::NetPlugin;
 use ts_save::{Backend, SAVE, Slot, Store};
@@ -184,7 +184,7 @@ fn a_folder_that_cannot_be_used_stops_nobody_from_playing() {
     let mut program = Program::start(Some(&folder));
     program.play(game(2));
     program.save();
-    program.until_saving_is(Saving::Failed);
+    program.until_saving_is(Saving::Failed(Cause::Other));
     // In the menu the game can still be continued.
     assert_eq!(program.get::<SavedGame>().0, Some(game(2)));
 

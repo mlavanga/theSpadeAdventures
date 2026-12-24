@@ -2,11 +2,12 @@
 //! gets its sky, shafts of light, pollen and falling leaves.
 //!
 //! The next surface is one value of `ts_contracts::Surface`, one photograph in `tools/surfaces` and `pictures.rs`, one coat in
-//! `assets/data/graphics.ron` and one line in `surface::Wardrobe::new`. The next thing in the air is one more kind of shape in `air.rs` and `air.wesl`; it costs no
+//! `assets/data/surfaces.ron` and one line in `surface::Wardrobe::new`. The next thing in the air is one more kind of shape in `air.rs` and `air.wesl`; it costs no
 //! draw call.
 
 mod air;
 mod beams;
+mod coat;
 mod feet;
 mod light;
 mod loading;

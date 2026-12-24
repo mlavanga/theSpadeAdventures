@@ -1,15 +1,14 @@
 //! The material of everything that grows, stands and lies in the forest.
 
+use super::coat::{Coat, coats};
+use super::light::{Light, embed};
+use super::pictures::{CUT_OFF, Picture, Texture};
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use ts_contracts::Surface;
-use ts_quality::{Coat, graphics};
-
-use super::light::{Light, embed};
-use super::pictures::{CUT_OFF, Picture, Texture};
 
 /// One shader for all surfaces, so that the graphics card changes its programs rarely.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
@@ -97,7 +96,7 @@ impl Material for ForestMaterial {
 
 /// What a surface is made of: its picture, its coat, and what its shader does.
 fn cloth(surface: Surface) -> (Texture, Coat, Kind) {
-    let coats = &graphics().coats;
+    let coats = coats();
     match surface {
         Surface::Bark | Surface::Vine => (Texture::Bark, coats.bark, Kind::Solid),
         Surface::Ground => (Texture::Ground, coats.ground, Kind::Solid),
@@ -105,7 +104,7 @@ fn cloth(surface: Surface) -> (Texture, Coat, Kind) {
         Surface::Leaves | Surface::Plants => (Texture::Plants, coats.leaves, Kind::Foliage),
         Surface::Planks => (Texture::Planks, coats.planks, Kind::Solid),
         Surface::Stone => (Texture::Stone, coats.stone, Kind::Solid),
-        Surface::Mud => (Texture::Mud, coats.mud, Kind::Pool),
+        Surface::Mud | Surface::Water => (Texture::Mud, coats.mud, Kind::Pool),
         Surface::Metal => (Texture::Metal, coats.metal, Kind::Solid),
     }
 }
@@ -138,6 +137,7 @@ impl Wardrobe {
             Surface::Planks,
             Surface::Stone,
             Surface::Mud,
+            Surface::Water,
             Surface::Metal,
         ] {
             let (texture, coat, kind) = cloth(surface);

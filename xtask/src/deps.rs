@@ -8,7 +8,7 @@ use cargo_metadata::{DependencyKind, Metadata, MetadataCommand};
 
 use crate::proc;
 
-const PURE: [&str; 13] = [
+const PURE: [&str; 14] = [
     "ts_ai",
     "ts_arsenal",
     "ts_collision",
@@ -17,6 +17,7 @@ const PURE: [&str; 13] = [
     "ts_i18n",
     "ts_nav",
     "ts_quality",
+    "ts_quests",
     "ts_routes",
     "ts_rules",
     "ts_save",

@@ -1,7 +1,7 @@
 //! The options: what can be set, and how a choice changes the settings.
 
 use bevy::prelude::*;
-use ts_contracts::{Game, Options, Phase, SavedGame};
+use ts_contracts::{Game, Offers, Options, Phase, SavedGame};
 use ts_core::{Difficulty, Progress, Quality, Settings};
 
 use crate::flow::{Action, Chosen, Pages};
@@ -78,6 +78,12 @@ fn other<T: Copy + PartialEq>(list: &[T], now: T, change: Change) -> T {
     list[index]
 }
 
+/// *Ultra* is only there for machines that can draw it.
+fn qualities(offers: Offers) -> &'static [Quality] {
+    let count = Quality::ALL.len() - usize::from(!offers.ultra);
+    &Quality::ALL[..count]
+}
+
 fn level(now: f32, change: Change) -> f32 {
     let step = steps(now);
     let step = match change {
@@ -95,11 +101,11 @@ pub fn steps(level: f32) -> u8 {
 }
 
 /// The settings after a change. Full screen belongs to the window and not to them.
-pub fn changed(settings: &Settings, choice: Choice, change: Change) -> Settings {
+pub fn changed(settings: &Settings, choice: Choice, change: Change, offers: Offers) -> Settings {
     let mut settings = settings.clone();
     match choice {
         Choice::Difficulty => settings.difficulty = other(Difficulty::ALL, settings.difficulty, change),
-        Choice::Quality => settings.quality = other(Quality::ALL, settings.quality, change),
+        Choice::Quality => settings.quality = other(qualities(offers), settings.quality, change),
         Choice::Pace => settings.is_smooth = other(&[true, false], settings.is_smooth, change),
         Choice::Volume => settings.volume = level(settings.volume, change),
         Choice::Shake => settings.camera_shake = level(settings.camera_shake, change),
@@ -117,6 +123,7 @@ pub fn apply(
     mut wish: ResMut<Wish>,
     mut full_screen: FullScreen,
     mut pages: ResMut<Pages>,
+    offers: Res<Offers>,
 ) {
     for Chosen(action) in chosen.read() {
         let Action::Change(choice, change) = *action else {
@@ -133,7 +140,7 @@ pub fn apply(
             let running = game.as_ref().filter(|_| phase.is_some()).map(|game| &game.0);
             settings.difficulty = difficulty(running, wish.granted(&saved).as_ref(), &settings);
         }
-        settings = changed(&settings, choice, change);
+        settings = changed(&settings, choice, change, *offers);
         if choice == Choice::Difficulty {
             match &mut game {
                 Some(game) if phase.is_some() => game.0.difficulty = settings.difficulty,
@@ -150,6 +157,20 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn changed(settings: &Settings, choice: Choice, change: Change) -> Settings {
+        super::changed(settings, choice, change, Offers::default())
+    }
+
+    #[test]
+    fn the_highest_quality_is_only_there_for_machines_that_can_draw_it() {
+        let best = |offers| {
+            let most = Change::To(u8::MAX);
+            super::changed(&Settings::default(), Choice::Quality, most, offers).quality
+        };
+        assert_eq!(best(Offers { ultra: true }), Quality::Ultra);
+        assert_eq!(best(Offers { ultra: false }), Quality::Alto);
+    }
 
     #[test]
     fn lists_end_and_go_round_only_when_asked_for_the_next() {

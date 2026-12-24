@@ -27,7 +27,7 @@ pub use brain::{Brain, LANDS, Mood, Neighbour, Plan, Scene};
 pub use director::{Attacker, Director, Encounters, Guard, Hiding, Moment, beside, encounters, is_at_altar};
 pub use field::Field;
 pub use shot::{Landing, Shot};
-pub use species::{Attack, Form, Gait, Harm, Species, species};
+pub use species::{Attack, Comes, Form, Gait, Harm, Phase, Species, species};
 pub use turns::Turns;
 
 use glam::Vec3;

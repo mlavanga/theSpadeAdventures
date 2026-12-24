@@ -38,9 +38,13 @@ pub enum Symbol {
     Busy,
     Done,
     Failed,
+    /// Somebody speaks.
+    Talk,
+    /// Linfa
+    Flask,
 }
 
-const LAST: [Symbol; 10] = [
+const LAST: [Symbol; 12] = [
     Symbol::Seed,
     Symbol::Emblem,
     Symbol::Marker,
@@ -51,6 +55,8 @@ const LAST: [Symbol; 10] = [
     Symbol::Busy,
     Symbol::Done,
     Symbol::Failed,
+    Symbol::Talk,
+    Symbol::Flask,
 ];
 
 /// Pixels of one symbol, and symbols in a row.
@@ -491,6 +497,34 @@ fn strokes(symbol: Symbol) -> &'static [Stroke] {
         Symbol::Failed => &[
             Add(Line(&[(12.0, 3.6), (12.0, 14.4)], 3.0)),
             Add(Disc((12.0, 19.6), 1.9)),
+        ],
+        // A bubble with three dots
+        Symbol::Talk => &[
+            Add(Area(&[
+                (4.6, 3.2),
+                (19.4, 3.2),
+                (22.4, 6.2),
+                (22.4, 13.6),
+                (19.4, 16.6),
+                (12.4, 16.6),
+                (6.6, 22.4),
+                (7.2, 16.6),
+                (4.6, 16.6),
+                (1.6, 13.6),
+                (1.6, 6.2),
+            ])),
+            Cut(Disc((7.2, 9.9), 1.5), 0.0),
+            Cut(Disc((12.0, 9.9), 1.5), 0.0),
+            Cut(Disc((16.8, 9.9), 1.5), 0.0),
+        ],
+        // A round bottle, half full
+        Symbol::Flask => &[
+            Add(Disc((12.0, 15.0), 5.4)),
+            Cut(Area(&[(4.0, 6.0), (20.0, 6.0), (20.0, 13.2), (4.0, 13.2)]), 0.0),
+            Add(Ring((12.0, 15.0), 7.2, 1.7)),
+            Cut(Area(&[(10.2, 5.0), (13.8, 5.0), (13.8, 10.0), (10.2, 10.0)]), 0.0),
+            Twice(Line(&[(9.4, 8.4), (9.4, 4.4)], 1.7)),
+            Add(Line(&[(8.0, 2.6), (16.0, 2.6)], 2.4)),
         ],
     }
 }

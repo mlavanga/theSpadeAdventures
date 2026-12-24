@@ -47,18 +47,19 @@ pub(crate) fn refill(
             continue;
         }
         if let Some(game) = &game {
-            let full = ts_rules::full_energy(hero.id, game.0.level);
+            let full = ts_rules::energy_of(&game.0);
             if full != energy.full {
                 energy.now = if full > energy.full { full } else { energy.now.min(full) };
                 energy.full = full;
             }
         }
         energy.now = (energy.now + energy_per_second() * step).min(energy.full);
+        let pace = game.as_ref().map_or(1.0, |game| ts_rules::boon(&game.0).recharge);
         let mut is_told = false;
         for slot in 0..2 {
             let power = power(hero.power(slot));
             let slot = usize::from(slot);
-            recharge.whole[slot] = power.recharge;
+            recharge.whole[slot] = pace * power.recharge;
             recharge.left[slot] = (recharge.left[slot] - step).max(0.0);
             let is_ready = recharge.left[slot] <= 0.0 && energy.now >= power.energy;
             is_told |= is_ready && !caster.is_ready[slot];
@@ -189,7 +190,7 @@ pub(crate) fn release(
         let id = hero.power(slot);
         let power = power(id);
         energy.now = (energy.now - power.energy).max(0.0);
-        recharge.left[usize::from(slot)] = power.recharge;
+        recharge.left[usize::from(slot)] = recharge.whole[usize::from(slot)];
         let target = target.0.and_then(|target| enemies.get(target).ok());
         let target = target.filter(|(_, life)| life.now > 0.0).map(|(body, _)| body);
         spells.begin(

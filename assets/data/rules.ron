@@ -38,11 +38,24 @@
     // Experience from level 1 to 2, and how much more every further level asks for.
     first_level: 50,
     more_per_level: 25,
-    // What a defeated enemy and an ancient seed are worth.
-    ragno_tessitore: 25,
-    drone_segatore: 25,
-    troll_di_fango: 40,
+    // What a defeated enemy and an ancient seed are worth. The story, the guards of its seeds and the three lords lead to level 10.
+    worth: {
+        ragno_tessitore: 25, drone_segatore: 25, troll_di_fango: 40,
+        giaguaro_d_ombra: 30, sentinella_trivella: 40, troll_delle_radici: 40,
+        pianta_carnivora: 25, torretta_laser: 25, troll_di_pietra: 50,
+        mapinguari: 200, colosso_disboscatore: 200, re_della_fangaia: 200,
+    },
     seed: 60,
+    // Linfa: share of the full life that one flask brings back, within so many seconds, and how many flasks a hero carries.
+    flask: (share: 0.40, seconds: 2.0, room: 3),
+    // What a finished quest gives for good, by its name in quests.ron: a share more life or energy, a share less time until a superpower is
+    // ready again, or so many flasks more.
+    gifts: {
+        "rami": Recharge(0.15),
+        "campana": Life(0.15),
+        "acque": Flasks(2),
+        "ferri": Energy(0.15),
+    },
     // Damage. The numbers of weapons, powers and enemies are those of level 1 on Medio.
     fight: (
         // The life of an enemy against which weapons and powers are balanced among each other. The real ones on Medio have a little more:
@@ -65,6 +78,8 @@
         hit_stop: (0.04, 0.08),
         // Whoever is at least this tall in metres is too heavy to be pulled by a hook.
         heavy: 2.2,
+        // Share of a stun that the lord of a zone feels: it delays him and does not hold him for ever.
+        boss_stun: 0.3,
         // A press of Enter during a blow or a roll counts for so many seconds. Then it is forgotten, unless the key is still held. A roll or a
         // power that begins after the press makes the hero forget it at once.
         press_lasts: 0.35,
