@@ -6903,7 +6903,10 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "libm",
+ "ts_collision",
  "ts_core",
+ "ts_flora",
+ "ts_nav",
  "ts_worldgen",
 ]
 

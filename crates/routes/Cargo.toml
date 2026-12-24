@@ -15,3 +15,9 @@ glam.workspace = true
 libm.workspace = true
 ts_core.workspace = true
 ts_worldgen.workspace = true
+
+[dev-dependencies]
+# The example that looks for a seed also plants the forest around the ways and walks through it.
+ts_collision.workspace = true
+ts_flora.workspace = true
+ts_nav.workspace = true

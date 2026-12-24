@@ -3,12 +3,19 @@
 //!
 //! Every place of the forest gets a platform. Neighbouring places are joined by a chain of platforms, and the chains form a net
 //! without crossings in which every place can be reached from every other one, however many places there are.
+//!
+//! The next place is one entry more in `assets/data/world.ron`, and its ways follow. They keep away from arenas, streams, altars and seeds
+//! and from each other, for which they make a detour where they have to. [`Routes::rules`] says whether all went well, and the example `seeds`
+//! asks this for many forests.
 
 mod net;
 mod plan;
+mod rules;
+
+pub use rules::Rule;
 
 use glam::{Vec2, Vec3, vec2, vec3};
-use ts_worldgen::Grid;
+use ts_worldgen::Near;
 
 /// A platform around a trunk.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,20 +56,28 @@ pub struct Routes {
     pub stops: Vec<Stop>,
     pub swings: Vec<Swing>,
     pub ladders: Vec<Ladder>,
-    grid: Grid,
-    /// What is near each block.
-    near: Vec<Near>,
-}
-
-#[derive(Clone, Default)]
-struct Near {
-    stops: Vec<u32>,
-    swings: Vec<u32>,
-    ladders: Vec<u32>,
+    /// What is near each block, up to [`NEAR`].
+    near_stops: Near,
+    near_swings: Near,
+    near_ladders: Near,
 }
 
 /// Farther away than this from a block, a way does not matter there.
 const NEAR: f32 = 12.0;
+
+/// Distance from a point to a line between two others.
+fn beside([a, b]: [Vec2; 2], point: Vec2) -> f32 {
+    let share = ((point - a).dot(b - a) / a.distance_squared(b).max(1e-6)).clamp(0.0, 1.0);
+    a.lerp(b, share).distance(point)
+}
+
+/// Whether two lines cross, seen from above. Lines that only touch do not.
+fn cross([a, b]: [Vec2; 2], [c, d]: [Vec2; 2]) -> bool {
+    let are_apart = |from: Vec2, to: Vec2, one: Vec2, other: Vec2| {
+        (to - from).perp_dot(one - from) * (to - from).perp_dot(other - from) < 0.0
+    };
+    are_apart(a, b, c, d) && are_apart(c, d, a, b)
+}
 
 impl Swing {
     pub fn tip(&self) -> Vec3 {
@@ -137,46 +152,35 @@ impl Routes {
     /// Distance from a point to the nearest body on a vine, on a platform or on a ladder. Far away from all of them it is just a
     /// large number.
     pub fn clearance(&self, point: Vec3) -> f32 {
-        let near = self.near(vec2(point.x, point.z));
-        let swings = near
-            .swings
-            .iter()
-            .map(|swing| self.swings[*swing as usize].clearance(point));
-        let stops = near
-            .stops
-            .iter()
-            .map(|stop| self.stops[*stop as usize].clearance(point));
-        let ladders = near
-            .ladders
-            .iter()
-            .map(|ladder| self.ladders[*ladder as usize].clearance(point));
+        let at = vec2(point.x, point.z);
+        let swings = self.near_swings.at(at).map(|swing| self.swings[swing].clearance(point));
+        let stops = self.near_stops.at(at).map(|stop| self.stops[stop].clearance(point));
+        let ladders = self.near_ladders.at(at);
+        let ladders = ladders.map(|ladder| self.ladders[ladder].clearance(point));
         swings.chain(stops).chain(ladders).fold(f32::MAX, f32::min)
     }
 
     /// Distance from a point to the nearest vine that swings between two platforms.
     pub fn rope_clearance(&self, point: Vec3) -> f32 {
-        let swings = &self.near(vec2(point.x, point.z)).swings;
-        let swings = swings
-            .iter()
-            .map(|swing| self.swings[*swing as usize].rope_clearance(point));
+        let swings = self.near_swings.at(vec2(point.x, point.z));
+        let swings = swings.map(|swing| self.swings[swing].rope_clearance(point));
         swings.fold(f32::MAX, f32::min)
     }
 
     /// The same for a trunk, which stands in the way at every height: seen from above.
     pub fn room(&self, at: Vec2) -> f32 {
-        let near = self.near(at);
-        let swings = near.swings.iter().map(|swing| {
-            let swing = &self.swings[*swing as usize];
+        let swings = self.near_swings.at(at).map(|swing| {
+            let swing = &self.swings[swing];
             let offset = at - vec2(swing.anchor.x, swing.anchor.z);
             let along = offset.dot(swing.along).clamp(-swing.half, swing.half);
             (offset - swing.along * along).length()
         });
-        let stops = near.stops.iter().map(|stop| {
-            let stop = &self.stops[*stop as usize];
+        let stops = self.near_stops.at(at).map(|stop| {
+            let stop = &self.stops[stop];
             vec2(stop.center.x, stop.center.z).distance(at) - stop.radius
         });
-        let ladders = near.ladders.iter().map(|ladder| {
-            let anchor = self.ladders[*ladder as usize].anchor;
+        let ladders = self.near_ladders.at(at).map(|ladder| {
+            let anchor = self.ladders[ladder].anchor;
             vec2(anchor.x, anchor.z).distance(at)
         });
         swings.chain(stops).chain(ladders).fold(f32::MAX, f32::min)
@@ -184,9 +188,8 @@ impl Routes {
 
     /// Distance to the trail that leads along below the vines.
     pub fn trail(&self, at: Vec2) -> f32 {
-        let near = self.near(at);
-        let swings = near.swings.iter().map(|swing| {
-            let swing = &self.swings[*swing as usize];
+        let swings = self.near_swings.at(at).map(|swing| {
+            let swing = &self.swings[swing];
             let [a, b] = swing
                 .stops
                 .map(|stop| vec2(self.stops[stop].foot.x, self.stops[stop].foot.z));
@@ -197,11 +200,6 @@ impl Routes {
             (a + way * share + aside).distance(at)
         });
         swings.fold(f32::MAX, f32::min)
-    }
-
-    fn near(&self, at: Vec2) -> &Near {
-        let cell = self.grid.cell_at(at) / ts_worldgen::CELLS as i32;
-        &self.near[cell.y as usize * self.grid.blocks + cell.x as usize]
     }
 
     /// The platform of a place.
