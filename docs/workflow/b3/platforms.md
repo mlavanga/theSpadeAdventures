@@ -24,6 +24,12 @@ Owns: `xtask`, `e2e`, `.github`, `README.md`, `web`, `config`, `bins/thespade-se
    is wrong there. That is the best proof for macOS and iPad that this laptop can give; say in the README that it is a relative of Safari, not
    Safari itself.
 
+7. **The server starts once, and never unseen**, on every system. A second start finds the one that runs: hold a lock (`File::try_lock`) on a
+   file in the data folder that contains the address; if it is taken, say *Il server è già acceso: {address}*, open the browser there when
+   asked, and end with success. Then `running()` and the lock in `xtask/package/thespade-server.sh` go: they are a stand-in for Linux only.
+   Started on Linux without arguments and without a terminal, it does not keep running where nobody sees it. Run `cargo xtask play` once from a
+   folder without a website (`--web <new folder> --no-browser --port <free>`): the last repair could not finish that check.
+
 Accepted when: `cargo test -p xtask`, `cargo test -p ts_save`, then `cargo test -p ts_net -p thespade-server` pass; clippy without warnings;
 `cargo xtask platforms` passes; `cargo xtask e2e --browser chrome` and the gallery ran to their end and their pictures are in
 `artifacts/B3/platforms/`; the bench ran once in Chrome and once on the desktop (say how busy the laptop was).
