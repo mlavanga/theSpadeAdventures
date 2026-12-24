@@ -13,6 +13,7 @@ use ts_traversal::flat;
 
 use crate::PlayerPlugin;
 
+mod chase;
 mod feel;
 
 struct Play(App);
@@ -563,7 +564,7 @@ fn nobody_rolls_off_a_platform() {
     }
 }
 
-/// The fights take care of clicks on enemies.
+/// With the bow a click on an enemy is only for the fights. Everything else about clicks on enemies: `chase.rs`.
 #[test]
 fn a_click_on_an_enemy_does_not_move_the_hero_and_a_strike_turns_it_there() {
     let mut play = Play::new(Difficulty::Facile);
@@ -1325,7 +1326,7 @@ fn enter_strikes_at_the_enemy_under_the_pointer() {
         assert_eq!(point(&mut play, at), MainAction::Grab(0), "nobody strikes at the dead");
         play.0.world_mut().get_mut::<Life>(enemy).unwrap().now = 50.0;
     }
-    // Whatever was clicked there before: who holds the button on an enemy does not run after him.
+    // Whatever was clicked there before: who holds the button on an enemy does not leap off the platform after him.
     let place = rim + Vec3::new(5.0, 0.0, -8.0);
     play.0.world_mut().spawn((MainCamera, Transform::default()));
     let intent = |play: &mut Play, click: bool| {
@@ -1349,7 +1350,7 @@ fn enter_strikes_at_the_enemy_under_the_pointer() {
     for step in 0..60 {
         intent(&mut play, step == 0);
     }
-    assert!(play.stands_on(0), "runs after the enemy, at {}", play.feet());
+    assert!(play.stands_on(0), "leaps after the enemy, at {}", play.feet());
     // Right here he fights in any case.
     let place = rim + Vec3::new(3.0, 0.0, -4.0);
     play.0.world_mut().get_mut::<Body>(enemy).unwrap().teleport(place, 0.0);

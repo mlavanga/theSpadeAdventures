@@ -6,7 +6,6 @@ use ts_collision::STEP_SECONDS;
 use crate::flat;
 
 /// A way that somebody is on.
-#[derive(Default)]
 pub struct Walk {
     /// Corners of the way. Fill it with [`Ways::find`](crate::Ways::find) and then call [`Walk::begin`].
     pub route: Vec<Vec3>,
@@ -16,11 +15,29 @@ pub struct Walk {
     idle: f32,
 }
 
+impl Default for Walk {
+    /// With room for more corners than a way usually has.
+    fn default() -> Self {
+        Self {
+            route: Vec::with_capacity(64),
+            next: 0,
+            least: f32::MAX,
+            idle: 0.0,
+        }
+    }
+}
+
 impl Walk {
     pub fn begin(&mut self) {
         self.next = 0;
         self.least = f32::MAX;
         self.idle = 0.0;
+    }
+
+    /// Instead of [`Walk::begin`] for a way whose end only has moved on, because it leads to somebody who does not wait. Getting closer
+    /// still counts from the beginning.
+    pub fn follow(&mut self) {
+        self.next = 0;
     }
 
     pub fn clear(&mut self) {
@@ -97,5 +114,28 @@ mod tests {
             walk.ahead(Vec3::X * 2.9);
         });
         assert!((walk.idle() - 0.5).abs() < 0.02, "{}", walk.idle());
+    }
+
+    #[test]
+    fn whoever_runs_after_somebody_faster_does_not_get_on() {
+        for (speed, gets_on) in [(3.0, true), (6.5, false)] {
+            let mut walk = Walk::default();
+            walk.begin();
+            for step in 0..120 {
+                let seconds = step as f32 * STEP_SECONDS;
+                if step % 10 == 0 {
+                    walk.route.clear();
+                    walk.route.push(Vec3::X * (9.0 + speed * seconds));
+                    walk.follow();
+                }
+                walk.ahead(Vec3::X * 6.0 * seconds);
+            }
+            assert_eq!(
+                walk.idle() < 0.5,
+                gets_on,
+                "{} s after somebody with {speed} m/s",
+                walk.idle()
+            );
+        }
     }
 }

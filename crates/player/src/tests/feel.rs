@@ -319,17 +319,63 @@ fn the_ladder_that_was_just_climbed_is_not_offered_at_once() {
         play.steps(10);
         assert_ne!(play.action(), MainAction::Grab(4), "looking along {look}");
     }
-    // Unless the pointer shows it
-    let ladder = play.vine(4).anchor.with_y(play.feet().y + 1.2);
-    let pointer = Some(play.ray(ladder));
-    play.step(Intent { pointer, ..default() });
-    play.step(Intent { pointer, ..default() });
-    assert_eq!(play.action(), MainAction::Grab(4));
-    // And as soon as he has been elsewhere
+    // As soon as he has been elsewhere it is one like any other.
     let ladder = flat(play.vine(4).tip);
     put(&mut play, Vec3::new(2.6, 10.0, -0.6), Vec3::Z);
     put(&mut play, ladder.with_y(10.0) + Vec3::X * 0.6, Vec3::NEG_X);
     assert_eq!(play.action(), MainAction::Grab(4), "at {}", play.feet());
+}
+
+/// `PX-04`: the pointer still rests on the ladder that was clicked, and now it shows its upper end. That is no new wish, and Enter does
+/// not lead back down.
+#[test]
+fn a_pointer_that_rests_on_the_ladder_does_not_ask_for_the_way_back() {
+    for up in [0.4, 1.2, 1.8] {
+        let mut play = Play::new(Difficulty::Medio);
+        play.climb_up();
+        let ladder = play.vine(4).anchor.with_y(play.feet().y + up);
+        for step in 0..90 {
+            let pointer = Some(play.ray(ladder));
+            let main = step % 30 == 29;
+            play.step(Intent {
+                pointer,
+                main,
+                ..default()
+            });
+            assert_ne!(play.action(), MainAction::Grab(4), "{step} steps after the climb");
+        }
+        play.steps(60);
+        assert!(play.stands_on(0), "Enter leads to {}", play.feet());
+    }
+}
+
+/// A new click on it is a new wish, from right beside it and from a few steps away.
+#[test]
+fn a_new_click_on_the_ladder_leads_down_again() {
+    for aside in [0.0, 1.9] {
+        let mut play = Play::new(Difficulty::Medio);
+        play.climb_up();
+        play.steps(60);
+        if aside > 0.0 {
+            // Still so near that the ladder counts as the one that he has just climbed
+            let place = play.feet() + Vec3::X * aside;
+            play.click(place);
+            play.steps(60);
+            assert!(play.feet().distance(place) < 0.1, "{}", play.feet());
+        }
+        let at = play.vine(4).anchor.with_y(play.feet().y + 1.2);
+        play.click(at);
+        let mut has_offered = play.action() == MainAction::Grab(4);
+        play.until("the way down", 2.0, |play| {
+            let pointer = Some(play.ray(at));
+            play.step(Intent { pointer, ..default() });
+            has_offered |= play.action() == MainAction::Grab(4);
+            matches!(play.way(), Way::Climb(4, speed) if speed < 0.0)
+        });
+        assert!(has_offered, "from {aside} m beside it");
+        play.until("the ground", 6.0, |play| play.is_on_ground());
+        assert!(play.feet().y < 1.0, "{}", play.feet());
+    }
 }
 
 /// Enter still means the enemy that was clicked, as long as the weapon reaches him, even when the pointer has left him.

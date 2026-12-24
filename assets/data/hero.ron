@@ -56,20 +56,26 @@
         grip: 1.5,
         // Enter counts this much before the vine is in reach.
         early: 0.3,
-        // The vine that was just left cannot be caught for this long, and a click that meets it means something else for this long.
+        // The vine that was just left cannot be caught for this long, and a click that meets it means something else for this long. A
+        // ladder does not swing past him: it can be clicked as soon as it could be caught.
         again: 0.7, clear: 2.0,
     ),
     // After a click on what lies beyond the vine the hero lets go by himself. A change of the velocity by `little` is not worth
     // waiting for a better moment, and up to `least` he gets on every difficulty. After `waits` seconds that grows every second.
     moment: (little: 0.7, least: 2.0, waits: 3.5, grows: 1.5),
     // Vines that lead up along a trunk. `reach` counts for Enter, `beside` for whoever runs there after a click. One that he has just
-    // climbed is offered again after `done` metres.
+    // climbed is offered again after `done` metres, or after a new click on it.
     climb: (speed: 4.0, reach: 3.0, aside: 0.42, beside: 1.0, done: 2.5),
     // A button held for `hold` seconds makes the hero follow the pointer, and after `slow` seconds he stops where it is let go. Fingers
     // never rest: up to `still` (a share of the distance) the pointer rests where it was. Whoever taps on at one place means the same,
     // up to `again` seconds after the last tap on the way over a vine. The hero looks for another way when the place that is held has
     // moved by `same` metres, every `search` seconds.
     press: (hold: 0.22, slow: 0.5, still: 0.02, again: 1.0, same: 0.6, search: 0.12),
+    // Whoever has a weapon for close combat in his hands runs to the enemy that was clicked, until `near` of its reach is left between
+    // them. He looks for another way when the enemy has moved by `late` times their distance, and not more often than above. He gives up
+    // when he has not come any closer for `patience` seconds, and does not set out again before as many if the button is held on somebody
+    // to whom no way leads.
+    chase: (near: 0.8, late: 0.1, patience: 1.5),
     // How far a click reaches, how far ahead somebody goes who points at the sky, and how far behind a trunk an enemy or a vine still
     // counts. A vine can be clicked up to `grip` metres above its end, and is this wide for the pointer: at its place, and per metre.
     // Share of that width for a vine in front of the next platform or beneath the feet: whoever is not right on it means what lies

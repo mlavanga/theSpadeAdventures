@@ -2,9 +2,10 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use ts_arsenal::{Form, Weapon};
 use ts_collision::{Floor, Mover, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
-    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, MainAction, MainCamera,
+    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, Life, MainAction, MainCamera,
     PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
 };
 use ts_nav::{Arrival, Walk, Ways};
@@ -59,6 +60,8 @@ enum Goal {
     Down(Vec3),
     /// Into the hands. One that is climbed: to its end.
     Vine(usize),
+    /// Up to an enemy, wherever he goes meanwhile, until the weapon reaches him.
+    Foe(Entity),
 }
 
 /// The goal of the last click, for clicks that repeat it.
@@ -83,6 +86,8 @@ struct Wish {
 enum Press {
     #[default]
     Nothing,
+    /// An enemy.
+    Foe,
     Ground,
     /// The goal has moved with the pointer since then.
     Following,
@@ -97,8 +102,9 @@ pub struct Motion {
     /// goal: the plan begins anew wherever the hero gets ground under his feet or a vine into his hands.
     by: Option<usize>,
     walk: Walk,
-    /// Where the current way was looked for, how it ends, and whether it was looked for a second time.
+    /// Where the current way was looked for and where it leads to, how it ends, and whether it was looked for a second time.
     began: Vec3,
+    aimed: Vec3,
     arrival: Arrival,
     is_retry: bool,
     /// Velocity over the ground that the hero gives itself, and the one that blows give it.
@@ -107,8 +113,9 @@ pub struct Motion {
     press: Press,
     held: f32,
     clicked: Option<Click>,
-    /// The enemy that was clicked last.
+    /// The enemy that was clicked last, and the ground under him now if the hero runs to him.
     pub foe: Option<Entity>,
+    foe_at: Vec3,
     dodge: Option<Wish>,
     /// Seconds in which the keys have not got him on, and where they led when he began to go around what stands there.
     caught: f32,
@@ -147,6 +154,7 @@ impl Motion {
             by: None,
             walk: Walk::default(),
             began: feet,
+            aimed: feet,
             arrival: Arrival::There,
             is_retry: false,
             pace: Vec3::ZERO,
@@ -155,6 +163,7 @@ impl Motion {
             held: 0.0,
             clicked: None,
             foe: None,
+            foe_at: feet,
             dodge: None,
             caught: 0.0,
             around: None,
@@ -176,6 +185,11 @@ impl Motion {
 
     pub fn holds_vine(&self) -> bool {
         matches!(self.mode, Mode::Swing { .. } | Mode::Climb { .. })
+    }
+
+    /// Whether the hero runs to the enemy that was clicked.
+    pub fn pursues(&self) -> bool {
+        matches!(self.goal, Some(Goal::Foe(_)))
     }
 
     /// Whether the hero has let go of this vine during the last seconds.
@@ -213,7 +227,7 @@ impl Motion {
             // On foot he ends beside whatever stands there.
             Goal::Place(place) if self.by.is_none() => self.walk.end().or(Some(place)),
             Goal::Place(place) | Goal::Down(place) => Some(place),
-            Goal::Vine(_) => None,
+            Goal::Vine(_) | Goal::Foe(_) => None,
         }
     }
 
@@ -239,6 +253,14 @@ impl Motion {
             Mode::Climb { vine, .. } => Way::Climb(vine, climbing),
             Mode::Rush { .. } => Way::Dash,
         }
+    }
+}
+
+#[cfg(test)]
+impl Motion {
+    /// Whether a way was looked for in this step, and how many corners fit into the memory of the way.
+    pub fn effort(&self) -> (bool, usize) {
+        (self.searched == 0.0, self.walk.route.capacity())
     }
 }
 
@@ -271,6 +293,25 @@ impl Out<'_> {
     }
 }
 
+/// The life of an enemy may be over, though its body still stands there.
+type Enemies<'w, 's> = Query<'w, 's, (Entity, &'static Body, Option<&'static Life>), (With<Enemy>, Without<Hero>)>;
+
+/// Everybody who can still be fought.
+fn alive<'a>(enemies: &'a Enemies) -> impl Iterator<Item = (Entity, &'a Body)> {
+    let alive = enemies
+        .iter()
+        .filter(|(.., life)| life.is_none_or(|life| life.now > 0.0));
+    alive.map(|(enemy, body, _)| (enemy, body))
+}
+
+/// How far every blow with this weapon reaches. Nothing for one that shoots.
+fn reach(weapon: &Weapon) -> Option<f32> {
+    weapon.blows.iter().try_fold(f32::MAX, |least, blow| match blow.form {
+        Form::Swing { reach, .. } | Form::Chain { reach, .. } => Some(least.min(reach)),
+        Form::Shot { .. } => None,
+    })
+}
+
 pub fn advance(
     intent: Res<Intent>,
     action: Res<MainAction>,
@@ -284,12 +325,21 @@ pub fn advance(
     mut dashes: MessageReader<Dash>,
     mut wounds: MessageReader<Wound>,
     mut out: Out,
-    mut heroes: Query<(Entity, &mut Body, &mut Motion, &mut Way, &mut Act, &mut Conditions), With<Hero>>,
-    enemies: Query<(Entity, &Body), (With<Enemy>, Without<Hero>)>,
+    mut heroes: Query<(
+        Entity,
+        &Hero,
+        &mut Body,
+        &mut Motion,
+        &mut Way,
+        &mut Act,
+        &mut Conditions,
+    )>,
+    enemies: Enemies,
     mut others: Local<Vec<Mover>>,
     cameras: Query<&Transform, With<MainCamera>>,
 ) {
-    let (Some(game), Ok((hero, mut body, mut motion, mut way, mut act, mut conditions))) = (game, heroes.single_mut())
+    let (Some(game), Ok((hero, armed, mut body, mut motion, mut way, mut act, mut conditions))) =
+        (game, heroes.single_mut())
     else {
         ropes.sway(&mut vines, None);
         return;
@@ -308,8 +358,9 @@ pub fn advance(
     // First the vines, so that a planned leap meets them where it expects them.
     ropes.sway(&mut vines, motion.vine());
     others.clear();
-    let is_near = |(_, enemy): &(Entity, &Body)| enemy.mover.feet.distance_squared(body.mover.feet) < NEAR * NEAR;
-    others.extend(enemies.iter().filter(is_near).map(|(_, enemy)| enemy.mover.clone()));
+    let bodies = enemies.iter().map(|(_, enemy, _)| &enemy.mover);
+    let is_near = |enemy: &&Mover| enemy.feet.distance_squared(body.mover.feet) < NEAR * NEAR;
+    others.extend(bodies.filter(is_near).cloned());
     let tuning = tuning();
     let is_busy = matches!(act.deed, Some(Deed::Windup | Deed::Attack(_) | Deed::Cast(_)));
     let mut step = Step {
@@ -319,7 +370,8 @@ pub fn advance(
         vigour: conditions.pace() * if is_busy { tuning.run.busy } else { 1.0 },
         facing: (target.0.filter(|_| is_busy))
             .and_then(|target| enemies.get(target).ok())
-            .map(|(_, enemy)| enemy.mover.feet - body.mover.feet),
+            .map(|(_, enemy, _)| enemy.mover.feet - body.mover.feet),
+        reach: reach(ts_arsenal::weapon(armed.weapon())),
         intent: &intent,
         eye: cameras.single().ok().map(|camera| camera.rotation),
         solids: &realm.solids,
@@ -343,6 +395,7 @@ pub fn advance(
         step.take_push(wound.strike.push);
     }
     step.listen(&enemies);
+    step.pursue(&enemies);
     if intent.dodge {
         step.wish_to_dodge();
     }
@@ -383,6 +436,8 @@ struct Step<'a, 'w> {
     vigour: f32,
     /// Way to the enemy that the hero strikes at.
     facing: Option<Vec3>,
+    /// How far the weapon in his hands reaches, if it is one for close combat.
+    reach: Option<f32>,
     intent: &'a Intent,
     /// How the camera is turned, by which the pointer was read.
     eye: Option<Quat>,
@@ -456,7 +511,7 @@ impl Step<'_, '_> {
 
     // ---- What the player asks for ----
 
-    fn listen(&mut self, enemies: &Query<(Entity, &Body), (With<Enemy>, Without<Hero>)>) {
+    fn listen(&mut self, enemies: &Enemies) {
         let intent = self.intent;
         if !intent.click && !intent.is_held {
             // Whoever ran after the pointer stops where the button is let go.
@@ -482,7 +537,8 @@ impl Step<'_, '_> {
                 .filter(|vine| self.motion.goal != Some(Goal::Vine(*vine)) && self.platform_at(shown.place).is_some());
             let (vines, ropes, hands, held) = (&*self.vines, &*self.ropes, self.hands(), self.motion.vine());
             let (rise, soles) = (self.highest_leap(), self.soles());
-            let (motion, clear, right_on) = (&*self.motion, self.tuning.catch.clear, self.tuning.pointer.right_on);
+            let (motion, right_on) = (&*self.motion, self.tuning.pointer.right_on);
+            let (again, clear) = (self.tuning.catch.again, self.tuning.catch.clear);
             // A vine in front of the next platform, or a ladder at its rim: whoever does not click right on it wants to get to the
             // platform. Vines also sway through the view.
             let next = self.next_platform(shown.place);
@@ -495,8 +551,8 @@ impl Step<'_, '_> {
             let ease = |index: usize| {
                 let (vine, way) = (vines.0[index], ropes.all[index].tip - hands);
                 let is_out_of_reach = held == Some(index) || flat(way).length() > 40.0;
-                // It swings past the hero while he clicks on something else.
-                let is_left = motion.has_just_left(index, clear);
+                // It swings past the hero while he clicks on something else. On a ladder that is only one tap too many.
+                let is_left = motion.has_just_left(index, if vine.is_ladder { again } else { clear });
                 if is_out_of_reach || is_left || passed == Some(index) {
                     0.0
                 } else if !vine.is_ladder {
@@ -512,9 +568,17 @@ impl Step<'_, '_> {
                 }
             };
             let middle = self.body.mover.center();
-            match pointer::look(ray, self.solids, self.nearby, middle, enemies, vines, ease) {
+            match pointer::look(ray, self.solids, self.nearby, middle, alive(enemies), vines, ease) {
                 Spot::Enemy(enemy) => {
                     self.motion.foe = Some(enemy);
+                    // Whoever is on a vine or taps on for the way over one is only shown his target.
+                    if !is_the_same && self.goes_on_foot() {
+                        self.motion.press = Press::Foe;
+                        if self.reach.is_some() {
+                            self.go_after(enemy);
+                            self.remember_click(ray);
+                        }
+                    }
                     return;
                 }
                 _ if is_the_same => {
@@ -526,26 +590,132 @@ impl Step<'_, '_> {
                     }
                     return;
                 }
-                Spot::Vine(vine) => self.set_goal(Goal::Vine(vine)),
+                Spot::Vine(vine) => {
+                    self.motion.done = self.motion.done.filter(|(done, _)| *done != vine);
+                    self.set_goal(Goal::Vine(vine));
+                }
                 Spot::Place(_) => {
                     self.motion.press = Press::Ground;
                     self.go_to(ray, shown);
                 }
             }
             self.motion.foe = None;
-            self.motion.clicked = self.in_picture(ray).map(|at| Click {
-                at,
-                since: 0.0,
-                is_on_the_way: self.goes_over_vines(),
-            });
+            self.remember_click(ray);
         } else if self.motion.press != Press::Nothing {
             self.motion.held += STEP_SECONDS;
-            // On the way over a vine a slow click stays one, because the picture has moved on before it ends.
+            // Whoever fights hand to hand and follows the pointer does not run past an enemy that it finds.
+            if self.motion.press == Press::Following
+                && self.reach.is_some()
+                && self.goes_on_foot()
+                && let Some(foe) = pointer::enemy(ray, self.solids, self.nearby, alive(enemies))
+            {
+                (self.motion.press, self.motion.foe) = (Press::Foe, Some(foe));
+                self.go_after(foe);
+            }
+            if self.motion.press == Press::Foe && self.stays_on_foe(ray, enemies) {
+                return;
+            }
+            // On the way over a vine a slow click stays one, because the picture has moved on before it ends. So does one on an enemy:
+            // whoever aims at him with a bow does not want to go there.
             let press = &self.tuning.press;
-            let is_running = self.is_on_foot() && self.motion.by.is_none();
+            let is_running = self.is_on_foot() && self.motion.by.is_none() && self.motion.press != Press::Foe;
             if !is_the_same && self.motion.held > if is_running { press.hold } else { press.slow } {
                 self.follow_pointer(ray);
             }
+        }
+    }
+
+    fn remember_click(&mut self, ray: Ray3d) {
+        self.motion.clicked = self.in_picture(ray).map(|at| Click {
+            at,
+            since: 0.0,
+            is_on_the_way: self.goes_over_vines(),
+        });
+    }
+
+    /// Whether he runs now or as soon as he has ground under his feet, with no vine in between.
+    fn goes_on_foot(&self) -> bool {
+        matches!(
+            self.motion.mode,
+            Mode::Foot | Mode::Rush { .. } | Mode::Flight { vine: None, .. }
+        )
+    }
+
+    /// Sends the hero to an enemy. [`Self::pursue`] knows where he is.
+    fn go_after(&mut self, foe: Entity) {
+        if self.motion.goal == Some(Goal::Foe(foe)) {
+            return;
+        }
+        self.motion.goal = Some(Goal::Foe(foe));
+        // To somebody who moves the way is looked for again in any case.
+        self.motion.is_retry = true;
+        self.begin_anew();
+    }
+
+    /// Where an enemy is who can still be fought, and the free space between him and the hero over the ground.
+    fn find_foe(&self, foe: Entity, enemies: &Enemies) -> Option<(Vec3, f32)> {
+        let (_, body, life) = enemies.get(foe).ok()?;
+        let mover = &body.mover;
+        let gap = flat(mover.feet - self.soles()).length() - mover.shape.radius;
+        life.is_none_or(|life| life.now > 0.0).then_some((mover.feet, gap))
+    }
+
+    /// The button is held on an enemy. Whoever fights him hand to hand stays on his heels as long as the pointer rests or shows him.
+    /// Returns whether that is all that the press means.
+    fn stays_on_foe(&mut self, ray: Ray3d, enemies: &Enemies) -> bool {
+        let foe = self.motion.foe.filter(|_| self.goes_on_foot());
+        let found = foe.and_then(|foe| Some((foe, self.find_foe(foe, enemies)?.1)));
+        let Some((foe, gap)) = found else {
+            // He has fallen, or the hero is on a vine by now. The press has done what it was for.
+            self.motion.press = Press::Nothing;
+            return true;
+        };
+        let Some(reach) = self.reach else { return false };
+        // The picture moves on under the pointer while he runs, and so does the enemy.
+        let click = self.motion.clicked.zip(self.in_picture(ray));
+        let rests = click.is_some_and(|(click, now)| click.at.distance(now) < self.tuning.press.still);
+        if !rests && pointer::enemy(ray, self.solids, self.nearby, alive(enemies)) != Some(foe) {
+            return false;
+        }
+        // For one to whom no way led he sets out again now and then, and for nobody in every step. Keys go before the pointer.
+        let has_arrived = self.motion.arrival == Arrival::There;
+        let patience = if has_arrived {
+            self.tuning.press.search
+        } else {
+            self.tuning.chase.patience
+        };
+        let has_waited = self.motion.searched > patience && self.keys().is_none();
+        if self.motion.goal.is_none() && gap > reach && has_waited {
+            self.go_after(foe);
+        }
+        true
+    }
+
+    /// An enemy does not wait: the way to him leads to where he is now. It ends where the weapon reaches him, or if there is nobody to
+    /// fight any longer.
+    fn pursue(&mut self, enemies: &Enemies) {
+        let Some(Goal::Foe(foe)) = self.motion.goal else { return };
+        let found = self.find_foe(foe, enemies).filter(|_| self.goes_on_foot());
+        let (press, chase) = (&self.tuning.press, &self.tuning.chase);
+        let near = self.reach.map_or(f32::MAX, |reach| chase.near * reach);
+        let Some((place, gap)) = found.filter(|(_, gap)| *gap > near) else {
+            return self.give_up();
+        };
+        // Under one that flies
+        let place = pointer::below(self.solids, place);
+        self.motion.foe_at = place;
+        // From far away it does not matter where exactly he stands, and there a search takes longest.
+        let has_moved = flat(place - self.motion.aimed).length() > press.same.max(chase.late * gap);
+        // Running begins the first way, and from the end of one that does not lead to him it goes on from there or not at all. So
+        // nobody looks again and again for a way that there is not.
+        if has_moved
+            && self.is_on_foot()
+            && self.motion.walk.end().is_some()
+            && self.motion.searched >= press.search
+            && (self.motion.arrival == Arrival::There || self.ways.is_clear(self.solids, self.soles(), place))
+        {
+            self.look_for_way();
+            self.motion.walk.follow();
         }
     }
 
@@ -581,7 +751,7 @@ impl Step<'_, '_> {
     fn goes_over_vines(&self) -> bool {
         let is_climbing = matches!(self.motion.mode, Mode::Climb { .. });
         match self.motion.goal {
-            None => false,
+            None | Some(Goal::Foe(_)) => false,
             Some(Goal::Vine(_)) => true,
             Some(_) if is_climbing || self.motion.by.is_some() => true,
             Some(Goal::Place(place) | Goal::Down(place)) => !self.is_on_foot() && self.platform_at(place).is_some(),
@@ -663,6 +833,7 @@ impl Step<'_, '_> {
             }),
             // Too high for a leap from the ground
             Goal::Vine(vine) => self.ropes.all[vine].tip.y > low.y + self.tuning.swing.hands + self.highest_leap(),
+            Goal::Foe(_) => false,
         }
     }
 
@@ -766,7 +937,9 @@ impl Step<'_, '_> {
             }
             self.motion.goal = Some(Goal::Place(place));
             self.find_way();
-        } else if !is_hidden && self.motion.walk.idle() > 0.4 && self.is_at_the_rim(place) {
+        } else if !is_hidden && self.motion.walk.idle() > 0.4 && self.is_at_the_rim(place) && self.motion.foe.is_none()
+        {
+            // For an enemy down there nobody leaps off a platform.
             self.motion.goal = Some(Goal::Down(place));
         }
     }
@@ -789,17 +962,22 @@ impl Step<'_, '_> {
         let vine = match (self.motion.goal?, self.motion.by) {
             (Goal::Vine(vine), _) | (_, Some(vine)) => vine,
             (Goal::Place(place) | Goal::Down(place), None) => return Some(place),
+            (Goal::Foe(_), None) => return Some(self.motion.foe_at),
         };
         // Below its end, on the level where the hero is.
         Some(self.ropes.all[vine].tip.with_y(self.soles().y))
     }
 
     fn find_way(&mut self) {
+        self.look_for_way();
+        self.motion.walk.begin();
+    }
+
+    fn look_for_way(&mut self) {
         let Some(aim) = self.aim() else { return };
         let soles = self.soles();
         self.motion.arrival = self.ways.find(self.solids, soles, aim, &mut self.motion.walk.route);
-        self.motion.walk.begin();
-        self.motion.began = soles;
+        (self.motion.began, self.motion.aimed) = (soles, aim);
         self.motion.searched = 0.0;
     }
 
@@ -829,8 +1007,8 @@ impl Step<'_, '_> {
             }
             self.leap_to(vine, flight);
         } else {
-            // Already in the air. Whoever jumped down has changed his mind, any other click still counts.
-            if matches!(self.motion.goal, Some(Goal::Down(_))) {
+            // Already in the air. Whoever jumped down or ran to an enemy has changed his mind, any other click still counts.
+            if matches!(self.motion.goal, Some(Goal::Down(_) | Goal::Foe(_))) {
                 self.give_up();
             }
             self.motion.mode = Mode::Flight {
@@ -964,6 +1142,13 @@ impl Step<'_, '_> {
         // On a vine there is no ground to roll on.
         if self.motion.holds_vine() {
             return;
+        }
+        // Away from the enemy, and not back to him afterwards
+        if self.motion.pursues() {
+            self.give_up();
+        }
+        if self.motion.press == Press::Foe {
+            self.motion.press = Press::Nothing;
         }
         let running = Some(self.motion.pace).filter(|pace| pace.length() > 1.0);
         let way = match (self.keys().or(running), self.intent.pointer) {
@@ -1177,7 +1362,7 @@ impl Step<'_, '_> {
             }
             // Down there: on from here on foot.
             Some(Goal::Down(place)) => self.set_goal(Goal::Place(place)),
-            Some(Goal::Vine(_) | Goal::Place(_)) => {}
+            Some(Goal::Vine(_) | Goal::Place(_) | Goal::Foe(_)) => {}
         }
         if self.motion.walk.end().is_none() {
             self.plan();
@@ -1193,7 +1378,13 @@ impl Step<'_, '_> {
             self.give_up();
             return Vec3::ZERO;
         };
-        let is_stuck = self.motion.walk.idle() > PATIENCE;
+        // Around a trunk the way to somebody who moves also gets longer for a moment.
+        let patience = if self.motion.pursues() {
+            self.tuning.chase.patience
+        } else {
+            PATIENCE
+        };
+        let is_stuck = self.motion.walk.idle() > patience;
         if left > THERE && !is_stuck {
             let brake = (1.4 * self.tuning.run.stop * left).sqrt();
             return way.normalize_or_zero() * top.min(brake).min(left / STEP_SECONDS);
@@ -1360,8 +1551,8 @@ impl Step<'_, '_> {
         let place = match (self.motion.goal, self.intent.pointer) {
             (Some(Goal::Vine(other)), _) => self.ropes.all[other].tip,
             (Some(Goal::Place(place) | Goal::Down(place)), _) => place,
-            (None, Some(ray)) => pointer::place(ray, self.solids, self.nearby).place,
-            (None, None) => return Vec3::ZERO,
+            (Some(Goal::Foe(_)) | None, Some(ray)) => pointer::place(ray, self.solids, self.nearby).place,
+            (Some(Goal::Foe(_)) | None, None) => return Vec3::ZERO,
         };
         let way = flat(place - self.ropes.all[vine].anchor);
         if way.length() > NEAR {

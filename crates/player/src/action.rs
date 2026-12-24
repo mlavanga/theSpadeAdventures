@@ -66,7 +66,7 @@ pub fn choose(
         )
     });
     // Enter means the enemy or the seed right here, unless the pointer shows a vine. It also means an enemy farther away as long as
-    // he is the one that was clicked and the weapon reaches him, wherever the pointer is now.
+    // he is the one that was clicked and the weapon reaches him, wherever the pointer is now, or the hero is on his way to him.
     let foe = motion.foe;
     let is_meant = |target| {
         enemies.get(target).is_ok_and(|(_, enemy, life)| {
@@ -74,13 +74,14 @@ pub fn choose(
             is_close || (foe == Some(target) && is_in_reach(enemy, life))
         })
     };
-    let is_fighting = matches!(shown, Some(Spot::Enemy(_))) || target.0.is_some_and(is_meant);
+    let is_fighting = motion.pursues() || matches!(shown, Some(Spot::Enemy(_))) || target.0.is_some_and(is_meant);
     let is_busy = is_fighting || seed.is_some() || is_at_heart;
     let radius = ts_rules::trial(game.0.difficulty).catch_radius;
     let vine = offer(
         body,
         &mut motion,
         shown,
+        intent.click,
         is_busy,
         radius,
         &realm,
@@ -107,6 +108,7 @@ fn offer(
     body: &Body,
     motion: &mut Motion,
     shown: Option<Spot>,
+    is_click: bool,
     is_busy: bool,
     radius: f32,
     realm: &Realm,
@@ -131,9 +133,15 @@ fn offer(
             tuning,
         ),
         _ => {
+            // Whoever has just come up does not want to get down again at once, also if the pointer still rests on the ladder that he
+            // clicked. A new click on it is a new wish, unless it is only one tap too many.
+            let is_new = |index: usize| {
+                let is_wish = is_click && !motion.has_just_left(index, tuning.catch.again);
+                !motion.has_just_climbed(index) || (is_wish && shown == Some(Spot::Vine(index)))
+            };
             // Straight ahead is where the hero looks, or where the pointer shows a vine.
             let (only, ahead) = match shown {
-                Some(Spot::Vine(vine)) => (
+                Some(Spot::Vine(vine)) if is_new(vine) => (
                     Some(vine),
                     ts_traversal::flat(ropes.all[vine].tip - soles).normalize_or(body.forward()),
                 ),
@@ -148,9 +156,8 @@ fn offer(
                 let reach = tuning.climb.reach * if is_above { 0.5 } else { 1.0 };
                 let is_beside = soles.y > vine.tip.y - 3.0 && soles.y < vine.anchor.y;
                 let is_ahead = way.length() < 0.5 || way.normalize().dot(ahead) > tuning.leap.ahead;
-                // Whoever has just come up does not want to get down again at once, unless he points at it.
-                let is_new = only.is_some() || !motion.has_just_climbed(*index);
-                vine.is_ladder && is_meant(*index) && is_beside && is_ahead && is_new && way.length() <= reach
+                let is_here = is_beside && is_ahead && way.length() <= reach;
+                vine.is_ladder && is_meant(*index) && is_new(*index) && is_here
             });
             if let Some((ladder, _)) = ladder {
                 return Some(ladder);

@@ -7,7 +7,7 @@ use ts_traversal::{flat, tuning};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
-    /// The fights take care of it.
+    /// The fights aim at it, and whoever fights hand to hand runs there.
     Enemy(Entity),
     Vine(usize),
     Place(Vec3),
@@ -53,6 +53,18 @@ pub fn look<'a>(
         Some((vine, _)) => Spot::Vine(vine),
         None => Spot::Place(place),
     }
+}
+
+/// The enemy that a ray shows. Cheaper than [`look`] when it passes nobody.
+pub fn enemy<'a>(
+    ray: Ray3d,
+    solids: &Solids,
+    nearby: &mut Nearby,
+    enemies: impl IntoIterator<Item = (Entity, &'a Body)>,
+) -> Option<Entity> {
+    let (enemy, distance) = pick(ray, enemies)?;
+    let farthest = place(ray, solids, nearby).distance + tuning().pointer.hidden;
+    (distance < farthest).then_some(enemy)
 }
 
 /// What a ray shows, and the place that belongs to it.
@@ -157,7 +169,7 @@ fn underside(ray: Ray3d, solids: &Solids, farthest: f32) -> Option<(Vec3, f32)> 
 }
 
 /// The highest ground or platform below a place.
-fn below(solids: &Solids, place: Vec3) -> Vec3 {
+pub fn below(solids: &Solids, place: Vec3) -> Vec3 {
     /// What lies this much higher still counts as below: the ray stopped a little under the surface or at a step.
     const ABOVE: f32 = 0.3;
     let floors = solids.floors().iter().filter(|floor| {

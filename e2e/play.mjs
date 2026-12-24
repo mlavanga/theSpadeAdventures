@@ -30,6 +30,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
   --server PROGRAM    thespade-server; "none": a plain file server, where nothing can be saved (default: the release build)
   --program PROGRAM   desktop program with the feature testhooks (default: target/debug/thespade)
   --until STEP        stop after this step
+  --only STEP,STEP    leave out all other steps
   --ending            play on to the ending as well
   --gallery           instead of all this: every hero with both weapons and both powers, in pictures
   --films             instead of all this: how the hero runs, swings and fights, every page of the menu, an ambush, the ending
@@ -45,7 +46,7 @@ const { values: options } = parseArgs({
     web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
-    until: { type: 'string' }, gallery: { type: 'boolean', default: false }, films: { type: 'boolean', default: false }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
+    until: { type: 'string' }, only: { type: 'string' }, gallery: { type: 'boolean', default: false }, films: { type: 'boolean', default: false }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
     size: { type: 'string', default: '1280x720' }, density: { type: 'string' }, out: { type: 'string', default: join(ROOT, 'artifacts/B/play') },
     help: { type: 'boolean', default: false },
   },
@@ -54,10 +55,11 @@ if (options.help) {
   console.log(USAGE)
   process.exit(0)
 }
-const steps = options.gallery ? GALLERY : options.films ? FILMS : STEPS
-if (options.until && !steps.some(({ name }) => name === options.until)) {
-  throw new Error(`no step ${options.until}; there are ${steps.map(({ name }) => name).join(', ')}`)
-}
+const all = options.gallery ? GALLERY : options.films ? FILMS : STEPS
+const only = options.only?.split(',')
+const unknown = [options.until, ...(only ?? [])].filter(wanted => wanted && !all.some(({ name }) => name === wanted))
+if (unknown.length) throw new Error(`no step ${unknown.join(', ')}; there are ${all.map(({ name }) => name).join(', ')}`)
+const steps = all.filter(({ name }) => !only || only.includes(name))
 const patience = Number(options.patience)
 if (!(patience > 0)) throw new Error(`--patience ${options.patience} is not a number above 0`)
 const [width, height] = options.size.split('x').map(Number)

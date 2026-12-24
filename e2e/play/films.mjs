@@ -15,7 +15,7 @@ import { STEPS, nearestEnemy } from './steps.mjs'
 
 /** Milliseconds of the game in one frame while a film is made. */
 const SLOW = 8
-/** Seconds of the player in which an attack in the forest has to come, and to one side of the way, where nobody lives. */
+/** Seconds within which somebody who walks through the forest has to be attacked. */
 const AMBUSH = 260
 
 const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
@@ -59,7 +59,6 @@ async function letPass(player, seconds) {
   const { frame } = await player.look()
   await player.until(`${seconds} s of the game`, state => state.frame > frame + (seconds * 1000) / SLOW, { seconds: 60 })
 }
-
 
 /** A new place, with nobody near and the start of the game long over. */
 async function stand(player, at) {
@@ -198,7 +197,16 @@ export const FILMS = [
         if (Date.now() > end) throw new Error(`nobody has attacked within ${AMBUSH} s`)
         for (const goal of [b, a]) await player.runTo(goal, { near: 3, seconds: 40, isEnough: isAttacked })
       }
-      await film(player, context, 'agguato', () => letPass(player, 4), { every: 125 })
+      await film(player, context, 'agguato', async () => {
+        // Look round for whoever comes, let him come near, and fight.
+        const [enemy] = player.state.enemies.filter(({ life }) => life[0] > 0)
+        await player.turnTo(enemy.at)
+        const later = (state, seconds) => state.frame + (seconds * 1000) / SLOW
+        const [waits, isNear] = [later(player.state, 10), state => !(nearestEnemy(state)?.distance > 7)]
+        const { frame } = await player.until('somebody near', state => isNear(state) || state.frame > waits, { seconds: 120 })
+        const ends = later({ frame }, 4)
+        await player.fight(state => state.frame > ends || !nearestEnemy(state), { seconds: 120 })
+      }, { every: 250, most: 60 })
     },
   },
   {

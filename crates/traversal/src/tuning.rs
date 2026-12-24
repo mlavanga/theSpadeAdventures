@@ -17,6 +17,7 @@ pub struct Tuning {
     pub moment: Waiting,
     pub climb: Climb,
     pub press: Press,
+    pub chase: Chase,
     pub pointer: Pointer,
     facile: Help,
     medio: Help,
@@ -125,6 +126,15 @@ pub struct Press {
     pub search: f32,
 }
 
+/// How the hero runs to an enemy that was clicked.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chase {
+    pub near: f32,
+    pub late: f32,
+    pub patience: f32,
+}
+
 /// How the pointer finds what it shows.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -195,5 +205,6 @@ mod tests {
         assert!(easy.catches && !hard.catches);
         assert!(tuning.dodge.untouchable <= tuning.dodge.seconds);
         assert!((0.0..1.0).contains(&tuning.swing.widest), "a rope cannot push");
+        assert!((0.0..1.0).contains(&tuning.chase.near), "nobody stops out of reach");
     }
 }

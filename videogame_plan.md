@@ -349,7 +349,7 @@ Default scheme, designed so a trackpad alone is comfortable:
 | Input | Action |
 |---|---|
 | Left click or tap on the ground | Run there; hold to keep running toward the pointer |
-| Left click on an enemy | Lock target |
+| Left click on an enemy | Lock target; with a close-combat weapon also run up to it. Hold to stay on its heels |
 | Left click on a vine or a branch marker | Smart traversal: the hero runs, jumps and grabs |
 | Two-finger scroll, wheel, pinch | Zoom |
 | Right-button drag (or Alt + drag) | Orbit camera; otherwise the camera follows by itself |
