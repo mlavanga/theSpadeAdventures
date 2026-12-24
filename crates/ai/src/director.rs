@@ -14,9 +14,11 @@ use crate::flat;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Encounters {
-    /// Nobody attacks before so many seconds and closer to an altar than so many metres.
+    /// No ambush comes before so many seconds and closer to an altar than so many metres.
     pub first_quiet: f32,
     pub altar_quiet: f32,
+    /// How far the peace of an altar reaches: see [`is_at_altar`].
+    pub altar_peace: f32,
     /// Shortest and longest time to an ambush, as factors of the mean time of the difficulty.
     pub spread: (f32, f32),
     /// Most enemies at the same time.
@@ -73,6 +75,13 @@ impl Guard {
     pub fn draw(&self, rng: &mut Rng) -> u32 {
         self.count.0 + rng.below((self.count.1 - self.count.0 + 1) as usize) as u32
     }
+}
+
+/// Whether somebody at this place is at an altar. There the hero has peace until he leaves it or strikes: whoever does not know of
+/// him yet does not notice him ([`Scene::is_at_altar`](crate::Scene)), and no guard is posted.
+pub fn is_at_altar(place: Vec3, altars: &[Vec3]) -> bool {
+    let reach = encounters().altar_peace;
+    altars.iter().any(|altar| altar.distance_squared(place) < reach * reach)
 }
 
 /// What the director knows in this step.
@@ -139,7 +148,7 @@ impl Director {
         Some(group)
     }
 
-    /// Nobody attacks here and now: neither in the first seconds nor near an altar.
+    /// No ambush comes here and now: neither in the first seconds nor near an altar.
     pub fn is_quiet(&self, moment: &Moment) -> bool {
         let data = encounters();
         let is_safe = |altar: &Vec3| flat(moment.hero - altar).length() < data.altar_quiet;
@@ -268,6 +277,7 @@ mod tests {
             "the mean belongs to the difficulty"
         );
         assert!(data.unnoticed < data.arrive && data.arrive < data.leave && data.hidden.1 < data.lost.0);
+        assert!(0.0 < data.altar_peace && data.altar_peace < data.altar_quiet);
         for kind in EnemyKind::ALL {
             assert!(
                 data.ambushes.iter().any(|attacker| attacker.kind == *kind),

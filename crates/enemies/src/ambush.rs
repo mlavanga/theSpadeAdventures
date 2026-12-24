@@ -1,7 +1,7 @@
 //! Carries out what the director decides: ambushes while the hero roams, and guards around the ancient seeds.
 
 use bevy::prelude::*;
-use ts_ai::{Director, Hiding, Moment, beside, encounters, species};
+use ts_ai::{Director, Hiding, Moment, beside, encounters, is_at_altar, species};
 use ts_collision::STEP_SECONDS;
 use ts_contracts::{AppState, Banner, Body, Game, Hero, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound};
 use ts_core::{EnemyKind, Rng};
@@ -156,7 +156,8 @@ fn guard(
         let Arena { field, nearby, .. } = &mut *arena;
         let mut find = |will_do: bool| {
             beside(&realm.solids, field, rng, seed, duty.ring, body.radius, |place| {
-                will_do || !hiding.sees(&realm.solids, nearby, place + rise(duty.kind), size)
+                !is_at_altar(place, &realm.places.altars)
+                    && (will_do || !hiding.sees(&realm.solids, nearby, place + rise(duty.kind), size))
             })
         };
         // Guards that somebody sees coming are better than none.

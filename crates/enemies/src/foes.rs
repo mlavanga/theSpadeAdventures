@@ -1,7 +1,7 @@
 //! The enemies as bodies in the game: they think, move, strike, suffer and fall.
 
 use bevy::prelude::*;
-use ts_ai::{Brain, Field, Harm as Nature, Mood, Neighbour, Plan, Scene, Turns, species};
+use ts_ai::{Brain, Field, Harm as Nature, Mood, Neighbour, Plan, Scene, Turns, is_at_altar, species};
 use ts_collision::{Nearby, STEP_SECONDS};
 use ts_contracts::{
     Act, AppState, Body, Burst, Conditions, Deed, Defeat, Effect, Enemy, Harm, Hero, Life, PlaySound, Realm, Respawn,
@@ -143,6 +143,7 @@ fn think(
         .iter()
         .find(|(_, _, life)| life.now > 0.0)
         .map(|(_, body, _)| &body.mover);
+    let is_at_altar = prey.is_some_and(|prey| is_at_altar(prey.feet, &realm.places.altars));
     let mut call = None;
     for (mut foe, body, conditions, mut act) in &mut foes {
         if foe.is_down() {
@@ -154,6 +155,7 @@ fn think(
             body: &body.mover,
             yaw: body.yaw,
             prey,
+            is_at_altar,
             others: &arena.others,
             pace: conditions.pace(),
             is_distracted: conditions.distracted > 0.0,

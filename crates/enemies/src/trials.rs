@@ -409,6 +409,126 @@ fn every_seed_has_its_guards_until_they_have_fallen_or_it_is_taken() {
     }
 }
 
+/// The altar beside every ancient seed of the real forest, seen from the seed. There trunks hide the hero from some of the guards;
+/// here nothing does.
+const ALTARS: [Vec3; 3] = [
+    Vec3::new(16.4, 0.0, -1.5),
+    Vec3::new(-2.5, -10.3, 12.2),
+    Vec3::new(13.1, 0.2, 9.9),
+];
+
+/// A hero at one of these altars.
+struct Rest {
+    app: App,
+    prey: Entity,
+    altar: Vec3,
+    seed: Vec3,
+}
+
+impl Rest {
+    const FULL: f32 = 1e5;
+    /// In a second. Enough to look at what lasts longer.
+    const FRAMES: u32 = 10;
+
+    fn new(index: usize, difficulty: Difficulty) -> Self {
+        let mut app = game(difficulty);
+        app.insert_resource(TimeUpdateStrategy::FixedTimesteps(60 / Self::FRAMES));
+        let way = ALTARS[index];
+        let altar = ground(&app, way.x, 58.0 + way.z);
+        let seed = altar - way;
+        let prey = hero(&mut app, altar, Self::FULL);
+        let mut realm = app.world_mut().resource_mut::<Realm>();
+        realm.places.seeds[index] = seed;
+        realm.places.altars = vec![altar];
+        Self { app, prey, altar, seed }
+    }
+
+    /// He gets up after a defeat, or a saved game goes on. `number` says which guards are there, and where.
+    fn begin(&mut self, is_defeated: bool, number: u64) {
+        self.app.world_mut().resource_mut::<Game>().0.seed = number;
+        if is_defeated {
+            self.app.world_mut().write_message(Respawn);
+            self.app.update();
+        } else {
+            switch(&mut self.app, AppState::MainMenu);
+            switch(&mut self.app, AppState::InGame);
+        }
+        // As near to the guards as he can be when the altar keeps the game.
+        let at = self.altar + 2.9 * (self.seed - self.altar).with_y(0.0).normalize();
+        if let Ok(mut hero) = self.app.world_mut().get_entity_mut(self.prey) {
+            hero.insert(stand_in::hero(at, Self::FULL));
+        }
+    }
+
+    fn is_hurt(&self) -> bool {
+        let life = self.app.world().get::<Life>(self.prey);
+        life.is_some_and(|life| life.now < Self::FULL)
+    }
+
+    /// Goes on until he is hurt, but not for longer than this.
+    fn is_hurt_within(&mut self, seconds: u32) -> bool {
+        (0..seconds * Self::FRAMES).any(|_| {
+            self.app.update();
+            self.is_hurt()
+        })
+    }
+
+    /// Lets him run to a place and stand there.
+    fn run(&mut self, to: Vec3) {
+        for _ in 0..4 * Self::FRAMES {
+            let feet = self
+                .app
+                .world()
+                .get::<Body>(self.prey)
+                .map_or(to, |body| body.mover.feet);
+            let way = (to - feet).with_y(0.0) * Self::FRAMES as f32;
+            self.app.world_mut().resource_mut::<Errand>().go = way.clamp_length_max(5.0);
+            self.app.update();
+        }
+    }
+
+    fn guards(&mut self) -> Vec<(Entity, Vec3, bool)> {
+        let world = self.app.world_mut();
+        let mut guards = world.query::<(Entity, &Foe, &Body)>();
+        guards
+            .iter(world)
+            .map(|(entity, foe, body)| (entity, body.mover.feet, foe.brain.is_alert()))
+            .collect()
+    }
+}
+
+#[test]
+fn whoever_gets_up_or_continues_at_an_altar_has_peace_until_he_strikes_or_leaves_it() {
+    for seed in 0..ALTARS.len() {
+        for round in 0..9 {
+            let mut rest = Rest::new(seed, Difficulty::ALL[round % 3]);
+            for is_defeated in [false, true] {
+                let what = format!("seed {seed}, round {round}, after a defeat: {is_defeated}");
+                rest.begin(is_defeated, 2 * round as u64 + u64::from(is_defeated));
+                assert!(!rest.is_hurt_within(20), "{what}: hurt while he stands at the altar");
+                for side in [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z] {
+                    rest.run(rest.altar + 4.0 * side);
+                }
+                assert!(!rest.is_hurt(), "{what}: hurt while he runs around the altar");
+                let guards = rest.guards();
+                assert!((2..=3).contains(&guards.len()), "{what}: {guards:?}");
+                for (_, at, is_alert) in &guards {
+                    let apart = (at - rest.altar).with_y(0.0).length();
+                    assert!(!is_alert, "{what}: the guard at {at} knows of him");
+                    assert!(apart > encounters().altar_peace - 0.5, "{what}: a guard {apart} m away");
+                }
+                // The guards of the next game know nothing of this fight.
+                if is_defeated {
+                    rest.run(rest.seed);
+                } else {
+                    blow(&mut rest.app, guards[0].0, 1.0);
+                }
+                assert!(rest.is_hurt_within(20), "{what}: they put up with everything");
+            }
+        }
+    }
+}
+
 fn blow(app: &mut App, foe: Entity, damage: f32) {
     let at = app
         .world()

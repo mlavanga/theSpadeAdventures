@@ -1,9 +1,13 @@
 // When and where enemies come (plan 5.5). Read by crates/ai (`director.rs` explains every field). How often and how many they are
 // says the difficulty in assets/data/rules.ron. Metres and seconds.
 (
-    // Nobody attacks in the first seconds of a game and near an altar.
+    // No ambush comes in the first seconds of a game and near an altar.
     first_quiet: 45.0,
     altar_quiet: 25.0,
+    // At an altar the hero gets up after a defeat, and some altars lie beside a guarded seed. Closer to one than this, nobody notices
+    // him who does not know of him yet, and no guard is posted: he has peace until he leaves the altar or strikes. Those who hunt him
+    // already go on. In assets/data/story.ron he has left an altar at the same distance (`left_at`).
+    altar_peace: 7.0,
     // Time to an ambush, as factors of the mean time that belongs to the difficulty.
     spread: (0.5, 1.5),
     // At most so many enemies at the same time, guards included.

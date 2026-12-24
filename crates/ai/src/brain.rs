@@ -66,6 +66,8 @@ pub struct Scene<'a> {
     pub yaw: f32,
     /// The hero, as long as he can be fought.
     pub prey: Option<&'a Mover>,
+    /// He is at an altar. Whoever does not know of him yet does not notice him there.
+    pub is_at_altar: bool,
     /// All enemies, itself included.
     pub others: &'a [Neighbour],
     /// Share of its usual speed, 0 while it is stunned.
@@ -236,11 +238,16 @@ impl Brain {
             return;
         }
         self.look = LOOK;
+        let was_alert = self.is_alert();
+        if scene.is_at_altar && !was_alert {
+            // Only an alarm ends his peace, for example after a blow of his.
+            self.sees = false;
+            return;
+        }
         let species = self.species();
         let eyes = scene.body.feet + Vec3::Y * species.eyes;
         let way = prey.center() - eyes;
         let apart = way.length();
-        let was_alert = self.is_alert();
         // A guard that suspects nothing does not see what is behind its back.
         let is_in_view = was_alert || flat(way).normalize_or_zero().dot(heading(scene.yaw)) > -0.2;
         let sight = if was_alert { species.sight } else { species.notices };
@@ -568,6 +575,7 @@ mod tests {
         steps: u32,
         /// Velocity of the hero.
         run_to: Vec3,
+        is_at_altar: bool,
     }
 
     struct Foe {
@@ -593,6 +601,7 @@ mod tests {
                 blows: Vec::new(),
                 steps: 0,
                 run_to: Vec3::ZERO,
+                is_at_altar: false,
             }
         }
 
@@ -628,6 +637,7 @@ mod tests {
                     body: &foe.body,
                     yaw: foe.yaw,
                     prey: Some(&self.hero),
+                    is_at_altar: self.is_at_altar,
                     others: &others,
                     pace: foe.pace,
                     is_distracted: foe.is_distracted,
@@ -792,6 +802,37 @@ mod tests {
             "{:?}",
             foe.brain.mood
         );
+    }
+
+    #[test]
+    fn a_hero_at_an_altar_has_peace_until_he_strikes_or_leaves_it() {
+        for kind in EnemyKind::ALL {
+            for strikes in [true, false] {
+                let mut arena = Arena::new(open(), Vec3::ZERO);
+                arena.is_at_altar = true;
+                // It looks at him, and he runs up and down before its eyes and ears.
+                let post = vec3(8.0, 0.0, 0.0);
+                arena.add(*kind, post, Some(post)).yaw = std::f32::consts::FRAC_PI_2;
+                for second in 0..20 {
+                    arena.run_to = Vec3::Z * [4.0, -4.0][second % 2];
+                    arena.run(1.0);
+                }
+                arena.run_to = Vec3::ZERO;
+                let brain = &mut arena.foes[0].brain;
+                assert!(!brain.is_alert() && brain.mood == Mood::Guard, "{kind:?} notices him");
+                if strikes {
+                    brain.alarm(Vec3::ZERO);
+                } else {
+                    arena.is_at_altar = false;
+                }
+                arena.run(1.0);
+                assert!(arena.foes[0].brain.is_alert(), "{kind:?} overlooks him");
+                // It does not forget him either when he goes back to the altar.
+                arena.is_at_altar = true;
+                arena.run(20.0);
+                assert!(!arena.blows.is_empty(), "{kind:?} puts up with everything");
+            }
+        }
     }
 
     #[test]

@@ -22,7 +22,7 @@ mod way;
 
 pub use attack::{Blow, Throw};
 pub use brain::{Brain, LANDS, Mood, Neighbour, Plan, Scene};
-pub use director::{Attacker, Director, Encounters, Guard, Hiding, Moment, beside, encounters};
+pub use director::{Attacker, Director, Encounters, Guard, Hiding, Moment, beside, encounters, is_at_altar};
 pub use field::Field;
 pub use shot::{Landing, Shot};
 pub use species::{Attack, Form, Gait, Harm, Species, species};
