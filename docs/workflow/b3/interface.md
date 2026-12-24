@@ -1,7 +1,6 @@
-# Interface, story and sound: the first minutes explain themselves
+# Interface and story: the first minutes explain themselves
 
-Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `crates/audio`, `assets/i18n`, `assets/data/story.ron`, `assets/data/audio.ron`,
-`GUIDA.md`.
+Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `assets/i18n`, `assets/data/story.ron`, `GUIDA.md`.
 
 1. **The first two minutes.** Somebody who has never seen the game starts it with a trackpad or a mouse and a keyboard. At every moment it
    must be clear what to do next. Play the start in the running game (`e2e/play.mjs`, test hooks) and look at the pictures: is it said, once
@@ -17,12 +16,10 @@ Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `crates/audio`, 
    in contractRequests, bits per place, keep a stand-in).
 6. After the ending and "Resta nella foresta": the compass no longer points at the Ceiba, the heart cannot be rekindled again, the forest
    thanks the player in one line.
-7. Sound: `S2`, `S3`, `S5`, and listen with your tools (spectra, loudness over time) to a whole minute of play: music, forest, steps, blows,
-   warnings. Nothing may be louder than the warnings of the enemies, nothing clips, music does not tire. Steps sound different on leaves,
-   wood and stone if the contract offers the ground.
+7. The credits name what is new: the surfaces of the forest are photographs of Poly Haven (CC0 1.0, `assets/LICENSES.md`). The line about the
+   game no longer says that everything comes from its code.
 8. Read every Italian text once more as an Italian reader would: natural, short, no word-by-word translations, the same word for the same
    thing everywhere, the right apostrophes and accents.
 
-Accepted when: tests for 2 to 7 where a test can decide; `cargo test -p ts_i18n`, then `cargo test -p ts_ui -p ts_hud -p ts_story -p ts_audio`
-pass; clippy natively and for wasm32 without warnings; pictures of every hint and changed screen at 1280×720, 1920×1080 and 2560×1080 in
+Accepted when: tests for 2 to 7 where a test can decide; `cargo test -p ts_i18n`, then `cargo test -p ts_ui -p ts_hud -p ts_story` pass; clippy natively and for wasm32 without warnings; pictures of every hint and changed screen at 1280×720, 1920×1080 and 2560×1080 in
 `artifacts/B3/interface/`.
