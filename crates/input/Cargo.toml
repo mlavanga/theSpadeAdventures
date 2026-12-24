@@ -1,6 +1,6 @@
 [package]
 name = "ts_input"
-description = "pointer and key mapping, Enter resolver, remapping"
+description = "from keys, wheel and pointer to what the player wants, in the browser and natively"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,5 +12,10 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+ron.workspace = true
+serde.workspace = true
 ts_contracts.workspace = true
-ts_core.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+web-sys.workspace = true

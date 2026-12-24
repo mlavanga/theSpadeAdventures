@@ -1,6 +1,6 @@
 [package]
 name = "ts_traversal"
-description = "vine pendulum, catch, climb, ballistic jump solver, grab selection"
+description = "ropes that swing, exact leaps, which vine is in reach, help at the release"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,8 @@ workspace = true
 
 [dependencies]
 glam.workspace = true
+libm.workspace = true
+ron.workspace = true
 serde.workspace = true
 ts_collision.workspace = true
 ts_core.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true

@@ -1,0 +1,57 @@
+// How the hero moves (plan 5.7 and 5.8). Metres, seconds, metres per second. Read by crates/traversal, used by crates/player.
+(
+    // Pull of falls, leaps and swings. More than on Earth, because waiting for the ground is no fun.
+    gravity: 14.0,
+    run: (
+        speed: 6.0,
+        // Change of velocity per second: to get going or turn, and to stop.
+        start: 45.0, stop: 60.0,
+        // Radians per second.
+        turn: 14.0,
+        // Share of the speed while the hero strikes or casts.
+        busy: 0.35,
+        // How far the hero runs from one step that is heard to the next.
+        stride: 2.0,
+    ),
+    dodge: (length: 4.0, seconds: 0.42, untouchable: 0.35, pause: 0.2),
+    // A leap from the ground to a vine.
+    leap: (
+        // Farthest vine, and the speed over the ground.
+        reach: 7.0, speed: 7.5,
+        // Shortest flight, and the largest speed upwards.
+        shortest: 0.3, rise: 8.0,
+        // Cosine of the angle between the way the hero looks and a vine that is offered.
+        ahead: 0.35,
+    ),
+    swing: (
+        // From the soles up to the hands that hold the vine.
+        hands: 2.05,
+        // Gain of speed per second along the swing, and how quickly a swing to the side dies away.
+        pump: 3.0, steer: 1.6,
+        // Highest swing: rise of the hands as a share of the length of the vine. 0.36 is an angle of 50 degrees.
+        widest: 0.36,
+        // How quickly an empty vine comes to rest, as a share of its speed per second.
+        air: 0.45,
+        // Hands that caught the vine beside its grip slide there with this speed.
+        slide: 9.0,
+    ),
+    catch: (
+        // Part of the vine above its end that can be caught.
+        grip: 1.5,
+        // Enter counts this much before the vine is in reach.
+        early: 0.3,
+        // The vine that was just left cannot be caught for this long, and a click that meets it means something else for this long.
+        again: 0.7, clear: 2.0,
+    ),
+    // Vines that lead up along a trunk.
+    climb: (speed: 4.0, reach: 3.0, aside: 0.42),
+    // Help for whoever lets go of a vine or misses a platform: largest change of the velocity, height of a ledge that the hero
+    // pulls itself up to, and whether the vine that the flight leads to is caught without Enter.
+    facile: (bend: 8.0, ledge: 1.6, catches: true),
+    medio: (bend: 3.0, ledge: 1.1, catches: false),
+    difficile: (bend: 1.0, ledge: 0.7, catches: false),
+    // Falls up to this height do not hurt, every further metre does.
+    fall: (free: 6.0, damage: 9.0),
+    // How close the hero has to be to an ancient seed and to the heart of the forest.
+    near: (seed: 2.5, heart: 5.0),
+)

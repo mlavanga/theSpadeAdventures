@@ -1,6 +1,6 @@
 [package]
 name = "ts_nav"
-description = "walkability grid, A*, path smoothing, steering"
+description = "ways on foot around trunks and over platforms"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,7 @@ workspace = true
 
 [dependencies]
 glam.workspace = true
-serde.workspace = true
 ts_collision.workspace = true
-ts_core.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
+ts_core.workspace = true

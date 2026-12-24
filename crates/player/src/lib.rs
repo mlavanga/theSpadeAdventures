@@ -1,11 +1,42 @@
-//! `ts_player` (engine): kinematic controller: ground, air, swing, climb.
+//! `ts_player` (engine): the hero of the running game. It runs, leaps, swings, climbs, dodges and falls. The rules are in
+//! `ts_traversal` (vines, flights) and `ts_nav` (ways on foot), the numbers in `assets/data/hero.ron`.
+//!
+//! The next way to move is one more variant of [`motion::Mode`] with its own function there. The next meaning of Enter is one
+//! more line in [`action::choose`]. What a click on something new does is decided in [`pointer`].
 
 use bevy::prelude::*;
+use ts_contracts::{AppState, Realm, SimSet};
+
+mod action;
+mod hero;
+mod marks;
+mod motion;
+mod pointer;
+#[cfg(test)]
+mod tests;
+mod vines;
 
 /// Registers everything this crate contributes to the game.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<vines::Ropes>()
+            .add_systems(PreUpdate, motion::know_the_ways.run_if(resource_added::<Realm>))
+            .add_systems(OnEnter(AppState::InGame), hero::enter)
+            .add_systems(
+                FixedUpdate,
+                (
+                    (vines::follow, action::choose).chain().in_set(SimSet::Intent),
+                    motion::advance.in_set(SimSet::Movement),
+                )
+                    .run_if(resource_exists::<motion::Paths>),
+            )
+            .add_systems(PostUpdate, (hero::keep, hero::respawn).chain());
+        // Tests run without a renderer.
+        if app.is_plugin_added::<bevy::render::RenderPlugin>() {
+            app.add_plugins(marks::MarksPlugin);
+        }
+    }
 }

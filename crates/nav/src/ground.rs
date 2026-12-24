@@ -1,0 +1,167 @@
+//! Where a body can stand: how high the ground is, and whether trunks leave it enough room.
+
+use glam::{Vec3, vec3};
+use ts_collision::{Capsule, Floor, Shape, Solids, graze};
+
+use crate::flat;
+
+/// Side of the squares into which the solids are sorted, in metres.
+const SQUARE: f32 = 4.0;
+/// Largest room that is asked for around a body.
+const MOST_ROOM: f32 = 0.2;
+/// Steepest ground: rise per metre. A little less than what the controller climbs.
+const SLOPE: f32 = 1.1;
+
+/// The solids sorted by place. Made once: they never move.
+pub struct Ground {
+    shape: Shape,
+    half: f32,
+    /// Squares per side.
+    side: usize,
+    capsules: Lists<Capsule>,
+    floors: Lists<Floor>,
+}
+
+impl Ground {
+    pub fn new(solids: &Solids, shape: Shape) -> Self {
+        let half = 0.5 * solids.terrain().scale().x;
+        let side = (2.0 * half / SQUARE).ceil().max(1.0) as usize;
+        let square = |x: f32| (((x + half) / SQUARE).max(0.0) as usize).min(side - 1);
+        let squares = |low: Vec3, high: Vec3| {
+            let columns = square(low.x)..=square(high.x);
+            (square(low.z)..=square(high.z)).flat_map(move |row| columns.clone().map(move |column| row * side + column))
+        };
+        let capsules = Lists::new(side * side, solids.capsules(), |capsule| {
+            let reach = Vec3::splat(capsule.radius + shape.radius + MOST_ROOM);
+            let (a, b) = (capsule.segment.a, capsule.segment.b);
+            squares(a.min(b) - reach, a.max(b) + reach)
+        });
+        let floors = Lists::new(side * side, solids.floors(), |floor| {
+            let reach = Vec3::splat(floor.radius);
+            squares(floor.center - reach, floor.center + reach)
+        });
+        Self {
+            shape,
+            half,
+            side,
+            capsules,
+            floors,
+        }
+    }
+
+    fn square(&self, place: Vec3) -> usize {
+        let index = |x: f32| (((x + self.half) / SQUARE).max(0.0) as usize).min(self.side - 1);
+        index(place.z) * self.side + index(place.x)
+    }
+
+    pub fn is_inside(&self, place: Vec3) -> bool {
+        // Two metres before the end of the world is the end of the way.
+        place.x.abs().max(place.z.abs()) < self.half - 2.0
+    }
+
+    /// Height of the ground or of a platform at `place`, for somebody who comes there from `apart` metres away and from the
+    /// height `place.y`. Nothing if the way there is a wall or a drop.
+    pub fn level(&self, solids: &Solids, place: Vec3, apart: f32) -> Option<f32> {
+        /// How far from the rim of a platform the way ends.
+        const RIM: f32 = 0.12;
+        let step = self.shape.snap;
+        let floors = self.floors.of(self.square(place)).iter();
+        let floors = floors.filter(|floor| {
+            let reach = floor.radius - RIM;
+            flat(floor.center - place).length_squared() <= reach * reach && (floor.center.y - place.y).abs() <= step
+        });
+        let floor = floors.map(|floor| floor.center.y).max_by(f32::total_cmp);
+        floor.or_else(|| {
+            let ground = solids.ground(place.x, place.z);
+            ((ground - place.y).abs() <= step.max(SLOPE * apart) && self.is_inside(place)).then_some(ground)
+        })
+    }
+
+    /// Whether a body with its soles there keeps `room` metres to everything that it cannot step over.
+    pub fn is_free(&self, soles: Vec3, room: f32) -> bool {
+        let Shape {
+            radius, height, step, ..
+        } = self.shape;
+        let core = [soles + Vec3::Y * (step + radius), soles + Vec3::Y * (height - radius)];
+        self.capsules.of(self.square(soles)).iter().all(|capsule| {
+            let (a, b, reach) = (capsule.segment.a, capsule.segment.b, capsule.radius + radius + room);
+            a.y.min(b.y) > core[1].y + reach
+                || a.y.max(b.y) < core[0].y - reach
+                || graze(core, reach, a, b - a).is_none()
+        })
+    }
+
+    /// The nearest place around `place` where a body can stand, preferably on the side of `from`.
+    pub fn nearest(&self, solids: &Solids, place: Vec3, from: Vec3, room: f32) -> Option<Vec3> {
+        const SIDE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+        const HALF: (f32, f32) = (0.923_879_5, 0.382_683_43);
+        const AROUND: [(f32, f32); 16] = [
+            (1.0, 0.0),
+            HALF,
+            (SIDE, SIDE),
+            (HALF.1, HALF.0),
+            (0.0, 1.0),
+            (-HALF.1, HALF.0),
+            (-SIDE, SIDE),
+            (-HALF.0, HALF.1),
+            (-1.0, 0.0),
+            (-HALF.0, -HALF.1),
+            (-SIDE, -SIDE),
+            (-HALF.1, -HALF.0),
+            (0.0, -1.0),
+            (HALF.1, -HALF.0),
+            (SIDE, -SIDE),
+            (HALF.0, -HALF.1),
+        ];
+        let stand = |place: Vec3, apart: f32| {
+            let level = self.level(solids, place, apart)?;
+            let soles = vec3(place.x, level, place.z);
+            self.is_free(soles, room).then_some(soles)
+        };
+        if let Some(soles) = stand(place, 0.5) {
+            return Some(soles);
+        }
+        (1..=16).find_map(|ring| {
+            let reach = ring as f32 * 0.25;
+            let places = AROUND
+                .iter()
+                .filter_map(|(x, z)| stand(place + vec3(*x, 0.0, *z) * reach, reach + 0.5));
+            places.min_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from)))
+        })
+    }
+}
+
+/// A list of things for every square, one after the other in memory.
+struct Lists<T> {
+    /// Where the list of a square begins. The next one begins where it ends.
+    begins: Vec<u32>,
+    things: Vec<T>,
+}
+
+impl<T: Copy> Lists<T> {
+    fn new<I: Iterator<Item = usize>>(squares: usize, things: &[T], places: impl Fn(&T) -> I) -> Self {
+        let mut begins = vec![0; squares + 1];
+        for square in things.iter().flat_map(&places) {
+            begins[square + 1] += 1;
+        }
+        for square in 0..squares {
+            begins[square + 1] += begins[square];
+        }
+        let mut next = begins.clone();
+        let mut sorted: Vec<Option<T>> = vec![None; begins[squares] as usize];
+        for thing in things {
+            for square in places(thing) {
+                sorted[next[square] as usize] = Some(*thing);
+                next[square] += 1;
+            }
+        }
+        Self {
+            begins,
+            things: sorted.into_iter().flatten().collect(),
+        }
+    }
+
+    fn of(&self, square: usize) -> &[T] {
+        &self.things[self.begins[square] as usize..self.begins[square + 1] as usize]
+    }
+}

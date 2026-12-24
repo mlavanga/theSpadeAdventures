@@ -1,0 +1,57 @@
+// The camera and the devices that move it (plan 5.7 and 5.8). Metres, seconds, degrees. Read by crates/input (pointer, wheel) and
+// crates/camera (all others).
+(
+    pointer: (
+        // A press of the right button that stays within this many pixels and milliseconds is a dodge, any other turns the camera.
+        click_travel: 6.0, click_time: 400.0,
+        radians_per_pixel: 0.005,
+    ),
+    // One click of a mouse wheel in the units that browsers and window systems use, and what it does. zoom_per_notch is a logarithm.
+    wheel: (
+        pixels_per_notch: 120.0, lines_per_notch: 6.0, pages_per_notch: 1.0,
+        zoom_per_notch: 0.14,
+        // Fingers stay far below this. Ctrl with a mouse wheel looks like a pinch and would jump.
+        largest_pinch: 30.0,
+    ),
+
+    lens: (
+        // Angle of view from top to bottom, and the smallest one from left to right for windows that are high and narrow.
+        fov: 58.0, narrowest: 78.0,
+        near: 0.1, far: 600.0,
+    ),
+    // Behind the hero.
+    follow: (
+        // What it looks at: this far above the soles, and higher by this share of its distance, which leaves more forest above the hero.
+        height: 1.5, above: 0.12,
+        distance: 5.5, nearest: 2.5, farthest: 11.0,
+        // How far it looks down, by itself and at the limits of the player.
+        pitch: 17.0, lowest: -14.0, highest: 65.0,
+        // Seconds by which it lags behind the hero, over the ground and up and down, and the longest way it ever lags behind.
+        lag: 0.05, lag_up: 0.13, most: 1.3,
+        // Turns after a running hero at this rate at most, in radians per second. Not for a moment after the player has turned it.
+        turn: 1.45, rest: 1.6,
+        // Turns this much faster around a trunk that is in its way.
+        around: 1.5,
+        // Seconds in which it finds back to its height, and to its distance once nothing is in the way any longer.
+        level: 2.5, back: 0.55,
+        // A trunk may be between it and the hero for this long before it comes closer.
+        patience: 0.65,
+        // Room it needs on all sides. More than the corners of its picture at `near`.
+        radius: 0.25,
+    ),
+    // On a vine and in the air: wider and calmer. `blend` seconds from one to the other.
+    swing: (wider: 1.25, lag: 0.12, lag_up: 0.3, turn: 0.8, blend: 0.45),
+    // Largest turn in degrees, shakes per second, and how fast it fades.
+    shake: (turn: 2.6, rate: 9.0, fade: 1.5),
+    // The title: a round flight about the start.
+    flight: (
+        // Circles that keep this distance from the bark. The one with the clearest view is taken, the first of several.
+        radii: [14.0, 11.0, 17.0, 20.0, 8.0, 24.0], apart: 1.3,
+        height: 6.5, speed: 1.3,
+        // It looks ahead and this much to the middle, at this height above the start. Nothing should stand closer before it than
+        // `free` metres.
+        inwards: 0.75, look: 8.0, free: 4.0,
+    ),
+    // The choice of a hero: a level place near the start.
+    stand: (height: 1.4, free: 6.0, farthest: 22.0),
+)

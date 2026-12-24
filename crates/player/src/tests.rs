@@ -1,0 +1,779 @@
+//! Plays the practice course with nothing but intents, without a window.
+
+use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
+use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use ts_collision::{Capsule, Floor, Solids};
+use ts_contracts::{
+    Act, AppState, Body, Conditions, ContractsPlugin, Dash, Deed, Energy, Game, Harm, Hero, Intent, Keep, Life,
+    MainAction, Phase, Places, Realm, Respawn, SaveNow, Strike, Vine, Vines, Way, Wound, course,
+};
+use ts_core::{Difficulty, HeroId, Progress, Rng};
+use ts_traversal::flat;
+
+use crate::PlayerPlugin;
+
+struct Play(App);
+
+impl Play {
+    fn new(difficulty: Difficulty) -> Self {
+        let (realm, vines) = course();
+        Self::within(realm, vines, difficulty)
+    }
+
+    fn within(realm: Realm, vines: Vines, difficulty: Difficulty) -> Self {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, StatesPlugin, ContractsPlugin, PlayerPlugin))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(realm)
+            .insert_resource(vines)
+            .insert_resource(Game(Progress::new(HeroId::Ambra, difficulty, 1)));
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        let mut play = Self(app);
+        play.steps(20);
+        play
+    }
+
+    /// One step with an intent.
+    fn step(&mut self, intent: Intent) {
+        self.0.insert_resource(intent);
+        self.0.update();
+        if std::env::var_os("TRACE").is_some() {
+            let action = self.action();
+            let world = self.0.world_mut();
+            let mut heroes = world.query::<(&Body, &crate::motion::Motion)>();
+            for (body, motion) in heroes.iter(world) {
+                let (feet, speed) = (body.mover.feet, body.mover.velocity.length());
+                println!("{feet:.2} {speed:.1} m/s {action:?} {motion}");
+            }
+        }
+        self.0.insert_resource(Intent::default());
+    }
+
+    /// Everything counts that has happened since the hero came into the world.
+    fn seconds(&self) -> f32 {
+        self.0.world().resource::<Time<Fixed>>().elapsed_secs()
+    }
+
+    fn steps(&mut self, count: u32) {
+        (0..count).for_each(|_| self.step(Intent::default()));
+    }
+
+    fn until(&mut self, what: &str, longest: f32, mut has_happened: impl FnMut(&mut Self) -> bool) -> f32 {
+        for step in 0..(longest * 60.0) as u32 {
+            if has_happened(self) {
+                return step as f32 / 60.0;
+            }
+            self.steps(1);
+        }
+        panic!("waited in vain for: {what}, at {:?} {:?}", self.feet(), self.way());
+    }
+
+    fn hero<T: Component + Clone>(&mut self) -> T {
+        let world = self.0.world_mut();
+        world
+            .query_filtered::<&T, With<Hero>>()
+            .single(world)
+            .expect("there is one hero")
+            .clone()
+    }
+
+    fn feet(&mut self) -> Vec3 {
+        self.hero::<Body>().mover.feet
+    }
+
+    fn way(&mut self) -> Way {
+        self.hero()
+    }
+
+    fn is_on_ground(&mut self) -> bool {
+        self.hero::<Body>().mover.ground.is_some()
+    }
+
+    fn action(&self) -> MainAction {
+        *self.0.world().resource()
+    }
+
+    fn enter(&mut self) {
+        self.step(Intent {
+            main: true,
+            ..default()
+        });
+    }
+
+    /// A ray to a place from above the hero, where nothing is in the way that is not in his way too.
+    fn ray(&mut self, to: Vec3) -> Ray3d {
+        let eye = self.feet() + Vec3::Y * 3.5;
+        Ray3d::new(eye, Dir3::new(to - eye).expect("a direction"))
+    }
+
+    fn click(&mut self, at: Vec3) {
+        let pointer = Some(self.ray(at));
+        self.step(Intent {
+            pointer,
+            click: true,
+            is_held: true,
+            ..default()
+        });
+    }
+
+    fn vine(&self, index: usize) -> Vine {
+        self.0.world().resource::<Vines>().0[index]
+    }
+
+    fn floor(&self, index: usize) -> Vec3 {
+        self.0.world().resource::<Realm>().solids.floors()[index].center
+    }
+
+    fn stands_on(&mut self, floor: usize) -> bool {
+        let center = self.floor(floor);
+        let feet = self.feet();
+        self.is_on_ground() && (feet.y - center.y).abs() < 0.1 && flat(feet - center).length() < 3.3
+    }
+
+    fn messages<M: Message + Clone>(&mut self) -> Vec<M> {
+        self.0.world_mut().resource_mut::<Messages<M>>().drain().collect()
+    }
+
+    /// From the start up the ladder to the first platform.
+    fn climb_up(&mut self) {
+        self.click(self.vine(4).tip + Vec3::Y * 2.0);
+        self.until("the first platform", 12.0, |play| play.stands_on(0));
+    }
+}
+
+/// With the pointer and Enter: click on a vine, swing, let go.
+fn run_the_course_by_pointer(difficulty: Difficulty) -> f32 {
+    let mut play = Play::new(difficulty);
+    play.climb_up();
+    for vine in 0..4 {
+        // Around the trunk to where the vine can be seen.
+        let (grip, center) = (play.vine(vine).tip, play.floor(vine));
+        let ahead = flat(grip - center).normalize();
+        let aside = Vec3::new(ahead.z, 0.0, -ahead.x);
+        let aside = aside * aside.dot(play.feet() - center).signum();
+        for place in [center + aside * 2.3, center + ahead * 2.2] {
+            play.click(place);
+            play.until("the way around the trunk", 5.0, |play| {
+                flat(play.feet() - place).length() < 0.6
+            });
+        }
+        play.click(grip + Vec3::Y);
+        play.until("a hold on the vine", 8.0, |play| play.way() == Way::Vine(vine));
+        // The pointer rests on the next platform.
+        let next = play.floor(vine + 1);
+        for tries in 0.. {
+            assert!(tries < 600, "never gets across");
+            let pointer = Some(play.ray(next));
+            play.step(Intent { pointer, ..default() });
+            let (feet, body) = (play.feet(), play.hero::<Body>());
+            let speed = body.mover.velocity.z;
+            let gap = (feet.z - next.z) - 3.2;
+            // A player lets go near the end of the swing.
+            if gap < 0.8 && speed < 0.0 && speed > -4.0 {
+                break;
+            }
+        }
+        assert_eq!(play.action(), MainAction::LetGo);
+        play.enter();
+        play.until("the next platform", 4.0, |play| play.stands_on(vine + 1));
+    }
+    play.seconds()
+}
+
+#[test]
+fn the_course_can_be_played_with_the_pointer_and_enter() {
+    for difficulty in [Difficulty::Facile, Difficulty::Medio] {
+        let seconds = run_the_course_by_pointer(difficulty);
+        println!("{difficulty:?}: {seconds} s");
+        assert!(seconds < 60.0, "{difficulty:?} takes {seconds} s");
+    }
+}
+
+/// With W, A, S, D and Enter alone, as somebody plays who never touches the pointer.
+fn run_the_course_by_keys(difficulty: Difficulty) -> f32 {
+    let mut play = Play::new(difficulty);
+    let go = |play: &mut Play, way: Vec3, main: bool| {
+        play.step(Intent {
+            go: flat(way).normalize_or_zero(),
+            main,
+            ..default()
+        });
+        assert!(play.seconds() < 60.0, "too slow, at {}", play.feet());
+    };
+    // To the ladder and up.
+    while play.action() != MainAction::Grab(4) {
+        go(&mut play, Vec3::NEG_Z, false);
+    }
+    play.enter();
+    play.until("the first platform", 12.0, |play| play.stands_on(0));
+    for vine in 0..4 {
+        let (center, next) = (play.floor(vine), play.floor(vine + 1));
+        // Around the trunk in the middle of the platform.
+        let (feet, ahead) = (play.feet(), flat(next - center).normalize());
+        let aside = Vec3::new(ahead.z, 0.0, -ahead.x);
+        let aside = aside * aside.dot(feet - center).signum();
+        for place in [center + aside * 2.1 - ahead * 0.5, center + aside * 1.2 + ahead * 2.0] {
+            while flat(place - play.feet()).length() > 0.3 {
+                let way = place - play.feet();
+                go(&mut play, way, false);
+            }
+        }
+        while play.action() != MainAction::Grab(vine) {
+            let way = play.vine(vine).tip - play.feet();
+            go(&mut play, way, false);
+        }
+        play.enter();
+        play.until("a hold on the vine", 5.0, |play| play.way() == Way::Vine(vine));
+        // W all the time, and Enter as soon as the next platform is close.
+        loop {
+            go(&mut play, next - center, false);
+            let (feet, velocity) = (play.feet(), play.hero::<Body>().mover.velocity);
+            let gap = flat(next - feet).length() - 3.2;
+            if gap < 1.0 && velocity.dot(ahead) > 0.0 && feet.y > next.y - 0.2 {
+                break;
+            }
+        }
+        go(&mut play, next - center, true);
+        play.until("the next platform", 5.0, |play| play.stands_on(vine + 1));
+    }
+    play.seconds()
+}
+
+#[test]
+fn the_course_can_be_played_with_the_keys_alone() {
+    for difficulty in Difficulty::ALL {
+        let seconds = run_the_course_by_keys(*difficulty);
+        println!("{difficulty:?}: {seconds} s");
+        assert!(seconds < 60.0, "{difficulty:?} takes {seconds} s");
+    }
+}
+
+/// The trackpad without any key: a click on a vine leaps there, a click on a platform lets go in time.
+#[test]
+fn clicks_alone_lead_from_platform_to_platform() {
+    for difficulty in [Difficulty::Facile, Difficulty::Medio] {
+        let mut play = Play::new(difficulty);
+        play.climb_up();
+        for vine in 0..2 {
+            let (center, next) = (play.floor(vine), play.floor(vine + 1));
+            let ahead = flat(next - center).normalize();
+            let aside = Vec3::new(ahead.z, 0.0, -ahead.x);
+            let aside = aside * aside.dot(play.feet() - center).signum();
+            for place in [center + aside * 2.3, center + ahead * 2.2] {
+                play.click(place);
+                play.until("the way around the trunk", 5.0, |play| {
+                    flat(play.feet() - place).length() < 0.6
+                });
+            }
+            play.click(play.vine(vine).tip + Vec3::Y);
+            play.until("a hold on the vine", 5.0, |play| play.way() == Way::Vine(vine));
+            play.click(next - ahead * 2.2);
+            play.until("the next platform", 12.0, |play| play.stands_on(vine + 1));
+        }
+    }
+}
+
+/// Nothing but clicks on the platform where the player wants to be, the first one from below.
+#[test]
+fn a_click_on_a_platform_leads_there_by_the_vine_in_between() {
+    for difficulty in [Difficulty::Facile, Difficulty::Medio] {
+        let mut play = Play::new(difficulty);
+        let from_below = play.floor(0) + Vec3::new(1.5, 0.0, 1.5);
+        let eye = play.feet() + Vec3::new(0.0, 3.0, 4.0);
+        play.step(Intent {
+            pointer: Some(Ray3d::new(eye, Dir3::new(from_below - eye).unwrap())),
+            click: true,
+            ..default()
+        });
+        play.until("the first platform", 12.0, |play| play.stands_on(0));
+        for next in 1..5 {
+            // The player clicks on a part of the next platform that is not behind the trunk.
+            let (center, eye) = (play.floor(next), play.feet() + Vec3::new(0.0, 3.5, 5.0));
+            let (solids, vines) = (
+                &play.0.world().resource::<Realm>().solids,
+                play.0.world().resource::<Vines>(),
+            );
+            let pointer = [0.0, 2.5, -2.5, 1.5, -1.5]
+                .map(|aside| Ray3d::new(eye, Dir3::new(center + Vec3::X * aside - eye).unwrap()))
+                .into_iter()
+                .find(|ray| {
+                    let mut nearby = ts_collision::Nearby::default();
+                    // Not on the vine: that one would only be grabbed.
+                    match crate::pointer::look(*ray, solids, &mut nearby, [], vines, |_| 1.0) {
+                        crate::pointer::Spot::Place(place) => flat(place - center).length() < 3.2,
+                        _ => false,
+                    }
+                });
+            assert!(pointer.is_some(), "platform {next} is hidden");
+            play.step(Intent {
+                pointer,
+                click: true,
+                ..default()
+            });
+            play.until("the next platform", 15.0, |play| play.stands_on(next));
+        }
+        let seconds = play.seconds();
+        println!("{difficulty:?}: {seconds} s by clicks on platforms");
+        assert!(seconds < 60.0);
+        // On the same platform a click is only a place to run to, and across the whole forest it leads to the rim.
+        play.click(play.floor(4) + Vec3::Z * 2.0);
+        play.steps(60);
+        play.click(play.floor(1));
+        play.steps(120);
+        assert!(play.stands_on(4), "at {}", play.feet());
+    }
+}
+
+/// The platform around the great tree is so wide that the vine at its rim is far away from the other side.
+#[test]
+fn a_click_leads_across_a_wide_platform_and_over_the_vine_at_its_rim() {
+    const LEVEL: f32 = 10.0;
+    let wide = Floor {
+        center: Vec3::Y * LEVEL,
+        radius: 8.0,
+    };
+    let next = Floor {
+        center: Vec3::new(0.0, LEVEL, -21.0),
+        radius: 3.0,
+    };
+    let trunk = |floor: Floor, radius| Capsule::new(floor.center.with_y(-2.0), floor.center.with_y(40.0), radius);
+    let trunks = vec![trunk(wide, 2.2), trunk(next, 0.9)];
+    let realm = Realm {
+        solids: Solids::new(100.0, 101, |_, _| 0.0, trunks, vec![wide, next]),
+        places: Places {
+            start: wide.center + Vec3::Z * 7.0,
+            ..default()
+        },
+    };
+    let vines = Vines(vec![Vine::new(Vec3::new(0.0, LEVEL + 13.0, -13.0), 12.0)]);
+    let mut play = Play::within(realm, vines, Difficulty::Medio);
+    assert!(play.feet().y > LEVEL - 0.1);
+    let from_above = next.center + Vec3::new(1.0, 3.0, 1.8);
+    play.step(Intent {
+        pointer: Some(Ray3d::new(from_above, Dir3::NEG_Y)),
+        click: true,
+        ..default()
+    });
+    play.until("the other platform", 15.0, |play| play.stands_on(1));
+}
+
+#[test]
+fn the_hero_gets_to_every_place_that_is_clicked_and_stands_still_there() {
+    let mut play = Play::new(Difficulty::Facile);
+    let mut rng = Rng::new(11, "clicks");
+    let mut longest: f32 = 0.0;
+    for click in 0..50 {
+        let feet = play.feet();
+        let goal = loop {
+            let way = rng.heading() * rng.range(1.0, 32.0);
+            let (x, z) = (feet.x + way.x, feet.z + way.z);
+            let realm = play.0.world().resource::<Realm>();
+            let is_free = realm
+                .solids
+                .capsules()
+                .iter()
+                .all(|trunk| flat(trunk.segment.a - Vec3::new(x, 0.0, z)).length() > trunk.radius + 0.4);
+            if x.abs() < 55.0 && (-70.0..35.0).contains(&z) && is_free {
+                break Vec3::new(x, realm.solids.ground(x, z), z);
+            }
+        };
+        // From high above, so that no trunk hides the goal.
+        let eye = goal + Vec3::Y * 9.0;
+        play.step(Intent {
+            pointer: Some(Ray3d::new(eye, Dir3::NEG_Y)),
+            click: true,
+            is_held: true,
+            ..default()
+        });
+        let seconds = play.until("the end of the way", 12.0, |play| {
+            play.hero::<Body>().mover.velocity.length() < 0.01 && flat(play.feet() - goal).length() < 0.05
+        });
+        longest = longest.max(seconds - flat(goal - feet).length() / 6.0);
+        let there = play.feet();
+        for _ in 0..30 {
+            play.steps(1);
+            assert!(
+                play.feet().distance(there) < 1e-3,
+                "click {click}: does not stand still at {there}"
+            );
+        }
+    }
+    assert!(longest < 2.0, "a detour of {longest} s");
+}
+
+/// On a trackpad a click easily lasts a third of a second.
+#[test]
+fn a_slow_click_is_still_a_click() {
+    let mut play = Play::new(Difficulty::Facile);
+    let hold = |play: &mut Play, at: Vec3, steps: u32| {
+        let eye = play.feet() + Vec3::new(0.0, 3.5, 5.0);
+        for step in 0..steps {
+            play.step(Intent {
+                pointer: Some(Ray3d::new(eye, Dir3::new(at - eye).unwrap())),
+                click: step == 0,
+                is_held: true,
+                ..default()
+            });
+        }
+    };
+    let height = play.0.world().resource::<Realm>().solids.ground(5.0, 0.0);
+    let goal = Vec3::new(5.0, height, 0.0);
+    hold(&mut play, goal, 22);
+    play.until("the end of the way", 5.0, |play| {
+        flat(play.feet() - goal).length() < 1.0
+    });
+    let platform = play.floor(0) + Vec3::new(1.5, 0.0, 1.5);
+    hold(&mut play, platform, 22);
+    play.until("the platform", 15.0, |play| play.stands_on(0));
+    // On from the end of the ladder to where the click was
+    play.steps(60);
+    assert!(play.feet().x > 0.8, "at {}", play.feet());
+}
+
+/// The arc begins in the step in which the hands open, or one would see the hero stop for a moment.
+#[test]
+fn a_release_never_stands_still() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.climb_up();
+    play.click(Vec3::new(2.3, 10.0, 0.0));
+    play.steps(60);
+    play.click(play.floor(0) + Vec3::new(1.0, 0.0, -2.0));
+    play.steps(60);
+    play.click(play.vine(0).tip + Vec3::Y);
+    play.until("a hold on the vine", 5.0, |play| play.way() == Way::Vine(0));
+    play.click(play.floor(1));
+    let mut last = play.feet();
+    while !play.is_on_ground() {
+        play.steps(1);
+        let feet = play.feet();
+        assert!(feet.distance(last) > 0.02, "stands still in the air at {feet}");
+        last = feet;
+    }
+    assert!(play.stands_on(1));
+}
+
+#[test]
+fn whoever_holds_the_button_runs_after_the_pointer_and_stops_when_it_is_let_go() {
+    let mut play = Play::new(Difficulty::Facile);
+    let goal = |step: i32| Vec3::new(step as f32 * 0.05, 0.0, -20.0);
+    for step in 0..120 {
+        let pointer = Some(Ray3d::new(goal(step) + Vec3::Y * 9.0, Dir3::NEG_Y));
+        play.step(Intent {
+            pointer,
+            click: step == 0,
+            is_held: true,
+            ..default()
+        });
+    }
+    let running = play.hero::<Body>().mover.velocity;
+    assert!(running.length() > 5.5, "{running}");
+    play.steps(15);
+    assert!(
+        play.hero::<Body>().mover.velocity.length() < 0.01,
+        "stops within a quarter of a second"
+    );
+    // The pointer rests on the hero itself.
+    let feet = play.feet();
+    for step in 0..60 {
+        let pointer = Some(Ray3d::new(feet + Vec3::new(0.1, 9.0, 0.1), Dir3::NEG_Y));
+        play.step(Intent {
+            pointer,
+            click: step == 0,
+            is_held: true,
+            ..default()
+        });
+    }
+    assert!(play.feet().distance(feet) < 0.3);
+}
+
+#[test]
+fn the_hero_starts_stops_and_turns_quickly() {
+    let mut play = Play::new(Difficulty::Facile);
+    let go = |play: &mut Play, way: Vec3, steps: u32| {
+        for _ in 0..steps {
+            play.step(Intent { go: way, ..default() });
+        }
+        play.hero::<Body>().mover.velocity
+    };
+    assert!(go(&mut play, Vec3::X, 1).x > 0.5, "moves in the very first step");
+    assert!(
+        (go(&mut play, Vec3::X, 9).x - 6.0).abs() < 0.1,
+        "at full speed after a sixth of a second"
+    );
+    assert!(
+        go(&mut play, Vec3::NEG_X, 15).x < -4.0,
+        "turns around within a quarter of a second"
+    );
+    go(&mut play, Vec3::ZERO, 7);
+    assert!(
+        play.hero::<Body>().mover.velocity.length() < 0.01,
+        "stops after a tenth of a second"
+    );
+}
+
+#[test]
+fn a_dodge_is_a_roll_of_four_metres_and_makes_untouchable() {
+    let mut play = Play::new(Difficulty::Facile);
+    let feet = play.feet();
+    play.step(Intent {
+        go: Vec3::X,
+        dodge: true,
+        ..default()
+    });
+    assert_eq!(play.way(), Way::Dash);
+    assert_eq!(play.hero::<Act>().deed, Some(Deed::Dodge));
+    assert!((play.hero::<Conditions>().untouchable - 0.35).abs() < 0.02);
+    play.until("the end of the roll", 1.0, |play| play.way() == Way::Free);
+    let way = play.feet() - feet;
+    assert!((3.8..4.4).contains(&way.x) && way.z.abs() < 0.1, "{way}");
+    // Another one only after a moment.
+    play.step(Intent {
+        dodge: true,
+        ..default()
+    });
+    assert_eq!(play.way(), Way::Free);
+}
+
+#[test]
+fn nobody_rolls_off_a_platform() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.climb_up();
+    for _ in 0..5 {
+        play.step(Intent {
+            go: Vec3::Z,
+            dodge: true,
+            ..default()
+        });
+        play.steps(60);
+        assert!(play.stands_on(0), "at {}", play.feet());
+    }
+}
+
+/// The fights take care of clicks on enemies.
+#[test]
+fn a_click_on_an_enemy_does_not_move_the_hero_and_a_strike_turns_it_there() {
+    let mut play = Play::new(Difficulty::Facile);
+    let feet = play.feet();
+    let place = feet + Vec3::new(4.0, 0.0, 0.5);
+    let enemy = (
+        ts_contracts::Enemy {
+            kind: ts_core::EnemyKind::ALL[0],
+        },
+        Body::new(ts_collision::Shape::HERO, place, 0.0),
+    );
+    let enemy = play.0.world_mut().spawn(enemy).id();
+    play.click(place + Vec3::Y);
+    play.steps(60);
+    assert!(play.feet().distance(feet) < 0.05, "{}", play.feet());
+    // While it strikes, it looks there and moves slowly.
+    play.0.world_mut().resource_mut::<ts_contracts::Target>().0 = Some(enemy);
+    let world = play.0.world_mut();
+    let mut acts = world.query_filtered::<&mut Act, With<Hero>>();
+    *acts.single_mut(world).unwrap() = Act {
+        deed: Some(Deed::Attack(0)),
+        seconds: 0.0,
+        lasts: 0.5,
+    };
+    for _ in 0..15 {
+        play.step(Intent {
+            go: Vec3::Z,
+            ..default()
+        });
+    }
+    let body = play.hero::<Body>();
+    assert!(body.forward().x > 0.9, "{}", body.forward());
+    assert!((1.0..3.0).contains(&body.mover.velocity.z), "{}", body.mover.velocity);
+}
+
+#[test]
+fn a_dash_covers_its_way() {
+    let mut play = Play::new(Difficulty::Facile);
+    let feet = play.feet();
+    play.0.world_mut().write_message(Dash {
+        way: Vec3::new(0.0, 0.0, 12.0),
+        seconds: 0.4,
+    });
+    play.until("the end of the dash", 1.0, |play| {
+        play.way() == Way::Free && flat(play.feet() - feet).length() > 5.0
+    });
+    play.steps(20);
+    let way = flat(play.feet() - feet);
+    assert!((11.5..13.2).contains(&way.z), "{way}");
+}
+
+#[test]
+fn a_long_fall_is_told_and_a_short_one_is_not() {
+    for (height, expected) in [(5.0, None), (10.0, Some(36.0))] {
+        let mut play = Play::new(Difficulty::Medio);
+        let world = play.0.world_mut();
+        let mut bodies = world.query_filtered::<&mut Body, With<Hero>>();
+        let mut body = bodies.single_mut(world).unwrap();
+        let feet = body.mover.feet + Vec3::Y * height;
+        body.teleport(feet, 0.0);
+        play.messages::<Strike>();
+        let mut strikes = vec![];
+        for _ in 0..120 {
+            play.steps(1);
+            strikes.extend(play.messages::<Strike>());
+        }
+        assert!(play.is_on_ground());
+        let harm: Vec<_> = strikes.iter().map(|strike| (strike.harm, strike.by)).collect();
+        match expected {
+            None => assert!(harm.is_empty(), "{harm:?}"),
+            Some(damage) => {
+                assert_eq!(harm, [(Harm::Fall, None)]);
+                assert!((strikes[0].damage - damage).abs() < 2.0, "{}", strikes[0].damage);
+            }
+        }
+    }
+}
+
+#[test]
+fn blows_push_the_hero_and_a_stun_holds_it() {
+    let mut play = Play::new(Difficulty::Facile);
+    let feet = play.feet();
+    let to = {
+        let world = play.0.world_mut();
+        world.query_filtered::<Entity, With<Hero>>().single(world).unwrap()
+    };
+    let strike = Strike {
+        to,
+        by: None,
+        damage: 5.0,
+        harm: Harm::Blunt,
+        at: feet,
+        push: Vec3::X * 6.0,
+        stun: 0.0,
+    };
+    play.0.world_mut().write_message(Wound {
+        strike,
+        lost: 5.0,
+        is_critical: false,
+    });
+    play.steps(60);
+    let pushed = play.feet() - feet;
+    assert!((0.5..1.5).contains(&pushed.x), "{pushed}");
+    play.0.world_mut().get_mut::<Conditions>(to).unwrap().stunned = 5.0;
+    let feet = play.feet();
+    for _ in 0..30 {
+        play.step(Intent {
+            go: Vec3::X,
+            dodge: true,
+            ..default()
+        });
+    }
+    assert!(play.feet().distance(feet) < 0.01, "a stunned hero stays where it is");
+}
+
+#[test]
+fn a_vine_swings_on_after_the_release_and_comes_to_rest() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.climb_up();
+    let rest = play.vine(0).tip;
+    play.click(Vec3::new(-2.0, 10.0, 0.0));
+    play.steps(60);
+    play.click(play.floor(0) + Vec3::new(0.4, 0.0, -2.2));
+    play.steps(60);
+    play.click(rest + Vec3::Y);
+    play.until("a hold on the vine", 5.0, |play| play.way() == Way::Vine(0));
+    play.steps(60);
+    play.enter();
+    let moving = play.vine(0).tip;
+    play.steps(30);
+    assert!(play.vine(0).tip.distance(moving) > 0.5);
+    play.steps(60 * 40);
+    assert_eq!(play.vine(0).tip, rest);
+}
+
+#[test]
+fn a_kept_game_goes_on_where_it_was_kept() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.click(Vec3::new(6.0, 0.0, 14.0));
+    play.steps(150);
+    let kept = play.feet();
+    let set = |play: &mut Play, share: f32| {
+        let world = play.0.world_mut();
+        let (mut life, mut energy) = world.query::<(&mut Life, &mut Energy)>().single_mut(world).unwrap();
+        (life.now, energy.now) = (life.full * share, energy.full * share);
+    };
+    set(&mut play, 0.4);
+    play.0.world_mut().resource_mut::<NextState<Phase>>().set(Phase::Paused);
+    play.steps(2);
+    play.0.world_mut().write_message(Keep);
+    play.steps(1);
+    assert_eq!(play.messages::<SaveNow>().len(), 1);
+    let progress = play.0.world().resource::<Game>().0.clone();
+    assert!((progress.life - 0.4).abs() < 1e-4 && (progress.energy - 0.4).abs() < 1e-4);
+    assert!(
+        progress
+            .place
+            .is_some_and(|place| Vec3::from_array(place).distance(kept) < 0.05)
+    );
+    assert!(
+        (2.4..3.2).contains(&progress.seconds_played),
+        "{}",
+        progress.seconds_played
+    );
+
+    // On, away, defeated, and back again.
+    play.0
+        .world_mut()
+        .resource_mut::<NextState<Phase>>()
+        .set(Phase::Running);
+    play.steps(2);
+    play.click(Vec3::new(-6.0, 0.0, 14.0));
+    play.steps(150);
+    set(&mut play, 0.0);
+    play.0.world_mut().resource_mut::<NextState<Phase>>().set(Phase::Fallen);
+    play.steps(2);
+    play.0.world_mut().write_message(Respawn);
+    play.0
+        .world_mut()
+        .resource_mut::<NextState<Phase>>()
+        .set(Phase::Running);
+    play.steps(20);
+    assert!(play.feet().distance(kept) < 0.1, "{} instead of {kept}", play.feet());
+    assert_eq!((play.hero::<Life>().share(), play.hero::<Energy>().now), (1.0, 100.0));
+
+    // The hero leaves with the game.
+    play.0
+        .world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::MainMenu);
+    play.steps(2);
+    let world = play.0.world_mut();
+    assert_eq!(world.query::<&Hero>().iter(world).count(), 0);
+}
+
+#[test]
+fn enter_means_the_seed_and_then_the_heart_where_no_vine_is_in_reach() {
+    let mut play = Play::new(Difficulty::Facile);
+    assert_eq!(play.action(), MainAction::Attack);
+    let put = |play: &mut Play, place: Vec3| {
+        let world = play.0.world_mut();
+        let mut bodies = world.query_filtered::<&mut Body, With<Hero>>();
+        bodies.single_mut(world).unwrap().teleport(place + Vec3::Y * 0.05, 0.0);
+        play.steps(10);
+        play.action()
+    };
+    let places = play.0.world().resource::<Realm>().places.clone();
+    assert_eq!(put(&mut play, places.seeds[1] + Vec3::X), MainAction::TakeSeed(1));
+    assert_eq!(
+        put(&mut play, places.heart),
+        MainAction::Attack,
+        "not without the seeds"
+    );
+    play.0.world_mut().resource_mut::<Game>().0.seeds_found = 0b111;
+    assert_eq!(put(&mut play, places.heart), MainAction::Rekindle);
+    assert_eq!(
+        put(&mut play, places.seeds[1]),
+        MainAction::Attack,
+        "nobody takes a seed twice"
+    );
+}
