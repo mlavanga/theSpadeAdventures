@@ -13,7 +13,11 @@ Owns: `crates/animation`, `assets/characters`, `assets/data/looks.ron`, `spikes/
    and light of the second blow of the sickle: the animation goes from the side that `weapons.ron` names, and is not the same as the first
    blow), `heroes-6` (no jump when the weapon changes), `heroes-7` (a gesture with one hand for powers on a vine, and a flinch), `heroes-8`
    (braids). Also: `impulso_emp` with the crossbow in hand thrusts the crossbow forward; it should come from the free hand or the gauntlet.
-4. Memory: about 150 MB of graphics memory for the four heroes. Relief textures of 512 pixels would give 100 MB; do it if nobody sees it.
+4. **Weapons in the hand go through the body** (`artifacts/B/animation-repair/held.txt`, found by the last repair): Iara's staff goes through
+   her head and feathers while she runs, Toro's axe through his right upper arm all the time that he stands, Ambra's blades and Zeno's crossbow
+   through skirt and coat. Turn the grip, move the arm or choose another movement; `dress/worn.rs` shows how to test it. What a player cannot see
+   from behind may stay.
+5. Memory: about 150 MB of graphics memory for the four heroes. Relief textures of 512 pixels would give 100 MB; do it if nobody sees it.
    The files stay below 5 MB each.
 
 Accepted when: `cargo test -p ts_animation` passes with a test for each repaired defect that a test can see; clippy natively and for wasm32
