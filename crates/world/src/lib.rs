@@ -136,7 +136,7 @@ fn show_specimens(commands: &mut Commands, meshes: &mut Assets<Mesh>, eye: &Tran
             *eye.back(),
             [255; 4],
             [255; 4],
-            ts_flora::Leaf::Twig,
+            ts_flora::Leaf::Ficus,
         );
         let place = eye.translation + *eye.forward() * 2.0 + right * (2.4 * (index as f32 - 3.5));
         commands.spawn((

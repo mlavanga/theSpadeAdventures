@@ -18,8 +18,8 @@ use ts_core::Rng;
 use ts_quality::graphics;
 
 use super::light::{Light, embed};
+use super::pictures::Texture;
 use super::surface::{Wardrobe, prepare};
-use super::textures::Texture;
 
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 struct AirMaterial {
@@ -162,7 +162,7 @@ fn fill(
         Mesh3d(meshes.add(shapes.into_mesh())),
         MeshMaterial3d(materials.add(AirMaterial {
             light: Light::new(default()),
-            pattern: wardrobe.picture(Texture::Patterns),
+            pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
         })),
         NoFrustumCulling,
         NotShadowCaster,

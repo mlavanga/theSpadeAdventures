@@ -9,7 +9,7 @@ use ts_contracts::{Detail, Surface};
 use ts_quality::graphics;
 
 use super::light::{Light, embed};
-use super::textures::{CUT_OFF, Texture};
+use super::pictures::{CUT_OFF, Picture, Texture};
 
 /// One shader for all surfaces, so that the graphics card changes its programs rarely.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
@@ -23,6 +23,9 @@ pub struct ForestMaterial {
     #[texture(3)]
     #[sampler(4)]
     pattern: Handle<Image>,
+    /// Shares the sampler of `base`. Leaves have none.
+    #[texture(5)]
+    slopes: Option<Handle<Image>>,
     kind: Kind,
 }
 
@@ -96,13 +99,13 @@ impl Material for ForestMaterial {
 #[derive(Resource)]
 pub struct Wardrobe {
     materials: Vec<(Surface, Handle<ForestMaterial>)>,
-    /// The pictures, which are painted later.
-    pub pictures: Vec<(Texture, Handle<Image>)>,
+    /// The pictures, which are made later.
+    pub pictures: Vec<Picture>,
 }
 
 impl Wardrobe {
-    fn new(images: &Assets<Image>, materials: &mut Assets<ForestMaterial>) -> Self {
-        let pictures: Vec<_> = Texture::ALL.map(|texture| (texture, images.reserve_handle())).into();
+    fn new(images: &Assets<Image>, files: &AssetServer, materials: &mut Assets<ForestMaterial>) -> Self {
+        let pictures: Vec<_> = Texture::ALL.map(|texture| Picture::new(texture, images, files)).into();
         let mut wardrobe = Self {
             materials: Vec::new(),
             pictures,
@@ -116,11 +119,11 @@ impl Wardrobe {
                 coats.bark,
                 Kind::Solid,
             ),
-            (&[Surface::Ground], Texture::Litter, coats.ground, Kind::Solid),
+            (&[Surface::Ground], Texture::Ground, coats.ground, Kind::Solid),
             (&[Surface::GrabVine], Texture::Vine, coats.grab_vine, Kind::Glowing),
             (
                 &[Surface::Leaves, Surface::Plants],
-                Texture::Leaves,
+                Texture::Plants,
                 coats.leaves,
                 Kind::Foliage,
             ),
@@ -129,10 +132,16 @@ impl Wardrobe {
             (&[Surface::Mud], Texture::Mud, coats.mud, Kind::Pool),
             (&[Surface::Metal], Texture::Metal, coats.metal, Kind::Solid),
         ] {
+            let [base, pattern, slopes] = [
+                wardrobe.picture(texture).colors.clone(),
+                wardrobe.picture(Texture::Patterns).colors.clone(),
+                wardrobe.picture(texture).slopes.clone(),
+            ];
             let material = materials.add(ForestMaterial {
                 light: Light::new(coat),
-                base: wardrobe.picture(texture),
-                pattern: wardrobe.picture(Texture::Patterns),
+                base,
+                pattern,
+                slopes: (kind != Kind::Foliage).then_some(slopes),
                 kind,
             });
             let dressed = surfaces.iter().map(|surface| (*surface, material.clone()));
@@ -141,9 +150,9 @@ impl Wardrobe {
         wardrobe
     }
 
-    pub fn picture(&self, texture: Texture) -> Handle<Image> {
-        let found = self.pictures.iter().find(|(other, _)| *other == texture);
-        found.map(|(_, image)| image.clone()).unwrap_or_default()
+    pub fn picture(&self, texture: Texture) -> &Picture {
+        // `Texture::ALL` lists them in the order of the enumeration.
+        &self.pictures[texture as usize]
     }
 
     fn material(&self, surface: Surface) -> Handle<ForestMaterial> {
@@ -165,8 +174,22 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, (dress, follow.run_if(resource_changed::<Detail>)));
 }
 
-pub fn prepare(mut commands: Commands, images: Res<Assets<Image>>, mut materials: ResMut<Assets<ForestMaterial>>) {
-    commands.insert_resource(Wardrobe::new(&images, &mut materials));
+pub fn prepare(
+    mut commands: Commands,
+    images: Res<Assets<Image>>,
+    files: Res<AssetServer>,
+    mut materials: ResMut<Assets<ForestMaterial>>,
+) {
+    commands.insert_resource(Wardrobe::new(&images, &files, &mut materials));
+}
+
+/// The materials with this picture learn how bright it is.
+pub fn balance(materials: &mut Assets<ForestMaterial>, picture: &Handle<Image>, mean: f32) {
+    for (_, material) in materials.iter_mut() {
+        if material.base == *picture {
+            material.light.balance(mean);
+        }
+    }
 }
 
 fn dress(

@@ -17,7 +17,7 @@ struct Light {
     zenith: vec4<f32>,
     // The coat of a surface: moss, gloss, relief in metres, sway in metres
     coat: vec4<f32>,
-    // How many times its size the picture is laid over itself, and how strongly
+    // How many times its size the picture is laid over itself, and how strongly, how often it repeats, 1 / its mean brightness
     grain: vec4<f32>,
     // rgb light of its own
     glow: vec4<f32>,
@@ -56,6 +56,20 @@ fn air_light(light: Light, direction: vec3<f32>) -> vec3<f32> {
     let toward = pow(saturate(dot(direction, light.to_sun.xyz) * 0.5 + 0.5), light.glare.a);
     let above = saturate(direction.y * 1.6);
     return light.haze.rgb + light.glare.rgb * toward + light.zenith.rgb * (0.22 * above);
+}
+
+// The picture of a leaf or a plant: `number` / 255, four in a row.
+fn plant(uv: vec2<f32>, number: f32) -> vec2<f32> {
+    let index = round(number * 255.0);
+    let row = floor(index * 0.25);
+    // Below every picture there is a free border.
+    return (vec2(index - 4.0 * row, row) + uv * vec2(1.0, 0.9375)) * 0.25;
+}
+
+// How far the wind moves it: twigs as a whole, while the plants of the ground stand still at their foot.
+fn hang(uv: vec2<f32>, number: f32) -> f32 {
+    let index = round(number * 255.0);
+    return select(1.0 - uv.y, 1.0, index == 0.0 || (index > 3.5 && index < 7.5));
 }
 
 // Wind: where leaves that hang here are at the moment.

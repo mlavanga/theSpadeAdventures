@@ -101,9 +101,10 @@ pub struct Coats {
 }
 
 /// The fields are explained in `graphics.ron`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Coat {
+    pub repeat: f32,
     pub moss: f32,
     pub gloss: f32,
     pub relief: f32,
@@ -111,6 +112,21 @@ pub struct Coat {
     pub again: f32,
     pub variety: f32,
     pub glow: [f32; 3],
+}
+
+impl Default for Coat {
+    fn default() -> Self {
+        Self {
+            repeat: 1.0,
+            moss: 0.0,
+            gloss: 0.0,
+            relief: 0.0,
+            sway: 0.0,
+            again: 0.0,
+            variety: 0.0,
+            glow: [0.0; 3],
+        }
+    }
 }
 
 impl Light {

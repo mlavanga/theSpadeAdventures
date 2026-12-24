@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
-/// Colour times baked shade. It is always opaque.
+/// Colour times baked shade. Everything is opaque, so on cards the last number says which picture they show: see [`Leaf`].
 pub type Tint = [u8; 4];
 
 pub fn tint(color: Vec3, light: f32) -> Tint {
@@ -12,16 +12,46 @@ pub fn tint(color: Vec3, light: f32) -> Tint {
     [byte(color.x), byte(color.y), byte(color.z), 255]
 }
 
-/// Which plant a card with holes shows: the whole part of its texture coordinate u. A texture that knows only one plant and
-/// repeats shows that one everywhere.
+/// Which plant a card with holes shows. The vertex colours of the card carry its number as alpha, and the texture has all of them, four
+/// in a row, in this order. `tools/surfaces/bake.py` makes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leaf {
-    /// A twig full of leaves.
-    Twig,
-    /// A fan of fern fronds that grows from the lower edge, like the next two.
+    /// Twigs are seen from above, with the branch in the middle. All others grow from the lower edge.
+    Ficus,
     Fern,
-    Broad,
+    /// Large round leaves with stripes.
+    Calathea,
     Grass,
+    RoundTwig,
+    FeatherTwig,
+    LongTwig,
+    /// Its leaves are like hands.
+    HandTwig,
+    Bracken,
+    Rosette,
+    Dock,
+    Nettle,
+    Seedling,
+    /// A low cushion.
+    Clover,
+    Reed,
+    /// Stalks with one large leaf each.
+    Tall,
+}
+
+impl Leaf {
+    pub const TWIGS: [Self; 5] = [
+        Self::Ficus,
+        Self::RoundTwig,
+        Self::FeatherTwig,
+        Self::LongTwig,
+        Self::HandTwig,
+    ];
+
+    /// A colour for a card with this picture.
+    pub(crate) fn dye(self, [red, green, blue, _]: Tint) -> Tint {
+        [red, green, blue, self as u8]
+    }
 }
 
 /// Triangles with positions, normals, texture coordinates and vertex colours. Builders take places in the forest and store them
@@ -223,11 +253,11 @@ impl Geometry {
     /// A flat card from its centre and half axes. `normal` is only for lighting: leaves are lit as part of their clump.
     #[expect(clippy::too_many_arguments, reason = "a card is nothing but these")]
     pub fn card(&mut self, center: Vec3, right: Vec3, up: Vec3, normal: Vec3, bottom: Tint, top: Tint, leaf: Leaf) {
-        let u = f32::from(leaf as u8);
-        let a = self.vertex(center - right - up, normal, vec2(u, 1.0), bottom);
-        let b = self.vertex(center + right - up, normal, vec2(u + 1.0, 1.0), bottom);
-        let c = self.vertex(center + right + up, normal, vec2(u + 1.0, 0.0), top);
-        let d = self.vertex(center - right + up, normal, vec2(u, 0.0), top);
+        let [bottom, top] = [bottom, top].map(|color| leaf.dye(color));
+        let a = self.vertex(center - right - up, normal, vec2(0.0, 1.0), bottom);
+        let b = self.vertex(center + right - up, normal, vec2(1.0, 1.0), bottom);
+        let c = self.vertex(center + right + up, normal, vec2(1.0, 0.0), top);
+        let d = self.vertex(center - right + up, normal, vec2(0.0, 0.0), top);
         self.indices.extend([a, b, c, a, c, d]);
     }
 
@@ -298,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn cards_carry_their_plant_in_the_texture_coordinate() {
+    fn cards_carry_their_plant_as_alpha() {
         let mut geometry = Geometry::default();
         geometry.card(
             Vec3::ZERO,
@@ -307,9 +337,9 @@ mod tests {
             Vec3::Z,
             tint(Vec3::ONE, 0.5),
             WHITE,
-            Leaf::Broad,
+            Leaf::Nettle,
         );
-        assert_eq!(geometry.uvs, [[2.0, 1.0], [3.0, 1.0], [3.0, 0.0], [2.0, 0.0]]);
-        assert_eq!(geometry.colors[0], [127, 127, 127, 255]);
+        assert_eq!(geometry.uvs, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
+        assert_eq!(geometry.colors[0], [127, 127, 127, 11]);
     }
 }

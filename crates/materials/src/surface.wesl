@@ -9,15 +9,21 @@ import bevy_pbr::render::{
     shadow_sampling::sample_shadow_map_hardware,
     view_transformations::position_world_to_clip,
 };
-import ts_materials::light::{Light, air_light, footprint, glade, haze, sway};
+import ts_materials::light::{Light, air_light, footprint, glade, hang, haze, plant, sway};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
-// rgb colour, a: coverage of leaves, or else the height of the relief
+// rgb colour, a: coverage of leaves, or else the height of the relief from 0 to 1
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
 // r light through the roof of leaves, g patches, b fibres of moss, a fine grain
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var pattern_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var pattern_sampler: sampler;
+// How steep the relief is to the right and down: 128 is flat, 1 and 255 are STEEPEST heights per width of the picture
+@if(!FOLIAGE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var slope_texture: texture_2d<f32>;
+
+// Like in photos.rs
+const STEEPEST: f32 = 128.0;
 
 // Metres after which the light through the leaves repeats.
 const GAPS: f32 = 17.0;
@@ -46,12 +52,10 @@ fn vertex(packed: Vertex) -> Varying {
     let normal = vertex.normal;
 
     var out: Varying;
-    out.uv = vertex.uv;
+    out.uv = vertex.uv * light.grain.z;
     @if(FOLIAGE) {
-        // Cards whose normal points straight up are plants, which stand still at their foot.
-        let hang = select(1.0, 1.0 - vertex.uv.y, normal.y > 0.999);
-        world += sway(world, light.coat.w * hang, globals.time);
-        out.uv = picture_of(vertex.uv, normal);
+        world += sway(world, light.coat.w * hang(vertex.uv, vertex.color.a), globals.time);
+        out.uv = plant(vertex.uv, vertex.color.a);
     }
     out.position = position_world_to_clip(world);
     out.world = vec4(world, out.position.w);
@@ -76,18 +80,6 @@ fn vertex(packed: Vertex) -> Varying {
         out.normal = vec4(normal, wet + 0.30 * patches);
     }
     return out;
-}
-
-// Four pictures side by side: twig, fern, broad leaves, grass. Below them are more twigs, and every card chooses one by its normal,
-// which all its corners share.
-@if(FOLIAGE)
-fn picture_of(uv: vec2<f32>, normal: vec3<f32>) -> vec2<f32> {
-    let choice = floor(fract(sin(dot(normal, vec3(12.99, 78.23, 37.72))) * 437.58) * 4.99);
-    // Fronds of tree ferns look upwards as well.
-    let is_other = uv.x <= 1.0 && normal.y < 0.95 && choice > 0.5;
-    // Without the free border below the pictures.
-    let inside = vec2(uv.x, uv.y * 0.9375);
-    return select(inside, inside + vec2(choice - 1.0, 1.0), is_other) * vec2(0.25, 0.5);
 }
 
 // What the roof of leaves lets through: 1 in the sun. Where it is closed, only spots come through.
@@ -124,17 +116,23 @@ fn soft_shadow(at: vec2<f32>, depth: f32) -> f32 {
         + sample_shadow_map_hardware(at + vec2(-1.0, 0.4) * texel, depth, 0));
 }
 
-// Turns the normal by the slope of a height in metres, taken from neighbouring pixels.
+// Turns the normal by the slope of a relief: how many metres it rises over the width of the picture, to the right and down.
 @if(!FOLIAGE)
-fn relief(normal: vec3<f32>, world: vec3<f32>, height: f32) -> vec3<f32> {
+fn tilt(normal: vec3<f32>, world: vec3<f32>, uv: vec2<f32>, slope: vec2<f32>) -> vec3<f32> {
     let across = dpdx(world);
     let down = dpdy(world);
     let first = cross(down, normal);
     let second = cross(normal, across);
     let area = dot(across, first);
-    let slope = sign(area) * (dpdx(height) * first + dpdy(height) * second) / max(abs(area), 1.0e-9);
-    // Seen at a flat angle the pixels are too far apart to know the slope.
-    return normalize(normal - slope / (1.0 + 0.6 * length(slope)));
+    // How the texture coordinates change per metre along the surface
+    let to_right = dpdx(uv.x) * first + dpdy(uv.x) * second;
+    let to_foot = dpdx(uv.y) * first + dpdy(uv.y) * second;
+    return normalize(normal - (slope.x * to_right + slope.y * to_foot) * (sign(area) / max(abs(area), 1.0e-9)));
+}
+
+@if(!FOLIAGE)
+fn slope_at(uv: vec2<f32>) -> vec2<f32> {
+    return (textureSample(slope_texture, base_sampler, uv).rg * 255.0 - 128.0) * (STEEPEST / 127.0);
 }
 
 fn finish(color: vec3<f32>, position: vec4<f32>, air: vec4<f32>) -> vec4<f32> {
@@ -165,21 +163,24 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, base_sampler, in.uv);
-    let again = textureSample(base_texture, base_sampler, in.uv * light.grain.x + 0.37);
-    let pattern = textureSample(pattern_texture, pattern_sampler, in.uv * 3.1);
+    let again_uv = in.uv * light.grain.x + 0.37;
+    let again = textureSample(base_texture, base_sampler, again_uv);
+    let pattern = textureSample(pattern_texture, pattern_sampler, in.uv * (3.1 / light.grain.z));
     let smooth_normal = normalize(in.normal.xyz);
     let world = in.world.xyz;
 
     // Moss begins in the cracks.
     let tuft = 0.75 * pattern.b + 0.25 * again.a;
     let moss = smoothstep(0.0, 0.42, in.normal.a + 0.55 * pattern.g - 0.45 * base.a + 0.35 * tuft - 0.55);
-    let fine = again.a / max(light.grain.x, 1.0);
-    let height = (base.a + 0.8 * fine + moss * (0.25 + 0.5 * tuft)) * light.coat.z;
-    let normal = relief(smooth_normal, world, height);
+    // Moss lies soft over the relief.
+    let slope = slope_at(in.uv) + 0.8 * min(light.grain.x, 1.0) * slope_at(again_uv);
+    let normal = tilt(smooth_normal, world, in.uv, slope * light.coat.z * (1.0 - 0.6 * moss));
 
     // The large picture over the small one hides that both repeat.
-    let varied = base.rgb * mix(vec3(1.0), again.rgb * 4.2, light.grain.y);
-    let green = mix(vec3(0.040, 0.070, 0.014), vec3(0.190, 0.240, 0.045), tuft * tuft * 1.5);
+    let luma = vec3(0.2126, 0.7152, 0.0722);
+    let varied = base.rgb * mix(1.0, dot(again.rgb, luma) * light.grain.w, light.grain.y);
+    let below = clamp(dot(varied, luma) * light.grain.w, 0.0, 2.0);
+    let green = mix(vec3(0.040, 0.070, 0.014), vec3(0.190, 0.240, 0.045), tuft * tuft * 1.5) * (0.45 + 0.55 * below);
     let shade = dot(in.tint.rgb, vec3(0.3, 0.5, 0.2));
     let color = mix(varied * in.tint.rgb, green * (0.35 + 1.2 * shade), moss);
 

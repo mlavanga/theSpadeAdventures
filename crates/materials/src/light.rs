@@ -8,7 +8,7 @@ use bevy::render::render_resource::ShaderType;
 use bevy::shader::Shader;
 use ts_quality::{Coat, graphics};
 
-use super::textures::CUT_OFF;
+use super::pictures::CUT_OFF;
 
 /// Metres by which shadow lookups move off a surface, against stripes.
 const SHADOW_OFFSET: f32 = 0.05;
@@ -41,9 +41,14 @@ impl Light {
             glare: with(light.glare, light.glare_focus),
             zenith: with(light.zenith, 1.0),
             coat: vec4(coat.moss, coat.gloss, coat.relief, coat.sway),
-            grain: vec4(coat.again, coat.variety, 0.0, 0.0),
+            grain: vec4(coat.again, coat.variety, coat.repeat, 1.0),
             glow: with(coat.glow, 0.0),
         }
+    }
+
+    /// `mean` is how bright the picture of the surface is on average, in linear light.
+    pub fn balance(&mut self, mean: f32) {
+        self.grain.w = 1.0 / mean.max(0.01);
     }
 
     /// The haze closes where the forest ends, and weak machines have less in the air.

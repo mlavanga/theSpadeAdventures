@@ -39,10 +39,9 @@ pub enum Surface {
     /// Vines that can be grabbed. They have to stand out. Their vertex colours carry the full colour (green stems, orange
     /// flowers), so the texture stays light and neutral.
     GrabVine,
-    /// Everything green of a cell in one mesh of cards with holes, moved by the wind: `ts_flora::Leaf` lists the kinds. The
-    /// whole part of `u` says which one it is (0 twig, 1 fern, 2 broad leaves, 3 grass), and `v` goes from 0 at the top to 1 at
-    /// the foot. The texture holds the four pictures side by side in this order: sample it at `u / 4`. In the wind twigs move
-    /// as a whole, while the plants of the ground (`u` from 1 on) stand still at the foot.
+    /// Everything green of a cell in one mesh of cards with holes, moved by the wind. `ts_flora::Leaf` lists the kinds, and the
+    /// alpha of the vertex colours is their number / 255. The texture holds the pictures in this order, four in a row. `v` goes
+    /// from 0 at the top to 1 at the foot. In the wind twigs move as a whole, while plants of the ground stand still at the foot.
     Leaves,
     /// Plants of the ground in a mesh of their own. The forest puts them into `Leaves` at the moment, to save draw calls.
     Plants,

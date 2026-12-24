@@ -34,6 +34,8 @@ impl Pen<'_> {
             count % parts == part
         };
         for tree in &self.cell.trees {
+            // Every tree has leaves of one kind.
+            let kind = Leaf::TWIGS[rng.below(Leaf::TWIGS.len())];
             for clump in &tree.clumps {
                 // A stream of its own: so the few cards of a coarse level are where the first ones of a fine level are.
                 let mut rng = Rng::new(rng.bits(), "clump");
@@ -42,7 +44,7 @@ impl Pen<'_> {
                 }
                 let light = self.light(clump.center.y - tree.foot.y);
                 let fresh = tree.fresh * rng.range(0.85, 1.12);
-                self.clump(clump, fresh, light, Leaf::Twig, geometry, &mut rng);
+                self.clump(clump, fresh, light, kind, geometry, &mut rng);
             }
         }
         for thing in self.cell.things.iter().filter(|_| is_mine()) {
@@ -52,7 +54,8 @@ impl Pen<'_> {
             match thing.kind {
                 Kind::Shrub => {
                     let fresh = mix(self.look.leaves, rng.unit());
-                    let leaf = if rng.chance(0.4) { Leaf::Broad } else { Leaf::Twig };
+                    let kinds = [Leaf::HandTwig, Leaf::RoundTwig, Leaf::LongTwig, Leaf::Ficus];
+                    let leaf = kinds[rng.below(kinds.len())];
                     for _ in 0..1 + rng.below(3) {
                         let mut rng = Rng::new(rng.bits(), "clump");
                         let radius = thing.size * rng.range(0.7, 1.1);
@@ -119,8 +122,7 @@ impl Pen<'_> {
             // Every frond rises first and then hangs down.
             let knee = top + out * (0.42 * reach) + Vec3::Y * (0.34 * reach * rng.range(0.7, 1.2));
             let end = top + out * reach * rng.range(0.85, 1.05) - Vec3::Y * (0.12 * reach);
-            let [dark, bright] = [0.62, 0.95].map(|shade| tint(fresh, shade * light));
-            let u = f32::from(Leaf::Fern as u8);
+            let [dark, bright] = [0.62, 0.95].map(|shade| Leaf::Fern.dye(tint(fresh, shade * light)));
             // The picture of the fern runs to a point at its lower edge, so the strip becomes narrow together with the picture.
             // Whole pictures would join to a dark plate in the crown.
             let rows = [
@@ -132,8 +134,8 @@ impl Pen<'_> {
             for (point, v, color, wide) in rows {
                 let normal = (Vec3::Y + out * 0.3).normalize();
                 let half = 0.5 * wide;
-                geometry.vertex(point + side * wide, normal, vec2(u + 0.5 - half, v), color);
-                geometry.vertex(point - side * wide, normal, vec2(u + 0.5 + half, v), color);
+                geometry.vertex(point + side * wide, normal, vec2(0.5 - half, v), color);
+                geometry.vertex(point - side * wide, normal, vec2(0.5 + half, v), color);
             }
             geometry.weave(first, 2, 3);
         }
@@ -161,18 +163,33 @@ impl Pen<'_> {
                 continue;
             }
             let kind = kind + noise(seed ^ 33, at.x / 7.5, at.y / 7.5);
-            let leaf = if shore < 1.6 || land.room(at) < 0.5 {
-                Leaf::Grass
-            } else if kind > 0.12 {
-                Leaf::Fern
-            } else if kind < -0.22 {
-                Leaf::Broad
+            // Neighbours are mostly of the same kind.
+            let leaf = if shore < 1.6 {
+                Leaf::Reed
+            } else if land.room(at) < 0.5 {
+                Leaf::Clover
             } else {
-                Leaf::Grass
+                const KINDS: [Leaf; 11] = [
+                    Leaf::Tall,
+                    Leaf::Calathea,
+                    Leaf::Dock,
+                    Leaf::Clover,
+                    Leaf::Grass,
+                    Leaf::Bracken,
+                    Leaf::Fern,
+                    Leaf::Seedling,
+                    Leaf::Fern,
+                    Leaf::Nettle,
+                    Leaf::Rosette,
+                ];
+                let row = (0.5 + 0.5 * kind).clamp(0.0, 0.999) * KINDS.len() as f32;
+                KINDS[row as usize]
             };
             let share = match leaf {
-                Leaf::Grass => 0.75,
-                Leaf::Broad => 0.95,
+                Leaf::Clover => 0.55,
+                Leaf::Dock | Leaf::Grass => 0.75,
+                Leaf::Calathea | Leaf::Rosette => 0.9,
+                Leaf::Seedling | Leaf::Tall | Leaf::Reed => 1.25,
                 _ => 1.0,
             };
             let height = self.look.height * share * (0.5 + 0.95 * size * size) * (0.6 + 0.6 * crowd.min(1.2));
@@ -206,10 +223,8 @@ impl Pen<'_> {
     fn plant(&self, foot: Vec3, height: f32, leaf: Leaf, lean: Vec3, fresh: Vec3, light: f32, geometry: &mut Geometry) {
         let height = height * self.level.plant_size;
         let cards = if self.far == 0 && leaf != Leaf::Grass { 3 } else { 2 };
-        let wide = match leaf {
-            Leaf::Grass => 0.55,
-            _ => 0.72,
-        };
+        // The pictures are square and end a little above the lower edge.
+        let wide = 0.5;
         // Turning by 60 or 90 degrees.
         let (cos, sin) = if cards == 3 { (0.5, 0.866) } else { (0.0, 1.0) };
         let mut across = lean;
@@ -227,7 +242,7 @@ impl Pen<'_> {
             let share = rng.range(0.05, 0.75);
             let (size, lean) = (rng.range(0.35, 0.8), rng.heading());
             let foot = branch.point(share) + Vec3::Y * (0.8 * branch.radius_at(share));
-            let leaf = if rng.chance(0.6) { Leaf::Fern } else { Leaf::Broad };
+            let leaf = if rng.chance(0.6) { Leaf::Fern } else { Leaf::Rosette };
             self.plant(foot, size, leaf, lean, fresh, light, geometry);
         }
     }

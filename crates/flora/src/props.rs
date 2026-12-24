@@ -285,7 +285,7 @@ fn draw_thing(pen: &Pen, thing: &Thing, parts: &mut Parts) {
 /// A fern or a leafy plant that grows on something.
 fn small_plant(pen: &Pen, foot: Vec3, height: f32, rng: &mut Rng, geometry: &mut Geometry) {
     let fresh = Vec3::from(pen.look.plants.0).lerp(pen.look.plants.1.into(), rng.unit());
-    let leaf = if rng.chance(0.6) { Leaf::Fern } else { Leaf::Broad };
+    let leaf = if rng.chance(0.6) { Leaf::Fern } else { Leaf::Rosette };
     let [dark, bright] = [0.4, 1.0].map(|shade| tint(fresh, shade * pen.light(1.0)));
     let across = rng.heading() * (0.7 * height);
     let up = Vec3::Y * (0.5 * height);

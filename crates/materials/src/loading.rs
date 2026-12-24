@@ -1,4 +1,4 @@
-//! Paints the pictures while the game loads, one per frame, and draws every combination of material and mesh once, so that the
+//! Makes the pictures while the game loads, one per frame, and draws every combination of material and mesh once, so that the
 //! browser never has to prepare a shader in the middle of the game.
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use bevy::render::render_resource::PipelineCache;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use ts_contracts::{Loading, MainCamera};
 
-use super::surface::Wardrobe;
+use super::surface::{ForestMaterial, Wardrobe, balance};
 
 /// Name of this part for the loading screen.
 const PART: &str = "materials";
@@ -21,8 +21,8 @@ const PATIENCE: u32 = 900;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Stage {
-    /// So many pictures are painted.
-    Paint(usize),
+    /// So many pictures are made.
+    Make(usize),
     /// The specimens are there for so many frames, and for so many of them nothing was missing.
     Show { frames: u32, ready: u32 },
     #[default]
@@ -39,7 +39,7 @@ struct Waiting(Arc<AtomicUsize>);
 
 pub fn plugin(app: &mut App) {
     let waiting = Waiting::default();
-    app.insert_resource(Stage::Paint(0))
+    app.insert_resource(Stage::Make(0))
         .insert_resource(waiting.clone())
         .init_resource::<Loading>()
         .add_systems(Update, load.run_if(not(resource_equals(Stage::Done))));
@@ -61,19 +61,29 @@ fn load(
     mut loading: ResMut<Loading>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    wardrobe: Res<Wardrobe>,
+    mut materials: ResMut<Assets<ForestMaterial>>,
+    mut wardrobe: ResMut<Wardrobe>,
+    files: Res<AssetServer>,
     waiting: Res<Waiting>,
     camera: Query<&Transform, With<MainCamera>>,
     specimens: Query<Entity, With<Specimen>>,
 ) {
     match *stage {
-        Stage::Paint(count) => {
-            if let Some((texture, image)) = wardrobe.pictures.get(count) {
-                if let Err(error) = images.insert(image, texture.paint()) {
-                    error!("the picture {texture:?} is lost: {error}");
+        Stage::Make(count) => {
+            let all = wardrobe.pictures.len();
+            if let Some(picture) = wardrobe.pictures.get_mut(count) {
+                let Some(made) = picture.make(&mut images, &files) else {
+                    return;
+                };
+                let slopes = made.slopes.map(|slopes| (&picture.slopes, slopes));
+                for (handle, image) in slopes.into_iter().chain([(&picture.colors, made.colors)]) {
+                    if let Err(error) = images.insert(handle, image) {
+                        error!("the picture {:?} is lost: {error}", picture.texture);
+                    }
                 }
-                loading.report(PART, 0.9 * (count + 1) as f32 / wardrobe.pictures.len() as f32);
-                *stage = Stage::Paint(count + 1);
+                balance(&mut materials, &picture.colors, made.mean);
+                loading.report(PART, 0.9 * (count + 1) as f32 / all as f32);
+                *stage = Stage::Make(count + 1);
             } else {
                 let eye = camera.single().copied().unwrap_or_default();
                 show(&mut commands, &mut meshes, &wardrobe, &eye);

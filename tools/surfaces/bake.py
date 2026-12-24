@@ -223,16 +223,17 @@ def warm(rng, amount=0.12):
     way = rng.uniform(-1, 1) * amount
     return (1 + way, 1, 1 - 1.4 * way)
 
-def twig(leaves, rng, kind, length, narrow=1.0, gap=0.060, spread=0.80, mains=3, bare=0.05, middle=4):
+def twig(leaves, rng, kind, length, narrow=1.0, gap=0.060, spread=0.80, mains=3, bare=0.05, middle=4, pairs=1):
     """Branches of a tree seen from above: a few that leave the middle, each with smaller ones, and leaves on all of them."""
     card = Card(); laid = []; ways = []
     begin = rng.uniform(0, 2 * np.pi)
     for m in range(mains):
         angle = begin + 2 * np.pi * (m + rng.uniform(-0.16, 0.16)) / mains; far = (0.5 - 0.62 * length) * rng.uniform(0.80, 1.0)
         ways.append((np.array([0.5, 0.5]), angle, far, 0.0055, 0.0))
-        for side in (-1, 1):
-            at = rng.uniform(0.25, 0.55); start = np.array([0.5, 0.5]) + far * at * np.array([np.sin(angle), -np.cos(angle)])
-            ways.append((start, angle + side * rng.uniform(0.75, 1.05), far * (1 - at) * rng.uniform(0.85, 1.15), 0.0038, at))
+        for number in range(2 * pairs):
+            side = number % 2 * 2 - 1; at = (number // 2 + rng.uniform(0.25, 0.55)) / (pairs + 0.15 * (pairs - 1))
+            start = np.array([0.5, 0.5]) + far * at * np.array([np.sin(angle), -np.cos(angle)])
+            ways.append((start, angle + side * rng.uniform(0.75, 1.05), far * (1 - at) * rng.uniform(0.85, 1.15) + 0.03 * (pairs - 1), 0.0038, at))
     for start, angle, far, thick, begun in ways:
         way = np.array([np.sin(angle), -np.cos(angle)]); end = start + way * far
         card.stem(start, end, thick, WOOD * 1.3, bend=rng.uniform(-0.05, 0.05))
@@ -358,11 +359,12 @@ def coverage(card):
 
 def plants():
     leaves = Leaves(); rng = lambda salt: np.random.default_rng(salt)
+    # Leaves on trees are small: a card is a branch of about a metre.
     cards = [
-        ('ramo di ficus', lambda: twig(leaves, rng(1), 'anthurium', 0.26, 1.12, gap=0.050, mains=5, middle=5)), ('felce', lambda: fern(leaves, rng(6))),
+        ('ramo di ficus', lambda: twig(leaves, rng(1), 'anthurium', 0.145, 1.15, gap=0.030, mains=6, middle=6, pairs=2)), ('felce', lambda: fern(leaves, rng(6))),
         ('foglie larghe', lambda: stalked(leaves, rng(7), 'calathea', 12, 0.36, 0.78, 0.18, 0.56)), ('erba', lambda: grass(leaves, rng(8))),
-        ('ramo tondo', lambda: twig(leaves, rng(2), 'island', 0.27, 1.30, gap=0.055, mains=4, middle=5)), ('ramo a piuma', lambda: twig(leaves, rng(3), 'jacaranda', 0.40, 1.10, gap=0.11, mains=5, bare=0.0, middle=3)),
-        ('ramo lungo', lambda: twig(leaves, rng(4), 'anthurium', 0.30, 0.62, gap=0.036, spread=0.60, mains=5, middle=6)), ('ramo a mani', lambda: twig(leaves, rng(5), 'pachira', 0.36, 1.05, gap=0.10, spread=0.9, mains=4, bare=0.1, middle=3)),
+        ('ramo tondo', lambda: twig(leaves, rng(2), 'island', 0.135, 1.30, gap=0.030, mains=6, middle=6, pairs=2)), ('ramo a piuma', lambda: twig(leaves, rng(3), 'jacaranda', 0.30, 1.10, gap=0.085, mains=6, bare=0.0, middle=4)),
+        ('ramo lungo', lambda: twig(leaves, rng(4), 'anthurium', 0.175, 0.60, gap=0.024, spread=0.60, mains=6, middle=7, pairs=2)), ('ramo a mani', lambda: twig(leaves, rng(5), 'pachira', 0.20, 1.05, gap=0.060, spread=0.9, mains=6, bare=0.06, middle=5, pairs=2)),
         ('felcione', lambda: bracken(leaves, rng(9))), ('rosetta', lambda: rosette(leaves, rng(10), 'anthurium', 13, 0.84, 0.80, 1.25)),
         ('romice', lambda: stalked(leaves, rng(11), 'dock', 9, 0.50, 0.85, 0.08, 0.30, 0.95)), ('ortica', lambda: herb(leaves, rng(12), 'shrub', 4, 7, 0.24, 0.86)),
         ('alberello', lambda: seedling(leaves, rng(13))), ('trifoglio', lambda: carpet(leaves, rng(14))),

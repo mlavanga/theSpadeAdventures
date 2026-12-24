@@ -5,7 +5,7 @@ import bevy_pbr::{
     render::{mesh_functions, view_transformations::position_world_to_clip},
 };
 import bevy_render::globals::Globals;
-import ts_materials::light::{Light, sway};
+import ts_materials::light::{Light, hang, plant, sway};
 
 // The shadow pass has it in another place than the main pass.
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -18,18 +18,16 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let vertex = decompress_vertex(packed, packed.instance_index);
     let world_from_local = mesh_functions::get_world_from_local(packed.instance_index);
     var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(vertex.position, 1.0));
-    // Plants, with u from 1 on, stand still at their foot.
     @if(FOLIAGE)
-    world += vec4(sway(world.xyz, light.coat.w * select(1.0, 1.0 - vertex.uv.y, vertex.uv.x >= 1.0), globals.time), 0.0);
+    world += vec4(sway(world.xyz, light.coat.w * hang(vertex.uv, vertex.color.a), globals.time), 0.0);
 
     var out: VertexOutput;
     out.world_position = world;
     out.position = position_world_to_clip(world.xyz);
     @if(VERTEX_UVS_A)
     out.uv = vertex.uv;
-    // The shadow pass has no normals, so all twigs throw the shadow of the first one.
     @if(FOLIAGE)
-    out.uv = vertex.uv * vec2(0.25, 0.5 * 0.9375);
+    out.uv = plant(vertex.uv, vertex.color.a);
     @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {
         out.unclipped_depth = out.position.z;
         out.position.z = min(out.position.z, 1.0);
