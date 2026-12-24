@@ -45,7 +45,7 @@ export function serveFolder(folder) {
 }
 
 /**
- * Opens an installed browser with one empty page and a new profile.
+ * Opens an installed browser, without sound, with one empty page and a new profile.
  * @returns `page` (Playwright, or puppeteer for Firefox), `isFirefox`, `version` and `close()`
  */
 export async function openBrowser(name, { width = 1280, height = 720, isFullscreen = false, flags = [] } = {}) {
@@ -56,11 +56,12 @@ export async function openBrowser(name, { width = 1280, height = 720, isFullscre
   const isFirefox = name === 'firefox'
   const browser = isFirefox
     ? await puppeteer.launch({
-        browser: 'firefox', executablePath, headless: false, defaultViewport: null,
+        browser: 'firefox', executablePath, headless: false, defaultViewport: null, extraPrefsFirefox: { 'media.volume_scale': '0.0' },
         args: [`--width=${width}`, `--height=${height}`, ...(isFullscreen ? ['--kiosk'] : []), ...flags],
       })
     : await chromium.launch({
-        headless: false, args: [`--window-size=${width},${height}`, '--autoplay-policy=no-user-gesture-required', ...flags],
+        headless: false,
+        args: [`--window-size=${width},${height}`, '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...flags],
         ...(executablePath ? { executablePath } : { channel: CHANNELS[name] }),
       })
   let page = null

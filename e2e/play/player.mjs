@@ -14,8 +14,6 @@ export class Player {
   /** `patience` multiplies every limit. */
   constructor(driver, texts, patience = 1) {
     Object.assign(this, { driver, texts, patience, state: null, notes: [], held: new Set() })
-    /** Pixels of the canvas per unit of the interface. */
-    this.scale = 1
     /** Which way the camera turns when the right button drags to the right: 1 or -1. Found out by trying. */
     this.dragSense = 1
   }
@@ -125,7 +123,7 @@ export class Player {
       seconds,
       meanwhile: async state => {
         const button = this.find(state, name)
-        if (button && isTime(state)) await this.click(button.at.map(value => value * this.scale))
+        if (button && isTime(state)) await this.click(button.at)
       },
     })
   }

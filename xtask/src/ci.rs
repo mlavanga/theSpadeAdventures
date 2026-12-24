@@ -20,6 +20,9 @@ const TEST_PROGRAMS: usize = 3;
 /// `tracing` below the engine, and then no other release build, such as the benchmark of a spike, can reuse that engine.
 const SHIPPED: [&str; 2] = [GAME, SERVER];
 
+/// Folders with nothing but tests for Node.
+const SCRIPT_TESTS: [&str; 2] = ["bins/thespade-server/page-tests", "e2e/tests"];
+
 #[derive(clap::Args)]
 pub struct Args {
     /// Style, rules and tests only: skip the release and web builds (G5)
@@ -48,7 +51,9 @@ pub fn run(args: &Args) -> Result<()> {
             )
         })
     });
-    failed.extend(proc::run_parallel(tests.collect(), TEST_PROGRAMS));
+    let mut tests: Vec<_> = tests.collect();
+    tests.push(Step::new("G4 web page and playing script", scripts));
+    failed.extend(proc::run_parallel(tests, TEST_PROGRAMS));
     if !args.quick {
         // Native and web builds have separate profile directories, so they do not wait for each other's build lock.
         let mut steps = vec![Step::new("G5 web bundles", web_bundles)];
@@ -80,6 +85,21 @@ fn test_build(group: Group) -> Result<Command> {
     cargo.arg("test").args(deps::selection(group)?);
     cargo.args(["--no-run", "--quiet", "--message-format=json-render-diagnostics"]);
     Ok(cargo)
+}
+
+/// Tests of what is written in JavaScript. Nobody needs Node to build or play the game, so it may be missing.
+fn scripts() -> Result<String> {
+    if Command::new("node").arg("--version").output().is_err() {
+        return Ok("SKIPPED, Node is not installed".into());
+    }
+    let mut node = Command::new("node");
+    node.current_dir(proc::root()).arg("--test");
+    for folder in SCRIPT_TESTS {
+        for entry in std::fs::read_dir(proc::root().join(folder))? {
+            node.arg(entry?.path());
+        }
+    }
+    quiet(&mut node)
 }
 
 fn quiet(command: &mut Command) -> Result<String> {

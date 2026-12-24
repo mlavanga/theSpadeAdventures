@@ -414,6 +414,12 @@ fn look(mut frame: Local<u64>, mut wait: Local<u32>, sight: Sight) {
 }
 
 fn describe(sight: &Sight) -> State {
+    // Of the window alone: the factor of a node also holds the scale of the interface.
+    let per_pixel = sight
+        .window
+        .iter()
+        .next()
+        .map_or(1.0, |window| window.scale_factor().recip());
     let hero = sight.heroes.iter().next();
     let feet = hero.map(|(_, body, ..)| body.mover.feet);
     let mut enemies: Vec<(Entity, EnemyState)> = Vec::new();
@@ -481,7 +487,11 @@ fn describe(sight: &Sight) -> State {
         saving: format!("{:?}", *sight.saving),
         settings: sight.options.0.clone(),
         reach: sight.detail.reach,
-        texts: sight.texts.iter().filter_map(visible_text).collect(),
+        texts: sight
+            .texts
+            .iter()
+            .filter_map(|text| visible_text(text, per_pixel))
+            .collect(),
         measured: sight.measurement.result,
         ..State::default()
     }
@@ -493,12 +503,13 @@ fn deed(act: &Act) -> String {
 
 fn visible_text(
     (text, node, place, visibility): (&Text, &ComputedNode, &UiGlobalTransform, &InheritedVisibility),
+    per_pixel: f32,
 ) -> Option<TextState> {
-    let size = node.size() * node.inverse_scale_factor();
+    let size = node.size() * per_pixel;
     let is_shown = visibility.get() && size.min_element() > 0.0 && !text.0.trim().is_empty();
     is_shown.then(|| TextState {
         text: text.0.clone(),
-        at: (place.translation * node.inverse_scale_factor()).to_array(),
+        at: (place.translation * per_pixel).to_array(),
         size: size.to_array(),
     })
 }

@@ -11,11 +11,8 @@ export const STEPS = [
   {
     name: 'title', about: 'the game loads and shows its title',
     async play(player) {
-      const state = await player.until('the title', isIn('Title'), { seconds: 90 })
-      // The interface counts in units of its own. The title stands in the middle, so it tells how large one is.
-      const title = await player.until('the name of the game', state => player.find(state, 'titolo'))
-      player.scale = title.size[0] / 2 / player.find(title, 'titolo').at[0]
-      return state
+      await player.until('the title', isIn('Title'), { seconds: 90 })
+      return player.until('the name of the game', state => player.find(state, 'titolo'))
     },
   },
   {

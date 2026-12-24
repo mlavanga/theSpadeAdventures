@@ -99,18 +99,9 @@ impl Target {
             let flags = r#".rustflags=["-Ctarget-feature=+crt-static"]"#;
             cargo.arg("--config").arg(format!("target.{}{flags}", self.triple));
         }
-        cargo.args(["rustc", "--release", "-p", package, "--bin", package]);
+        cargo.args(["build", "--release", "-p", package]);
         if !self.is_this_computer {
             cargo.args(["--target", &self.triple]).env("CARGO_TARGET_DIR", CROSS);
-        }
-        if self.system == System::Windows && package == GAME {
-            // Without this a console window stands behind the game. The entry point stays the usual one.
-            let flags = if self.triple.ends_with("-msvc") {
-                "link-args=/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
-            } else {
-                "link-args=-Wl,--subsystem,windows"
-            };
-            cargo.args(["--", "-C", flags]);
         }
         cargo
     }
@@ -194,7 +185,7 @@ mod tests {
         let call = windows.release(GAME);
         assert_eq!(
             arguments(&call),
-            "rustc --release -p thespade --bin thespade --target x86_64-pc-windows-gnu -- -C link-args=-Wl,--subsystem,windows"
+            "build --release -p thespade --target x86_64-pc-windows-gnu"
         );
         let folder = call.get_envs().find(|(name, _)| *name == "CARGO_TARGET_DIR");
         assert_eq!(folder, Some(("CARGO_TARGET_DIR".as_ref(), Some(CROSS.as_ref()))));
@@ -204,26 +195,15 @@ mod tests {
             "{program:?}"
         );
         let here = target("x86_64-unknown-linux-gnu", true);
-        assert_eq!(
-            arguments(&here.release(GAME)),
-            "rustc --release -p thespade --bin thespade"
-        );
+        assert_eq!(arguments(&here.release(GAME)), "build --release -p thespade");
         assert!(here.program(GAME).ends_with("target/release/thespade"));
     }
 
     #[test]
-    fn on_windows_the_game_has_no_console_and_brings_the_runtime_along() {
+    fn on_windows_the_programs_bring_the_runtime_along() {
         let windows = target("x86_64-pc-windows-msvc", true);
-        let (game, server) = (arguments(&windows.release(GAME)), arguments(&windows.release(SERVER)));
-        assert!(
-            game.ends_with("-C link-args=/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"),
-            "{game}"
-        );
-        assert!(
-            !server.contains("SUBSYSTEM"),
-            "the server shows its addresses in a console"
-        );
-        for call in [game, server] {
+        for package in [GAME, SERVER] {
+            let call = arguments(&windows.release(package));
             assert!(
                 call.starts_with("--config target.x86_64-pc-windows-msvc.rustflags="),
                 "{call}"

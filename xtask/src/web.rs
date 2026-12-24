@@ -1,11 +1,15 @@
 //! WebAssembly bundles. wasm-bindgen runs as a library, so its version always matches the lockfile and nothing has to be
-//! installed. `wasm-opt` and `gzip` are used for shipping builds when they are on the PATH.
+//! installed. `wasm-opt` is used for shipping builds when it is on the PATH.
 
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result};
 use clap::ValueEnum;
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use wasm_bindgen_cli_support::Bindgen;
 
 use crate::{files, proc};
@@ -183,10 +187,11 @@ fn optimise(wasm: &Path) {
 fn compress(folder: &Path) -> Result<()> {
     for entry in std::fs::read_dir(folder)? {
         let file = entry?.path();
-        if let Err(error) = proc::capture(Command::new("gzip").args(["-9", "--keep", "--force"]).arg(&file)) {
-            println!("warning: no compressed copy, other devices load for longer: {error:#}");
-            break;
-        }
+        let mut packed = file.clone().into_os_string();
+        packed.push(".gz");
+        let mut encoder = GzEncoder::new(File::create(packed)?, Compression::best());
+        encoder.write_all(&std::fs::read(&file)?)?;
+        encoder.finish()?;
     }
     Ok(())
 }

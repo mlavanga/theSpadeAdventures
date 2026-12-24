@@ -52,7 +52,8 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 - `wasm-opt` takes three minutes on all cores. Run it only for packages (`build-web --opt`), once, with `nice`, never while trying things out.
 - One screen for everybody: from the repository root, start every headed browser, game window and timing run as
   `flock target/browser.lock <command>`, for about two minutes at most.
-- Close the page before the browser: `await page.close()`, then `await browser.close()`, as `e2e/tools/run-page.mjs` does.
+  `cargo xtask e2e` takes this lock itself: do not start it through `flock`.
+- Open browsers with `openBrowser` of `e2e/tools/browser.mjs`: it is silent and closes the page before the browser.
   Chrome 155 dumps core when it is closed while the game still runs, and every dump sets off a chain of KDE crash reports
   that costs processor time and disk space.
 
