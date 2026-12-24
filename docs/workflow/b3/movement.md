@@ -7,6 +7,9 @@ Play the running game with a script and look at films (a row of pictures) and at
 1. **Nothing jerks.** The body can jump by up to 0.35 m in one step when the hero walks onto roots, stones, ladders and platforms: model and
    camera follow smoothly (`Body` between two steps, `ts_camera`), without ever sinking into the ground. The camera glides past trunks
    instead of jumping, never shows the inside of a trunk or of the ground, and gives way to what is in front of it.
+   The same holds for enemies: a troll between camera and hero hides him completely
+   (`artifacts/B3/fights/chrome/count/toro-arma-1-colpo-1-0.png`), and so does a trunk (`artifacts/B3/fights/after/balzo-1.02.png`). The camera
+   rises or moves aside until the hero is seen again; it knows the bodies of the enemies from `ts_contracts`.
 2. **Swinging is the heart of the game.** From the moment of the grab to the landing: the rope takes the weight, the arc speeds up and slows
    down, releasing at the right moment carries far and high, a vine in reach is caught without precision, the camera widens at speed and shows
    where one goes. Four vines in a row must feel like flying. Compare with the numbers of plan §5.2 and improve what is stiff.

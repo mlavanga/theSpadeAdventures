@@ -9,6 +9,8 @@ Owns: `crates/ui`, `crates/hud`, `crates/story`, `crates/i18n`, `assets/i18n`, `
    time, gone as soon as the player has done it, never again after that. Keep them out of the way of the eyes and of the prompt. The keys of
    the help page and of `GUIDA.md` must agree with the game.
 2. `UI-11`: dark lines in the plate of the banners in Chrome. An even plate at every size of the window.
+   The red edge when the hero is hurt floods most of the picture (`artifacts/B3/fights/chrome/count/toro-potere-1-0.png`): only the rim, never
+   more than a third of its strength over the hero, and gone within half a second. A player who is hurt has to see even better than before.
 3. The lit item of the main menu shifts by one when *Continua* appears after the player has moved: it stays on the same words.
 4. A saved game that is damaged or from a newer version: the player learns in plain words what happened and what he can do, instead of finding
    only an empty menu (`Saving`, `SavedGame` in `ts_contracts`; if information is missing there, ask in contractRequests).
