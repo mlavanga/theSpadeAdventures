@@ -29,7 +29,7 @@ const isRunning = ({ screen, phase }) => screen === 'InGame' && phase === 'Runni
 const isAlive = state => state.hero?.life[0] > 0
 
 /** Puts the hero before an enemy: nothing between them, the enemy in the middle of the picture, and no seed that Enter would take instead. */
-async function meet(player, reach) {
+export async function meet(player, reach) {
   const { places } = player.state
   const isReady = state => isRunning(state) && isAlive(state) && state.hero.is_on_ground
   for (const seed of [...places.seeds.keys(), ...places.seeds.keys()]) {

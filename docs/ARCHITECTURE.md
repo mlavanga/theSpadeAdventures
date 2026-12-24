@@ -102,6 +102,8 @@ Most rows need no code outside their crate. If one does, the place is a message 
 | `ts_contracts::Stage` | One part alone on the practice course, without a window, with pictures |
 | Feature `testhooks` | The state of the game as JSON and commands from outside (`crates/app/src/hooks.rs`), in the browser and, with `--remote`, on the desktop |
 | `cargo xtask e2e` | Plays the game like a person: browser or desktop program |
+| `node e2e/play.mjs --gallery`, `--films` | Every weapon and power, and how the hero runs, swings, fights and falls, in series of pictures |
+| `cargo xtask bench` | Frames per second and loading times on a quiet computer |
 | `node e2e/tools/run-page.mjs --help` | One page in the real Chrome on the graphics chip |
 
 ## 7. Platforms

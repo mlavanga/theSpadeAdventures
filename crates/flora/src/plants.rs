@@ -544,8 +544,9 @@ impl Pen<'_> {
                     let (wide, phase) = (rng.range(0.25, 0.6), rng.range(0.0, TAU));
                     self.liana(
                         |share| {
-                            let turn = phase + 9.0 * share;
-                            let wound = heading(turn) * (wide * libm::sinf(PI * share));
+                            // Already bent where it leaves the ground, or it would stand there like a pole.
+                            let turn = phase + 11.0 * share;
+                            let wound = heading(turn) * (wide * libm::sqrtf(libm::sinf(PI * share).max(0.0)));
                             from.lerp(foot, share) + wound - Vec3::Y * (0.12 * high * libm::sinf(PI * share))
                         },
                         (rng.range(0.028, 0.05), 1.25),

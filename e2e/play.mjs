@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util'
 import { brief, complaintsOf, failureOf, readTexts } from './play/helpers.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
 import { Player } from './play/player.mjs'
+import { FILMS } from './play/films.mjs'
 import { GALLERY } from './play/gallery.mjs'
 import { STEPS } from './play/steps.mjs'
 import { BROWSERS, serveFolder } from './tools/browser.mjs'
@@ -31,6 +32,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
   --until STEP        stop after this step
   --ending            play on to the ending as well
   --gallery           instead of all this: every hero with both weapons and both powers, in pictures
+  --films             instead of all this: how the hero runs, swings and fights, every page of the menu, an ambush, the ending
   --patience N        every limit N times as long, for slow computers (default: 1)
   --size WxH          size of the window (default: 1280x720)
   --density N         so many times the pixels of this screen: with --size 1920x1080, 2 is a screen of 4K at 200 %
@@ -43,7 +45,7 @@ const { values: options } = parseArgs({
     web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
-    until: { type: 'string' }, gallery: { type: 'boolean', default: false }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
+    until: { type: 'string' }, gallery: { type: 'boolean', default: false }, films: { type: 'boolean', default: false }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
     size: { type: 'string', default: '1280x720' }, density: { type: 'string' }, out: { type: 'string', default: join(ROOT, 'artifacts/B/play') },
     help: { type: 'boolean', default: false },
   },
@@ -52,7 +54,7 @@ if (options.help) {
   console.log(USAGE)
   process.exit(0)
 }
-const steps = options.gallery ? GALLERY : STEPS
+const steps = options.gallery ? GALLERY : options.films ? FILMS : STEPS
 if (options.until && !steps.some(({ name }) => name === options.until)) {
   throw new Error(`no step ${options.until}; there are ${steps.map(({ name }) => name).join(', ')}`)
 }
@@ -100,7 +102,7 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), [name, options.lan && 'lan', options.gallery && 'gallery'].filter(Boolean).join('-'))
+  const folder = join(resolve(options.out), [name, options.lan && 'lan', options.gallery && 'gallery', options.films && 'films'].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const hero = options.gallery ? 'all heroes' : options.hero ?? HEROES[name]

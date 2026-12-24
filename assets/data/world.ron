@@ -191,7 +191,7 @@
             wood_casts: true, small_casts: true, shade: None,
         ),
         (
-            reach: 60.0, ground: 7, trunk: (12, 9), branch: (6, 5), liana: (4, 6), lianas: 1.0,
+            reach: 60.0, ground: 7, trunk: (12, 9), branch: (6, 5), liana: (3, 9), lianas: 1.0,
             leaf: (2.0, 1.15), crown: (1.0, 1.25), plants: 1.0, plant_size: 1.0, cards: 4, fronds: 13, perched: 3, climbing: 42,
             wood_casts: true, small_casts: true, shade: Some((1.0, 1.5)),
         ),
