@@ -162,18 +162,22 @@ fn sunlight(in: Varying, normal: vec3<f32>) -> f32 {
 }
 
 // What something smooth mirrors: haze and lit leaves between dark trunks, the gaps in the roof above, and the ground. The rougher, the more it
-// blurs.
-fn surroundings(in: Varying, direction: vec3<f32>, rough: f32) -> vec3<f32> {
+// blurs. Metal shows nothing else, so the light in the shade counts here as much as on skin and cloth (`share`): or Toro's hammer would be a
+// black block as soon as he stands between the camera and the sun.
+fn surroundings(in: Varying, direction: vec3<f32>, rough: f32, share: f32) -> vec3<f32> {
     let light = &numbers.light;
     let open = in.normal.a;
+    let sky = (*light).sky.rgb * share;
     let at = direction.xz / (abs(direction.y) + 0.45) * 0.35 + in.world.xz * 0.02;
     let pattern = textureSampleLevel(pattern_texture, pattern_sampler, at, 2.5 + 3.5 * rough).rg;
     let between = mix(smoothstep(0.35, 0.65, pattern.g), 0.6, rough);
-    let level = air_light(numbers.light, direction) * (0.25 + 0.75 * between) + (*light).sky.rgb * (0.12 + 0.55 * between);
-    let above = (*light).sky.rgb * 0.55 + (*light).zenith.rgb * ((0.25 + 0.75 * open) * saturate(1.8 * pattern.r + 0.15));
-    let below = ((*light).bounce.rgb + (*light).sun.rgb * (0.10 * open)) * 0.8;
+    // Under a closed roof the air hardly shines, but leaves and trunks still have half of their light from above.
+    let air = air_light(numbers.light, direction) * ((0.25 + 0.75 * between) * mix((*light).sky.a, 1.0, open));
+    let level = air + sky * ((0.12 + 0.55 * between) * mix(0.55, 1.0, open));
+    let above = sky * 0.55 + (*light).zenith.rgb * ((0.25 + 0.75 * open) * saturate(1.8 * pattern.r + 0.15));
+    let below = ((*light).bounce.rgb * share + (*light).sun.rgb * (0.10 * open)) * 0.8;
     let wide = 0.25 + 0.6 * rough;
-    let up = mix(level * mix((*light).sky.a, 1.0, open), above, smoothstep(0.30 - wide, 0.30 + wide, direction.y));
+    let up = mix(level, above, smoothstep(0.30 - wide, 0.30 + wide, direction.y));
     return mix(below, up, smoothstep(-wide, wide * 0.6, direction.y + 0.05));
 }
 
@@ -252,7 +256,7 @@ fn fragment(in: Varying, @builtin(front_facing) is_front: bool) -> @location(0) 
         let terms = skin.rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
         let part = min(terms.x * terms.x, exp2(-9.28 * faced)) * terms.x + terms.y;
         let scale = vec2(-1.04, 1.04) * part + terms.zw;
-        let mirrored = surroundings(in, reflect(-to_eye, normal), skin.rough);
+        let mirrored = surroundings(in, reflect(-to_eye, normal), skin.rough, share);
         lit += mirrored * (skin.mirrors * scale.x + scale.y) * (numbers.soft.a * skin.openness);
     }
 
