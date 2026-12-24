@@ -23,6 +23,7 @@ struct Varying {
     // Shape, age, seed, height for each width
     @location(1) @interpolate(flat) look: vec4<f32>,
     @location(2) @interpolate(flat) ink: vec4<f32>,
+    @location(3) to_eye: vec3<f32>,
 }
 
 @vertex
@@ -38,10 +39,8 @@ fn vertex(sprite: Sprite) -> Varying {
     let shape = i32(sprite.place.w + 0.5);
     var soft = min(0.6 * min(size.x, size.y), 0.45);
     if shape == 3 {
-        soft = min(size.x, 1.0);
-    } else if shape == 21 {
-        // Beams shine over everything around them.
-        soft = min(1.6 * size.x, 0.6 * distance);
+        // Dust creeps over whoever stands in front of it if this is more.
+        soft = min(0.6 * size.x, 0.3);
     }
     let nearer = view.clip_from_world * vec4(place + to_eye * soft / max(distance, 1.0), 1.0);
     if out.position.w > 0.5 && nearer.w > 0.05 {
@@ -49,8 +48,8 @@ fn vertex(sprite: Sprite) -> Varying {
     }
     out.uv = uv;
     out.look = vec4(sprite.place.w, sprite.right.w, sprite.up.w, size.y / max(size.x, 0.0001));
-    // Nothing flashes right in front of the eye.
-    out.ink = sprite.ink * smoothstep(0.4, 1.6, length(view.world_position - sprite.place.xyz));
+    out.ink = sprite.ink;
+    out.to_eye = to_eye;
     return out;
 }
 
@@ -104,9 +103,10 @@ fn ring(uv: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
 fn puff(uv: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
     let r = length(uv);
     let n = cloud(uv * 1.8 + seed * 57.0);
-    let mask = smoothstep(0.0, 0.6, 1.25 * (1.0 - r) + 1.1 * (n - 0.5) - 0.35 * age);
+    // Soft all the way out, or else a small one looks like a stone.
+    let mask = smoothstep(0.0, 1.0, 1.15 * (1.0 - r) + 0.75 * (n - 0.5) * r - 0.25 * age) * (1.0 - smoothstep(0.75, 1.0, r));
     let inner = cloud(uv * 1.8 + seed * 57.0 + vec2(0.18, -0.22));
-    return vec4(vec3(0.95 + 1.6 * (n - inner)), mask);
+    return vec4(vec3(0.95 + 1.1 * (n - inner)), mask);
 }
 
 fn leaf(uv: vec2<f32>, seed: f32) -> vec4<f32> {
@@ -232,7 +232,9 @@ fn cracks(uv: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
     let halo = exp(-main / max(wide * 2.2, 0.001)) * 0.35;
     let grown = 1.0 - smoothstep(age * 5.0, age * 5.0 + 0.1, r);
     let fade = (1.0 - smoothstep(0.5, 0.98, r)) * (1.0 - smoothstep(0.35, 1.0, age));
-    return vec4(vec3(0.75 + 0.9 * core), (min(core, 1.2) + halo) * grown * fade);
+    // The glow in the ground cools down.
+    let heat = mix(vec3(1.0), vec3(0.5, 0.26, 0.14), smoothstep(0.08, 0.5, age));
+    return vec4(vec3(0.75 + 0.9 * core) * heat, (min(core, 1.2) + halo) * grown * fade);
 }
 
 fn thorn(uv: vec2<f32>, seed: f32) -> vec4<f32> {
@@ -249,7 +251,7 @@ fn plate(uv: vec2<f32>, seed: f32) -> vec4<f32> {
     let shape = max(abs(uv.x) * 1.15, abs(uv.y)) + 0.32 * abs(uv.x * uv.y) + rough;
     let mask = 1.0 - smoothstep(0.84, 0.9, shape);
     let ridge = noise(vec2(uv.x * 5.0 + seed * 11.0 + 0.6 * noise(uv * 2.0), uv.y * 1.2 + seed));
-    let bark = mix(vec3(0.09, 0.05, 0.025), vec3(0.46, 0.29, 0.15), ridge * ridge * 1.5) * (0.95 - 0.35 * uv.x);
+    let bark = mix(vec3(0.06, 0.033, 0.016), vec3(0.29, 0.175, 0.09), ridge * ridge * 1.5) * (0.95 - 0.35 * uv.x);
     let rim = smoothstep(0.70, 0.86, shape);
     let vein = stroke(ridge - 0.42, 0.05);
     return vec4(bark + vec3(0.35, 0.95, 0.10) * (rim * 0.4 + vein * 0.5), mask);
@@ -378,35 +380,80 @@ fn stream(uv: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
     return vec4(tint, (1.0 - smoothstep(0.86, 1.0, across)) * (0.45 + 0.55 * edge) * share);
 }
 
-fn disc(at: vec2<f32>, size: f32) -> f32 {
-    return length(at) - size;
+// Distance to a limb that goes from a to b and changes its thickness on the way
+fn limb(at: vec2<f32>, a: vec2<f32>, b: vec2<f32>, from_size: f32, to_size: f32) -> f32 {
+    let way = b - a;
+    let t = clamp(dot(at - a, way) / dot(way, way), 0.0, 1.0);
+    return length(at - a - way * t) - mix(from_size, to_size, t);
 }
 
-fn jaguar(uv: vec2<f32>, age: f32) -> vec4<f32> {
-    let p = vec2(abs(uv.x), uv.y);
-    // Broad head, round ears, heavy jaw
-    var head = disc((p - vec2(0.0, 0.08)) * vec2(0.92, 1.05), 0.58);
-    head = min(head, disc((p - vec2(0.17, -0.36)) * vec2(1.0, 0.95), 0.34));
-    let ear = disc(p - vec2(0.50, 0.58), 0.20);
-    head = min(head, ear);
-    let outline = exp(-abs(head) * 26.0) + 0.35 * exp(-abs(disc(p - vec2(0.50, 0.58), 0.10)) * 30.0);
-    let inside = 1.0 - smoothstep(-0.02, 0.01, head);
-    // Eyes that glow, slanted towards the nose
-    let e = p - vec2(0.27, 0.12);
-    let slanted = vec2(e.x * 0.94 + e.y * 0.34, e.y * 0.94 - e.x * 0.34);
-    let eye = 1.0 - smoothstep(0.75, 1.0, length(slanted / vec2(0.15, 0.075)));
-    let pupil = 1.0 - smoothstep(0.02, 0.035, abs(slanted.x));
-    let nose = (1.0 - smoothstep(0.0, 0.03, max(p.x * 0.9 + (-0.17 - uv.y) * 0.9 - 0.11, abs(uv.y + 0.19) - 0.075)));
-    let mouth = stroke(length(p - vec2(0.13, -0.32)) - 0.13, 0.035) * step(uv.y, -0.34) + stroke(uv.x, 0.03) * step(abs(uv.y + 0.34), 0.09);
-    let bridge = stroke(p.x - 0.12 - 0.12 * max(uv.y, 0.0), 0.05) * smoothstep(-0.2, 0.0, uv.y) * step(uv.y, 0.35);
-    // Dark rosettes on forehead and cheeks
-    let cell = vec2(p.x * 5.5 + 0.5 * floor(p.y * 5.5), p.y * 5.5);
-    let jitter = vec2(hash(floor(cell)), hash(floor(cell) + 9.0)) - 0.5;
-    let spot_at = fract(cell) - 0.5 + 0.36 * jitter;
-    let ragged = 0.20 + 0.07 * jitter.y + 0.05 * sin(5.0 * atan2(spot_at.y, spot_at.x) + 9.0 * jitter.x);
-    let spots = stroke(length(spot_at) - ragged, 0.12) * smoothstep(0.30, 0.42, length(p - vec2(0.12, -0.05))) * smoothstep(0.03, 0.10, -head);
-    let light = outline + inside * (0.20 + 0.45 * spots + 1.7 * eye * (1.0 - pupil) + 0.8 * nose + 0.7 * mouth + 0.45 * bridge);
-    return vec4(vec3(1.0 + 0.8 * eye), light);
+// Two parts of a body grow into each other
+fn grown(a: f32, b: f32, soft: f32) -> f32 {
+    let h = clamp(0.5 + 0.5 * (b - a) / soft, 0.0, 1.0);
+    return mix(b, a, h) - soft * h * (1.0 - h);
+}
+
+fn jaguar(uv: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
+    // Seen from its side in the middle of a leap. The farther back, the more it is torn into streaks of light.
+    let back = smoothstep(-0.35, 0.90, -uv.x);
+    let torn = noise(vec2(uv.y * 13.0 + seed * 9.0, age * 6.0 + seed * 17.0)) - 0.5;
+    var p = vec2(uv.x + 0.34 * torn * back * back, 0.55 * uv.y);
+    p.y -= 0.03 * sin(3.0 * p.x + 1.0);
+    var body = grown(limb(p, vec2(-0.36, 0.05), vec2(0.02, 0.02), 0.12, 0.125), limb(p, vec2(0.0, 0.03), vec2(0.28, 0.07), 0.12, 0.15), 0.08);
+    body = grown(body, limb(p, vec2(0.30, 0.10), vec2(0.52, 0.20), 0.11, 0.085), 0.06);
+    // Flat skull, long muzzle, open jaw, and an ear that lies back
+    let skull = grown(limb(p, vec2(0.54, 0.215), vec2(0.62, 0.215), 0.085, 0.066), limb(p, vec2(0.62, 0.222), vec2(0.79, 0.178), 0.05, 0.026), 0.02);
+    body = grown(body, skull, 0.05);
+    body = grown(body, limb(p, vec2(0.575, 0.145), vec2(0.705, 0.035), 0.04, 0.014), 0.015);
+    body = min(body, limb(p, vec2(0.52, 0.275), vec2(0.43, 0.318), 0.024, 0.003));
+    // Fore legs that reach out
+    body = grown(body, limb(p, vec2(0.27, 0.02), vec2(0.50, -0.10), 0.075, 0.05), 0.05);
+    body = grown(body, limb(p, vec2(0.50, -0.10), vec2(0.80, -0.07), 0.047, 0.034), 0.02);
+    body = grown(body, limb(p, vec2(0.20, -0.02), vec2(0.38, -0.20), 0.07, 0.045), 0.03);
+    body = grown(body, limb(p, vec2(0.38, -0.20), vec2(0.66, -0.245), 0.042, 0.032), 0.02);
+    // Hind legs that have just pushed off, and the tail
+    body = grown(body, limb(p, vec2(-0.36, 0.02), vec2(-0.52, -0.13), 0.105, 0.055), 0.05);
+    body = grown(body, limb(p, vec2(-0.52, -0.13), vec2(-0.74, -0.10), 0.045, 0.03), 0.02);
+    body = grown(body, limb(p, vec2(-0.74, -0.10), vec2(-0.90, -0.19), 0.028, 0.022), 0.015);
+    body = grown(body, limb(p, vec2(-0.28, -0.02), vec2(-0.40, -0.22), 0.09, 0.05), 0.03);
+    body = grown(body, limb(p, vec2(-0.40, -0.22), vec2(-0.62, -0.27), 0.04, 0.027), 0.02);
+    body = grown(body, limb(p, vec2(-0.44, 0.08), vec2(-0.66, 0.20), 0.032, 0.024), 0.03);
+    body = grown(body, limb(p, vec2(-0.66, 0.20), vec2(-0.93, 0.15), 0.024, 0.018), 0.02);
+    // Claws, fangs and a narrow eye are the brightest.
+    var sharp = min(limb(p, vec2(0.752, 0.152), vec2(0.738, 0.082), 0.012, 0.001), limb(p, vec2(0.684, 0.058), vec2(0.704, 0.112), 0.010, 0.001));
+    sharp = min(sharp, limb(p, vec2(0.622, 0.236), vec2(0.668, 0.216), 0.010, 0.002));
+    for (var i = -1; i <= 1; i++) {
+        let toe = vec2(0.0, 0.022 * f32(i));
+        sharp = min(sharp, limb(p, vec2(0.815, -0.075) + toe, vec2(0.89, -0.103) + toe, 0.010, 0.002));
+        sharp = min(sharp, limb(p, vec2(0.675, -0.25) + toe, vec2(0.75, -0.278) + toe, 0.010, 0.002));
+    }
+    let hot = 1.0 - smoothstep(0.0, 0.009, sharp);
+    let inside = 1.0 - smoothstep(-0.012, 0.006, body);
+    let outline = 1.05 * exp(-abs(body) * 85.0) + 0.16 * exp(-max(body, 0.0) * 16.0);
+    // Ragged rings on its coat
+    let cell = vec2(p.x * 9.5 + 0.5 * floor(p.y * 11.0), p.y * 11.0);
+    let jitter = vec2(hash(floor(cell) + 40.0), hash(floor(cell) + 49.0)) - 0.5;
+    let spot = fract(cell) - 0.5 + 0.3 * jitter;
+    let ragged = (length(spot * vec2(1.0 + 0.5 * jitter.y, 1.0)) - 0.05 - 0.30 * noise(p * 31.0 + 40.0)) / 0.09;
+    let rings = exp(-ragged * ragged) * smoothstep(0.012, 0.04, -body) * (1.0 - smoothstep(0.30, 0.52, p.x));
+    let lit = 0.55 + 0.9 * smoothstep(-0.25, 0.30, p.y);
+    let streaks = 0.55 + 0.75 * noise(vec2(p.x * 2.2 - age * 12.0 + 40.0, p.y * 46.0 + 40.0));
+    let coat = inside * (0.06 + 0.34 * lit * lit * streaks) * (1.0 - 0.9 * rings);
+    let left = clamp(1.0 - back * back * (0.35 + 0.9 * noise(vec2(uv.x * 3.0 + 7.0 - age * 8.0, uv.y * 17.0 + 40.0))), 0.0, 1.0);
+    // The rim of the picture must not cut the streaks off.
+    let rim = smoothstep(-1.0, -0.68, uv.x) * (1.0 - smoothstep(0.8, 1.0, abs(uv.y)));
+    return vec4(vec3(1.0 + 0.8 * hot), (outline + coat + 2.0 * hot) * left * rim);
+}
+
+fn vein(uv: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
+    // Light flows along it. Neighbours meet in the same pattern and overlap like those of a stream.
+    let across = uv.x * uv.x;
+    let along = seed + 0.5 * uv.y;
+    let flow = noise(vec2(along * 0.9 - age, 3.0)) + 0.5 * noise(vec2(along * 2.7 - age * 1.6, 9.0));
+    let share = clamp((1.0 - abs(uv.y)) * 1.5, 0.0, 1.0);
+    let core = exp(-across * 40.0);
+    let halo = exp(-across * 5.0) * (1.0 - smoothstep(0.5, 1.0, abs(uv.x)));
+    return vec4(vec3(1.0 + 0.7 * core * flow), (core * (0.35 + 0.8 * flow) + halo * (0.08 + 0.16 * flow)) * share);
 }
 
 fn paint(shape: i32, uv: vec2<f32>, age: f32, seed: f32, aspect: f32) -> vec4<f32> {
@@ -436,14 +483,16 @@ fn paint(shape: i32, uv: vec2<f32>, age: f32, seed: f32, aspect: f32) -> vec4<f3
         case 23: { return pillar(uv, age, seed); }
         case 24: { return flash(uv, age, seed); }
         case 25: { return stream(uv, age, seed); }
-        case 26: { return jaguar(uv, age); }
+        case 26: { return jaguar(uv, age, seed); }
+        case 27: { return vein(uv, age, seed); }
         default: { return glow(uv); }
     }
 }
 
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
-    let painted = paint(i32(in.look.x + 0.5), in.uv, in.look.y, in.look.z, in.look.w);
+    let shape = i32(in.look.x + 0.5);
+    let painted = paint(shape, in.uv, in.look.y, in.look.z, in.look.w);
     var light = in.ink.rgb * painted.rgb;
     @if(FINAL) {
         // Rolls off before it is brighter than white, because nothing does it later. The hue stays, only the brightest light
@@ -451,6 +500,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let peak = max(max(light.r, light.g), max(light.b, 0.0001));
         light = mix(light * (1.0 - exp(-1.3 * peak)) / peak, vec3(1.0), 0.75 * smoothstep(1.6, 7.0, peak));
     }
-    let mask = max(painted.a, 0.0);
+    // Nothing flashes right in front of the eye. The light of a blade is wide and comes near on its way around the hero.
+    let far = length(in.to_eye);
+    let seen = select(smoothstep(0.4, 1.6, far), smoothstep(1.5, 4.5, far), shape == 7);
+    let mask = max(painted.a, 0.0) * seen;
     return vec4(light * mask, clamp(in.ink.a * mask, 0.0, 1.0));
 }

@@ -49,12 +49,14 @@ pub(crate) enum Shape {
     Flash = 24,
     /// A ribbon of flowing water. Seed: where it is along the ribbon.
     Stream = 25,
-    /// The face of a jaguar, drawn with light.
+    /// A jaguar in the middle of a leap to the right, drawn with light. Its width is 1.8 times its height.
     Jaguar = 26,
+    /// Light that flows through wood. Age: seconds. Seed: where it is along the vein.
+    Vein = 27,
 }
 
 impl Shape {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Glow,
         Self::Streak,
         Self::Ring,
@@ -82,6 +84,7 @@ impl Shape {
         Self::Flash,
         Self::Stream,
         Self::Jaguar,
+        Self::Vein,
     ];
 }
 
@@ -179,6 +182,26 @@ impl Canvas {
         ]);
     }
 
+    /// At the same height, but farther from the eye. Light around a body is drawn there, or else it would cover the body.
+    pub fn behind(&self, at: Vec3, by: f32) -> Vec3 {
+        at + (at - self.eye).with_y(0.0).normalize_or_zero() * by
+    }
+
+    /// Turns something flat until the eye sees a little of its surface at least. From its edge it would only be a dotted line.
+    pub fn open(&self, at: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3) {
+        /// Sine of the smallest angle between the surface and the look
+        const LEAST: f32 = 0.15;
+        let normal = right.cross(up).normalize_or(Vec3::Y);
+        let look = (at - self.eye).normalize_or(Vec3::NEG_Z);
+        let seen = normal.dot(look);
+        if seen.abs() >= LEAST {
+            return (right, up);
+        }
+        let missing = (libm::asinf(LEAST) - libm::asinf(seen.abs())).copysign(seen);
+        let turn = Quat::from_axis_angle(normal.cross(look).normalize_or(self.right), missing);
+        (turn * right, turn * up)
+    }
+
     /// Draws something that always faces the eye, turned by some radians.
     pub fn facing(&mut self, shape: Shape, at: Vec3, size: Vec2, turn: f32, age: f32, seed: f32, ink: Ink) {
         let (sin, cos) = (libm::sinf(turn), libm::cosf(turn));
@@ -209,5 +232,28 @@ impl Canvas {
         let eye = self.eye;
         let far = |[at, ..]: &Sprite| Vec3::new(at[0], at[1], at[2]).distance_squared(eye);
         self.sprites.sort_unstable_by(|a, b| far(b).total_cmp(&far(a)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_light_of_a_blade_is_never_seen_from_its_edge() {
+        let mut canvas = Canvas::default();
+        // As a hammer comes down on somebody ahead, along the negative z axis
+        let (right, up) = (Vec3::new(2.0, -1.8, 0.0), Vec3::new(0.0, 0.8, -2.6));
+        for degrees in 0..360 {
+            for height in [-1.0, 0.0, 1.5, 4.0] {
+                let (sin, cos) = libm::sincosf((degrees as f32).to_radians());
+                canvas.eye = Vec3::new(5.0 * sin, height, 5.0 * cos);
+                let (wide, deep) = canvas.open(Vec3::ZERO, right, up);
+                let seen = wide.cross(deep).normalize().dot(canvas.eye.normalize());
+                assert!(seen.abs() > 0.14, "{seen} from {}", canvas.eye);
+                let sizes = [wide.length() - right.length(), deep.length() - up.length()];
+                assert!(sizes.iter().all(|change| change.abs() < 1e-3), "{sizes:?}");
+            }
+        }
     }
 }

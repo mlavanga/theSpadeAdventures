@@ -55,7 +55,7 @@ pub enum Form {
         /// Radians a second by which it can turn after its target.
         steer: f32,
         splash: Option<Splash>,
-        /// Speed at which it draws light enemies closer.
+        /// Speed of the rope that brings light enemies in front of the hero, or 0 for none.
         pull: f32,
         look: Look,
     },
@@ -101,7 +101,7 @@ impl Slash {
     }
 }
 
-/// A shot that grows while the key is held.
+/// A blow that grows while the key is held. It works for every [`Form`].
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 pub struct Charge {
     pub seconds: f32,
@@ -119,14 +119,6 @@ impl Charge {
         let share = (seconds / self.seconds).max(0.0);
         if share >= Self::FULL { 1.0 } else { share }
     }
-
-    pub fn damage_at(&self, share: f32) -> f32 {
-        1.0 + (self.damage - 1.0) * share
-    }
-
-    pub fn push_at(&self, share: f32) -> f32 {
-        1.0 + (self.push - 1.0) * share
-    }
 }
 
 impl Weapon {
@@ -142,6 +134,16 @@ impl Weapon {
             Form::Shot { range, .. } => range,
         });
         reaches.fold(0.0, f32::max)
+    }
+
+    /// The blow with this number after it has been charged by a share from 0 to 1, whatever its form.
+    pub fn charged(&self, number: u8, share: f32) -> Blow {
+        let mut blow = *self.blow(number);
+        if let Some(charge) = self.charge {
+            blow.damage *= 1.0 + (charge.damage - 1.0) * share;
+            blow.push.0 *= 1.0 + (charge.push - 1.0) * share;
+        }
+        blow
     }
 
     pub fn is_ranged(&self) -> bool {
@@ -203,13 +205,17 @@ mod tests {
     }
 
     #[test]
-    fn a_charged_shot_is_worth_the_wait() {
+    fn a_charged_blow_is_worth_the_wait() {
         for weapon in WEAPONS.values() {
-            let Some(charge) = weapon.charge else { continue };
+            let Some(charge) = weapon.charge else {
+                assert_eq!(weapon.charged(0, 1.0), weapon.blows[0]);
+                continue;
+            };
             assert_eq!((charge.share(0.0), charge.share(9.0)), (0.0, 1.0));
-            assert_eq!((charge.damage_at(0.0), charge.damage_at(1.0)), (1.0, charge.damage));
-            let blow = weapon.blow(0);
-            let charged = blow.damage * charge.damage / (blow.seconds + charge.seconds);
+            assert_eq!(weapon.charged(0, 0.0), weapon.blows[0]);
+            let blow = weapon.charged(0, 1.0);
+            assert_eq!(blow.push.0, weapon.blows[0].push.0 * charge.push);
+            let charged = blow.damage / (blow.seconds + charge.seconds);
             let quick = weapon.pace();
             assert!(
                 charged > quick && charged < 1.4 * quick,

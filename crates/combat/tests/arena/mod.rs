@@ -42,6 +42,13 @@ pub struct Bully {
     pub turns: u32,
 }
 
+/// Can be pushed about like the enemies of `ts_enemies`: a share of every push moves it, and fades within a moment.
+#[derive(Component)]
+pub struct Loose {
+    pub weight: f32,
+    pub push: Vec3,
+}
+
 impl Arena {
     pub fn new(plugins: impl FnOnce(&mut App), id: HeroId, difficulty: Difficulty) -> Self {
         let mut app = App::new();
@@ -53,7 +60,7 @@ impl Arena {
             .add_systems(FixedPreUpdate, play)
             .add_systems(
                 FixedUpdate,
-                (rush.in_set(SimSet::Movement), bully.in_set(SimSet::Attack)),
+                ((rush, drift).in_set(SimSet::Movement), bully.in_set(SimSet::Attack)),
             )
             .add_systems(FixedPostUpdate, write_diary);
         plugins(&mut app);
@@ -204,6 +211,25 @@ fn bully(
                 strikes.write(blow(enemy, hero, bully.damage, body.mover.center()));
             }
         }
+    }
+}
+
+/// Stands in for `ts_enemies`: whoever is pushed slides over the level ground.
+fn drift(time: Res<Time>, mut wounds: MessageReader<Wound>, mut pushed: Query<(&mut Loose, &mut Body)>) {
+    /// Share of a push that is left after a second.
+    const LEFT: f32 = 0.004;
+    for Wound { strike, .. } in wounds.read() {
+        if let Ok((mut loose, _)) = pushed.get_mut(strike.to) {
+            assert!(strike.push.y < 1.5, "a strong push upwards would make it jump");
+            let weight = loose.weight;
+            loose.push += strike.push * weight;
+        }
+    }
+    for (mut loose, mut body) in &mut pushed {
+        let velocity = loose.push.with_y(0.0);
+        loose.push *= LEFT.powf(time.delta_secs());
+        body.mover.velocity = velocity;
+        body.mover.feet += velocity * time.delta_secs();
     }
 }
 

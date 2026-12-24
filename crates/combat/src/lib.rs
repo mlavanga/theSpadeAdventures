@@ -21,20 +21,27 @@ impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<aim::Chosen>()
             .init_resource::<shots::Shots>()
+            .init_resource::<shots::Ropes>()
             .init_resource::<harm::Luck>()
             .init_resource::<harm::Nerve>()
             .init_resource::<harm::HitStop>()
             .register_required_components::<Hero, attack::Fighter>()
             .add_systems(OnEnter(AppState::InGame), harm::begin_game)
             // Or else they would hang in the air behind the menu.
-            .add_systems(OnExit(AppState::InGame), |mut shots: ResMut<shots::Shots>| {
-                shots.0.clear()
-            })
+            .add_systems(
+                OnExit(AppState::InGame),
+                |mut shots: ResMut<shots::Shots>, mut ropes: ResMut<shots::Ropes>| {
+                    shots.0.clear();
+                    ropes.0.clear();
+                },
+            )
             .add_systems(
                 FixedUpdate,
                 (
                     aim::aim.in_set(SimSet::Intent),
-                    (attack::attack, shots::fly).chain().in_set(SimSet::Attack),
+                    (attack::attack, attack::approach, shots::fly, shots::reel)
+                        .chain()
+                        .in_set(SimSet::Attack),
                     (harm::pass_time, harm::hurt).chain().in_set(SimSet::Damage),
                 ),
             )

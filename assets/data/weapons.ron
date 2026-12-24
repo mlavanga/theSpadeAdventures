@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
-// The weapons (plan 5.3). Read by crates/arsenal, struck by crates/combat. Damage counts at level 1 on Medio, where an average enemy has a
-// life of 100 (rules.ron). Lengths in metres, angles in degrees, speeds in metres per second.
+// The weapons (plan 5.3). Read by crates/arsenal, struck by crates/combat. Damage counts at level 1 and is
+// balanced against `average_enemy` of rules.ron, a life of 100. The real enemies have 125 to 330 (enemies.ron). Lengths in metres, angles in degrees, speeds in metres per second.
 //
 // blows: one after the other as long as the player goes on within `grace` seconds, then again from the first.
 //   seconds: from the press to the next possible blow. It lands after 35 % of them (Act::LANDS).
@@ -8,18 +8,18 @@
 //   form: swing   strikes everybody within reach and arc
 //         chain   strikes one enemy and jumps on to the next one within `jump`, with a share of the damage
 //         shot    flies to the target, turns by `steer` a second; `splash` hurts others near the place where it bursts;
-//                 `pull` draws light enemies closer instead of pushing them away
+//                 `pull`: speed of the rope that brings light enemies in front of the hero instead of pushing them away
 //                 `look`: arrow, bolt (with a rope) or orb (of water)
 //   slash: the light behind the blade. It has to follow the weapon in the clip that looks.ron shows for the blow; a test compares them.
 //          from_left: only where the clip is `mirrored`. tilt: how steeply it comes down on its way to the other side, about 40 in
 //          Sword_Attack. Beyond 65 the player sees only its edge. light: its colour (above 1 it shines).
-// lunge: how far the hero steps towards the enemy to reach it.
-// charge: the shot waits while the key is held, and grows. Fully charged it goes through whoever is in its way.
+// lunge: how far the hero steps towards the enemy to reach it, right before the blow lands.
+// charge: the blow waits while the key is held, and grows. A fully charged shot goes through whoever is in its way.
 {
     arco_di_ossidiana: (
         matter: arrow, grace: 0.0, lunge: 0.0,
         blows: [
-            (seconds: 0.48, damage: 10.0, push: (1.5, 0.0), stun: 0.0,
+            (seconds: 0.48, damage: 9.5, push: (1.5, 0.0), stun: 0.0,
              form: shot(speed: 44.0, range: 45.0, steer: 2.5, splash: None, pull: 0.0, look: arrow)),
         ],
         charge: (seconds: 0.95, damage: 3.4, push: 4.0),
@@ -27,22 +27,22 @@
     lame_gemelle: (
         matter: blade, grace: 0.45, lunge: 1.8,
         blows: [
-            (seconds: 0.30, damage: 5.5, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 1.9, arc: 120.0), slash: (tilt: 18.0, from_left: false, light: (1.5, 1.7, 1.2))),
-            (seconds: 0.30, damage: 5.5, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 1.9, arc: 120.0), slash: (tilt: 22.0, from_left: true, light: (1.5, 1.7, 1.2))),
-            (seconds: 0.50, damage: 10.5, push: (3.5, 0.5), stun: 0.0, form: swing(reach: 2.1, arc: 160.0), slash: (tilt: 50.0, from_left: false, light: (1.5, 1.7, 1.2))),
+            (seconds: 0.30, damage: 7.5, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 2.3, arc: 150.0), slash: (tilt: 18.0, from_left: false, light: (1.5, 1.7, 1.2))),
+            (seconds: 0.30, damage: 7.5, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 2.3, arc: 150.0), slash: (tilt: 22.0, from_left: true, light: (1.5, 1.7, 1.2))),
+            (seconds: 0.50, damage: 15.0, push: (4.5, 0.8), stun: 0.4, form: swing(reach: 2.6, arc: 220.0), slash: (tilt: 50.0, from_left: false, light: (1.5, 1.7, 1.2))),
         ],
     ),
     martello_sismico: (
-        matter: blunt, grace: 0.0, lunge: 1.0,
+        matter: blunt, grace: 0.0, lunge: 1.6,
         blows: [
-            (seconds: 1.15, damage: 24.0, push: (7.0, 3.0), stun: 0.5, form: swing(reach: 2.8, arc: 200.0), slash: (tilt: 42.0, from_left: false, light: (2.6, 1.2, 0.3))),
+            (seconds: 1.15, damage: 26.0, push: (7.0, 3.0), stun: 0.7, form: swing(reach: 2.8, arc: 200.0), slash: (tilt: 42.0, from_left: false, light: (2.6, 1.2, 0.3))),
         ],
     ),
     ascia_bipenne: (
         matter: blade, grace: 0.5, lunge: 1.4,
         blows: [
-            (seconds: 0.72, damage: 14.0, push: (4.5, 1.0), stun: 0.0, form: swing(reach: 2.4, arc: 170.0), slash: (tilt: 12.0, from_left: false, light: (2.4, 0.95, 0.5))),
-            (seconds: 0.88, damage: 19.0, push: (6.0, 2.0), stun: 0.2, form: swing(reach: 2.4, arc: 150.0), slash: (tilt: 62.0, from_left: false, light: (2.4, 0.95, 0.5))),
+            (seconds: 0.72, damage: 17.0, push: (4.5, 1.0), stun: 0.0, form: swing(reach: 2.4, arc: 170.0), slash: (tilt: 12.0, from_left: false, light: (2.4, 0.95, 0.5))),
+            (seconds: 0.88, damage: 24.0, push: (6.0, 2.0), stun: 0.5, form: swing(reach: 2.4, arc: 150.0), slash: (tilt: 62.0, from_left: false, light: (2.4, 0.95, 0.5))),
         ],
     ),
     bastone_delle_maree: (
@@ -55,23 +55,23 @@
     falce_di_luna: (
         matter: blade, grace: 0.5, lunge: 1.0,
         blows: [
-            (seconds: 0.58, damage: 11.0, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 8.0, from_left: false, light: (0.9, 1.45, 2.7))),
-            (seconds: 0.58, damage: 11.0, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 30.0, from_left: false, light: (0.9, 1.45, 2.7))),
-            (seconds: 0.80, damage: 17.0, push: (4.0, 1.0), stun: 0.0, form: swing(reach: 3.5, arc: 360.0), slash: (tilt: 0.0, from_left: false, light: (0.9, 1.45, 2.7))),
+            (seconds: 0.58, damage: 13.5, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 8.0, from_left: false, light: (0.9, 1.45, 2.7))),
+            (seconds: 0.58, damage: 13.5, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 30.0, from_left: false, light: (0.9, 1.45, 2.7))),
+            (seconds: 0.80, damage: 20.0, push: (5.0, 1.5), stun: 0.3, form: swing(reach: 3.5, arc: 360.0), slash: (tilt: 0.0, from_left: false, light: (0.9, 1.45, 2.7))),
         ],
     ),
     guanto_voltaico: (
         matter: spark, grace: 0.45, lunge: 1.8,
         blows: [
-            (seconds: 0.36, damage: 7.5, push: (0.8, 0.0), stun: 0.12, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.6)),
-            (seconds: 0.44, damage: 9.0, push: (1.5, 0.0), stun: 0.18, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.6)),
+            (seconds: 0.36, damage: 6.0, push: (0.8, 0.0), stun: 0.06, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.5)),
+            (seconds: 0.44, damage: 7.5, push: (1.5, 0.0), stun: 0.1, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.5)),
         ],
     ),
     balestra_a_rampino: (
         matter: arrow, grace: 0.0, lunge: 0.0,
         blows: [
-            (seconds: 0.95, damage: 20.0, push: (3.0, 0.5), stun: 0.35,
-             form: shot(speed: 50.0, range: 34.0, steer: 2.0, splash: None, pull: 9.0, look: bolt)),
+            (seconds: 0.95, damage: 17.5, push: (3.0, 0.5), stun: 0.35,
+             form: shot(speed: 50.0, range: 34.0, steer: 2.0, splash: None, pull: 20.0, look: bolt)),
         ],
     ),
 }

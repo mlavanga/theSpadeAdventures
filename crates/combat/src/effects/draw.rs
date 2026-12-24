@@ -13,8 +13,8 @@ use bevy::mesh::VertexBufferLayout;
 use bevy::pbr::{MeshPipelineKey, ViewKeyCache};
 use bevy::prelude::*;
 use bevy::render::render_phase::{
-    AddRenderCommand, DrawFunctions, PhaseItem, PhaseItemExtraIndex, RenderCommand, RenderCommandResult,
-    SetItemPipeline, TrackedRenderPass, ViewSortedRenderPhases,
+    AddRenderCommand, DrawFunctionId, DrawFunctions, PhaseItem, PhaseItemExtraIndex, RenderCommand,
+    RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewSortedRenderPhases,
 };
 use bevy::render::render_resource::binding_types::uniform_buffer;
 use bevy::render::render_resource::*;
@@ -63,6 +63,13 @@ pub(crate) fn build(app: &mut App) -> bool {
     embedded_asset!(app, "sprites.wesl");
     true
 }
+
+/// After everything else that is transparent. The sky is one of those things and covers all that is there, so it has to come before.
+/// `AlwaysOnTop` of the engine does the opposite of what it says: it is drawn first.
+const LAST: TransparentSortingInfo3d = TransparentSortingInfo3d::Sorted {
+    mesh_center: Vec3::ZERO,
+    depth_bias: f32::INFINITY,
+};
 
 /// The sprites are nobody's mesh, but the engine wants to know to whom they belong.
 #[derive(Resource, Clone, Copy)]
@@ -183,16 +190,21 @@ fn queue(
         if sprites.buffer.is_empty() {
             continue;
         }
-        phase.add_transient(Transparent3d {
-            sorting_info: TransparentSortingInfo3d::AlwaysOnTop,
-            distance: 0.0,
-            pipeline,
-            entity: (Entity::PLACEHOLDER, painter.0),
-            draw_function,
-            batch_range: 0..1,
-            extra_index: PhaseItemExtraIndex::None,
-            indexed: false,
-        });
+        phase.add_transient(item(painter.0, pipeline, draw_function));
+    }
+}
+
+/// All sprites together, as one thing among the transparent ones.
+fn item(painter: MainEntity, pipeline: CachedRenderPipelineId, draw_function: DrawFunctionId) -> Transparent3d {
+    Transparent3d {
+        sorting_info: LAST,
+        distance: 0.0,
+        pipeline,
+        entity: (Entity::PLACEHOLDER, painter),
+        draw_function,
+        batch_range: 0..1,
+        extra_index: PhaseItemExtraIndex::None,
+        indexed: false,
     }
 }
 
@@ -237,5 +249,80 @@ impl<P: PhaseItem> RenderCommand<P> for DrawBuffer {
         pass.draw(0..4, 0..sprites.buffer.len() as u32);
         drawn.0.store(true, Ordering::Relaxed);
         RenderCommandResult::Success
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::render::render_phase::{RenderCommandState, SortedRenderPhase};
+    use bevy::render::view::{ColorGrading, RetainedViewEntity};
+
+    use super::*;
+
+    /// What comes later covers what is there. The sky is transparent only by name: where no trunk stands behind an effect, it would cut a
+    /// hole into every light that had been drawn before. The engine puts them in order here, just as it does for every picture.
+    #[test]
+    fn neither_the_sky_nor_anything_else_is_drawn_over_the_sprites() {
+        let mut world = World::new();
+        let draw = RenderCommandState::<Transparent3d, DrawSprites>::new(&mut world);
+        let draw_function = DrawFunctions::<Transparent3d>::default().write().add(draw);
+        let thing = |entity| item(entity, CachedRenderPipelineId::INVALID, draw_function);
+        let sprites = MainEntity::from(world.spawn_empty().id());
+        let others = [
+            // See `AirMaterial` in ts_materials.
+            ("the sky", Vec3::ZERO, -1.0e6),
+            ("the light of a far seed", vec3(3.0, 5.0, -140.0), 0.0),
+            ("a ring in front of the camera", vec3(0.2, 1.0, 8.5), 0.0),
+            (
+                "something wide with its middle behind the camera",
+                vec3(0.0, 0.0, 70.0),
+                0.0,
+            ),
+            ("something that is raised above others", Vec3::ZERO, 1.0e6),
+        ]
+        .map(|(name, mesh_center, depth_bias)| {
+            let sorting_info = TransparentSortingInfo3d::Sorted {
+                mesh_center,
+                depth_bias,
+            };
+            (name, MainEntity::from(world.spawn_empty().id()), sorting_info)
+        });
+        let place = Transform::from_xyz(0.0, 2.0, 10.0);
+        for way in [
+            Vec3::NEG_Z,
+            Vec3::Z,
+            Vec3::X,
+            vec3(0.3, -0.9, -0.2),
+            vec3(-0.5, 0.8, 0.1),
+        ] {
+            let view = ExtractedView {
+                retained_view_entity: RetainedViewEntity::new(sprites, None, 0),
+                clip_from_view: Mat4::IDENTITY,
+                world_from_view: place.looking_to(way, Vec3::Y).into(),
+                clip_from_world: None,
+                target_format: TextureFormat::Rgba16Float,
+                viewport: UVec4::ZERO,
+                color_grading: ColorGrading::default(),
+                invert_culling: false,
+            };
+            let mut phase = SortedRenderPhase::default();
+            phase.add_transient(thing(sprites));
+            for (_, entity, sorting_info) in others {
+                phase.add_retained(Transparent3d {
+                    sorting_info,
+                    ..thing(entity)
+                });
+            }
+            phase.recalculate_sort_keys(&view);
+            phase.sort();
+            let name = |item: &Transparent3d| {
+                let other = others.iter().find(|other| other.1 == item.main_entity());
+                other.map_or("the sprites", |other| other.0)
+            };
+            let order: Vec<_> = phase.items.values().map(name).collect();
+            assert_eq!(order.len(), 6);
+            assert_eq!(order.first(), Some(&"the sky"), "looking to {way}: {order:?}");
+            assert_eq!(order.last(), Some(&"the sprites"), "looking to {way}: {order:?}");
+        }
     }
 }

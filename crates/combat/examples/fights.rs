@@ -1,5 +1,5 @@
 //! Pictures of weapons and powers with capsules on the practice course: `cargo run -p ts_combat --example fights [scene ...]`.
-//! They are saved in `artifacts/B/combat/`.
+//! They are saved in `artifacts/B3/fights/example/`.
 //!
 //! The powers come from the crate `ts_powers`. An engine crate must not depend on another one, so its source is taken in here.
 
@@ -16,6 +16,10 @@ use ts_core::{EnemyKind, HeroId};
 
 #[path = "../../powers/src/lib.rs"]
 mod powers;
+
+const FOLDER: &str = "artifacts/B3/fights/example";
+/// The scene in which the hero reaches a new level
+const LEVEL: &str = "livello";
 
 /// What the player does, step by step, and what it holds down after that.
 #[derive(Resource, Default)]
@@ -152,6 +156,7 @@ fn scenes() -> Vec<Scene> {
             4.5,
         ),
         scene("rampino", Zeno, 1, again, &[(0.4, 11.0, SPIDER)], &[0.45, 0.62], 5.0),
+        scene(LEVEL, Ambra, 1, |_| {}, group, &[0.15, 0.5, 1.2], 5.0),
     ]
 }
 
@@ -161,7 +166,7 @@ fn loading() {
         app.add_plugins(CombatPlugin).add_systems(Startup, camera);
     });
     stage.play(0.05);
-    stage.picture("artifacts/B/combat/caricamento.png");
+    stage.picture(format!("{FOLDER}/caricamento.png"));
     stage.play_until("the effects", |world| world.resource::<Loading>().is_done());
     println!("caricamento");
 }
@@ -216,7 +221,7 @@ fn others() {
     }
     for (i, seconds) in [0.1, 0.25, 0.5].into_iter().enumerate() {
         stage.play(seconds);
-        stage.picture(format!("artifacts/B/combat/altri-{}.png", i + 1));
+        stage.picture(format!("{FOLDER}/altri-{}.png", i + 1));
     }
     println!("altri");
 }
@@ -254,14 +259,30 @@ fn main() {
         people(stage.world(), &scene);
         stage.play(0.4);
         (scene.keys)(&mut stage.world().resource_mut::<Keys>());
+        if scene.name == LEVEL {
+            praise(stage.world());
+        }
         let begin = now(stage.world());
         for (i, seconds) in scene.pictures.iter().enumerate() {
             while now(stage.world()) - begin < *seconds {
                 stage.play(1.0 / 60.0);
             }
-            stage.picture(format!("artifacts/B/combat/{}-{}.png", scene.name, i + 1));
+            stage.picture(format!("{FOLDER}/{}-{}.png", scene.name, i + 1));
         }
         println!("{}", scene.name);
+    }
+}
+
+/// Stands in for `ts_story`.
+fn praise(world: &mut World) {
+    let mut heroes = world.query_filtered::<&Transform, With<Hero>>();
+    let places: Vec<Vec3> = heroes.iter(world).map(|place| place.translation).collect();
+    for at in places {
+        world.write_message(Burst {
+            effect: Effect::LevelUp,
+            at,
+            toward: Vec3::Y,
+        });
     }
 }
 

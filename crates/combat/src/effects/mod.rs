@@ -1,8 +1,11 @@
 //! Everything that flies, glows and bursts.
 //!
 //! All of it is made of flat [sprites](sprite) that a single draw call paints: [motes](cloud) that fly by themselves, the
-//! [looks] of every burst, and whatever [lasts](lasting) as long as a condition, a blow or a shot.
+//! [looks] of every burst, whatever [lasts](lasting) as long as a condition, a blow or a shot, and the [end](awakening) of the game.
+//!
+//! The player always has to see hero and enemies. So light around a body belongs behind it ([`Canvas::behind`]), and dust stays low.
 
+mod awakening;
 mod cloud;
 mod draw;
 mod lasting;
@@ -10,13 +13,13 @@ mod looks;
 mod sprite;
 
 use bevy::prelude::*;
-use ts_arsenal::Look;
+use ts_arsenal::{Look, Spell, power};
 use ts_contracts::{
-    Act, AppState, Body, Burst, Conditions, Dash, Detail, Effect, Hero, Loading, MainCamera, Phase, Realm, Shake,
+    Act, AppState, Body, Burst, Conditions, Dash, Deed, Detail, Effect, Hero, Loading, MainCamera, Phase, Realm, Shake,
     ShowSet,
 };
 
-use super::shots::Shots;
+use super::shots::{Ropes, Shots};
 use draw::Drawn;
 use lasting::Shown;
 use looks::Show;
@@ -29,10 +32,15 @@ pub(crate) enum Flourish {
     Spark { from: Vec3, to: Vec3 },
     /// A shot leaves.
     Muzzle { at: Vec3, look: Look, charge: f32 },
+    /// A shot has flown this way.
+    Trail {
+        from: Vec3,
+        to: Vec3,
+        look: Look,
+        charge: f32,
+    },
     /// The blow after the leap of the jaguar lands.
     Claws { at: Vec3 },
-    /// The hook is in somebody and pulls.
-    Rope { from: Entity, to: Entity },
     /// A shot ends in the wood or in the ground.
     Stuck { at: Vec3, along: Vec3, look: Look },
     /// Something heavy comes down on the ground.
@@ -106,6 +114,12 @@ fn show_specimens(
     loading.report(PART, *frames as f32 / ENOUGH as f32);
 }
 
+/// Whether a hero is casting the leap of the jaguar. A dodge and a step towards an enemy are dashes as well, and `ts_contracts::Effect` has
+/// no value for the leap yet that `ts_powers` could write.
+fn leaps(hero: &Hero, act: &Act) -> bool {
+    matches!(act.deed, Some(Deed::Cast(slot)) if matches!(power(hero.power(slot)).form, Spell::Leap { .. }))
+}
+
 type Bodies<'a> = (
     Entity,
     &'a Transform,
@@ -122,6 +136,7 @@ fn show_all(
     detail: Res<Detail>,
     realm: Option<Res<Realm>>,
     shots: Res<Shots>,
+    ropes: Res<Ropes>,
     cameras: Query<&Transform, (With<MainCamera>, Without<Body>)>,
     bodies: Query<Bodies>,
     mut bursts: MessageReader<Burst>,
@@ -143,8 +158,12 @@ fn show_all(
     show.amount = detail.reach.clamp(0.5, 1.4);
     show.flow = 1.0;
 
+    let hero = bodies.iter().find(|(.., hero)| hero.is_some());
     for burst in bursts.read() {
-        show.burst(*burst, realm);
+        let is_near = |(who, place, ..): (Entity, &Transform, &Body, &Conditions, &Act, Option<&Hero>)| {
+            (place.translation.distance(burst.at) < 1.5).then_some(who)
+        };
+        show.burst(*burst, hero.and_then(is_near), realm);
         let strength = match burst.effect {
             Effect::Shockwave => 0.65,
             Effect::Pulse | Effect::Serpent => 0.3,
@@ -159,12 +178,11 @@ fn show_all(
     }
     let middle = |body: &Body, place: &Transform| place.translation + Vec3::Y * 0.5 * body.mover.shape.height;
     let place = |entity| bodies.get(entity).ok().map(|(_, place, body, ..)| middle(body, place));
-    // A step towards the enemy is a dash as well, but nothing to show.
-    if dashes.read().any(|dash| dash.way.length() > 6.0) {
-        for (_, place, body, .., hero) in &bodies {
-            if hero.is_some() {
-                show.leap(middle(body, place));
-            }
+    for dash in dashes.read() {
+        if let Some((who, place, body, _, act, Some(hero))) = hero
+            && leaps(hero, act)
+        {
+            show.leap(who, middle(body, place), dash.way, eye.translation, realm);
         }
     }
     show.flow = (60.0 * step).min(3.0);
@@ -186,5 +204,39 @@ fn show_all(
     for shot in &shots.0 {
         lasting::shot(shot, fixed.overstep_fraction(), place(shot.by), show, canvas);
     }
+    for rope in &ropes.0 {
+        if let (Some(from), Some(to)) = (place(rope.by), place(rope.to)) {
+            lasting::rope(from, to, canvas);
+            lasting::dragged(to, show, realm);
+        }
+    }
     canvas.sort();
+}
+
+#[cfg(test)]
+mod tests {
+    use ts_core::{HeroId, PowerId};
+
+    use super::*;
+
+    #[test]
+    fn only_the_leap_of_the_jaguar_looks_like_one() {
+        let mut leaping = Vec::new();
+        for id in HeroId::ALL {
+            let hero = Hero { id: *id, held: 0 };
+            let mut act = Act::default();
+            assert!(!leaps(&hero, &act));
+            for deed in [Deed::Dodge, Deed::Attack(0), Deed::Windup] {
+                act.begin(deed, 0.3);
+                assert!(!leaps(&hero, &act), "{deed:?}");
+            }
+            for slot in 0..2 {
+                act.begin(Deed::Cast(slot), 0.3);
+                if leaps(&hero, &act) {
+                    leaping.push(hero.power(slot));
+                }
+            }
+        }
+        assert_eq!(leaping, [PowerId::BalzoDelGiaguaro]);
+    }
 }

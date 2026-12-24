@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
-// The superpowers (plan 5.4). Read by crates/arsenal, cast by crates/powers, drawn by crates/combat. Damage counts at level 1 on Medio, where an
-// average enemy has a life of 100 (rules.ron). Lengths in metres, speeds in metres per second.
+// The superpowers (plan 5.4). Read by crates/arsenal, cast by crates/powers, drawn by crates/combat. Damage counts at level 1 and is
+// balanced against `average_enemy` of rules.ron, a life of 100. The real enemies have 125 to 330 (enemies.ron). Lengths in metres, speeds in metres per second.
 //
 // energy: what it costs. recharge: seconds until it can be cast again. seconds: length of the cast; the power breaks loose after 35 % of them.
 // light: colour of the magic that gathers around the hero. form: what it does. Forms that exist are listed in crates/arsenal/src/power.rs.
@@ -34,11 +34,11 @@
         ),
         impulso_emp: (
             energy: 35.0, recharge: 15.0, seconds: 0.65, matter: spark, light: (0.55, 1.25, 3.0),
-            form: pulse(radius: 8.0, speed: 28.0, damage: 24.0, stun: 0.6, robot_stun: 3.0, robot_exposed: 3.0),
+            form: pulse(radius: 8.0, speed: 28.0, damage: 22.0, stun: 0.4, robot_stun: 3.0, robot_exposed: 3.0),
         ),
         sciame_di_lucciole: (
             energy: 30.0, recharge: 20.0, seconds: 0.60, matter: spark, light: (1.9, 2.1, 0.45),
-            form: swarm(seconds: 10.0, radius: 14.0, groups: 3, speed: 9.0, every: 0.5, damage: 2.5),
+            form: swarm(seconds: 10.0, radius: 14.0, groups: 2, speed: 9.0, every: 0.5, damage: 2.5),
         ),
     },
 )

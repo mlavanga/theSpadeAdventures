@@ -75,9 +75,10 @@ pub(crate) fn pass_time(
         };
         let full = ts_rules::full_life(hero.id, game.0.level);
         if full != life.full {
-            let has_grown = full > life.full;
+            // Whoever has fallen in the same moment stays on the ground.
+            let is_refreshed = full > life.full && life.now > 0.0;
             life.full = full;
-            life.now = if has_grown { full } else { life.now.min(full) };
+            life.now = if is_refreshed { full } else { life.now.min(full) };
         }
         let recovery = ts_rules::trial(game.0.difficulty).recovery;
         if life.now > 0.0 && life.now < full && recovery > 0.0 && nerve.peace >= ts_rules::peace_after() {
@@ -244,7 +245,7 @@ pub(crate) fn hurt(
     }
 }
 
-/// A strong blow nearly stops the world for a moment. That is what makes it feel strong.
+/// A blow that lands nearly stops the world for a moment, a strong one longer. That is what makes it feel strong.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct HitStop {
     left: f32,
@@ -253,10 +254,12 @@ pub(crate) struct HitStop {
 }
 
 impl HitStop {
+    /// For every blow of a weapon that meets somebody, however light. How much more a strong one gets says `ts_rules`.
+    pub const BRIEF: f32 = 0.03;
     const SPEED: f32 = 0.05;
     const REST: f32 = 0.25;
 
-    fn ask(&mut self, seconds: f32) {
+    pub fn ask(&mut self, seconds: f32) {
         if self.rest <= 0.0 {
             self.left = self.left.max(seconds);
         }

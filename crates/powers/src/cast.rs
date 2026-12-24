@@ -9,17 +9,17 @@ use ts_contracts::{
 
 use super::spells::{Spells, Start};
 
-/// What the hero is about to cast. Every hero has it.
+/// What the hero is about to cast. Every hero has it. Whatever the player presses leads to the power or to [`Sound::CannotCast`].
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(crate) struct Caster {
-    /// A power that waits for the end of another deed, and for how many seconds it still does.
-    waiting: Option<(u8, f32)>,
+    /// Seconds for which each power has been waiting for the end of another deed since its key was pressed.
+    waiting: [Option<f32>; 2],
     /// A power whose movement has begun. It breaks loose at [`Act::LANDS`].
     casting: Option<u8>,
 }
 
-/// Longest wait of a press for the end of another deed.
-const PATIENCE: f32 = 0.5;
+/// Longest wait of a press for the end of another deed. No deed of a hero takes longer, so a press is only lost if several follow each other.
+const PATIENCE: f32 = 1.0;
 
 /// Energy comes back, powers recharge, and a hero who has learned something is as fresh as in the morning.
 pub(crate) fn refill(
@@ -78,36 +78,55 @@ pub(crate) fn cast(
             *caster = Caster::default();
             continue;
         }
-        let at = Some(body.mover.center());
-        if let Some(slot) = (0..2u8).find(|slot| intent.powers[usize::from(*slot)]) {
-            let power = power(hero.power(slot));
+        let is_ready = |slot: usize| {
+            let power = power(hero.power(slot as u8));
             let is_free =
                 !matches!(power.form, Spell::Leap { .. }) || matches!(way, None | Some(Way::Free | Way::Dash));
-            let is_ready = energy.now >= power.energy && recharge.left[usize::from(slot)] <= 0.0;
-            let is_casting = caster.casting.is_some() && matches!(act.deed, Some(Deed::Cast(_)));
-            if is_free && is_ready && !is_casting && conditions.stunned <= 0.0 {
-                caster.waiting = Some((slot, PATIENCE));
-            } else {
-                sounds.write(PlaySound {
-                    sound: Sound::CannotCast,
-                    at: None,
-                });
+            is_free && energy.now >= power.energy && recharge.left[slot] <= 0.0
+        };
+        let is_awake = conditions.stunned <= 0.0;
+        for slot in 0..2 {
+            // Whoever presses twice in a hurry means the power that is on its way already.
+            if intent.powers[slot] && caster.casting != Some(slot as u8) {
+                if is_awake && is_ready(slot) {
+                    caster.waiting[slot] = Some(0.0);
+                } else {
+                    sounds.write(CANNOT);
+                }
             }
         }
-        if let Some((slot, patience)) = caster.waiting {
-            if gives_way(&act) && conditions.stunned <= 0.0 {
-                *caster = Caster {
-                    waiting: None,
-                    casting: Some(slot),
-                };
-                act.begin(Deed::Cast(slot), power(hero.power(slot)).seconds);
-                sounds.write(PlaySound { sound: Sound::Cast, at });
+        if is_awake && gives_way(&act) {
+            // The one that has been waiting longer
+            let slot = usize::from(caster.waiting[1] > caster.waiting[0]);
+            if caster.waiting[slot].take().is_none() {
+                continue;
+            }
+            // The first of two may have taken the energy for the second one.
+            if is_ready(slot) {
+                caster.casting = Some(slot as u8);
+                act.begin(Deed::Cast(slot as u8), power(hero.power(slot as u8)).seconds);
+                sounds.write(PlaySound {
+                    sound: Sound::Cast,
+                    at: Some(body.mover.center()),
+                });
             } else {
-                caster.waiting = (patience > 0.0).then_some((slot, patience - time.delta_secs()));
+                sounds.write(CANNOT);
+            }
+        }
+        for waiting in &mut caster.waiting {
+            *waiting = waiting.map(|seconds| seconds + time.delta_secs());
+            if waiting.is_some_and(|seconds| seconds > PATIENCE) {
+                *waiting = None;
+                sounds.write(CANNOT);
             }
         }
     }
 }
+
+const CANNOT: PlaySound = PlaySound {
+    sound: Sound::CannotCast,
+    at: None,
+};
 
 /// The power breaks loose and is paid for. Whoever is interrupted before that has lost nothing.
 pub(crate) fn release(
@@ -135,6 +154,7 @@ pub(crate) fn release(
         let Some(slot) = caster.casting else { continue };
         if act.deed != Some(Deed::Cast(slot)) {
             caster.casting = None;
+            start.sounds.write(CANNOT);
             continue;
         }
         if act.share() < Act::LANDS {

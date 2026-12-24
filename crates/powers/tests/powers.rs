@@ -340,6 +340,118 @@ fn the_fireflies_distract_enemies_and_wear_them_down() {
     );
 }
 
+/// What has become of the presses: casts that have begun, and how often the player heard that there is none.
+fn answers(arena: &mut Arena) -> (Vec<Deed>, usize) {
+    let mut diary = arena.diary();
+    let refusals = diary.sounds.iter().filter(|sound| **sound == Sound::CannotCast);
+    let refusals = refusals.count();
+    let casts = diary.deeds.iter().filter(|deed| matches!(deed, Deed::Cast(_)));
+    let casts = casts.copied().collect();
+    (diary.deeds, diary.sounds) = default();
+    (casts, refusals)
+}
+
+/// Presses the key of one or both powers.
+fn keys(powers: [bool; 2]) -> Intent {
+    Intent { powers, ..default() }
+}
+
+#[test]
+fn both_powers_at_once_follow_each_other() {
+    for id in HeroId::ALL {
+        let mut arena = arena(*id);
+        let before = energy(&arena);
+        arena.press(keys([true, true]));
+        arena.play(2.5);
+        assert_eq!(
+            answers(&mut arena),
+            (vec![Deed::Cast(0), Deed::Cast(1)], 0),
+            "{}",
+            id.key()
+        );
+        let price: f32 = id.powers().iter().map(|power| ts_arsenal::power(*power).energy).sum();
+        let spent = before - energy(&arena);
+        assert!(spent > price - 10.0 && spent <= price, "{} pays {spent}", id.key());
+
+        // With energy for one of them the player hears that the other one does not come.
+        let hero = arena.hero;
+        arena.get_mut::<Recharge>(hero).left = [0.0; 2];
+        arena.get_mut::<Energy>(hero).now = ts_arsenal::power(id.powers()[0]).energy + 2.0;
+        arena.press(keys([true, true]));
+        arena.play(2.5);
+        assert_eq!(answers(&mut arena), (vec![Deed::Cast(0)], 1), "{}", id.key());
+    }
+}
+
+#[test]
+fn a_power_that_is_pressed_during_any_deed_comes_after_it() {
+    for id in HeroId::ALL {
+        for (first, second) in [([true, false], 1), ([false, true], 0)] {
+            let slot = 1 - usize::from(second);
+            let seconds = ts_arsenal::power(id.powers()[slot]).seconds;
+            // From the first moment of the other power to its last one, and beyond
+            for share in [0.05, 0.2, 0.34, 0.36, 0.41, 0.6, 0.9, 1.2] {
+                let mut arena = arena(*id);
+                arena.press(keys(first));
+                arena.play(share * seconds);
+                arena.press(keys([second == 0, second == 1]));
+                arena.play(2.0);
+                assert_eq!(
+                    answers(&mut arena),
+                    (vec![Deed::Cast(slot as u8), Deed::Cast(second)], 0),
+                    "{} after {share} of the other one",
+                    id.key()
+                );
+            }
+        }
+        // A blow, a dodge and a stagger. A blow gives way as soon as it has landed.
+        for (deed, seconds) in [(Deed::Attack(0), 1.15), (Deed::Dodge, 0.35), (Deed::Stagger, 0.8)] {
+            let mut arena = arena(*id);
+            let hero = arena.hero;
+            arena.get_mut::<ts_contracts::Act>(hero).begin(deed, seconds);
+            arena.press(keys([true, false]));
+            let waited = arena.play_until(2.0, |arena| arena.diary().deeds.contains(&Deed::Cast(0)));
+            let waited = waited.unwrap_or(f32::INFINITY);
+            assert!(waited < seconds + 0.05, "{} during {deed:?}: {waited} s", id.key());
+            assert_eq!(answers(&mut arena), (vec![Deed::Cast(0)], 0));
+        }
+    }
+}
+
+#[test]
+fn a_power_that_waits_in_vain_says_so() {
+    let (mut arena, key) = caster(PowerId::ScossaTellurica);
+    let hero = arena.hero;
+    // Struck down again and again
+    arena.get_mut::<ts_contracts::Act>(hero).begin(Deed::Stagger, 0.35);
+    arena.press(key);
+    for _ in 0..90 {
+        if arena.get::<ts_contracts::Act>(hero).share() > 0.5 {
+            arena.get_mut::<ts_contracts::Act>(hero).begin(Deed::Stagger, 0.35);
+        }
+        arena.play(1.0 / 60.0);
+    }
+    assert_eq!(answers(&mut arena), (vec![], 1), "and only once");
+    // Stunned while it waits, and when it is pressed
+    arena.play(1.0);
+    arena.get_mut::<ts_contracts::Act>(hero).begin(Deed::Dodge, 0.35);
+    arena.press(key);
+    arena.play(0.1);
+    arena.get_mut::<Conditions>(hero).stunned = 2.0;
+    arena.play(1.5);
+    assert_eq!(answers(&mut arena), (vec![], 1));
+    arena.press(key);
+    arena.play(0.2);
+    assert_eq!(answers(&mut arena), (vec![], 1));
+    // The key that has been pressed twice in a hurry means one power.
+    arena.play(2.0);
+    arena.press(key);
+    arena.press(default());
+    arena.press(key);
+    arena.play(1.0);
+    assert_eq!(answers(&mut arena), (vec![Deed::Cast(0)], 0));
+}
+
 #[test]
 fn a_cast_that_is_interrupted_costs_nothing() {
     let (mut arena, key) = caster(PowerId::ScossaTellurica);
@@ -350,6 +462,11 @@ fn a_cast_that_is_interrupted_costs_nothing() {
     arena.play(0.1);
     arena.get_mut::<ts_contracts::Act>(hero).begin(Deed::Dodge, 0.35);
     arena.play(1.0);
+    assert_eq!(
+        answers(&mut arena),
+        (vec![Deed::Cast(0)], 1),
+        "the player hears that it is lost"
+    );
     assert!(energy(&arena) == full && arena.lost(enemy) == 0.0);
     assert_eq!(arena.get::<Recharge>(hero).left, [0.0; 2]);
 }

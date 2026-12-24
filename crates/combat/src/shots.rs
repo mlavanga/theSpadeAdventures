@@ -1,13 +1,14 @@
-//! Arrows, bolts and drops of water on their way.
+//! Arrows, bolts and drops of water on their way, and the ropes that pull somebody in.
 
 use bevy::prelude::*;
-use ts_arsenal::{Form, Push, Splash, flat, steer, weapon};
+use ts_arsenal::{Blow, Form, Look, Matter, Splash, flat, steer};
 use ts_collision::{Nearby, graze};
-use ts_contracts::{Body, Burst, Effect, Enemy, Hero, Life, PlaySound, Realm, Sound, Strike};
-use ts_core::WeaponId;
+use ts_contracts::{Body, Burst, Effect, Enemy, Harm, Hero, Life, PlaySound, Realm, Sound, Strike};
 
+use super::aim::gap;
 use super::attack::harm_of;
 use super::effects::Flourish;
+use super::harm::HitStop;
 
 /// Every shot in the air.
 #[derive(Resource, Debug)]
@@ -22,7 +23,9 @@ impl Default for Shots {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shot {
     pub by: Entity,
-    pub weapon: WeaponId,
+    /// What it does to whomever it meets, as strong as its charge has made it.
+    pub blow: Blow,
+    pub matter: Matter,
     /// How far it was charged, from 0 to 1.
     pub charge: f32,
     pub at: Vec3,
@@ -33,8 +36,6 @@ pub(crate) struct Shot {
     /// Metres that it still flies.
     pub left: f32,
     pub target: Option<Entity>,
-    pub damage: f32,
-    pub push: Push,
     /// Those it has gone through.
     pub hurt: [Option<Entity>; Self::PIERCES],
 }
@@ -42,6 +43,90 @@ pub(crate) struct Shot {
 impl Shot {
     /// Most enemies that a charged shot goes through.
     pub const PIERCES: usize = 4;
+}
+
+/// Ropes that pull somebody light to the hero.
+#[derive(Resource, Debug)]
+pub(crate) struct Ropes(pub Vec<Rope>);
+
+impl Default for Ropes {
+    fn default() -> Self {
+        Self(Vec::with_capacity(8))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rope {
+    pub by: Entity,
+    pub to: Entity,
+    harm: Harm,
+    /// Seconds for which its victim cannot strike after it has arrived.
+    stun: f32,
+    /// Metres per second.
+    speed: f32,
+    /// Seconds after which it gives up. Somebody may hang behind a trunk.
+    left: f32,
+}
+
+impl Rope {
+    /// Free space between the hero's middle and whoever arrives, in metres. Every weapon reaches that far.
+    const END: f32 = 1.0;
+    /// How fast it slows down before the end, in metres per second and second.
+    const BRAKE: f32 = 60.0;
+    /// Most that one step adds to a speed, in metres per second. Whoever hangs in the air for a moment does not collect more and more of it.
+    const JERK: f32 = 4.0;
+    const PATIENCE: f32 = 0.7;
+}
+
+/// Pulls whoever is on a rope over the ground until they are in front of the hero. A single push would throw a light one behind him and
+/// let a heavier one lie halfway, because only `ts_enemies` knows how much of a push arrives and how it fades. This one looks in
+/// every step how fast its victim really is.
+pub(crate) fn reel(
+    time: Res<Time>,
+    heroes: Query<(&Body, &Life), With<Hero>>,
+    enemies: Query<(&Body, &Life), (With<Enemy>, Without<Hero>)>,
+    mut ropes: ResMut<Ropes>,
+    mut strikes: MessageWriter<Strike>,
+) {
+    ropes.0.retain_mut(|rope| {
+        let (Ok((hero, life)), Ok((enemy, other))) = (heroes.get(rope.by), enemies.get(rope.to)) else {
+            return false;
+        };
+        rope.left -= time.delta_secs();
+        if life.now <= 0.0 || other.now <= 0.0 || rope.left <= 0.0 {
+            return false;
+        }
+        let along = flat(hero.mover.center() - enemy.mover.center());
+        let missing = gap(&hero.mover, &enemy.mover) - Rope::END;
+        let is_there = missing <= 0.1;
+        let wanted = (2.0 * Rope::BRAKE * missing.max(0.0)).sqrt().min(rope.speed);
+        let more = if is_there { 0.0 } else { wanted } - enemy.mover.velocity.dot(along);
+        strikes.write(Strike {
+            to: rope.to,
+            by: Some(rope.by),
+            damage: 0.0,
+            harm: rope.harm,
+            at: enemy.mover.center(),
+            push: along
+                * if is_there {
+                    more
+                } else {
+                    more.clamp(-Rope::JERK, Rope::JERK)
+                },
+            stun: rope.stun,
+        });
+        !is_there
+    });
+}
+
+/// What a shot leaves in the air that has ended at `to`.
+fn trail(shot: &Shot, to: Vec3, look: Look) -> Flourish {
+    Flourish::Trail {
+        from: shot.from,
+        to,
+        look,
+        charge: shot.charge,
+    }
 }
 
 /// Shots are a little thicker than they look, for whoever aims with a trackpad.
@@ -54,6 +139,8 @@ pub(crate) fn fly(
     enemies: Query<(Entity, &Body, &Life), (With<Enemy>, Without<Hero>)>,
     mut nearby: Local<Nearby>,
     mut shots: ResMut<Shots>,
+    mut ropes: ResMut<Ropes>,
+    mut hit_stop: ResMut<HitStop>,
     mut strikes: MessageWriter<Strike>,
     mut bursts: MessageWriter<Burst>,
     mut sounds: MessageWriter<PlaySound>,
@@ -63,18 +150,24 @@ pub(crate) fn fly(
     shots.0.retain_mut(|shot| {
         // Whoever shot it is gone: a new game has begun.
         let Ok(archer) = heroes.get(shot.by) else { return false };
-        let held = weapon(shot.weapon);
-        let Form::Shot {
-            steer: turn,
-            splash,
-            pull,
-            look,
+        let Blow {
+            damage,
+            push,
+            stun,
+            form:
+                Form::Shot {
+                    steer: turn,
+                    splash,
+                    pull,
+                    look,
+                    ..
+                },
             ..
-        } = held.blow(0).form
+        } = shot.blow
         else {
             return false;
         };
-        let harm = harm_of(held.matter);
+        let harm = harm_of(shot.matter);
         let living = || enemies.iter().filter(|(_, _, life)| life.now > 0.0);
 
         let goal = shot
@@ -103,29 +196,32 @@ pub(crate) fn fly(
 
         if let Some((enemy, body, share)) = met.filter(|(.., share)| *share <= free) {
             let at = shot.at + path * share;
-            let away = flat(shot.velocity);
-            let push = if pull > 0.0 && !ts_rules::is_heavy(body.mover.shape.height) {
-                // As fast as it takes to land in front of the hero.
-                let to = archer.mover.center() - body.mover.center();
-                let missing = to.with_y(0.0).length() - 1.6;
-                flourishes.write(Flourish::Rope {
-                    from: shot.by,
+            let is_caught = pull > 0.0 && !ts_rules::is_heavy(body.mover.shape.height);
+            if is_caught {
+                ropes.0.push(Rope {
+                    by: shot.by,
                     to: enemy,
+                    harm,
+                    stun,
+                    speed: pull,
+                    left: gap(&archer.mover, &body.mover) / pull + Rope::PATIENCE,
                 });
-                flat(to) * (2.0 * missing).clamp(0.0, pull) + Vec3::Y * 2.5
-            } else {
-                away * shot.push.0 + Vec3::Y * shot.push.1
-            };
+            }
             let strike = Strike {
                 to: enemy,
                 by: Some(shot.by),
-                damage: shot.damage,
+                damage,
                 harm,
                 at,
-                push,
-                stun: held.blow(0).stun,
+                push: if is_caught {
+                    Vec3::ZERO
+                } else {
+                    flat(shot.velocity) * push.0 + Vec3::Y * push.1
+                },
+                stun,
             };
             strikes.write(strike);
+            hit_stop.ask(HitStop::BRIEF);
             if let Some(Splash { radius, share }) = splash {
                 let near = living().filter(|(other, body, _)| {
                     *other != enemy && body.mover.center().distance(at) <= radius + body.mover.shape.radius
@@ -133,9 +229,9 @@ pub(crate) fn fly(
                 for (other, body, _) in near {
                     strikes.write(Strike {
                         to: other,
-                        damage: shot.damage * share,
+                        damage: damage * share,
                         at: body.mover.center(),
-                        push: flat(body.mover.center() - at) * shot.push.0,
+                        push: flat(body.mover.center() - at) * push.0,
                         ..strike
                     });
                 }
@@ -145,6 +241,8 @@ pub(crate) fn fly(
             if goes_on {
                 shot.at += path;
                 shot.left -= path.length();
+            } else {
+                flourishes.write(trail(shot, at, look));
             }
             return goes_on;
         }
@@ -164,6 +262,7 @@ pub(crate) fn fly(
                 along: shot.velocity.normalize_or(Vec3::NEG_Z),
                 look,
             });
+            flourishes.write(trail(shot, at, look));
             return false;
         }
         shot.at += path;

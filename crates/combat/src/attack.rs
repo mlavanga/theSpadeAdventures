@@ -7,10 +7,10 @@ use ts_contracts::{
     Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Figure, Game, Harm, Hero, Intent, Life, MainAction,
     PlaySound, Realm, Sound, Strike, Target, Way,
 };
-use ts_core::WeaponId;
 
 use super::aim::gap;
 use super::effects::Flourish;
+use super::harm::HitStop;
 use super::shots::{Shot, Shots};
 
 /// How the hero fights at the moment. Every hero has it.
@@ -30,14 +30,22 @@ pub(crate) struct Fighter {
 enum Doing {
     #[default]
     Nothing,
-    /// Draws the bow, for so many seconds already.
-    Drawing(f32),
+    /// Charges the blow with this number, for so many seconds already.
+    Drawing { number: u8, seconds: f32 },
     /// Strikes the blow with this number, charged by a share from 0 to 1.
-    Striking { number: u8, charge: f32, has_landed: bool },
+    Striking {
+        number: u8,
+        charge: f32,
+        has_stepped: bool,
+        has_landed: bool,
+    },
 }
 
 /// How far above and below its own height the hero reaches with a weapon, in metres.
 const STRETCH: f32 = 0.9;
+/// Longest step towards an enemy, in seconds. It is the last thing before a blow lands: a hammer that comes down slowly still meets an
+/// enemy who goes away from it, and as long as it is raised the hero can dodge.
+const STEP: f32 = 0.2;
 
 pub(crate) fn harm_of(matter: Matter) -> Harm {
     match matter {
@@ -51,8 +59,8 @@ pub(crate) fn harm_of(matter: Matter) -> Harm {
 }
 
 /// The sound of the weapon itself. A light blade is heard when it starts to move, everything else when it lands.
-fn sound_of(weapon: &Weapon, blow: &Blow) -> Sound {
-    match weapon.matter {
+fn sound_of(matter: Matter, blow: &Blow) -> Sound {
+    match matter {
         Matter::Arrow => Sound::Bow,
         Matter::Water => Sound::Water,
         Matter::Spark => Sound::Spark,
@@ -84,7 +92,6 @@ pub(crate) fn attack(
             &mut Act,
             &Conditions,
             &Life,
-            Option<&Way>,
             &mut Fighter,
         ),
         Without<Enemy>,
@@ -94,7 +101,7 @@ pub(crate) fn attack(
     mut shots: ResMut<Shots>,
     mut out: Out,
 ) {
-    let Ok((me, body, mut hero, mut figure, mut act, conditions, life, way, mut fighter)) = heroes.single_mut() else {
+    let Ok((me, body, mut hero, mut figure, mut act, conditions, life, mut fighter)) = heroes.single_mut() else {
         return;
     };
     if life.now <= 0.0 || conditions.stunned > 0.0 {
@@ -107,37 +114,41 @@ pub(crate) fn attack(
     fighter.grace -= step;
 
     let held = weapon(hero.weapon());
+    // Number and charge of a blow that begins now
+    let mut begins = None;
     match fighter.doing {
         Doing::Nothing => {}
         // A dodge, a power or a hard hit came in between.
-        Doing::Drawing(_) if act.deed != Some(Deed::Windup) => fighter.doing = Doing::Nothing,
-        Doing::Drawing(seconds) if intent.is_main_held => {
-            fighter.doing = Doing::Drawing(seconds + step);
+        Doing::Drawing { .. } if act.deed != Some(Deed::Windup) => fighter.doing = Doing::Nothing,
+        Doing::Drawing { number, seconds } if intent.is_main_held => {
+            fighter.doing = Doing::Drawing {
+                number,
+                seconds: seconds + step,
+            };
             // The arrow stays drawn however long the key is held: the deed must not run out.
             act.seconds = act.seconds.min(act.lasts - 2.0 * step);
         }
-        Doing::Drawing(seconds) => {
-            let charge = held.charge.map_or(0.0, |charge| charge.share(seconds));
-            strike(&mut fighter, &mut act, held, 0, charge);
+        Doing::Drawing { number, seconds } => {
+            begins = Some((number, held.charge.map_or(0.0, |charge| charge.share(seconds))));
         }
         Doing::Striking { number, .. } if act.deed != Some(Deed::Attack(number)) => fighter.doing = Doing::Nothing,
         Doing::Striking {
             number,
             charge,
             has_landed: false,
+            ..
         } if act.share() >= Act::LANDS => {
             fighter.doing = Doing::Striking {
                 number,
                 charge,
+                has_stepped: true,
                 has_landed: true,
             };
-            let blow = held.blow(number);
             let landing = Landing {
                 me,
                 body,
-                weapon: hero.weapon(),
-                held,
-                blow,
+                matter: held.matter,
+                blow: held.charged(number, charge),
                 charge,
                 target: target.0,
             };
@@ -146,49 +157,80 @@ pub(crate) fn attack(
         Doing::Striking { .. } => {}
     }
 
-    if fighter.doing != Doing::Nothing || act.deed.is_some() {
-        return;
-    }
-    if let Some(wanted) = fighter.wanted.take()
-        && hero.held != wanted & 1
-    {
-        hero.held = wanted & 1;
-        fighter.grace = 0.0;
-        if let Some(figure) = &mut figure {
-            figure.held = hero.held;
-        }
-        if let Some(game) = &mut game {
-            game.0.weapon = hero.held;
-        }
-        out.sounds.write(PlaySound {
-            sound: Sound::Whoosh,
-            at: Some(body.mover.center()),
-        });
-    }
-    if std::mem::take(&mut fighter.is_waiting) {
-        let held = weapon(hero.weapon());
-        if let Some(charge) = held.charge {
-            fighter.doing = Doing::Drawing(0.0);
-            act.begin(Deed::Windup, charge.seconds);
+    if begins.is_none() {
+        if fighter.doing != Doing::Nothing || act.deed.is_some() {
             return;
         }
-        let number = if fighter.grace > 0.0 { fighter.next } else { 0 };
-        strike(&mut fighter, &mut act, held, number, 0.0);
-        let blow = held.blow(number);
-        if sound_of(held, blow) == Sound::Blade {
+        if let Some(wanted) = fighter.wanted.take()
+            && hero.held != wanted & 1
+        {
+            hero.held = wanted & 1;
+            fighter.grace = 0.0;
+            if let Some(figure) = &mut figure {
+                figure.held = hero.held;
+            }
+            if let Some(game) = &mut game {
+                game.0.weapon = hero.held;
+            }
             out.sounds.write(PlaySound {
-                sound: Sound::Blade,
+                sound: Sound::Whoosh,
                 at: Some(body.mover.center()),
             });
         }
-        let is_free = way.is_none_or(|way| *way == Way::Free) && body.mover.ground.is_some();
-        if is_free
-            && let Some((_, enemy, _)) = target.0.and_then(|enemy| enemies.get(enemy).ok())
-            && let Some(dash) = step_closer(held, blow, body, enemy)
-            && has_ground(realm.as_deref(), &mut nearby, body.mover.feet + dash.way)
-        {
-            out.dashes.write(dash);
+        if std::mem::take(&mut fighter.is_waiting) {
+            let number = if fighter.grace > 0.0 { fighter.next } else { 0 };
+            if let Some(charge) = weapon(hero.weapon()).charge {
+                fighter.doing = Doing::Drawing { number, seconds: 0.0 };
+                act.begin(Deed::Windup, charge.seconds);
+            } else {
+                begins = Some((number, 0.0));
+            }
         }
+    }
+    let Some((number, charge)) = begins else { return };
+    let held = weapon(hero.weapon());
+    strike(&mut fighter, &mut act, held, number, charge);
+    let blow = held.blow(number);
+    if sound_of(held.matter, blow) == Sound::Blade {
+        out.sounds.write(PlaySound {
+            sound: Sound::Blade,
+            at: Some(body.mover.center()),
+        });
+    }
+}
+
+/// Steps towards an enemy who is a little too far away for the blow that is about to land.
+pub(crate) fn approach(
+    target: Res<Target>,
+    realm: Option<Res<Realm>>,
+    mut heroes: Query<(&Body, &Hero, &Act, Option<&Way>, &mut Fighter), Without<Enemy>>,
+    enemies: Query<Foe, With<Enemy>>,
+    mut nearby: Local<Nearby>,
+    mut dashes: MessageWriter<Dash>,
+) {
+    let Ok((body, hero, act, way, mut fighter)) = heroes.single_mut() else {
+        return;
+    };
+    let Doing::Striking {
+        number, has_stepped, ..
+    } = &mut fighter.doing
+    else {
+        return;
+    };
+    let held = weapon(hero.weapon());
+    let blow = held.blow(*number);
+    let left = blow.seconds * (Act::LANDS - act.share());
+    if *has_stepped || act.deed != Some(Deed::Attack(*number)) || left > STEP {
+        return;
+    }
+    *has_stepped = true;
+    let is_free = way.is_none_or(|way| *way == Way::Free) && body.mover.ground.is_some();
+    if is_free
+        && let Some((_, enemy, _)) = target.0.and_then(|enemy| enemies.get(enemy).ok())
+        && let Some(way) = step_closer(held, blow, left, body, enemy)
+        && has_ground(realm.as_deref(), &mut nearby, body.mover.feet + way)
+    {
+        dashes.write(Dash { way, seconds: left });
     }
 }
 
@@ -198,6 +240,7 @@ fn strike(fighter: &mut Fighter, act: &mut Act, held: &Weapon, number: u8, charg
     fighter.doing = Doing::Striking {
         number,
         charge,
+        has_stepped: false,
         has_landed: false,
     };
     fighter.next = (number + 1) % held.blows.len() as u8;
@@ -205,17 +248,17 @@ fn strike(fighter: &mut Fighter, act: &mut Act, held: &Weapon, number: u8, charg
     act.begin(Deed::Attack(number), seconds);
 }
 
-/// The step that brings an enemy into reach who is a little too far away for this blow.
-fn step_closer(held: &Weapon, blow: &Blow, hero: &Body, enemy: &Body) -> Option<Dash> {
+/// The way that brings an enemy into reach who will be a little too far away when this blow lands, after so many seconds.
+fn step_closer(held: &Weapon, blow: &Blow, seconds: f32, hero: &Body, enemy: &Body) -> Option<Vec3> {
     let (Form::Swing { reach, .. } | Form::Chain { reach, .. }) = blow.form else {
         return None;
     };
-    let gap = gap(&hero.mover, &enemy.mover);
+    let mut enemy = enemy.mover.clone();
+    enemy.feet += enemy.velocity.with_y(0.0) * seconds;
+    let gap = gap(&hero.mover, &enemy);
     let missing = gap - 0.6 * reach;
-    (missing > 0.15 && gap <= reach + held.lunge).then(|| Dash {
-        way: flat(enemy.mover.center() - hero.mover.center()) * missing.min(held.lunge),
-        seconds: blow.seconds * Act::LANDS,
-    })
+    (missing > 0.15 && gap <= reach + held.lunge)
+        .then(|| flat(enemy.center() - hero.mover.center()) * missing.min(held.lunge))
 }
 
 /// Whether the hero can stand at a place. Nobody steps down from a platform only to reach a drone.
@@ -236,16 +279,16 @@ pub(crate) struct Out<'w> {
     pub sounds: MessageWriter<'w, PlaySound>,
     pub bursts: MessageWriter<'w, Burst>,
     pub flourishes: MessageWriter<'w, Flourish>,
-    pub dashes: MessageWriter<'w, Dash>,
+    pub hit_stop: ResMut<'w, HitStop>,
 }
 
 /// A blow at the moment in which it lands.
 struct Landing<'a> {
     me: Entity,
     body: &'a Body,
-    weapon: WeaponId,
-    held: &'a Weapon,
-    blow: &'a Blow,
+    matter: Matter,
+    /// As strong as its charge has made it.
+    blow: Blow,
     charge: f32,
     target: Option<Entity>,
 }
@@ -259,7 +302,7 @@ impl Landing<'_> {
         shots: &mut Shots,
         out: &mut Out,
     ) {
-        let sound = sound_of(self.held, self.blow);
+        let sound = sound_of(self.matter, &self.blow);
         if sound != Sound::Blade {
             out.sounds.write(PlaySound {
                 sound,
@@ -275,8 +318,9 @@ impl Landing<'_> {
                 for (enemy, body, _) in enemies.iter().filter(|foe| self.reaches(foe, facing, reach, arc)) {
                     has_hit = true;
                     out.strikes.write(self.strike(enemy, body, 1.0));
+                    out.hit_stop.ask(HitStop::BRIEF);
                 }
-                if self.held.matter == Matter::Blunt {
+                if self.matter == Matter::Blunt {
                     out.flourishes.write(Flourish::Slam {
                         at: self.body.mover.feet + facing * 0.7 * reach,
                     });
@@ -306,6 +350,7 @@ impl Landing<'_> {
                 let strike = self.strike(first, body, 1.0);
                 out.flourishes.write(Flourish::Spark { from, to: strike.at });
                 out.strikes.write(strike);
+                out.hit_stop.ask(HitStop::BRIEF);
                 let middle = body.mover.center();
                 let others = enemies
                     .iter()
@@ -333,14 +378,10 @@ impl Landing<'_> {
                     let to = enemy.mover.center() - from;
                     to + enemy.mover.velocity * (to.length() / speed)
                 });
-                let factor = self
-                    .held
-                    .charge
-                    .map(|charge| (charge.damage_at(self.charge), charge.push_at(self.charge)));
-                let (damage, push) = factor.unwrap_or((1.0, 1.0));
                 shots.0.push(Shot {
                     by: self.me,
-                    weapon: self.weapon,
+                    matter: self.matter,
+                    blow: self.blow,
                     charge: self.charge,
                     at: from,
                     before: from,
@@ -348,8 +389,6 @@ impl Landing<'_> {
                     velocity: aim.normalize_or(self.body.forward()) * speed,
                     left: range,
                     target: target.map(|(enemy, ..)| enemy),
-                    damage: self.blow.damage * damage,
-                    push: Push(self.blow.push.0 * push, self.blow.push.1),
                     hurt: [None; Shot::PIERCES],
                 });
                 out.flourishes.write(Flourish::Muzzle {
@@ -386,7 +425,7 @@ impl Landing<'_> {
             to: enemy,
             by: Some(self.me),
             damage: self.blow.damage * share,
-            harm: harm_of(self.held.matter),
+            harm: harm_of(self.matter),
             at: mover.feet + Vec3::Y * height - to * mover.shape.radius,
             push: to * away + Vec3::Y * up,
             stun: self.blow.stun,
@@ -398,7 +437,7 @@ impl Landing<'_> {
         let (from, path) = (self.body.mover.center(), facing * reach);
         if let Some(hit) = realm.solids.cast(nearby, from, path, 0.1) {
             out.bursts.write(Burst {
-                effect: Effect::Hit(harm_of(self.held.matter)),
+                effect: Effect::Hit(harm_of(self.matter)),
                 at: from + path * hit.time,
                 toward: hit.normal,
             });
@@ -406,6 +445,128 @@ impl Landing<'_> {
                 sound: Sound::Hit,
                 at: Some(from + path * hit.time),
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use ts_arsenal::{Charge, Look};
+    use ts_collision::Shape;
+
+    use super::super::shots::{Ropes, fly};
+    use super::*;
+
+    /// A weapon that does not exist yet: every form is one of its blows, two shots differ in all they do, and all of them can
+    /// be charged.
+    fn staff_of_everything() -> Weapon {
+        let blow = |damage, away, stun, form| Blow {
+            seconds: 0.5,
+            damage,
+            push: Push(away, 0.0),
+            stun,
+            form,
+            slash: None,
+        };
+        let shot = |speed, pull, look| Form::Shot {
+            speed,
+            range: 20.0,
+            steer: 1.0,
+            splash: None,
+            pull,
+            look,
+        };
+        Weapon {
+            matter: Matter::Blade,
+            blows: vec![
+                blow(5.0, 1.0, 0.0, shot(30.0, 0.0, Look::Arrow)),
+                blow(8.0, 3.0, 0.7, shot(60.0, 0.0, Look::Orb)),
+                blow(6.0, 2.0, 0.1, Form::Swing { reach: 3.0, arc: 90.0 }),
+                blow(
+                    7.0,
+                    4.0,
+                    0.2,
+                    Form::Chain {
+                        reach: 3.0,
+                        arc: 90.0,
+                        jump: 2.0,
+                        share: 0.5,
+                    },
+                ),
+            ],
+            grace: 0.0,
+            lunge: 0.0,
+            charge: Some(Charge {
+                seconds: 1.0,
+                damage: 3.0,
+                push: 2.0,
+            }),
+        }
+    }
+
+    /// What an enemy gets that stands 2 m ahead.
+    fn strikes(weapon: &Weapon, number: u8, charge: f32) -> Vec<Strike> {
+        let mut world = World::new();
+        world.init_resource::<Shots>();
+        world.init_resource::<Ropes>();
+        world.init_resource::<HitStop>();
+        world.init_resource::<Messages<Strike>>();
+        world.init_resource::<Messages<PlaySound>>();
+        world.init_resource::<Messages<Burst>>();
+        world.init_resource::<Messages<Flourish>>();
+        world.init_resource::<Messages<Dash>>();
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_millis(50));
+        world.insert_resource(time);
+        let body = Body::new(Shape::HERO, Vec3::ZERO, 0.0);
+        let hero = Hero {
+            id: ts_core::HeroId::Ambra,
+            held: 0,
+        };
+        let me = world.spawn((body.clone(), hero)).id();
+        let enemy = Enemy {
+            kind: ts_core::EnemyKind::RagnoTessitore,
+        };
+        let life = Life {
+            now: 100.0,
+            full: 100.0,
+        };
+        let there = Body::new(Shape::HERO, Vec3::NEG_Z * 2.0, 0.0);
+        let target = world.spawn((there, enemy, life)).id();
+        let (matter, blow) = (weapon.matter, weapon.charged(number, charge));
+        let land = move |enemies: Query<Foe, With<Enemy>>, mut shots: ResMut<Shots>, mut out: Out| {
+            let landing = Landing {
+                me,
+                body: &body,
+                matter,
+                blow,
+                charge,
+                target: Some(target),
+            };
+            landing.land(&enemies, None, &mut Nearby::default(), &mut shots, &mut out);
+        };
+        world.run_system_once(land).expect("everything is there");
+        for _ in 0..3 {
+            world.run_system_once(fly).expect("everything is there");
+        }
+        world.resource_mut::<Messages<Strike>>().drain().collect()
+    }
+
+    #[test]
+    fn a_shot_remembers_its_blow_and_a_charge_counts_for_every_form() {
+        let weapon = staff_of_everything();
+        for (number, blow) in weapon.blows.iter().enumerate() {
+            for (charge, damage, push) in [(0.0, 1.0, 1.0), (0.5, 2.0, 1.5)] {
+                let strikes = strikes(&weapon, number as u8, charge);
+                let [strike] = strikes[..] else {
+                    panic!("{strikes:?} from blow {number}");
+                };
+                let got = (strike.damage, strike.push.length(), strike.stun);
+                assert_eq!(got, (blow.damage * damage, blow.push.0 * push, blow.stun), "{blow:?}");
+            }
         }
     }
 }

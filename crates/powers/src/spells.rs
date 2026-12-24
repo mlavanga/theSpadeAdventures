@@ -58,7 +58,7 @@ struct Helper {
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Start<'w, 's> {
     bursts: MessageWriter<'w, Burst>,
-    sounds: MessageWriter<'w, PlaySound>,
+    pub sounds: MessageWriter<'w, PlaySound>,
     dashes: MessageWriter<'w, Dash>,
     nearby: Local<'s, Nearby>,
 }

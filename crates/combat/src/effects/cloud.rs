@@ -18,6 +18,11 @@ impl Default for Dice {
 }
 
 impl Dice {
+    /// The same numbers for the same beat of something: it changes from beat to beat, and stands still when the game does.
+    pub fn of(seed: f32, beat: u32) -> Self {
+        Self(Rng::new(u64::from(seed.to_bits()) << 32 | u64::from(beat), "beat"))
+    }
+
     pub fn unit(&mut self) -> f32 {
         self.0.unit()
     }

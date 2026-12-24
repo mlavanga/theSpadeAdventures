@@ -2,11 +2,12 @@
 
 mod arena;
 
-use arena::{Arena, Bully, blow};
+use arena::{Arena, Bully, Loose, blow};
 use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
 use ts_combat::CombatPlugin;
 use ts_contracts::{
-    Act, Conditions, Deed, Enemy, Figure, Game, Harm, Hero, Intent, Life, Phase, Sound, Strike, Target,
+    Act, Conditions, Deed, Defeat, Enemy, Figure, Game, Harm, Hero, Intent, Life, Phase, SimSet, Sound, Strike, Target,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, WeaponId};
 
@@ -99,9 +100,10 @@ fn one_press_gives_one_blow_that_lands_when_the_animation_strikes() {
         );
         arena.play(3.0);
         let diary = arena.diary();
-        assert_eq!(diary.wounds.len(), 1, "{}", id.key());
-        let wound = diary.wounds[0];
-        assert!(wound.strike.to == enemy && wound.lost > 0.0);
+        // The rope of the hook goes on pulling, but that hurts nobody.
+        let hurt = diary.wounds.iter().filter(|wound| wound.lost > 0.0);
+        let hurt: Vec<_> = hurt.map(|wound| wound.strike.to).collect();
+        assert_eq!(hurt, [enemy], "{}", id.key());
         let blows = diary
             .deeds
             .iter()
@@ -199,21 +201,6 @@ fn every_weapon_does_what_only_it_can_do() {
     assert!(zeno.lost(near) > zeno.lost(next) && zeno.lost(next) > 0.0);
     assert_eq!(zeno.lost(far), 0.0);
 
-    // The hook pulls somebody light closer, but nobody heavy.
-    for (height, is_pulled) in [(1.4, true), (2.8, false)] {
-        let mut zeno = arena(HeroId::Zeno);
-        let enemy = zeno.enemy(SPIDER, Vec3::NEG_Z * 10.0);
-        zeno.get_mut::<ts_contracts::Body>(enemy).mover.shape.height = height;
-        zeno.press(Intent {
-            weapon: Some(1),
-            ..default()
-        });
-        zeno.press(main_key());
-        zeno.play(1.5);
-        let push = zeno.diary().wounds[0].strike.push;
-        assert_eq!(push.z > 3.0, is_pulled, "{push}");
-    }
-
     // The drops of the staff splash, and turn after somebody who runs.
     let mut iara = arena(HeroId::Iara);
     let runner = iara.enemy(SPIDER, Vec3::new(0.0, 0.0, -12.0));
@@ -223,6 +210,57 @@ fn every_weapon_does_what_only_it_can_do() {
     iara.get_mut::<ts_contracts::Body>(runner).mover.feet.x += 0.8;
     iara.play(1.0);
     assert!(iara.lost(runner) > iara.lost(beside) && iara.lost(beside) > 0.0);
+}
+
+#[test]
+fn the_hook_brings_somebody_light_in_front_of_the_hero() {
+    let shoot = |far: f32, height: f32, weight: f32| {
+        let mut zeno = arena(HeroId::Zeno);
+        let enemy = zeno.enemy(SPIDER, Vec3::NEG_Z * far);
+        zeno.get_mut::<ts_contracts::Body>(enemy).mover.shape.height = height;
+        let loose = Loose {
+            weight,
+            push: Vec3::ZERO,
+        };
+        zeno.app.world_mut().entity_mut(enemy).insert(loose);
+        zeno.press(Intent {
+            weapon: Some(1),
+            ..default()
+        });
+        zeno.press(main_key());
+        zeno.play_until(2.0, |zeno| zeno.lost(enemy) > 0.0).expect("it hits");
+        (zeno, enemy)
+    };
+    // From the middle of the hero, who does not move
+    let place = |zeno: &Arena, enemy| zeno.get::<ts_contracts::Body>(enemy).mover.feet;
+    // Whatever a push does to it: that is up to ts_enemies.
+    for weight in [0.5, 0.8, 1.0] {
+        for far in [2.5, 5.0, 8.0, 12.0, 20.0, 30.0] {
+            let (mut zeno, enemy) = shoot(far, 1.4, weight);
+            let mut fastest = 0.0f32;
+            // In reach of the glove
+            let time = zeno.play_until(2.0, |zeno| {
+                fastest = fastest.max(zeno.get::<ts_contracts::Body>(enemy).mover.velocity.length());
+                place(zeno, enemy).length() < 2.1
+            });
+            let time = time.unwrap_or_else(|| panic!("from {far} m only to {} m", place(&zeno, enemy).length()));
+            assert!(time < 0.35 + 0.05 * far, "{time} s for {far} m");
+            assert!(fastest < 26.0, "{fastest} m/s: nobody could follow that");
+            assert!(zeno.conditions(enemy).stunned > 0.2, "there is time for a blow");
+            zeno.play(1.0);
+            let end = place(&zeno, enemy);
+            assert!(end.z < -1.1 && end.length() < 2.1, "{end} from {far} m");
+            assert_eq!(zeno.conditions(enemy).stunned, 0.0, "and then it is free again");
+        }
+    }
+    // The rope does not hold somebody heavy, and nobody who has fallen.
+    let (mut zeno, enemy) = shoot(10.0, 2.8, 0.25);
+    zeno.play(1.5);
+    assert!(place(&zeno, enemy).length() > 10.0, "{}", place(&zeno, enemy));
+    let (mut zeno, enemy) = shoot(10.0, 1.4, 1.0);
+    zeno.get_mut::<Life>(enemy).now = 0.0;
+    zeno.play(1.5);
+    assert!(place(&zeno, enemy).length() > 8.5, "{}", place(&zeno, enemy));
 }
 
 #[test]
@@ -236,6 +274,28 @@ fn a_blow_steps_closer_to_an_enemy_that_is_nearly_in_reach() {
         "the hero stands at {}",
         arena.get::<ts_contracts::Body>(arena.hero).mover.feet
     );
+}
+
+#[test]
+fn a_slow_blow_reaches_an_enemy_who_steps_back() {
+    let mut arena = arena(HeroId::Toro);
+    let enemy = arena.enemy(SPIDER, Vec3::NEG_Z * 2.6);
+    arena.press(main_key());
+    let mut stepped_after = None;
+    for step in 0..40 {
+        // As fast as a spider goes back that waits for its turn
+        let back = Vec3::NEG_Z * 4.6;
+        let mover = &mut arena.get_mut::<ts_contracts::Body>(enemy).mover;
+        mover.velocity = back;
+        mover.feet += back / 60.0;
+        arena.play(1.0 / 60.0);
+        if !arena.diary().dashes.is_empty() {
+            stepped_after.get_or_insert(step);
+        }
+    }
+    assert!(arena.lost(enemy) > 0.0, "the hammer came down in front of the enemy");
+    let stepped_after = stepped_after.expect("a step");
+    assert!(stepped_after > 6, "no time to dodge while the hammer is raised");
 }
 
 #[test]
@@ -494,19 +554,49 @@ fn life_comes_back_out_of_a_fight_and_with_a_new_level() {
 }
 
 #[test]
-fn a_strong_blow_slows_the_world_down_for_a_moment() {
-    let mut arena = arena(HeroId::Toro);
-    arena.enemy(SPIDER, Vec3::NEG_Z * 1.7);
-    arena.press(main_key());
+fn a_new_level_does_not_raise_a_hero_who_has_fallen() {
+    // Two steps in one picture: an enemy still falls while the hero does, and that gives a level.
+    let mut arena = arena(HeroId::Ambra);
+    arena.app.insert_resource(TimeUpdateStrategy::FixedTimesteps(2));
+    let learn = |mut defeats: MessageReader<Defeat>, mut game: ResMut<Game>| {
+        game.0.level += u32::from(defeats.read().count() > 0);
+    };
+    arena.app.add_systems(FixedUpdate, learn.in_set(SimSet::Outcome));
+    let (hero, enemy) = (arena.hero, arena.enemy(SPIDER, Vec3::NEG_Z * 1.7));
+    let [mut last, mut first] = [blow(enemy, hero, 999.0, Vec3::Y), blow(hero, enemy, 999.0, Vec3::Y)];
+    (last.harm, first.harm) = (Harm::Venom, Harm::Thorn);
+    arena.write(last);
+    arena.write(first);
+    arena.play(0.2);
+    assert_eq!(arena.app.world().resource::<Game>().0.level, 2);
+    let life = *arena.get::<Life>(hero);
+    assert_eq!((life.now, life.full), (0.0, ts_rules::full_life(HeroId::Ambra, 2)));
+    assert_eq!(*arena.app.world().resource::<State<Phase>>().get(), Phase::Fallen);
+}
+
+/// Pictures in which the world nearly stands still after a press.
+fn stops(arena: &mut Arena) -> u32 {
     let speed = |arena: &Arena| arena.app.world().resource::<Time<Virtual>>().relative_speed();
+    arena.press(main_key());
     let mut slow = 0;
     for _ in 0..120 {
         arena.app.update();
-        slow += u32::from(speed(&arena) < 1.0);
+        slow += u32::from(speed(arena) < 1.0);
     }
-    // 40 to 80 ms at 60 frames a second.
-    assert!((2..=6).contains(&slow), "{slow} frames");
-    assert_eq!(speed(&arena), 1.0);
+    assert_eq!(speed(arena), 1.0);
+    slow
+}
+
+#[test]
+fn every_blow_that_lands_holds_the_world_for_a_moment() {
+    for (id, mut arena) in weapons() {
+        assert_eq!(stops(&mut arena), 0, "{} meets nobody", id.key());
+        arena.enemy(SPIDER, place(id));
+        let slow = stops(&mut arena);
+        // 30 to 80 ms at 60 frames a second, and the most for the hammer.
+        let least = if id == WeaponId::MartelloSismico { 4 } else { 2 };
+        assert!((least..=6).contains(&slow), "{}: {slow} frames", id.key());
+    }
 }
 
 #[test]
