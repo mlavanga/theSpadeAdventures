@@ -265,10 +265,20 @@ fn dress(
 pub mod tests {
     use std::collections::BTreeMap;
 
+    use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
     use serde::Deserialize;
 
+    use super::super::figure::FigureMaterial;
     use super::super::{paint, photos};
     use super::*;
+
+    /// All shaders of this crate that draw something.
+    const SHADERS: [&str; 4] = [
+        include_str!("surface.wesl"),
+        include_str!("surface_shadow.wesl"),
+        include_str!("air.wesl"),
+        include_str!("figure.wesl"),
+    ];
 
     /// A world with one mesh of every surface near the camera and one in the distance.
     pub fn undressed() -> App {
@@ -276,7 +286,9 @@ pub mod tests {
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Image>()
             .init_asset::<Mesh>()
+            .init_asset::<SkinnedMeshInverseBindposes>()
             .init_asset::<ForestMaterial>()
+            .init_asset::<FigureMaterial>()
             .add_systems(PreStartup, prepare)
             .add_systems(PostUpdate, dress);
         app.update();
@@ -409,12 +421,7 @@ pub mod tests {
     /// WebGL2 has no samplers of their own: where a picture is read with two of them, the browser gets no program at all.
     #[test]
     fn every_picture_is_read_with_one_sampler() {
-        let shaders = [
-            include_str!("surface.wesl"),
-            include_str!("surface_shadow.wesl"),
-            include_str!("air.wesl"),
-        ];
-        for shader in shaders {
+        for shader in SHADERS {
             let mut samplers = BTreeMap::new();
             for lookup in shader.split("textureSample").skip(1) {
                 let mut names = lookup.split_once('(').unwrap().1.split(", ");
@@ -422,6 +429,47 @@ pub mod tests {
                 assert_eq!(*samplers.entry(picture).or_insert(sampler), sampler, "{picture}");
             }
             assert!(!samplers.is_empty());
+        }
+    }
+
+    /// WebGL2 promises 12 uniform buffers for one shader, and 9 of them are the engine's: the view, the lights, three for the clusters, the time, the
+    /// probes, the haze and the mesh. The example `figures` asks a graphics chip that keeps to the promise.
+    #[test]
+    fn no_shader_needs_more_than_one_buffer_of_its_own() {
+        for shader in SHADERS {
+            let first = shader.lines().next().unwrap();
+            let own = shader
+                .lines()
+                .filter(|line| line.contains("@group(constants::MATERIAL_BIND_GROUP)"));
+            assert_eq!(own.filter(|line| line.contains("var<uniform>")).count(), 1, "{first}");
+            // A buffer in the storage a browser with WebGL2 does not have at all.
+            assert!(!shader.contains("var<storage"), "{first}");
+        }
+    }
+
+    /// The buffers have no names: a field in another place would be read as something else. The one of heroes is looked at here, those of the air
+    /// and the light where they are.
+    #[test]
+    fn the_shader_of_heroes_reads_its_numbers_in_the_order_in_which_they_are_written() {
+        let fields = |text: &str| {
+            let body = text
+                .split_once("struct Numbers {")
+                .unwrap()
+                .1
+                .split_once("\n}")
+                .unwrap()
+                .0;
+            let lines = body.lines().map(str::trim).filter(|line| !line.starts_with("//"));
+            let names = lines.filter_map(|line| Some(line.split_once(": ")?.0.to_owned()));
+            names.collect::<Vec<_>>()
+        };
+        for (written, read) in [
+            (include_str!("figure.rs"), include_str!("figure.wesl")),
+            (include_str!("air.rs"), include_str!("air.wesl")),
+        ] {
+            let written: Vec<_> = fields(written).iter().map(|name| name.replace("pub ", "")).collect();
+            assert!(written.len() >= 3);
+            assert_eq!(written, fields(read));
         }
     }
 

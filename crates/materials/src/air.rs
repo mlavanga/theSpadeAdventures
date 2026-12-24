@@ -12,7 +12,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use ts_contracts::{Detail, Realm};
 use ts_core::Rng;
@@ -27,16 +27,20 @@ use super::surface::{Wardrobe, prepare};
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 pub struct AirMaterial {
     #[uniform(0)]
-    light: Light,
+    pub numbers: Numbers,
     #[texture(1)]
     #[sampler(2)]
     pattern: Handle<Image>,
-    #[uniform(3)]
-    beams: Beams,
-    /// The map that belongs to `beams`.
-    #[texture(4)]
+    /// The map that belongs to `Numbers::beams`.
+    #[texture(3)]
     map: Option<Handle<Image>>,
-    #[uniform(5)]
+}
+
+/// Everything `air.wesl` counts with, in one buffer. Browsers promise only 12 of them for a shader, and the engine has 9.
+#[derive(Clone, Copy, Debug, ShaderType)]
+pub struct Numbers {
+    light: Light,
+    beams: Beams,
     pub feet: Feet,
 }
 
@@ -186,11 +190,13 @@ fn fill(
         Name::new("Air"),
         Mesh3d(meshes.add(shapes.into_mesh())),
         MeshMaterial3d(materials.add(AirMaterial {
-            light: Light::new(default()),
+            numbers: Numbers {
+                light: Light::new(default()),
+                beams: Beams::new(),
+                feet: Feet::default(),
+            },
             pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
-            beams: Beams::new(),
             map: None,
-            feet: Feet::default(),
         })),
         NoFrustumCulling,
         NotShadowCaster,
@@ -200,22 +206,24 @@ fn fill(
 
 fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<AirMaterial>>) {
     for (_, material) in materials.iter_mut() {
-        material.light.follow(detail.reach);
+        material.numbers.light.follow(detail.reach);
     }
 }
 
 /// The shafts of light learn where the ground and the trunks are.
 fn chart(realm: Res<Realm>, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<AirMaterial>>) {
     for (_, material) in materials.iter_mut() {
-        let map = material.beams.chart(&realm);
+        let map = material.numbers.beams.chart(&realm);
         material.map = Some(images.add(map));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
     use bevy::shader::Shader;
 
+    use super::super::figure::{self, FigureMaterial};
     use super::super::{light, surface};
     use super::*;
 
@@ -227,7 +235,7 @@ mod tests {
     }
 
     /// The engine prepares every mesh again whose material has changed. If the forest had to change with the reach, the pictures in
-    /// which its view shrinks or grows would take three times as long as the others.
+    /// which its view shrinks or grows would take three times as long as the others. Heroes take the haze from the camera like the forest.
     #[test]
     fn a_new_reach_changes_the_air_but_no_material_of_the_forest() {
         let mut app = App::new();
@@ -235,13 +243,19 @@ mod tests {
             .init_asset::<Image>()
             .init_asset::<Mesh>()
             .init_asset::<Shader>()
-            .add_plugins((light::plugin, surface::plugin, plugin));
+            .init_asset::<SkinnedMeshInverseBindposes>()
+            .add_plugins((light::plugin, surface::plugin, figure::plugin, plugin));
+        app.update();
+        let corners = [Vec3::ZERO; 4];
+        let normal = Vec3::Y;
+        figure::Card { corners, normal }.apply(app.world_mut().spawn_empty());
         for _ in 0..3 {
             app.update();
         }
         let _ = (
             changes::<AirMaterial>(&mut app),
             changes::<surface::ForestMaterial>(&mut app),
+            changes::<FigureMaterial>(&mut app),
         );
         let (mut air, mut forest) = (0, 0);
         for step in 1..10 {
@@ -250,7 +264,7 @@ mod tests {
             });
             app.update();
             air += changes::<AirMaterial>(&mut app);
-            forest += changes::<surface::ForestMaterial>(&mut app);
+            forest += changes::<surface::ForestMaterial>(&mut app) + changes::<FigureMaterial>(&mut app);
         }
         assert!(air >= 8, "the air has followed only {air} times");
         assert_eq!(forest, 0, "materials of the forest that have changed");

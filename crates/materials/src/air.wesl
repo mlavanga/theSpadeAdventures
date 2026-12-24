@@ -7,10 +7,6 @@ import bevy_pbr::render::{
 };
 import ts_materials::light::{Light, air_light, footprint, glade, haze, shown};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var pattern_texture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(2) var pattern_sampler: sampler;
-
 // Shafts of light: see beams.rs.
 struct Beams {
     // Metres per side of the world, the lowest height on the map, and how many metres it holds above that. 0: there is no map
@@ -22,9 +18,6 @@ struct Beams {
     low: vec2<f32>,
     high: vec2<f32>,
 }
-@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> beams: Beams;
-// r height of the ground where the shaft through this point of height 0 meets it, g how far above that a trunk is in its way
-@group(constants::MATERIAL_BIND_GROUP) @binding(4) var beams_texture: texture_2d<f32>;
 
 // Where somebody stands, little light reaches the ground: see feet.rs. xyz the point below him, w how wide it is, in metres
 struct Feet {
@@ -32,7 +25,18 @@ struct Feet {
     // xy how much the ground rises per metre along x and z, z how dark it is
     ground: array<vec4<f32>, 8>,
 }
-@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> feet: Feet;
+
+// One buffer for all of it: see air.rs.
+struct Numbers {
+    light: Light,
+    beams: Beams,
+    feet: Feet,
+}
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> numbers: Numbers;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var pattern_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var pattern_sampler: sampler;
+// r height of the ground where the shaft through this point of height 0 meets it, g how far above that a trunk is in its way
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var beams_texture: texture_2d<f32>;
 
 // The kinds: 0 is the sky, 4 a falling leaf.
 const SHAFT: f32 = 1.0;
@@ -87,54 +91,54 @@ fn vertex(packed: Vertex) -> Varying {
     out.position = vec4(2.0, 2.0, 2.0, 1.0);
     if kind == FOOT {
         let number = u32(rank);
-        let place = feet.places[number];
-        let ground = feet.ground[number];
+        let place = numbers.feet.places[number];
+        let ground = numbers.feet.ground[number];
         if ground.z > 0.0 {
             let offset = corner * place.w;
             let world = place.xyz + vec3(offset.x, dot(offset, ground.xy) + 0.02, offset.y);
             out.position = position_world_to_clip(world);
             // A little nearer than the ground, which is not as flat as this.
             out.position.z *= 1.015;
-            out.color = vec4(vec3(0.0), ground.z * haze(light, eye, world, time).a);
+            out.color = vec4(vec3(0.0), ground.z * haze(numbers.light, eye, world, time).a);
         }
         return out;
     }
     // Weak machines have less in the air. When the share changes, single pieces fade in and out.
-    let present = saturate((light.zenith.a * (1.0 + FADING) - rank) / FADING);
+    let present = saturate((numbers.light.zenith.a * (1.0 + FADING) - rank) / FADING);
     if present <= 0.0 {
         return out;
     }
     if kind == SHAFT {
         // It comes down along the light, so it hits the ground where the pattern of the light is.
-        let foot = footprint(light, eye);
+        let foot = footprint(numbers.light, eye);
         let at = wrap(vertex.position, vec3(SHAFTS), vec3(foot.x, 0.0, foot.y));
-        let axis = light.to_sun.xyz / light.to_sun.y;
-        let map = textureSampleLevel(beams_texture, pattern_sampler, at.xz / max(beams.size, 1.0) + 0.5, 0.0).rg;
-        let ground = beams.lowest + beams.heights * map.r;
-        let top = select(min(beams.high.y, beams.heights * map.g - 1.0), beams.high.y, beams.heights == 0.0);
+        let axis = numbers.light.to_sun.xyz / numbers.light.to_sun.y;
+        let map = textureSampleLevel(beams_texture, pattern_sampler, at.xz / max(numbers.beams.size, 1.0) + 0.5, 0.0).rg;
+        let ground = numbers.beams.lowest + numbers.beams.heights * map.r;
+        let top = select(min(numbers.beams.high.y, numbers.beams.heights * map.g - 1.0), numbers.beams.high.y, numbers.beams.heights == 0.0);
         if top < 3.0 {
             return out;
         }
         let height = top * (corner.y * 0.5 + 0.5);
         out.ends = vec2(
-            (height - beams.low.y) / (beams.low.x - beams.low.y),
-            (top - height) / (top - min(beams.high.x, top * 0.35)),
+            (height - numbers.beams.low.y) / (numbers.beams.low.x - numbers.beams.low.y),
+            (top - height) / (top - min(numbers.beams.high.x, top * 0.35)),
         );
         let on_axis = vec3(at.x, 0.0, at.z) + axis * (ground + height);
         let to_eye = eye - on_axis;
-        let side = normalize(cross(light.to_sun.xyz, to_eye));
+        let side = normalize(cross(numbers.light.to_sun.xyz, to_eye));
         let wide = mix(0.35, 1.7, chance * chance);
         let world = on_axis + side * (corner.x * wide);
         out.position = position_world_to_clip(world);
         // How far the light passes by the eye.
-        let aside = length(cross(to_eye, light.to_sun.xyz));
+        let aside = length(cross(to_eye, numbers.light.to_sun.xyz));
         let near = smoothstep(1.0, 5.0, aside);
         let far = 1.0 - smoothstep(0.30, 0.48, length(at.xz - foot) / SHAFTS);
         let open = glade(vec2(at.x, at.z));
         // Dust throws most of the light forwards.
-        let toward = saturate(dot(normalize(-to_eye), light.to_sun.xyz) * 0.5 + 0.5);
+        let toward = saturate(dot(normalize(-to_eye), numbers.light.to_sun.xyz) * 0.5 + 0.5);
         let strength = present * near * far * open * open * (0.25 + 1.5 * toward * toward * toward) / (0.6 + 0.4 * wide);
-        out.color = vec4(vec3(1.0, 0.84, 0.56) * (beams.strength * strength), height);
+        out.color = vec4(vec3(1.0, 0.84, 0.56) * (numbers.beams.strength * strength), height);
         return out;
     }
     if kind == POLLEN {
@@ -146,11 +150,11 @@ fn vertex(packed: Vertex) -> Varying {
         let away = length(world - eye);
         out.position = position_world_to_clip(world);
         out.position += view.clip_from_view * vec4(corner * size, 0.0, 0.0);
-        let sun = glade(footprint(light, world));
-        let toward = saturate(dot((world - eye) / away, light.to_sun.xyz) * 0.5 + 0.5);
+        let sun = glade(footprint(numbers.light, world));
+        let toward = saturate(dot((world - eye) / away, numbers.light.to_sun.xyz) * 0.5 + 0.5);
         let strength = present * sun * smoothstep(0.5, 1.6, away) * (1.0 - smoothstep(0.36 * MOTES, 0.5 * MOTES, away));
         let twinkle = 0.55 + 0.45 * sin(time * (1.0 + chance) + chance * 90.0);
-        out.color = vec4(light.sun.rgb * (0.05 + 0.20 * toward * toward) * strength * twinkle, 1.0);
+        out.color = vec4(numbers.light.sun.rgb * (0.05 + 0.20 * toward * toward) * strength * twinkle, 1.0);
         return out;
     }
     let fall = time * (0.45 + 0.4 * chance);
@@ -164,11 +168,11 @@ fn vertex(packed: Vertex) -> Varying {
     let away = length(world - eye);
     let at = world + offset;
     out.position = position_world_to_clip(at);
-    let air = haze(light, eye, at, time);
-    let sun = glade(footprint(light, world));
+    let air = haze(numbers.light, eye, at, time);
+    let sun = glade(footprint(numbers.light, world));
     let tone = mix(vec3(0.30, 0.13, 0.03), vec3(0.34, 0.30, 0.05), fract(chance * 13.0));
-    let shine = abs(dot(cross(along, across), light.to_sun.xyz));
-    let lit = tone * (light.sky.rgb + light.sun.rgb * (sun * (0.25 + 0.75 * shine)));
+    let shine = abs(dot(cross(along, across), numbers.light.to_sun.xyz));
+    let lit = tone * (numbers.light.sky.rgb + numbers.light.sun.rgb * (sun * (0.25 + 0.75 * shine)));
     let edge = present * (1.0 - smoothstep(0.38 * LEAVES.x, 0.49 * LEAVES.x, away));
     out.color = vec4(lit * air.a + air.rgb, edge * smoothstep(0.7, 1.4, away));
     return out;
@@ -186,9 +190,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         // Far leaves close the view upwards, with bright gaps between them.
         let above = smoothstep(0.12, 0.75, direction.y);
         let gaps = smoothstep(0.50, 0.80, 0.6 * pattern.g + 0.4 * pattern.b);
-        let air = air_light(light, direction);
+        let air = air_light(numbers.light, direction);
         let leaves = air * vec3(0.70, 0.86, 0.68);
-        let sky = mix(air, mix(leaves, light.zenith.rgb * 0.5 + air, gaps), above);
+        let sky = mix(air, mix(leaves, numbers.light.zenith.rgb * 0.5 + air, gaps), above);
         @if(TONEMAP_IN_SHADER)
         return vec4(shown(sky, in.position.xy), 1.0);
         @else

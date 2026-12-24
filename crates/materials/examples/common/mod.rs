@@ -39,12 +39,28 @@ impl Programs {
 
 /// The sun, the camera and all shaders of the game. Nothing moves, and nothing floats before the camera.
 pub fn stage() -> (Stage, Programs) {
+    let (mut stage, programs) = stage_with(|app| {
+        app.insert_resource(ClearColor(Color::BLACK))
+            .add_systems(PreStartup, light_up);
+    });
+    let world = stage.world();
+    world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+    for (name, mut visibility) in world.query::<(&Name, &mut Visibility)>().iter_mut(world) {
+        if name.as_str() == "Air" {
+            *visibility = Visibility::Hidden;
+        }
+    }
+    // The first picture needs a program of its own.
+    take(&mut stage);
+    (stage, programs)
+}
+
+/// All shaders of the game, and a sun and a camera that `add` brings along.
+pub fn stage_with(add: impl FnOnce(&mut App)) -> (Stage, Programs) {
     let programs = Programs::default();
     let mut stage = Stage::new(|app| {
-        app.add_plugins(MaterialsPlugin)
-            .init_resource::<Taken>()
-            .insert_resource(ClearColor(Color::BLACK))
-            .add_systems(PreStartup, light_up);
+        app.add_plugins(MaterialsPlugin).init_resource::<Taken>();
+        add(app);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             let count = |cache: Res<PipelineCache>, programs: Res<Programs>| {
                 programs.0.store(cache.pipelines().count(), Ordering::Relaxed);
@@ -58,15 +74,6 @@ pub fn stage() -> (Stage, Programs) {
         let is_title = *world.resource::<State<AppState>>().get() == AppState::Title;
         world.resource::<Loading>().is_done() && is_title
     });
-    let world = stage.world();
-    world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
-    for (name, mut visibility) in world.query::<(&Name, &mut Visibility)>().iter_mut(world) {
-        if name.as_str() == "Air" {
-            *visibility = Visibility::Hidden;
-        }
-    }
-    // The first picture needs a program of its own.
-    take(&mut stage);
     (stage, programs)
 }
 

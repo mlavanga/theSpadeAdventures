@@ -16,7 +16,9 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG)
 import bevy_pbr::render::mesh_view_bindings::fog;
-import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, has_fallen, is_twig, mist, plant, shown, sway};
+import ts_materials::light::{
+    GAPS, Light, air_light, closed, footprint, glade, hang, has_fallen, is_twig, mist, plant, shown, sway, under_roof,
+};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
 // rgb colour, a: coverage of leaves, or else the height of the relief from 0 to 1
@@ -32,9 +34,6 @@ import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, h
 // Like in photos.rs
 @if(!FOLIAGE)
 const STEEPEST: f32 = 128.0;
-
-// Metres after which the light through the leaves repeats.
-const GAPS: f32 = 17.0;
 
 // Metres after which the hollows repeat in which water stands.
 @if(!FOLIAGE && !GLOW && !POOL)
@@ -159,9 +158,8 @@ fn vertex(packed: Vertex) -> Varying {
 // What the roof of leaves and the things nearby let through of the sun: 1 where nothing is in its way. `facing`: 0 where the surface looks
 // away from the sun, so that nothing has to be looked up.
 fn sunlight(in: Varying, facing: f32) -> f32 {
-    // Where the roof is closed, only spots come through.
     let gaps = textureSample(pattern_texture, pattern_sampler, in.uv.zw).r;
-    let roof = saturate(gaps * (0.30 + 1.5 * in.tint.a) + (2.2 * in.tint.a - 1.364)) * step(0.001, facing);
+    let roof = under_roof(gaps, in.tint.a) * step(0.001, facing);
     let cascade = &lights.directional_lights[0].cascades[0];
     let near = saturate(((*cascade).far_bound - in.world.w) * 0.12);
     // Half of all pixels get no sun anyway, and the lookups are what costs most.

@@ -3,10 +3,11 @@
 
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
-use ts_contracts::{Body, MainCamera, Realm};
+use ts_contracts::{Body, MainCamera, Person, Realm};
 use ts_quality::graphics;
 
 use super::air::AirMaterial;
+use super::coat::coats;
 
 /// A floor counts as the ground below somebody up to this height above his soles, in metres.
 const STEP: f32 = 0.3;
@@ -67,7 +68,7 @@ pub fn plugin(app: &mut App) {
 
 fn stand(
     realm: Res<Realm>,
-    bodies: Query<(&Body, &Transform)>,
+    bodies: Query<(Option<&Body>, &Transform), Or<(With<Body>, With<Person>)>>,
     cameras: Query<&Transform, With<MainCamera>>,
     mut materials: ResMut<Assets<AirMaterial>>,
     mut last: Local<Feet>,
@@ -80,7 +81,8 @@ fn stand(
         let mut one = (
             eye.distance_squared(place.translation),
             place.translation,
-            body.mover.shape.radius,
+            // The people of the village have no body, because nothing can hurt them.
+            body.map_or(coats().figures.wide, |body| body.mover.shape.radius),
         );
         for other in &mut nearest {
             if one.0 < other.0 {
@@ -99,7 +101,7 @@ fn stand(
     if feet != *last {
         *last = feet;
         for (_, material) in materials.iter_mut() {
-            material.feet = feet;
+            material.numbers.feet = feet;
         }
     }
 }

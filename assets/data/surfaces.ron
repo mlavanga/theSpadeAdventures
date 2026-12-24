@@ -1,5 +1,5 @@
-// How the surfaces of the forest behave in the light (`ts_materials`). What is not named is 0, except `repeat`, which is 1, and
-// `anisotropy`, which is 2.
+// How the surfaces of the forest behave in the light (`ts_materials`), and at the end the heroes. What is not named is 0, except `repeat`, which
+// is 1, and `anisotropy`, which is 2.
 //   repeat: how often the picture lies on one unit of the texture coordinates, which is 3.5 m on the ground and on bark and about
 //   1 m on everything else.
 //   anisotropy: how many samples are taken of a picture seen at a flat angle: 1, 2, 4, 8 or 16. They cost most of what the ground costs: on an
@@ -28,4 +28,25 @@
     stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35, stem: 0.6, wet: (dark: 0.35, gloss: 0.6, puddles: 0.3)),
     mud: (repeat: 1.4, gloss: 1.0, relief: 0.030, again: 0.31, variety: 0.35),
     metal: (repeat: 0.7, moss: 0.12, gloss: 0.45, relief: 0.012, again: 2.7, variety: 0.35, wet: (dark: 0.2, gloss: 0.8, puddles: 0.2)),
+    // Heroes and the people of the village. flesh is their skin with hair and eyes, cloth what is cut from the body, kit everything else.
+    //   soft: how far the light goes around into the dark, for red, green and blue. In skin the red goes the furthest.
+    //   gloss: how much it mirrors, where 1 is what its picture says. relief: how strong the bumps of its picture are. fuzz: the soft bright edge
+    //   of cloth.
+    figures: (
+        flesh: (soft: (0.42, 0.18, 0.09), gloss: 1.0, relief: 1.0, fuzz: 0.0),
+        cloth: (soft: (0.08, 0.08, 0.08), gloss: 0.7, relief: 1.2, fuzz: 0.9),
+        kit: (soft: (0.0, 0.0, 0.0), gloss: 1.0, relief: 1.2, fuzz: 0.15),
+        // The shine of hair: how strong the white band and the coloured one are, how narrow they are, and how far apart.
+        strands: (0.040, 0.045, 60.0, 0.12),
+        // How much of the light in the shade they get where the roof of leaves is closed and where it is open. The ground gets 1: they have to
+        // stand out from it. ground: share of the sun that sunny ground throws back at them. edge: how much the bright air behind them shines
+        // around their edges.
+        shade: (1.55, 2.0),
+        ground: 0.12,
+        edge: 1.8,
+        // Metres by which shadow lookups move off them. Less, and stripes appear; more, and a strap throws no shadow on the chest.
+        apart: 0.03,
+        // Radius of the people of the village in metres, for the dark place at their feet. Heroes and enemies bring their own.
+        wide: 0.32,
+    ),
 )

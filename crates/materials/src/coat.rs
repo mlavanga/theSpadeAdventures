@@ -1,4 +1,4 @@
-//! How the surfaces of the forest behave in the light: `assets/data/surfaces.ron`.
+//! How the surfaces of the forest, and the heroes in it, behave in the light: `assets/data/surfaces.ron`.
 
 use std::sync::LazyLock;
 
@@ -16,6 +16,7 @@ pub struct Coats {
     pub stone: Coat,
     pub mud: Coat,
     pub metal: Coat,
+    pub figures: Figures,
 }
 
 /// The fields are explained in `surfaces.ron`.
@@ -46,6 +47,31 @@ pub struct Wet {
     pub dark: f32,
     pub gloss: f32,
     pub puddles: f32,
+}
+
+/// Heroes and the people of the village. The fields are explained in `surfaces.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Figures {
+    pub flesh: Stuff,
+    pub cloth: Stuff,
+    pub kit: Stuff,
+    pub strands: [f32; 4],
+    pub shade: (f32, f32),
+    pub ground: f32,
+    pub edge: f32,
+    pub apart: f32,
+    pub wide: f32,
+}
+
+/// What a mesh of somebody is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stuff {
+    pub soft: [f32; 3],
+    pub gloss: f32,
+    pub relief: f32,
+    pub fuzz: f32,
 }
 
 impl Default for Coat {

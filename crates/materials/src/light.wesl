@@ -46,6 +46,15 @@ fn glade(foot: vec2<f32>) -> f32 {
     return smoothstep(-0.95, 0.75, across + along);
 }
 
+// Metres after which the light through the leaves repeats.
+const GAPS: f32 = 17.0;
+
+// How much of the sun the roof of leaves lets through. `gaps`: the red of the pattern at `footprint` / GAPS. `open`: `glade` there. Where the
+// roof is closed, only spots come through.
+fn under_roof(gaps: f32, open: f32) -> f32 {
+    return saturate(gaps * (0.30 + 1.5 * open) + (2.2 * open - 1.364));
+}
+
 // What the air between the eye and a point adds (rgb), and which share of the point is still seen (a).
 fn haze(light: Light, eye: vec3<f32>, point: vec3<f32>, time: f32) -> vec4<f32> {
     let way = point - eye;

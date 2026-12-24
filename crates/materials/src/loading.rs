@@ -11,6 +11,7 @@ use bevy::render::render_resource::PipelineCache;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use ts_contracts::{Coarse, Loading, MainCamera};
 
+use super::figure::Card;
 use super::surface::{ForestMaterial, Wardrobe, balance};
 
 /// Name of this part for the loading screen.
@@ -119,8 +120,12 @@ fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, wardrobe: &Wardrobe,
     /// So many in a row are in view in a window that is higher than wide, too.
     const ROW: usize = 6;
     let (right, up) = (*eye.right() * 0.1, *eye.up() * 0.1);
+    let corners = [-right - up, right - up, right + up, up - right];
+    let place = |index: usize| {
+        let (column, row) = ((index % ROW) as f32 - 2.5, (index / ROW) as f32 - 1.0);
+        Transform::from_translation(eye.translation + *eye.forward() * 3.0 + (right * column + up * row) * 2.4)
+    };
     for (index, (surface, is_far)) in wardrobe.specimens().enumerate() {
-        let corners = [-right - up, right - up, right + up, up - right];
         let mut color = Mesh::ATTRIBUTE_COLOR;
         color.format = VertexFormat::Unorm8x4;
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
@@ -135,24 +140,23 @@ fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, wardrobe: &Wardrobe,
             )
             .with_inserted_attribute(color, VertexAttributeValues::Unorm8x4(vec![[255; 4]; 4]))
             .with_inserted_indices(Indices::U16(vec![0, 1, 2, 0, 2, 3]));
-        let (column, row) = ((index % ROW) as f32 - 2.5, (index / ROW) as f32 - 1.0);
-        let place = eye.translation + *eye.forward() * 3.0 + (right * column + up * row) * 2.4;
-        let mut specimen = commands.spawn((
-            Specimen,
-            surface,
-            Mesh3d(meshes.add(mesh)),
-            Transform::from_translation(place),
-        ));
+        let mut specimen = commands.spawn((Specimen, surface, Mesh3d(meshes.add(mesh)), place(index)));
         if is_far {
             specimen.insert(Coarse);
         }
     }
+    // Heroes and people hang on joints. Their files come later, or not at all.
+    let last = place(wardrobe.specimens().count());
+    let normal = *eye.back();
+    commands.spawn((Specimen, last)).queue(Card { corners, normal });
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::mesh::skinning::SkinnedMesh;
     use ts_contracts::Surface;
 
+    use super::super::figure::FigureMaterial;
     use super::super::surface::tests::{undressed, worn};
     use super::*;
 
@@ -189,6 +193,26 @@ mod tests {
             let material = material.unwrap_or_else(|| panic!("{surface:?} is bare, far: {is_far}"));
             assert!(shown.contains(material), "{surface:?}, far: {is_far}");
         }
+        // Heroes and people have one shader for all of them, and a mesh that hangs on joints.
+        let mut figures = app
+            .world_mut()
+            .query_filtered::<(&Mesh3d, &SkinnedMesh), (With<Specimen>, With<MeshMaterial3d<FigureMaterial>>)>();
+        let (mesh, _) = figures.single(app.world()).expect("a card of the heroes");
+        let mesh = app.world().resource::<Assets<Mesh>>().get(mesh).expect("its mesh");
+        // As the engine reads them from the files of the heroes.
+        let mut kinds: Vec<_> = mesh.attributes().map(|(kind, _)| kind.name).collect();
+        let mut expected = [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_NORMAL,
+            Mesh::ATTRIBUTE_UV_0,
+            Mesh::ATTRIBUTE_TANGENT,
+            Mesh::ATTRIBUTE_JOINT_INDEX,
+            Mesh::ATTRIBUTE_JOINT_WEIGHT,
+        ]
+        .map(|kind| kind.name);
+        kinds.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(kinds, expected);
     }
 
     /// The simpler shader is made after the others, so that the engine draws the distance last. But a renderer that never gets ready does not leave the
