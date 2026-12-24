@@ -38,6 +38,8 @@ const ANSWER_MS = 60_000
 
 /** Runs in the page before the game and remembers its sound, because nobody can listen from outside. */
 function watch() {
+  // Firefox runs it twice in the same page after a restart.
+  if ('__sound' in window) return
   const contexts = []
   window.AudioContext = class extends window.AudioContext {
     constructor(...options) {
@@ -55,7 +57,10 @@ export async function playInBrowser({ name, url, window }) {
   await (isFirefox ? page.evaluateOnNewDocument(watch) : page.addInitScript(watch))
   const errors = []
   const messages = []
-  page.on('pageerror', error => errors.push(String(error)))
+  page.on('pageerror', error => {
+    // Firefox raises this one because of `watch`, a tenth of a second after its start and before there is a game.
+    if (!isFirefox || !String(error).includes('Permission denied to access property "length"')) errors.push(String(error))
+  })
   page.on('console', message => messages.push(plain(`${message.type()}: ${message.text()}`)))
   await page.goto(url, { timeout: 60_000 })
   return {

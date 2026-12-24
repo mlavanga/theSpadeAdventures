@@ -164,7 +164,7 @@ impl Play {
     }
 
     /// On foot to the nearest vine.
-    fn to_a_vine(&mut self) -> Vec3 {
+    fn walk_to_a_vine(&mut self) -> Vec3 {
         let feet = self.feet();
         let ways = self.vines.iter().map(|vine| flat(vine.tip - feet));
         ways.min_by(|one, other| one.length().total_cmp(&other.length()))
@@ -228,7 +228,7 @@ fn five_minutes_of_anything(difficulty: Difficulty) {
             // A vine or a platform that he sees near by. Without any he looks for one with the keys.
             match play.sights(&mut rng) {
                 Some(sight) => (at, lasts) = (sight, lasts + 3 * SECOND),
-                None => (kind, search) = (7, Some(play.to_a_vine())),
+                None => (kind, search) = (7, Some(play.walk_to_a_vine())),
             }
         }
         let (x, y) = (rng.range(-1.0, 1.0), rng.range(-0.4, 1.0));

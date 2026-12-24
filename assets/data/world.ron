@@ -202,7 +202,7 @@
         ),
     ),
     // Blocks farther away than this are not drawn.
-    view: 120.0,
+    view: 117.0,
 
     // How the meshes around the camera are kept ready. Times are in milliseconds per frame.
     stream: (

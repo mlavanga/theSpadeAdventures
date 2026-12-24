@@ -330,6 +330,7 @@ export class Player {
   async fight(isOver, { seconds = 90 } = {}) {
     let next = 0
     let power = 0
+    let near = Date.now()
     const state = await this.until('the end of the fight', isOver, {
       seconds,
       meanwhile: async state => {
@@ -339,8 +340,10 @@ export class Player {
         if (hero?.way.startsWith('Vine')) return this.dismount()
         const enemy = enemies.find(({ life }) => life[0] > 0)
         if (!enemy || !hero) return this.run(false)
-        // From a platform nobody runs after somebody who flies.
-        const isClose = enemy.distance < 3 || this.isHigh(state)
+        // From a platform nobody runs after somebody who flies. But guards on the ground may never notice him up there, so he leaps down to them.
+        if (enemy.distance < 12) near = Date.now()
+        const isWaiting = this.isHigh(state) && Date.now() < near + 10_000
+        const isClose = enemy.distance < 3 || isWaiting
         const pointed = await this.placesOf([plus(enemy.at, [0, 0.8, 0])])
         if (pointed[0]) await this.pointAt(pointed[0])
         else await this.pointAhead(heading(hero.at, enemy.at), Math.min(6, Math.max(1, enemy.distance)))

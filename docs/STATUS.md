@@ -2,12 +2,11 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are built, reviewed by somebody
-else, repaired and joined. The improvement round (B3) is nearly through: fights, enemies, movement, looks, surfaces and forest are finished
-and committed; interface, sound and platforms are in their review or repair (24 December, 10:35). **Next action:** test and commit each of
-them when it is finished. Meanwhile the judges look at the joined state (`integrated: true` and `evidence` in
-`docs/workflow/thespade-milestone.js`, evidence in `artifacts/B/round-1`), and what they find is repaired. Then speed and loading on a quiet
-laptop, the exit criteria (B4) and the handover (B5). Code freeze at the latest at 16:00, packages from 15:00 on.
+**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All parts are built, reviewed, repaired, improved and
+joined. Two rounds of judges have looked at the joined game. Everything that the first round found is repaired and committed, and so is what
+the judges for function, platforms and Italian found in the second one (24 December, 12:30). **Next action:** speed and loading on a quiet
+laptop, the judges for player experience, looks and speed on the final state (evidence in `artifacts/B/round-2`), then the exit criteria (B4)
+and the handover (B5). The packages are made after the last change of the code, from about 15:15 on, because both take 76 minutes.
 **Target: 24 December 2026, 18:00.**
 
 ## Milestones
@@ -26,7 +25,7 @@ laptop, the exit criteria (B4) and the handover (B5). Code freeze at the latest 
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
 | B1 Eleven parts | done 2026-12-24 06:13: built, reviewed, repaired, committed |
 | B2 First playable version | played by a script in Chrome, Brave, Firefox and on the desktop, one ending included; since the repairs all quick gates are green. WebKit (the engine of Safari) played it up to the saved game |
-| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`. Finished: fights, enemies, movement, looks, surfaces, forest. Running: interface, sound, platforms |
+| B3 Improvement | done 2026-12-24 12:28: nine briefs in `docs/workflow/b3/` and one round of repairs after the first judges, all reviewed by somebody else and committed |
 | B4 Exit criteria | |
 | B5 Handover | |
 
