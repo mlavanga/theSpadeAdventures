@@ -38,7 +38,7 @@ mod synth;
 mod voices;
 
 use director::{Director, Moment};
-use library::{Library, Touch};
+use library::{Library, Touch, Wave};
 use mixer::{CHUNK, Mixer, RATE};
 use voices::Ear;
 
@@ -55,9 +55,10 @@ fn main() {
     let library: Library = ron::from_str(&text).unwrap_or_else(|error| panic!("{data}: {error}"));
     let mut director = Director::new(library.clone());
     let mut mixer = Mixer::new(&library.mix);
-    let names: Vec<String> = director
-        .library()
-        .sounds
+    // In the order in which they are made.
+    let mut sounds: Vec<_> = library.sounds.iter().collect();
+    sounds.sort_by_key(|(_, recipe)| recipe.late);
+    let names: Vec<String> = sounds
         .iter()
         .flat_map(|(name, recipe)| (1..=recipe.takes).map(move |take| format!("{name}-{take}")))
         .collect();
@@ -66,7 +67,7 @@ fn main() {
     let start = Instant::now();
     for name in &names {
         let begin = Instant::now();
-        let wave = director.make().expect("one wave for every name");
+        let wave = make(&mut director).expect("one wave for every name");
         costs.push((begin.elapsed().as_secs_f64() * 1e3, name));
         samples += wave.samples.len();
         write(
@@ -147,6 +148,7 @@ fn main() {
         ("fight", 30),
         ("victory", 30),
         ("fallen", 20),
+        ("boss", 40),
     ] {
         let sides = listen(&mut director, &mut mixer, Some(name), seconds);
         write(&folder.join(format!("{name}.wav")), RATE, 2, &sides);
@@ -158,11 +160,21 @@ fn main() {
     }
 }
 
+/// The next wave, or `None` when all are finished.
+fn make(director: &mut Director) -> Option<Wave> {
+    while director.finished() < director.count() {
+        if let Some(wave) = director.make_a_little() {
+            return Some(wave);
+        }
+    }
+    None
+}
+
 /// A new game with the same waves.
 fn again(library: Library) -> (Director, Mixer) {
     let mut mixer = Mixer::new(&library.mix);
     let mut director = Director::new(library);
-    while let Some(wave) = director.make() {
+    while let Some(wave) = make(&mut director) {
         mixer.keep(Arc::new(wave));
     }
     mixer.volume(1.0);
@@ -196,7 +208,7 @@ fn listen(director: &mut Director, mixer: &mut Mixer, mood: Option<&str>, second
         height: 2.0,
         mood,
         is_paused: false,
-        is_watched: mood == Some("fight"),
+        is_watched: matches!(mood, Some("fight" | "boss")),
         is_told: false,
         speed: 0.0,
         home: &home,

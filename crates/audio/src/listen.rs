@@ -441,31 +441,79 @@ fn the_air_of_a_swing_is_heard_and_grows_with_its_speed() {
     );
 }
 
+/// E15: the lords of the zones are deeper and larger than their elders, and they are heard from farther away.
+#[test]
+fn a_lord_sounds_deeper_and_larger_than_his_elder() {
+    let library = library();
+    for lord in EnemyKind::ALL.iter().filter(|kind| kind.is_boss()) {
+        for end in ["", "-voce", "-cade"] {
+            let [(name, own), (_, elder)] = [*lord, lord.elder()].map(|kind| {
+                let name = format!("{}{end}", kind.key());
+                let heard = sample(&library, &name);
+                (name, heard)
+            });
+            assert!(own.middle() < elder.middle(), "{name}: {} Hz", own.middle());
+            assert!(own.loud >= elder.loud, "{name}: {:.1} dB, {:.1}", own.loud, elder.loud);
+            let reach = |kind: EnemyKind| library.sounds[&format!("{}{end}", kind.key())].reach;
+            assert!(reach(*lord) >= 1.2 * reach(lord.elder()), "{name}");
+        }
+    }
+}
+
+/// The drums of the fight, slower and lower.
+#[test]
+fn the_music_of_a_lord_is_slower_and_lower_than_that_of_a_fight() {
+    let library = library();
+    let [boss, fight] = ["boss", "fight"].map(|mood| &library.music[mood]);
+    assert!(boss.step > 1.2 * fight.step && boss.key < fight.key);
+    let mut stage = Stage::new(library.clone());
+    let [boss, fight] = ["boss", "fight"].map(|mood| {
+        let moment = Moment {
+            mood: Some(mood),
+            is_watched: true,
+            ..STILL
+        };
+        stage.listen(5.0, &moment);
+        both(&stage.listen(12.0, &moment))
+    });
+    assert!(
+        boss.middle() < fight.middle(),
+        "{} and {} Hz",
+        boss.middle(),
+        fight.middle()
+    );
+    let louder = boss.loud - fight.loud;
+    assert!((-3.0..3.0).contains(&louder), "{louder:.1} dB louder than a fight");
+}
+
 /// Before an enemy strikes it is heard from its side over the music, which steps back for it, from as far as it can reach the hero.
 #[test]
 fn an_enemy_that_gets_ready_is_heard_over_the_music_from_its_side() {
-    let fight = Moment {
-        mood: Some("fight"),
-        is_watched: true,
-        ..STILL
-    };
-    let mut stage = Stage::new(library());
-    stage.listen(4.0, &fight);
-    let music = both(&stage.listen(6.0, &fight));
-    for kind in voiced() {
-        let name = format!("{}-voce", kind.key());
-        // On the right, a little behind the camera: nobody sees it there.
-        let place = Vec3::new(12.0, 0.0, 4.0);
-        stage.sound(&name, place);
-        let sides = stage.listen(0.5, &fight);
-        let more = both(&sides).loud - music.loud;
-        assert!(more > 5.0, "{name} is only {more:.1} dB louder than the music");
-        let [left, right] = sides.map(|side| Heard::new(&[&side], RATE as f32).loud);
-        assert!(
-            right > left + 3.0,
-            "{name} comes from everywhere: {left:.1} and {right:.1} dB"
-        );
-        stage.listen(2.0, &fight);
+    for mood in ["fight", "boss"] {
+        let fight = Moment {
+            mood: Some(mood),
+            is_watched: true,
+            ..STILL
+        };
+        let mut stage = Stage::new(library());
+        stage.listen(4.0, &fight);
+        let music = both(&stage.listen(6.0, &fight));
+        // The lords have music of their own.
+        for kind in voiced().filter(|kind| kind.is_boss() == (mood == "boss")) {
+            let name = format!("{}-voce", kind.key());
+            // On the right, a little behind the camera: nobody sees it there.
+            let place = Vec3::new(12.0, 0.0, 4.0);
+            stage.sound(&name, place);
+            let sides = stage.listen(0.5, &fight);
+            let more = both(&sides).loud - music.loud;
+            assert!(more > 5.0, "{name} is only {more:.1} dB louder than the music");
+            let [left, right] = sides.map(|side| Heard::new(&[&side], RATE as f32).loud);
+            assert!(
+                right > left + 3.0,
+                "{name} comes from everywhere: {left:.1} and {right:.1} dB"
+            );
+            stage.listen(2.0, &fight);
+        }
     }
 }
 

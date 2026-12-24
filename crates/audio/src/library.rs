@@ -25,6 +25,7 @@ pub struct Library {
     pub mix: Mix,
     pub fight: Fight,
     pub blows: Blows,
+    pub water: Water,
     pub forest: Forest,
     pub music: BTreeMap<String, Score>,
     pub sounds: BTreeMap<String, Recipe>,
@@ -83,6 +84,32 @@ impl Blows {
     }
 }
 
+/// How water and mud sound under the feet of the hero. Metres of depth.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Water {
+    /// From here on a step splashes, and from there on the legs push their way through.
+    pub splashes: f32,
+    pub wades: f32,
+    /// Here it is loudest.
+    pub full: f32,
+    /// Decibels and octaves between the shallowest and the deepest.
+    pub louder: f32,
+    pub deeper: f32,
+    /// Places where it is mud.
+    pub mud: Vec<String>,
+}
+
+impl Water {
+    pub fn touch(&self, depth: f32) -> Touch {
+        let share = ((depth - self.splashes) / (self.full - self.splashes)).clamp(0.0, 1.0);
+        Touch {
+            gain: self.louder * (share - 1.0),
+            speed: libm::exp2f(-self.deeper * share),
+        }
+    }
+}
+
 /// One entry of the data.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -110,6 +137,8 @@ pub struct Recipe {
     pub repeats: f32,
     /// For instruments: the note that the wave sounds, as a MIDI number.
     pub note: f32,
+    /// The title does not wait for it: it is made behind the title, a little in every frame. Something else is heard until then.
+    pub late: bool,
     pub layers: Vec<Layer>,
 }
 
@@ -128,6 +157,7 @@ impl Default for Recipe {
             rate: 44_100,
             repeats: 0.0,
             note: 60.0,
+            late: false,
             layers: Vec::new(),
         }
     }
@@ -146,22 +176,51 @@ impl Wave {
     }
 }
 
+/// A wave of which some layers are still missing, so that nobody has to wait for all of them at once.
+pub struct Making {
+    samples: Vec<f32>,
+    rng: Rng,
+    /// The layer that comes next.
+    layer: usize,
+}
+
 impl Recipe {
-    /// The same seed always makes the same wave.
+    /// A whole wave at once. The game makes them in pieces.
+    #[cfg(test)]
     pub fn make(&self, name: &str, take: u32, seed: u64) -> Wave {
-        let mut rng = Rng::new(seed.wrapping_add(u64::from(take) << 32), name);
-        let rate = self.rate as f32;
+        let mut making = self.begin(name, take, seed);
+        loop {
+            if let Some(wave) = self.go_on(&mut making) {
+                return wave;
+            }
+        }
+    }
+
+    /// The same seed always makes the same wave.
+    pub fn begin(&self, name: &str, take: u32, seed: u64) -> Making {
         let longest = self.layers.iter().map(Layer::end).fold(0.0, f32::max);
-        let is_loop = self.repeats > 0.0;
-        let seconds = if is_loop {
+        let seconds = if self.is_loop() {
             self.repeats + SEAM
         } else {
             longest * libm::exp2f(1.5 * self.loose) + 0.01
         };
-        let mut samples = vec![0.0; (seconds * rate) as usize];
-        for layer in &self.layers {
-            layer.play(&mut samples, rate, self.loose, &mut rng);
+        Making {
+            samples: vec![0.0; (seconds * self.rate as f32) as usize],
+            rng: Rng::new(seed.wrapping_add(u64::from(take) << 32), name),
+            layer: 0,
         }
+    }
+
+    /// Adds the next layer. After the last one the wave is finished.
+    pub fn go_on(&self, making: &mut Making) -> Option<Wave> {
+        let rate = self.rate as f32;
+        let Making { samples, rng, layer } = making;
+        if let Some(next) = self.layers.get(*layer) {
+            next.play(samples, rate, self.loose, rng);
+            *layer += 1;
+            return None;
+        }
+        let mut samples = std::mem::take(samples);
         if self.drive > 0.0 {
             let peak = peak(&samples).max(1e-6);
             for value in &mut samples {
@@ -169,7 +228,7 @@ impl Recipe {
             }
         }
         take_out_the_drift(&mut samples, rate);
-        if is_loop {
+        if self.is_loop() {
             join_the_ends(&mut samples, (SEAM * rate) as usize);
         } else {
             tidy_the_ends(&mut samples, rate);
@@ -177,10 +236,14 @@ impl Recipe {
         let scale = PEAK / peak(&samples).max(1e-6);
         samples.iter_mut().for_each(|value| *value *= scale);
         samples.shrink_to_fit();
-        Wave {
+        Some(Wave {
             samples,
             rate: self.rate,
-        }
+        })
+    }
+
+    fn is_loop(&self) -> bool {
+        self.repeats > 0.0
     }
 }
 

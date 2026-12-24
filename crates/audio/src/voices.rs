@@ -204,7 +204,9 @@ impl Voice {
 pub struct Voices {
     mix: Mix,
     slots: Vec<Option<Voice>>,
+    /// Factor of every [`Group`], in their order: what the game makes of them, and what the player does.
     levels: [f32; 3],
+    volumes: [f32; 3],
 }
 
 impl Voices {
@@ -213,7 +215,18 @@ impl Voices {
             mix,
             slots: vec![None; mix.voices],
             levels: [mix.effects, mix.forest, mix.music].map(decibel),
+            volumes: [1.0; 3],
         }
+    }
+
+    /// How loud the player wants every [`Group`], in their order: from 0 to 1, as the ear judges it.
+    pub fn set_volumes(&mut self, volumes: [f32; 3]) {
+        self.volumes = volumes.map(|volume| volume * volume);
+    }
+
+    /// Whether anything can be heard of this group.
+    pub fn is_on(&self, group: Group) -> bool {
+        self.volumes[group as usize] > 0.0
     }
 
     /// Makes forest and music softer during a pause, and the music while somebody speaks: `hushed` goes from 0 to 1.
@@ -231,6 +244,7 @@ impl Voices {
                 _ => true,
             };
             voice.request.speaks
+                && self.is_on(voice.request.group)
                 && !voice.is_leaving
                 && is_near
                 && (voice.begins..voice.ends).contains(&now)
@@ -398,7 +412,8 @@ impl Voices {
 
     fn hear(&self, request: &Request, ear: &Ear) -> Heard {
         let mix = &self.mix;
-        let gain = request.gain * self.levels[request.group as usize];
+        let group = request.group as usize;
+        let gain = request.gain * self.levels[group] * self.volumes[group];
         let echo = request.echo * gain;
         let arrives = |way: Vec3, close: f32| {
             let far = way.length();
@@ -505,6 +520,30 @@ mod tests {
         assert_eq!(voices.count(Group::Effects), 24);
         assert!(begin(&mut voices, 1.6, 93, 60.0).is_some(), "the others have ended");
         assert_eq!(voices.count(Group::Effects), 1);
+    }
+
+    /// K8: one slider for each group, and none of them touches what belongs to the others.
+    #[test]
+    fn the_volume_of_a_group_counts_as_its_square_and_leaves_the_others_as_they_were() {
+        let ear = Ear::default();
+        let loud = |volumes: [f32; 3]| {
+            let mut voices = Voices::new(mix());
+            voices.set_volumes(volumes);
+            [Group::Effects, Group::Forest, Group::Music].map(|group| {
+                let start = voices.begin(0.0, &ear, request(group, group as usize, Vec3::Z * 12.0));
+                start.map_or(0.0, |start| start.heard.gain)
+            })
+        };
+        let full = loud([1.0; 3]);
+        assert!(full.iter().all(|gain| *gain > 0.0), "{full:?}");
+        for index in 0..3 {
+            for (volume, share) in [(0.0, 0.0), (0.5, 0.25)] {
+                let (mut volumes, mut wanted) = ([1.0; 3], full);
+                volumes[index] = volume;
+                wanted[index] *= share;
+                assert_eq!(loud(volumes), wanted, "group {index} at {volume}");
+            }
+        }
     }
 
     #[test]

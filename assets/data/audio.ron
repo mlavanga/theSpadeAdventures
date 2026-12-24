@@ -3,6 +3,7 @@
 //
 // The next weapon: `<key>` when it strikes or shoots, and `<key>-colpo` for what it adds when it meets something.
 // The next power: `<key>`. The next enemy: `<key>` when it is struck, `<key>-voce` before it strikes, `<key>-cade` when it falls.
+// Whoever has none of the three borrows those of the first of its family. `late: true` for everything that the title does not need.
 // Any other sound that the game plays has the name of `ts_contracts::Sound`. A test of crates/audio says which entry is missing.
 // One more voice of the forest: a sound and an entry under `forest`. One more mood of the music: an entry under `music`.
 // Hertz, seconds, metres, decibels. Fields that are left out keep the default of crates/audio/src/library.rs and layers.rs.
@@ -32,6 +33,11 @@
     // A blow with the usual damage of weapons.ron and enemies.ron sounds as its entry says. Twice as much is so many decibels louder and so
     // many octaves deeper, within limits.
     blows: (usual: 12.0, louder: 4.0, deeper: 0.07, range: (-9.0, 5.0), critical: 3.0),
+
+    // What the hero steps into, by metres up to its surface. From `splashes` on `Step-acqua` and `Land-acqua` are heard, from `wades` on
+    // `Step-guado`: hero.ron says from where on he wades. From the shore to `full` they grow by so many decibels and sink by so many octaves.
+    // In these places it is mud, `Step-fango` and `Land-fango`, though not in the whole zone that has the name of such a place.
+    water: (splashes: 0.05, wades: 0.30, full: 0.80, louder: 5.0, deeper: 0.22, mud: ["luogo-fangaia", "luogo-isola"]),
 
     forest: (
         gusts: 7.0,
@@ -116,6 +122,18 @@
                 (sound: "sonaglio", beat: "o.x.o.x.o.x.o.xo", chance: 0.7, plays: Key, octave: 2, gain: -10.5, side: -0.4),
             ],
         ),
+        // The drums of the fight, slower and lower: somebody comes who is not in a hurry.
+        "boss": (
+            step: 0.29, key: 33, scale: [0, 1, 3, 5, 7, 8, 10], bar: 16,
+            chords: [[0, 7, 12], [0, 7, 13], [-4, 3, 8], [1, 8, 13]],
+            parts: [
+                (sound: "tamburo", beat: "x.....xxx.......", plays: Key, gain: 0.0),
+                (sound: "tamburo", beat: "....x.......x.o.", chance: 0.5, plays: Key, octave: 1, gain: -7.0, side: 0.3),
+                (sound: "corda", beat: "x...x...x...x.x.", plays: Root, octave: 0, gain: -4.0, side: -0.15),
+                (sound: "coro", beat: "x...............", plays: Chord, octave: 1, gain: -7.0),
+                (sound: "tamburello", beat: "..o...o...x...xx", chance: 0.5, plays: Key, octave: 1, gain: -10.0, side: 0.35),
+            ],
+        ),
         // The heart of the forest burns again: D major, bells and choir. It comes out of the last chord of the fanfare.
         "victory": (
             wait: 2.6, step: 0.34, key: 50, scale: [0, 2, 4, 5, 7, 9, 11], bar: 16,
@@ -158,6 +176,52 @@
                 Air(hz: [520.0, 260.0], q: 0.7, shape: (0.004, 0.0, 0.16), gain: 0.9, is_soft: true),
                 Air(at: 0.01, hz: [900.0, 500.0], q: 0.5, shape: (0.01, 0.0, 0.26), gain: 0.36),
                 Grains(at: 0.01, count: 90, over: 0.45, early: 1.9, each: (0.003, 0.016), hz: (900.0, 5500.0), q: 0.8, gain: 0.60),
+            ],
+        ),
+        // The same in water: a foot that splashes, legs that push their way through, and the whole weight.
+        "Step-acqua": (
+            takes: 4, loose: 0.12, pitch: 0.06, gain: -15.0, reach: 40.0, echo: 0.10, rate: 16000, late: true,
+            layers: [
+                Tone(hz: [140.0, 70.0], shape: (0.003, 0.0, 0.09), gain: 0.5),
+                Air(hz: [1700.0, 900.0, 600.0], q: 0.6, shape: (0.006, 0.01, 0.16), gain: 0.8, is_soft: true, flutter: (0.5, 35.0)),
+                Drops(count: 22, over: 0.26, early: 1.6, each: (0.010, 0.040), hz: (420.0, 2300.0), climb: 0.5, gain: 0.6),
+                Drops(at: 0.16, count: 8, over: 0.30, early: 1.2, each: (0.010, 0.030), hz: (700.0, 2600.0), climb: 0.5, gain: 0.35),
+            ],
+        ),
+        "Step-guado": (
+            takes: 3, loose: 0.10, pitch: 0.06, gain: -14.0, reach: 40.0, echo: 0.10, rate: 16000, late: true,
+            layers: [
+                Air(hz: [280.0, 700.0, 320.0], q: 0.7, shape: (0.06, 0.06, 0.32), gain: 1.0, is_soft: true, flutter: (0.5, 14.0)),
+                Drops(count: 24, over: 0.42, early: 1.1, each: (0.020, 0.070), hz: (220.0, 1200.0), climb: 0.5, gain: 0.7),
+                Tone(hz: [95.0, 60.0], shape: (0.010, 0.0, 0.14), gain: 0.5),
+                Drops(at: 0.22, count: 10, over: 0.35, early: 1.1, each: (0.010, 0.030), hz: (600.0, 2200.0), climb: 0.5, gain: 0.4),
+            ],
+        ),
+        "Step-fango": (
+            takes: 3, loose: 0.12, pitch: 0.06, gain: -13.0, reach: 40.0, echo: 0.10, rate: 16000, late: true,
+            layers: [
+                // The sole slaps into the mud, sinks, and comes out again with a smack.
+                Tone(hz: [120.0, 62.0], shape: (0.004, 0.0, 0.12), gain: 0.7),
+                Air(hz: [720.0, 320.0], q: 0.8, shape: (0.004, 0.015, 0.10), gain: 1.0, is_soft: true),
+                Air(at: 0.13, hz: [320.0, 950.0], q: 3.5, shape: (0.06, 0.01, 0.04), gain: 0.5, flutter: (0.7, 40.0)),
+                Drops(at: 0.12, count: 5, over: 0.16, early: 1.0, each: (0.020, 0.050), hz: (180.0, 600.0), climb: 0.9, gain: 0.7),
+            ],
+        ),
+        "Land-acqua": (
+            takes: 3, loose: 0.10, pitch: 0.05, gain: -5.0, reach: 55.0, echo: 0.18, rate: 16000, late: true,
+            layers: [
+                Tone(hz: [120.0, 45.0], shape: (0.003, 0.0, 0.22), gain: 1.0),
+                Air(hz: [2000.0, 800.0, 450.0], q: 0.55, shape: (0.004, 0.03, 0.40), gain: 1.3, is_soft: true, flutter: (0.45, 28.0)),
+                Drops(at: 0.02, count: 42, over: 0.60, early: 1.4, each: (0.012, 0.055), hz: (300.0, 2100.0), climb: 0.5, gain: 0.7),
+                Drops(at: 0.35, count: 18, over: 0.60, early: 1.1, each: (0.010, 0.030), hz: (800.0, 2800.0), climb: 0.5, gain: 0.35),
+            ],
+        ),
+        "Land-fango": (
+            takes: 2, loose: 0.10, pitch: 0.05, gain: -5.0, reach: 55.0, echo: 0.16, rate: 16000, late: true,
+            layers: [
+                Tone(hz: [110.0, 42.0], shape: (0.003, 0.010, 0.22), gain: 1.0),
+                Air(hz: [900.0, 300.0], q: 0.6, shape: (0.003, 0.03, 0.26), gain: 1.4, is_soft: true),
+                Drops(at: 0.03, count: 20, over: 0.45, early: 1.4, each: (0.020, 0.060), hz: (160.0, 800.0), climb: 0.6, gain: 0.8),
             ],
         ),
         "Whoosh": (
@@ -607,6 +671,202 @@
                 Air(at: 0.40, hz: [800.0, 320.0], q: 0.6, shape: (0.003, 0.03, 0.36), gain: 1.3, is_soft: true),
                 Drops(at: 0.42, count: 50, over: 0.70, early: 1.4, each: (0.015, 0.05), hz: (170.0, 900.0), climb: 0.5, gain: 0.6),
                 Grains(at: 0.42, count: 60, over: 0.80, early: 1.5, each: (0.004, 0.022), hz: (260.0, 1900.0), gain: 0.45),
+            ],
+        ),
+        // Fur over muscles, and a cat that spits.
+        "giaguaro_d_ombra": (
+            takes: 3, loose: 0.10, pitch: 0.07, gain: -10.0, reach: 55.0, echo: 0.14, rate: 22050, drive: 1.2, late: true,
+            layers: [
+                Tone(hz: [190.0, 80.0], shape: (0.002, 0.0, 0.09), gain: 0.6),
+                Air(hz: [900.0, 450.0], q: 0.9, shape: (0.002, 0.010, 0.07), gain: 0.7, is_soft: true),
+                Throat(at: 0.015, hz: [330.0, 420.0, 240.0], shape: (0.012, 0.05, 0.16), rough: 0.55, breath: 0.35, gain: 1.4,
+                       mouth: [([1000.0, 1500.0, 900.0], 4.0, 1.0), ([2300.0, 2600.0, 1900.0], 5.0, 0.5)]),
+            ],
+        ),
+        "giaguaro_d_ombra-voce": (
+            takes: 2, loose: 0.08, pitch: 0.06, gain: -9.5, reach: 60.0, near: 16.0, speaks: true, echo: 0.18, rate: 22050, drive: 0.6, late: true,
+            layers: [
+                // A breath from deep down that ends in a hiss.
+                Throat(hz: [62.0, 84.0, 96.0], shape: (0.03, 0.34, 0.25), rough: 0.9, breath: 0.35, gain: 2.4, flutter: (0.5, 22.0),
+                       mouth: [([330.0, 400.0, 480.0], 4.0, 1.0), ([900.0, 1100.0, 1500.0], 3.0, 0.4)]),
+                Air(at: 0.28, hz: [1200.0, 1900.0, 2100.0, 1800.0], q: 2.8, shape: (0.14, 0.18, 0.32), gain: 0.22, flutter: (0.3, 40.0)),
+            ],
+        ),
+        "giaguaro_d_ombra-cade": (
+            takes: 2, loose: 0.08, pitch: 0.05, gain: -9.0, reach: 60.0, echo: 0.24, rate: 16000, drive: 0.8, late: true,
+            layers: [
+                // The cry breaks off, the body falls into the leaves, and the shadow leaves it.
+                Throat(hz: [260.0, 340.0, 150.0, 80.0], shape: (0.015, 0.10, 0.36), rough: 0.7, breath: 0.4, gain: 1.2,
+                       mouth: [([900.0, 1200.0, 600.0], 3.5, 1.0), ([2100.0, 1500.0], 4.0, 0.4)]),
+                Tone(at: 0.30, hz: [110.0, 52.0], shape: (0.003, 0.010, 0.20), gain: 0.8),
+                Air(at: 0.30, hz: [500.0, 260.0], q: 0.7, shape: (0.003, 0.02, 0.18), gain: 0.9, is_soft: true),
+                Air(at: 0.45, hz: [1800.0, 1000.0, 600.0], q: 1.2, shape: (0.15, 0.10, 0.55), gain: 0.4, flutter: (0.4, 9.0)),
+            ],
+        ),
+        // A thick hull around a gear that slips.
+        "sentinella_trivella": (
+            takes: 3, loose: 0.09, pitch: 0.05, gain: -9.5, reach: 60.0, echo: 0.20, rate: 16000, drive: 1.4, late: true,
+            layers: [
+                Strike(hz: 205.0, contact: 0.0011, gain: 1.0, rings: [(1.0, 1.0, 0.24), (1.93, 0.5, 0.17), (3.4, 0.4, 0.10)]),
+                Strike(at: 0.03, hz: 1250.0, contact: 0.0009, gain: 0.8, times: (6, 0.030), rings: [(1.0, 1.0, 0.020), (1.63, 0.7, 0.012)]),
+                Tone(hz: [115.0, 52.0], shape: (0.002, 0.005, 0.15), gain: 0.8),
+            ],
+        ),
+        "sentinella_trivella-voce": (
+            takes: 2, loose: 0.05, pitch: 0.05, gain: -12.0, reach: 65.0, near: 16.0, speaks: true, echo: 0.18, rate: 16000, drive: 1.0, late: true,
+            layers: [
+                // The motor races up until it screams.
+                Throat(hz: [44.0, 110.0, 190.0, 240.0], shape: (0.03, 0.62, 0.14), rough: 0.55, breath: 0.15, gain: 1.0,
+                       mouth: [([700.0, 1000.0, 1500.0, 1900.0], 2.0, 1.0), ([1500.0, 2100.0, 2700.0], 3.0, 0.4)]),
+                Tone(hz: [220.0, 550.0, 950.0, 1200.0], shape: (0.04, 0.61, 0.14), overtones: [1.0, 0.6, 0.3], vibrato: (0.025, 36.0), gain: 0.28),
+            ],
+        ),
+        "sentinella_trivella-cade": (
+            takes: 2, loose: 0.06, pitch: 0.05, gain: -8.5, reach: 70.0, echo: 0.26, rate: 16000, drive: 0.6, late: true,
+            layers: [
+                // It chokes, topples over, and the drill runs down.
+                Throat(hz: [190.0, 130.0, 150.0, 50.0], shape: (0.004, 0.16, 0.30), rough: 0.6, breath: 0.2, gain: 3.0, flutter: (0.8, 17.0),
+                       mouth: [([1100.0, 700.0, 400.0], 2.5, 1.0)]),
+                Tone(at: 0.38, hz: [105.0, 40.0], shape: (0.002, 0.02, 0.30), gain: 0.9),
+                Strike(at: 0.38, hz: 172.0, contact: 0.0016, gain: 0.9, rings: [(1.0, 1.0, 0.42), (1.93, 0.7, 0.30), (3.4, 0.4, 0.18)]),
+                Strike(at: 0.44, hz: 1150.0, contact: 0.0009, gain: 0.7, times: (6, 0.05), rings: [(1.0, 1.0, 0.022), (1.63, 0.7, 0.014)]),
+                Strike(at: 0.78, hz: 1050.0, contact: 0.0009, gain: 0.5, times: (4, 0.10), rings: [(1.0, 1.0, 0.022), (1.63, 0.7, 0.014)]),
+            ],
+        ),
+        // Dry wood that splits.
+        "troll_delle_radici": (
+            takes: 3, loose: 0.10, pitch: 0.07, gain: -9.5, reach: 60.0, echo: 0.18, rate: 16000, drive: 1.4, late: true,
+            layers: [
+                Strike(hz: 860.0, contact: 0.0008, gain: 1.0, times: (2, 0.045), rings: [(1.0, 1.0, 0.060), (1.57, 0.8, 0.045), (2.4, 0.5, 0.025)]),
+                Strike(hz: 260.0, contact: 0.0020, gain: 0.7, rings: [(1.0, 1.0, 0.11), (2.2, 0.7, 0.06)]),
+                Grains(at: 0.01, count: 30, over: 0.20, early: 1.6, each: (0.002, 0.012), hz: (900.0, 2600.0), q: 1.4, gain: 0.6),
+            ],
+        ),
+        "troll_delle_radici-voce": (
+            takes: 2, loose: 0.08, pitch: 0.05, gain: -3.5, reach: 85.0, near: 18.0, speaks: true, echo: 0.24, rate: 16000, drive: 3.0, late: true,
+            layers: [
+                // A trunk that bends until it cracks.
+                Throat(hz: [28.0, 58.0, 38.0, 70.0], shape: (0.02, 0.62, 0.25), rough: 0.9, breath: 0.05, gain: 1.3, flutter: (0.3, 7.0),
+                       mouth: [([640.0, 820.0, 720.0, 900.0], 5.0, 1.0), ([1250.0, 1500.0, 1350.0], 6.0, 0.9), ([210.0], 2.0, 0.2)]),
+                Strike(at: 0.02, hz: 700.0, contact: 0.0009, gain: 0.8, rings: [(1.0, 1.0, 0.055), (1.57, 0.8, 0.040), (2.4, 0.5, 0.020)]),
+                Strike(at: 0.29, hz: 830.0, contact: 0.0009, gain: 0.6, times: (2, 0.070), rings: [(1.0, 1.0, 0.045), (1.57, 0.8, 0.030)]),
+                Strike(at: 0.61, hz: 610.0, contact: 0.0009, gain: 0.8, times: (2, 0.035), rings: [(1.0, 1.0, 0.070), (1.57, 0.8, 0.050), (2.4, 0.6, 0.025)]),
+            ],
+        ),
+        "troll_delle_radici-cade": (
+            takes: 2, loose: 0.06, pitch: 0.05, gain: -7.0, reach: 80.0, echo: 0.28, rate: 16000, drive: 1.2, late: true,
+            layers: [
+                // A tree falls: it splits, it strikes the ground, and its twigs break.
+                Throat(hz: [18.0, 40.0, 80.0], shape: (0.03, 0.34, 0.12), rough: 0.9, breath: 0.05, gain: 4.5,
+                       mouth: [([600.0, 800.0, 1000.0], 5.0, 1.0), ([1300.0, 1600.0], 6.0, 0.8)]),
+                Tone(at: 0.46, hz: [98.0, 44.0], shape: (0.003, 0.01, 0.26), gain: 0.7),
+                Strike(at: 0.46, hz: 260.0, contact: 0.0016, gain: 1.4, rings: [(1.0, 1.0, 0.16), (2.2, 0.9, 0.10), (3.9, 0.7, 0.06)]),
+                Grains(at: 0.46, count: 60, over: 0.75, early: 1.5, each: (0.003, 0.016), hz: (700.0, 2600.0), q: 1.6, gain: 1.0),
+            ],
+        ),
+
+        // The lords of the zones: larger, deeper, and heard from farther away than the first of their family.
+
+        // A hill of fur, and the breath that a blow drives out of it.
+        "mapinguari": (
+            takes: 3, loose: 0.09, pitch: 0.05, gain: -7.5, reach: 80.0, echo: 0.20, rate: 16000, drive: 1.2, late: true,
+            layers: [
+                Tone(hz: [168.0, 104.0, 78.0], shape: (0.003, 0.02, 0.18), gain: 0.7),
+                Air(hz: [460.0, 300.0], q: 1.0, shape: (0.003, 0.03, 0.14), gain: 0.8, is_soft: true),
+                Throat(at: 0.02, hz: [128.0, 104.0, 74.0], shape: (0.02, 0.10, 0.22), rough: 0.7, breath: 0.35, gain: 2.8,
+                       mouth: [([390.0, 420.0, 340.0], 6.0, 1.0), ([1250.0, 1400.0, 1100.0], 4.0, 0.8)]),
+            ],
+        ),
+        "mapinguari-voce": (
+            takes: 2, loose: 0.05, pitch: 0.04, gain: -7.0, reach: 120.0, near: 20.0, speaks: true, echo: 0.34, rate: 11025, drive: 1.0, late: true,
+            layers: [
+                // A howl, and a second voice from the mouth in its belly.
+                Throat(hz: [160.0, 244.0, 258.0, 175.0], shape: (0.05, 0.62, 0.50), rough: 0.30, breath: 0.2, gain: 1.2,
+                       mouth: [([330.0, 520.0, 560.0, 380.0], 5.0, 1.0), ([1000.0, 1250.0, 900.0], 4.0, 0.4)]),
+                Throat(hz: [50.0, 62.0, 56.0, 42.0], shape: (0.04, 0.72, 0.55), rough: 0.95, breath: 0.25, gain: 1.3, flutter: (0.4, 9.0),
+                       mouth: [([130.0, 160.0, 130.0], 2.0, 1.0)]),
+            ],
+        ),
+        "mapinguari-cade": (
+            takes: 1, pitch: 0.04, gain: -5.5, reach: 120.0, echo: 0.36, rate: 16000, drive: 1.0, late: true,
+            layers: [
+                // Both voices sink, and the hill comes down.
+                Throat(hz: [250.0, 180.0, 95.0], shape: (0.02, 0.45, 0.55), rough: 0.4, breath: 0.3, gain: 1.5,
+                       mouth: [([510.0, 380.0, 220.0], 4.0, 1.0), ([1250.0, 900.0], 4.0, 0.4)]),
+                Throat(hz: [60.0, 46.0, 30.0], shape: (0.03, 0.45, 0.65), rough: 1.0, breath: 0.3, gain: 1.3, mouth: [([160.0, 120.0], 2.0, 1.0)]),
+                Tone(at: 0.75, hz: [98.0, 44.0], shape: (0.004, 0.05, 0.50), gain: 1.3),
+                Air(at: 0.75, hz: [520.0, 220.0], q: 0.6, shape: (0.004, 0.05, 0.45), gain: 1.3, is_soft: true),
+                Grains(at: 0.77, count: 60, over: 0.80, early: 1.5, each: (0.004, 0.020), hz: (500.0, 2600.0), gain: 0.5),
+            ],
+        ),
+        // A boiler as large as a house.
+        "colosso_disboscatore": (
+            takes: 3, loose: 0.08, pitch: 0.04, gain: -8.0, reach: 85.0, echo: 0.26, rate: 16000, drive: 1.6, late: true,
+            layers: [
+                Strike(hz: 104.0, contact: 0.0013, gain: 1.0,
+                       rings: [(1.0, 0.6, 0.45), (2.31, 1.0, 0.60), (3.12, 0.9, 0.45), (5.4, 0.6, 0.30), (8.3, 0.4, 0.18)]),
+                Tone(hz: [100.0, 46.0], shape: (0.002, 0.0, 0.12), gain: 0.4),
+                // Chains
+                Strike(at: 0.05, hz: 1250.0, contact: 0.0007, gain: 1.0, times: (4, 0.045), rings: [(1.0, 1.0, 0.050), (1.7, 0.8, 0.030)]),
+            ],
+        ),
+        "colosso_disboscatore-voce": (
+            takes: 2, loose: 0.04, pitch: 0.03, gain: -10.0, reach: 120.0, near: 20.0, speaks: true, echo: 0.32, rate: 11025, drive: 1.2, late: true,
+            layers: [
+                // The diesel, and the horn of a lorry above it.
+                Throat(hz: [27.0, 35.0, 38.0, 29.0], shape: (0.03, 0.80, 0.45), rough: 0.5, breath: 0.2, gain: 1.0,
+                       mouth: [([130.0, 170.0, 150.0], 2.0, 1.0), ([420.0, 520.0], 3.0, 0.4)]),
+                Tone(hz: [152.0, 155.6, 155.6, 150.0], shape: (0.04, 0.72, 0.20), overtones: [1.0, 0.8, 0.5, 0.4, 0.5, 0.4, 0.3], gain: 0.42),
+                Tone(hz: [180.0, 185.0, 185.0, 178.0], shape: (0.05, 0.70, 0.22), overtones: [1.0, 0.7, 0.4, 0.4, 0.5, 0.4, 0.3], gain: 0.36),
+            ],
+        ),
+        "colosso_disboscatore-cade": (
+            takes: 1, pitch: 0.04, gain: -5.5, reach: 120.0, echo: 0.36, rate: 11025, drive: 0.8, late: true,
+            layers: [
+                // The horn dies, the boiler falls over, and the chains run out.
+                Tone(hz: [155.6, 140.0, 80.0], shape: (0.01, 0.35, 0.40), overtones: [1.0, 0.9, 0.7, 0.5, 0.3, 0.2], gain: 0.35),
+                Throat(hz: [38.0, 30.0, 14.0], shape: (0.01, 0.40, 0.45), rough: 0.6, breath: 0.2, gain: 0.8,
+                       mouth: [([210.0, 150.0], 2.0, 1.0), ([600.0, 420.0], 3.0, 0.6)]),
+                Tone(at: 0.70, hz: [84.0, 32.0], shape: (0.003, 0.05, 0.60), gain: 1.2),
+                Strike(at: 0.70, hz: 78.0, contact: 0.0025, gain: 1.2,
+                       rings: [(1.0, 1.0, 1.10), (2.31, 0.9, 0.95), (3.62, 0.8, 0.75), (5.4, 0.6, 0.50), (8.3, 0.4, 0.30)]),
+                Strike(at: 0.86, hz: 820.0, contact: 0.0011, gain: 0.35, times: (6, 0.076), rings: [(1.0, 1.0, 0.045), (1.7, 0.7, 0.030)]),
+                Strike(at: 0.91, hz: 960.0, contact: 0.0011, gain: 0.25, times: (6, 0.123), rings: [(1.0, 1.0, 0.040), (1.7, 0.7, 0.025)]),
+            ],
+        ),
+        // A swamp that is slapped.
+        "re_della_fangaia": (
+            takes: 3, loose: 0.10, pitch: 0.05, gain: -7.5, reach: 85.0, echo: 0.20, rate: 16000, drive: 1.0, late: true,
+            layers: [
+                Tone(hz: [84.0, 34.0], shape: (0.003, 0.04, 0.36), gain: 1.4),
+                Air(hz: [1500.0, 500.0, 200.0], q: 0.6, shape: (0.002, 0.02, 0.22), gain: 1.5, is_soft: true),
+                Drops(at: 0.02, count: 22, over: 0.36, early: 1.4, each: (0.030, 0.090), hz: (120.0, 420.0), climb: 0.8, gain: 0.6),
+            ],
+        ),
+        "re_della_fangaia-voce": (
+            takes: 2, loose: 0.05, pitch: 0.04, gain: -5.5, reach: 120.0, near: 20.0, speaks: true, echo: 0.30, rate: 11025, drive: 1.2, late: true,
+            layers: [
+                // It laughs, with its throat full of mud.
+                Throat(hz: [66.0, 88.0, 62.0], shape: (0.015, 0.10, 0.12), rough: 0.85, breath: 0.2, gain: 1.2,
+                       mouth: [([290.0, 370.0, 270.0], 6.0, 1.0), ([720.0, 640.0], 5.0, 0.3)]),
+                Throat(at: 0.25, hz: [72.0, 94.0, 66.0], shape: (0.015, 0.10, 0.12), rough: 0.85, breath: 0.2, gain: 1.3,
+                       mouth: [([300.0, 390.0, 280.0], 6.0, 1.0), ([740.0, 650.0], 5.0, 0.3)]),
+                Throat(at: 0.50, hz: [68.0, 86.0, 58.0], shape: (0.015, 0.10, 0.12), rough: 0.85, breath: 0.2, gain: 1.2,
+                       mouth: [([290.0, 360.0, 260.0], 6.0, 1.0), ([720.0, 630.0], 5.0, 0.3)]),
+                Throat(at: 0.76, hz: [60.0, 74.0, 40.0], shape: (0.015, 0.18, 0.35), rough: 0.95, breath: 0.25, gain: 1.1,
+                       mouth: [([280.0, 340.0, 220.0], 6.0, 1.0), ([700.0, 540.0], 5.0, 0.3)]),
+                Drops(count: 24, over: 1.10, early: 1.0, each: (0.030, 0.070), hz: (220.0, 460.0), climb: 0.9, gain: 1.0),
+            ],
+        ),
+        "re_della_fangaia-cade": (
+            takes: 1, pitch: 0.04, gain: -4.5, reach: 120.0, echo: 0.34, rate: 11025, drive: 0.6, late: true,
+            layers: [
+                // The laughter drowns, and the whole swamp falls back.
+                Throat(hz: [78.0, 60.0, 34.0], shape: (0.02, 0.35, 0.55), rough: 1.0, breath: 0.3, gain: 4.0, flutter: (0.7, 8.0),
+                       mouth: [([380.0, 300.0, 200.0], 3.5, 1.0), ([800.0, 600.0], 4.5, 0.6)]),
+                Tone(at: 0.62, hz: [66.0, 40.0, 30.0], shape: (0.004, 0.08, 0.95), gain: 1.8),
+                Air(at: 0.62, hz: [700.0, 260.0], q: 0.5, shape: (0.004, 0.06, 0.60), gain: 1.1, is_soft: true),
+                Drops(at: 0.66, count: 46, over: 1.10, early: 1.3, each: (0.030, 0.080), hz: (110.0, 560.0), climb: 0.9, gain: 0.8),
             ],
         ),
         "Ambush": (

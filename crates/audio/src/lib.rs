@@ -6,6 +6,9 @@
 //! a line in [`mood`]. A sound that no mixture of the present layers can make: one more kind of layer in `layers.rs`.
 //! `examples/listen.rs` writes everything into files, to look at and to listen to.
 //!
+//! What the title does not need says `late` in the data and is made behind it, in thin slices ([`prepare`]). [`Studio::entry`] knows what is
+//! heard until then.
+//!
 //! ```text
 //! data ─ library ─ layers ─ synth                 waves, made while loading
 //! game ┬ blows                                    which weapon has struck
@@ -18,16 +21,18 @@ use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use ts_contracts::{
-    AppState, Banner, Body, Enemy, Hero, Life, Loading, MainCamera, Options, Phase, PlaySound, Realm, Sound, Way, Wound,
+    AppState, Banner, Body, BossFight, Enemy, Hero, Landmark, Life, Loading, MainCamera, Options, Phase, PlaySound,
+    Realm, Sound, Way, Wound,
 };
-use ts_core::{EnemyKind, PowerId, WeaponId};
+use ts_core::{EnemyKind, PowerId, Settings, WeaponId};
 
 use crate::blows::Weapons;
 use crate::director::{Director, Moment, Output};
-use crate::library::{Library, Touch};
+use crate::library::{Library, Touch, Water};
 use crate::platform::Speaker;
 use crate::voices::Ear;
 
+pub mod asleep;
 mod blows;
 mod director;
 mod forest;
@@ -55,6 +60,8 @@ const PART: &str = "sound";
 /// same time or the computer is slow, more happens in each of them, or loading would take for ever.
 const SHARE: f32 = 0.35;
 const SLICE: (f32, f32) = (0.008, 0.060);
+/// Seconds of a frame behind the title that go into the waves for which nobody waits. No picture may stop for them.
+const THIN: f32 = 0.001;
 
 /// Registers everything this crate contributes to the game.
 #[derive(Debug, Default, Clone, Copy)]
@@ -76,7 +83,7 @@ impl Plugin for AudioPlugin {
         app.world_mut().get_resource_or_init::<Loading>().report(PART, 0.0);
         app.insert_non_send(speaker)
             .insert_resource(Studio::new(library))
-            .add_systems(Update, prepare.run_if(|studio: Res<Studio>| !studio.is_ready))
+            .add_systems(Update, prepare.run_if(|studio: Res<Studio>| !studio.is_complete()))
             // At the end of the frame, so that everything is heard in the frame in which it happens.
             .add_systems(
                 PostUpdate,
@@ -137,6 +144,42 @@ fn voice_of(library: &Library, kind: EnemyKind) -> EnemyKind {
     }
 }
 
+/// What the hero has his feet in: metres up to its surface, and whether it is mud.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Puddle {
+    depth: f32,
+    is_mud: bool,
+}
+
+impl Puddle {
+    /// `level` is the height of its surface. The world does not tell mud from water, but there is mud only in some places.
+    fn at(soles: Vec3, level: f32, landmarks: &[Landmark], water: &Water) -> Self {
+        let is_mud = |place: &Landmark| !place.is_zone() && water.mud.iter().any(|name| name == place.name);
+        let mut here = landmarks
+            .iter()
+            .filter(|place| place.center.distance(soles) < place.radius);
+        Self {
+            depth: level - soles.y,
+            is_mud: here.any(is_mud),
+        }
+    }
+
+    /// The entry of a step or a landing in it, or `None` if it sounds as on dry ground.
+    fn entry(self, sound: Sound, water: &Water) -> Option<&'static str> {
+        if self.depth < water.splashes {
+            return None;
+        }
+        match (sound, self.is_mud) {
+            (Sound::Step, true) => Some("Step-fango"),
+            (Sound::Step, false) if self.depth < water.wades => Some("Step-acqua"),
+            (Sound::Step, false) => Some("Step-guado"),
+            (Sound::Land, true) => Some("Land-fango"),
+            (Sound::Land, false) => Some("Land-acqua"),
+            _ => None,
+        }
+    }
+}
+
 /// The entry with which a weapon meets something. It is heard together with what it meets: an enemy, wood or stone.
 fn blow_of(id: WeaponId) -> String {
     format!("{}-colpo", id.key())
@@ -174,10 +217,41 @@ impl Studio {
         }
     }
 
+    fn is_complete(&self) -> bool {
+        self.director.finished() == self.director.count()
+    }
+
+    /// The entry of a sound. An enemy whose waves are not finished yet borrows those of the first of its family.
+    fn entry(&self, sound: Sound) -> Option<usize> {
+        let own = self.entries.get(&sound).copied();
+        let elder = match sound {
+            Sound::Struck(kind) => Sound::Struck(kind.elder()),
+            Sound::EnemyDown(kind) => Sound::EnemyDown(kind.elder()),
+            Sound::Voice(kind) => Sound::Voice(kind.elder()),
+            _ => return own,
+        };
+        own.filter(|entry| self.director.is_made(*entry))
+            .or_else(|| self.entries.get(&elder).copied())
+    }
+
+    /// Plays a step or a landing in water or mud. Returns whether it was one.
+    fn splash(&mut self, now: f64, ear: &Ear, asked: &PlaySound, puddle: Puddle, out: &mut impl Output) -> bool {
+        let water = &self.director.library().water;
+        let touch = water.touch(puddle.depth);
+        let entry = puddle
+            .entry(asked.sound, water)
+            .and_then(|name| self.director.find(name));
+        let Some(entry) = entry.filter(|entry| self.director.is_made(*entry)) else {
+            return false;
+        };
+        self.director.play(now, ear, entry, asked.at, touch, out);
+        true
+    }
+
     /// Plays what the game asks for. A blow that lands is heard as what it strikes and as the weapon that strikes, and as hard as it is.
     /// `time` is the clock of the game, by which blows and shots go.
     fn play(&mut self, now: f64, time: f32, ear: &Ear, asked: &PlaySound, wounds: &[Wound], out: &mut impl Output) {
-        let Some(entry) = self.entries.get(&asked.sound).copied() else {
+        let Some(entry) = self.entry(asked.sound) else {
             return;
         };
         let is_pain = matches!(asked.sound, Sound::Struck(_) | Sound::HeroHurt);
@@ -203,6 +277,24 @@ impl Studio {
         };
         if let Some((blow, at, touch)) = blow {
             self.director.play(now, ear, blow, at, touch, out);
+        }
+    }
+
+    /// Whom the hero has to fight: `nearest` is how far away the nearest enemy is. The music of a fight lingers, that of a lord ends with him.
+    fn threat(&mut self, time: f32, has_lord: bool, nearest: f32) -> Threat {
+        if has_lord {
+            self.fight_ends = 0.0;
+            return Threat::Lord;
+        }
+        let fight = self.director.library().fight;
+        let is_fighting = self.fight_ends > time;
+        if nearest < if is_fighting { fight.ends } else { fight.begins } {
+            self.fight_ends = time + fight.lingers;
+        }
+        if self.fight_ends > time {
+            Threat::Enemies
+        } else {
+            Threat::None
         }
     }
 
@@ -244,31 +336,40 @@ impl Default for Waiting {
     }
 }
 
-/// Makes the waves, a few in every frame.
+/// Makes the waves: while loading those that the title needs, and behind the title all others, a layer or two in every frame.
 fn prepare(
     time: Res<Time<Real>>,
+    state: Res<State<AppState>>,
     mut studio: ResMut<Studio>,
     mut speaker: NonSendMut<Speaker>,
     mut loading: ResMut<Loading>,
 ) {
+    let is_behind = studio.is_ready;
+    // The other parts still need the time.
+    if is_behind && *state.get() == AppState::Loading {
+        return;
+    }
     let start = Instant::now();
-    let slice = (SHARE * time.delta_secs()).clamp(SLICE.0, SLICE.1);
-    while start.elapsed().as_secs_f32() < slice {
-        match studio.director.make() {
-            Some(wave) => speaker.keep(wave),
-            None => {
-                studio.is_ready = true;
-                break;
-            }
+    let (count, slice) = if is_behind {
+        (studio.director.count(), THIN)
+    } else {
+        let slice = (SHARE * time.delta_secs()).clamp(SLICE.0, SLICE.1);
+        (studio.director.needed(), slice)
+    };
+    while studio.director.finished() < count && start.elapsed().as_secs_f32() < slice {
+        if let Some(wave) = studio.director.make_a_little() {
+            speaker.keep(wave);
         }
     }
     studio.work += start.elapsed().as_secs_f32();
-    let (finished, count) = (studio.director.finished(), studio.director.count());
-    if studio.is_ready {
+    let finished = studio.director.finished();
+    if finished == count {
         debug!("{count} waves made in {:.2} s", studio.work);
-        loading.report(PART, 1.0);
-    } else {
-        loading.report(PART, (finished as f32 / count.max(1) as f32).min(0.99));
+    }
+    if !is_behind {
+        studio.is_ready = finished == count;
+        let share = finished as f32 / count.max(1) as f32;
+        loading.report(PART, if studio.is_ready { 1.0 } else { share.min(0.99) });
     }
 }
 
@@ -280,8 +381,8 @@ fn perform(
     mut banners: MessageReader<Banner>,
     options: Res<Options>,
     (time, clock): (Res<Time<Real>>, Res<Time>),
-    state: Res<State<AppState>>,
-    phase: Option<Res<State<Phase>>>,
+    (state, phase): (Res<State<AppState>>, Option<Res<State<Phase>>>),
+    boss: Res<BossFight>,
     realm: Option<Res<Realm>>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<(&GlobalTransform, Option<&Body>, Option<&Way>), With<Hero>>,
@@ -295,6 +396,7 @@ fn perform(
         speaker.volume(wanted);
         *volume = Some(wanted);
     }
+    studio.director.set_volumes(volumes(&options.0));
     let time = time.elapsed_secs();
     hurt.clear();
     hurt.extend(wounds.read());
@@ -313,11 +415,18 @@ fn perform(
         ahead: camera.forward().into(),
     });
     for asked in waiting.take(time).chain(sounds.read().copied()) {
-        studio.play(now, clock.elapsed_secs(), &ear, &asked, &hurt, &mut *speaker);
+        let water = &studio.director.library().water;
+        let puddle = asked.at.zip(realm.as_deref()).and_then(|(soles, realm)| {
+            let level = realm.solids.water(soles.x, soles.z)?;
+            Some(Puddle::at(soles, level, &realm.places.landmarks, water))
+        });
+        if !puddle.is_some_and(|puddle| studio.splash(now, &ear, &asked, puddle, &mut *speaker)) {
+            studio.play(now, clock.elapsed_secs(), &ear, &asked, &hurt, &mut *speaker);
+        }
     }
 
     let phase = phase.map(|phase| *phase.get());
-    let (fight, shy_of) = (studio.director.library().fight, studio.director.library().forest.shy_of);
+    let shy_of = studio.director.library().forest.shy_of;
     // If there are several heroes, the one that the camera follows.
     let hero = heroes.iter().min_by(|(a, ..), (b, ..)| {
         let far = |hero: &GlobalTransform| hero.translation().distance_squared(ear.at);
@@ -328,11 +437,14 @@ fn perform(
         let far = living.map(|(enemy, _)| enemy.translation().distance(hero.translation()));
         far.fold(f32::INFINITY, f32::min)
     });
-    let is_fighting = studio.fight_ends > time;
-    if nearest < if is_fighting { fight.ends } else { fight.begins } {
-        studio.fight_ends = time + fight.lingers;
-    }
-    let is_fight = phase.is_some() && studio.fight_ends > time;
+    let has_lord = boss
+        .0
+        .is_some_and(|lord| enemies.get(lord).is_ok_and(|(_, life)| life.now > 0.0));
+    let threat = if phase.is_some() {
+        studio.threat(time, has_lord, nearest)
+    } else {
+        Threat::None
+    };
     let home = |name: &str| {
         let landmarks = &realm.as_ref()?.places.landmarks;
         let landmark = landmarks.iter().find(|landmark| landmark.name == name)?;
@@ -351,9 +463,9 @@ fn perform(
     let moment = Moment {
         ear,
         height: ear.at.y - ground,
-        mood: mood(*state.get(), phase, is_fight),
+        mood: mood(*state.get(), phase, threat),
         is_paused: phase == Some(Phase::Paused),
-        is_watched: is_fight || nearest < shy_of,
+        is_watched: threat != Threat::None || nearest < shy_of,
         is_told: studio.line_ends > time,
         speed,
         home: &home,
@@ -376,15 +488,31 @@ fn air(velocity: Vec3, is_on_ground: bool, way: Way) -> f32 {
     if flies { velocity.length() } else { 0.0 }
 }
 
+/// The three volumes below the one above all, in the order of `voices::Group`.
+fn volumes(settings: &Settings) -> [f32; 3] {
+    [settings.effects, settings.ambience, settings.music].map(|volume| volume.clamp(0.0, 1.0))
+}
+
+/// Whom the hero has to fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Threat {
+    None,
+    Enemies,
+    Lord,
+}
+
 /// Which music belongs to this moment.
-fn mood(state: AppState, phase: Option<Phase>, is_fight: bool) -> Option<&'static str> {
+fn mood(state: AppState, phase: Option<Phase>, threat: Threat) -> Option<&'static str> {
     match (state, phase) {
         (AppState::Loading, _) => None,
         (AppState::Title | AppState::MainMenu | AppState::CharacterSelect, _) => Some("title"),
         (AppState::InGame, Some(Phase::Won)) => Some("victory"),
         (AppState::InGame, Some(Phase::Fallen)) => Some("fallen"),
-        (AppState::InGame, _) if is_fight => Some("fight"),
-        (AppState::InGame, _) => Some("roam"),
+        (AppState::InGame, _) => Some(match threat {
+            Threat::Lord => "boss",
+            Threat::Enemies => "fight",
+            Threat::None => "roam",
+        }),
     }
 }
 
@@ -395,8 +523,8 @@ mod tests {
     use ts_contracts::{ContractsPlugin, Harm, Strike};
 
     use super::*;
-    use crate::library::{PEAK, Recipe, Wave, peak};
-    use crate::voices::{Heard, Start};
+    use crate::library::{Fight, PEAK, Recipe, Wave, peak};
+    use crate::voices::{Group, Heard, Start};
 
     fn library() -> Library {
         Library::read().unwrap_or_else(|error| panic!("assets/data/audio.ron: {error}"))
@@ -515,6 +643,148 @@ mod tests {
         }
     }
 
+    /// E15: they do not sound like their elders, and the title does not wait for them.
+    #[test]
+    fn who_comes_later_has_a_voice_of_his_own_and_until_it_is_made_that_of_his_elder() {
+        let library = library();
+        for kind in [
+            EnemyKind::GiaguaroDOmbra,
+            EnemyKind::SentinellaTrivella,
+            EnemyKind::TrollDelleRadici,
+            EnemyKind::Mapinguari,
+            EnemyKind::ColossoDisboscatore,
+            EnemyKind::ReDellaFangaia,
+        ] {
+            for end in ["", "-voce", "-cade"] {
+                let name = format!("{}{end}", kind.key());
+                let recipe = library.sounds.get(&name);
+                let recipe = recipe.unwrap_or_else(|| panic!("{name} is missing"));
+                assert!(recipe.late, "the title waits for {name}");
+            }
+        }
+        let mut studio = Studio::new(library);
+        while studio.director.finished() < studio.director.needed() {
+            studio.director.make_a_little();
+        }
+        let sounds = |kind| [Sound::Struck(kind), Sound::Voice(kind), Sound::EnemyDown(kind)];
+        for kind in EnemyKind::ALL {
+            for (sound, elder) in sounds(*kind).into_iter().zip(sounds(kind.elder())) {
+                let entry = studio.entry(sound).expect("everybody is heard");
+                assert!(studio.director.is_made(entry), "{sound:?} is silent");
+                assert_eq!(entry, studio.entries[&elder]);
+            }
+        }
+        while studio.director.make().is_some() {}
+        for (sound, entry) in &studio.entries {
+            assert_eq!(studio.entry(*sound), Some(*entry));
+        }
+    }
+
+    #[test]
+    fn steps_splash_in_water_and_smack_in_mud_and_the_deeper_it_is_the_louder_and_darker() {
+        let mut studio = Studio::new(library());
+        let water = studio.director.library().water.clone();
+        let step = |depth, is_mud| Puddle { depth, is_mud }.entry(Sound::Step, &water);
+        assert_eq!(step(-1.5, false), None, "on a bridge");
+        assert_eq!(step(0.0, true), None, "at the edge");
+        assert_eq!(step(0.2, false), Some("Step-acqua"));
+        assert_eq!(step(0.5, false), Some("Step-guado"));
+        assert_eq!([0.2, 0.5].map(|depth| step(depth, true)), [Some("Step-fango"); 2]);
+        let [ankle, knee, hip] = [0.1, 0.45, 0.9].map(|depth| water.touch(depth));
+        assert!(ankle.gain < knee.gain && knee.gain < hip.gain && hip.gain <= 0.0);
+        assert!(ankle.speed > knee.speed && knee.speed > hip.speed && hip.speed > 0.8);
+
+        let mut now = 0.0;
+        let mut hear = |studio: &mut Studio, sound: Sound, depth: f32, is_mud: bool| {
+            let asked = PlaySound {
+                sound,
+                at: Some(Vec3::ZERO),
+            };
+            // The same sound twice at the same moment is heard once.
+            now += 1.0;
+            let mut out = Count::default();
+            let is_wet = studio.splash(now, &Ear::default(), &asked, Puddle { depth, is_mud }, &mut out);
+            assert_eq!(out.0.len(), usize::from(is_wet));
+            is_wet
+        };
+        assert!(!hear(&mut studio, Sound::Step, 0.3, false), "it is not made yet");
+        while studio.director.make().is_some() {}
+        for is_mud in [false, true] {
+            for sound in [Sound::Step, Sound::Land] {
+                assert!(!hear(&mut studio, sound, -0.4, is_mud));
+                assert!(hear(&mut studio, sound, 0.2, is_mud) && hear(&mut studio, sound, 0.6, is_mud));
+            }
+            assert!(!hear(&mut studio, Sound::HeroHurt, 0.3, is_mud));
+        }
+        for name in ["Step-acqua", "Step-guado", "Step-fango"] {
+            assert!(
+                studio.director.library().sounds[name].takes >= 3,
+                "{name} is always the same"
+            );
+        }
+    }
+
+    /// In the large world the zone of the mud pit is a marsh with real water, and the mud lies on an island in it.
+    #[test]
+    fn a_puddle_is_as_deep_as_it_stands_above_the_soles_and_mud_is_only_in_its_places() {
+        let water = library().water;
+        let place = |name, x: f32, radius| Landmark {
+            name,
+            center: Vec3::X * x,
+            radius,
+        };
+        let small = [place("luogo-fangaia", -66.0, 25.0), place("luogo-tana", 60.0, 25.0)];
+        let large = [
+            place("luogo-fangaia", -225.0, 120.0),
+            place("luogo-isola", -222.0, 25.0),
+        ];
+        let puddle = |x: f32, soles: f32, landmarks: &[Landmark]| {
+            let puddle = Puddle::at(Vec3::new(x, soles, 0.0), 0.5, landmarks, &water);
+            ((puddle.depth * 100.0).round(), puddle.is_mud)
+        };
+        assert_eq!(puddle(-60.0, 0.25, &small), (25.0, true));
+        assert_eq!(puddle(0.0, -0.5, &small), (100.0, false), "between the places");
+        assert_eq!(puddle(60.0, 2.5, &small), (-200.0, false), "on a bridge");
+        assert_eq!(puddle(-220.0, 0.0, &large), (50.0, true));
+        assert_eq!(puddle(-150.0, 0.0, &large), (50.0, false), "in the marsh");
+    }
+
+    #[test]
+    fn the_music_of_a_fight_lingers_and_that_of_a_lord_ends_with_him() {
+        let mut studio = Studio::new(library());
+        let Fight { begins, ends, lingers } = studio.director.library().fight;
+        let nobody = f32::INFINITY;
+        assert_eq!(studio.threat(1.0, false, ends - 1.0), Threat::None, "too far away");
+        assert_eq!(studio.threat(2.0, false, begins - 1.0), Threat::Enemies);
+        assert_eq!(studio.threat(3.0, false, ends - 1.0), Threat::Enemies, "he steps back");
+        assert_eq!(studio.threat(3.0 + 0.9 * lingers, false, nobody), Threat::Enemies);
+        assert_eq!(studio.threat(3.0 + 1.1 * lingers, false, nobody), Threat::None);
+
+        assert_eq!(studio.threat(50.0, true, 5.0), Threat::Lord);
+        assert_eq!(studio.threat(50.1, false, nobody), Threat::None, "he has fallen");
+        assert_eq!(studio.threat(60.0, true, 5.0), Threat::Lord);
+        assert_eq!(
+            studio.threat(60.1, false, begins - 1.0),
+            Threat::Enemies,
+            "he was not alone"
+        );
+    }
+
+    #[test]
+    fn every_slider_of_the_settings_has_its_group() {
+        let settings = Settings {
+            effects: 0.2,
+            ambience: 0.5,
+            music: 7.0,
+            ..Settings::default()
+        };
+        assert_eq!(volumes(&settings), [0.2, 0.5, 1.0]);
+        assert_eq!(
+            [Group::Effects, Group::Forest, Group::Music].map(|group| group as usize),
+            [0, 1, 2]
+        );
+    }
+
     /// With the engine's sound it depends on the computer whether there is a device, and it has to go well in both cases.
     #[test]
     fn the_game_plays_on_with_and_without_sound() {
@@ -532,6 +802,13 @@ mod tests {
                 *app.world().resource::<State<AppState>>().get() == AppState::Title
             });
             assert!(has_begun, "it loads for ever");
+            let is_complete = |app: &App| app.world().get_resource::<Studio>().is_none_or(Studio::is_complete);
+            assert_eq!(is_complete(&app), !has_sound, "the title has waited for everything");
+            let is_soon_complete = (0..5000).any(|_| {
+                app.update();
+                is_complete(&app)
+            });
+            assert!(is_soon_complete, "what comes late never comes");
             app.world_mut()
                 .resource_mut::<NextState<AppState>>()
                 .set(AppState::InGame);
@@ -782,17 +1059,19 @@ mod tests {
         let library = library();
         let running = Some(Phase::Running);
         let moments = [
-            (AppState::Title, None, false, "title"),
-            (AppState::CharacterSelect, None, false, "title"),
-            (AppState::InGame, running, false, "roam"),
-            (AppState::InGame, running, true, "fight"),
-            (AppState::InGame, Some(Phase::Fallen), true, "fallen"),
-            (AppState::InGame, Some(Phase::Won), false, "victory"),
+            (AppState::Title, None, Threat::None, "title"),
+            (AppState::CharacterSelect, None, Threat::None, "title"),
+            (AppState::InGame, running, Threat::None, "roam"),
+            (AppState::InGame, running, Threat::Enemies, "fight"),
+            (AppState::InGame, running, Threat::Lord, "boss"),
+            (AppState::InGame, Some(Phase::Paused), Threat::Lord, "boss"),
+            (AppState::InGame, Some(Phase::Fallen), Threat::Lord, "fallen"),
+            (AppState::InGame, Some(Phase::Won), Threat::None, "victory"),
         ];
-        for (state, phase, is_fight, music) in moments {
-            assert_eq!(mood(state, phase, is_fight), Some(music));
+        for (state, phase, threat, music) in moments {
+            assert_eq!(mood(state, phase, threat), Some(music));
             assert!(library.music.contains_key(music));
         }
-        assert_eq!(mood(AppState::Loading, None, false), None);
+        assert_eq!(mood(AppState::Loading, None, Threat::None), None);
     }
 }

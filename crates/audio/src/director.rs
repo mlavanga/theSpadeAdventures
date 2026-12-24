@@ -8,7 +8,7 @@ use glam::Vec3;
 use ts_core::Rng;
 
 use crate::forest::{Life, Listener, Stretch};
-use crate::library::{Library, Recipe, Touch, Wave};
+use crate::library::{Library, Making, Recipe, Touch, Wave};
 use crate::music::Composer;
 use crate::synth::{decibel, smooth};
 use crate::voices::{Ear, Fade, Group, Heard, Place, Request, Start, Voices};
@@ -65,6 +65,8 @@ impl Moment<'_> {
 pub struct Director {
     library: Library,
     stock: Stock,
+    /// The wave that is being made.
+    making: Option<Making>,
     life: Life,
     composer: Composer,
     /// Place of the music that is played among the scores.
@@ -83,6 +85,7 @@ pub struct Director {
 /// A sound that never ends, as it has to be at this moment.
 struct Endless {
     sound: usize,
+    group: Group,
     level: f32,
     place: Place,
     stretch: Stretch,
@@ -115,6 +118,7 @@ impl Director {
     pub fn new(library: Library) -> Self {
         Self {
             stock: Stock::new(&library),
+            making: None,
             life: Life::new(&library.forest, library.seed),
             composer: Composer::new(library.seed),
             mood: None,
@@ -131,27 +135,55 @@ impl Director {
         &self.library
     }
 
-    /// How many waves there will be, and how many are finished.
+    /// How many waves there will be, for how many of them the title waits, and how many are finished. Those for the title come first.
     pub fn count(&self) -> usize {
-        self.stock.shelves.last().map_or(0, |shelf| shelf.waves.end)
+        self.stock.count
+    }
+
+    pub fn needed(&self) -> usize {
+        self.stock.needed
     }
 
     pub fn finished(&self) -> usize {
         self.stock.lengths.len()
     }
 
-    /// Makes the next wave, or `None` when all are finished.
+    /// Makes the next wave at once, or gives `None` when all are finished.
+    #[cfg(test)]
     pub fn make(&mut self) -> Option<Wave> {
+        while self.finished() < self.count() {
+            if let Some(wave) = self.make_a_little() {
+                return Some(wave);
+            }
+        }
+        None
+    }
+
+    /// Adds one layer to the next wave, and gives it back when it is finished.
+    pub fn make_a_little(&mut self) -> Option<Wave> {
         let next = self.finished();
         let shelf = self.stock.shelves.iter().find(|shelf| shelf.waves.contains(&next))?;
         let take = (next - shelf.waves.start) as u32;
-        let wave = shelf.recipe.make(&shelf.name, take, self.library.seed);
+        let begin = || shelf.recipe.begin(&shelf.name, take, self.library.seed);
+        let wave = shelf.recipe.go_on(self.making.get_or_insert_with(begin))?;
+        self.making = None;
         self.stock.lengths.push((wave.seconds(), Fade::of(&wave.samples)));
         Some(wave)
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
         self.stock.find(name)
+    }
+
+    /// Whether all waves of a sound are finished.
+    pub fn is_made(&self, sound: usize) -> bool {
+        let shelf = self.stock.shelves.get(sound);
+        shelf.is_some_and(|shelf| shelf.waves.end <= self.finished())
+    }
+
+    /// How loud the player wants effects, forest and music: from 0 to 1, as the ear judges it.
+    pub fn set_volumes(&mut self, volumes: [f32; 3]) {
+        self.stock.voices.set_volumes(volumes);
     }
 
     /// Plays a sound of the game, at a place or for the interface.
@@ -199,6 +231,7 @@ impl Director {
                 if let Some(sound) = stock.find(&forest.beds[index].sound) {
                     let endless = Endless {
                         sound,
+                        group: Group::Forest,
                         level,
                         place,
                         stretch: forest.stretch,
@@ -208,7 +241,7 @@ impl Director {
             });
     }
 
-    /// The faster the hero flies, the louder the air. No swing sounds like the one before.
+    /// The faster the hero flies, the louder the air. No swing sounds like the one before. It belongs to him and not to the forest.
     fn rush_by(&mut self, now: f64, passed: f32, moment: &Moment, out: &mut impl Output) {
         self.speed += (passed / CATCH_UP).min(1.0) * (moment.speed - self.speed);
         let forest = &self.library.forest;
@@ -216,6 +249,7 @@ impl Director {
             if let Some(sound) = self.stock.find(&rush.sound) {
                 let endless = Endless {
                     sound,
+                    group: Group::Effects,
                     level: rush.gain(self.speed),
                     place: Place::Side(0.0),
                     stretch: Stretch {
@@ -248,9 +282,9 @@ impl Director {
     fn make_music(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
         let stock = &mut self.stock;
         stock.voices.let_go(now, LET_GO, |slot| out.stop(slot, LET_GO));
-        let mood = moment
-            .mood
-            .and_then(|mood| self.library.music.keys().position(|name| name == mood));
+        // Nobody plays while the player has switched the music off. When he wants it back, it begins at once with its first bar.
+        let mood = moment.mood.filter(|_| stock.voices.is_on(Group::Music));
+        let mood = mood.and_then(|mood| self.library.music.keys().position(|name| name == mood));
         let score = mood.and_then(|mood| self.library.music.values().nth(mood));
         if mood != self.mood {
             self.mood = mood;
@@ -289,6 +323,9 @@ struct Shelf {
 struct Stock {
     /// In the order of their names.
     shelves: Vec<Shelf>,
+    /// How many waves there are, and how many of them, the first ones, the title waits for.
+    count: usize,
+    needed: usize,
     /// Seconds of every wave that is finished, and how it fades.
     lengths: Vec<(f32, Fade)>,
     voices: Voices,
@@ -297,20 +334,26 @@ struct Stock {
 
 impl Stock {
     fn new(library: &Library) -> Self {
-        let mut count = 0;
-        let shelves = library.sounds.iter().map(|(name, recipe)| {
-            let first = count;
-            count += recipe.takes.max(1) as usize;
-            Shelf {
-                name: name.clone(),
-                recipe: recipe.clone(),
-                waves: first..count,
-                last: first,
-            }
+        let shelves = library.sounds.iter().map(|(name, recipe)| Shelf {
+            name: name.clone(),
+            recipe: recipe.clone(),
+            waves: 0..0,
+            last: 0,
         });
-        let shelves = shelves.collect();
+        let mut shelves: Vec<Shelf> = shelves.collect();
+        let mut count = 0;
+        let [needed, count] = [false, true].map(|is_late| {
+            for shelf in shelves.iter_mut().filter(|shelf| shelf.recipe.late == is_late) {
+                shelf.last = count;
+                shelf.waves = count..count + shelf.recipe.takes.max(1) as usize;
+                count = shelf.waves.end;
+            }
+            count
+        });
         Self {
             shelves,
+            count,
+            needed,
             lengths: Vec::with_capacity(count),
             voices: Voices::new(library.mix),
             rng: Rng::new(library.seed, "takes"),
@@ -345,6 +388,7 @@ impl Stock {
     ) {
         let Endless {
             sound,
+            group,
             level,
             place,
             stretch,
@@ -357,7 +401,7 @@ impl Stock {
         if let Some(old) = beds[index].before.take_if(|piece| piece.ends <= now) {
             stop(&mut self.voices, old, 0.05);
         }
-        if level < SILENT {
+        if level < SILENT || !self.voices.is_on(group) {
             let Bedding { now: one, before } = std::mem::take(&mut beds[index]);
             for piece in [one, before].into_iter().flatten() {
                 stop(&mut self.voices, piece, 0.4);
@@ -374,7 +418,7 @@ impl Stock {
             let speed = libm::exp2f(pitch * self.rng.range(-1.0, 1.0));
             let seconds = self.rng.range(lasts.0, lasts.1).min(0.97 * length / speed);
             let asked = Asked {
-                group: Group::Forest,
+                group,
                 place,
                 gain: 0.0,
                 speed,
@@ -533,6 +577,76 @@ mod tests {
         let first = paper.started.iter().find(|start| waves.contains(&start.wave));
         let first = first.expect("it plays").at - 10.0;
         assert!(wait > 1.0 && (wait..wait + 1.0).contains(&first), "after {first} s");
+    }
+
+    /// K8. The air that rushes past the hero belongs to what he does, and not to the forest.
+    #[test]
+    fn a_volume_at_zero_silences_its_group_and_nobody_else_and_the_music_comes_back_at_once() {
+        let mut library = Library::read().unwrap_or_else(|error| panic!("{error}"));
+        // Without them the hero alone is heard in his group.
+        library.forest.calls.clear();
+        let mut director = Director::new(library);
+        while director.make().is_some() {}
+        let step = director.find("Step").expect("it exists");
+        let mut paper = Paper::default();
+        let mut now = 0.0;
+        // Which groups are heard within so many seconds, after what fades has faded.
+        let mut heard = |volumes: [f32; 3], fades: f64, seconds: f64| {
+            director.set_volumes(volumes);
+            let mut is_heard = [false; 3];
+            let begin = now;
+            while now < begin + fades + seconds {
+                now += 1.0 / 60.0;
+                let moment = Moment {
+                    mood: Some("fight"),
+                    speed: 14.0,
+                    ..STILL
+                };
+                director.go_on(now, &moment, &mut paper);
+                if now > begin + fades {
+                    director.play(now, &moment.ear, step, Some(Vec3::Z), Touch::PLAIN, &mut paper);
+                    let groups = [Group::Effects, Group::Forest, Group::Music];
+                    let count = groups.map(|group| director.stock.voices.count(group));
+                    is_heard = std::array::from_fn(|index| is_heard[index] || count[index] > 0);
+                }
+            }
+            is_heard
+        };
+        assert_eq!(heard([1.0; 3], 0.0, 4.0), [true; 3]);
+        assert_eq!(heard([0.0, 1.0, 1.0], 2.0, 4.0), [false, true, true]);
+        assert_eq!(heard([1.0, 0.0, 1.0], 2.0, 4.0), [true, false, true]);
+        assert_eq!(heard([1.0, 1.0, 0.0], 2.0, 4.0), [true, true, false]);
+        assert_eq!(heard([1.0; 3], 0.0, 0.5), [true; 3], "who moves the slider hears it");
+    }
+
+    #[test]
+    fn the_title_does_not_wait_for_what_comes_late_and_nobody_waits_for_a_whole_wave() {
+        let library = Library::read().unwrap_or_else(|error| panic!("{error}"));
+        let mut director = Director::new(library.clone());
+        while director.finished() < director.needed() {
+            director.make_a_little();
+        }
+        let mut late = 0;
+        for (name, recipe) in &library.sounds {
+            let sound = director.find(name).expect("it exists");
+            assert_eq!(director.is_made(sound), !recipe.late, "{name}");
+            if recipe.late {
+                late += recipe.takes as usize;
+                // Nobody hears it yet, and it does no harm.
+                let mut paper = Paper::default();
+                director.play(0.0, &STILL.ear, sound, None, Touch::PLAIN, &mut paper);
+                assert!(paper.started.is_empty(), "{name}");
+            }
+        }
+        assert!(late > 0 && director.count() == director.needed() + late);
+        let (mut slices, mut waves) = (0, 0);
+        while director.finished() < director.count() {
+            slices += 1;
+            waves += usize::from(director.make_a_little().is_some());
+        }
+        assert_eq!(waves, late);
+        assert!(slices > 3 * late, "{slices} slices for {late} waves");
+        assert!(director.make_a_little().is_none());
     }
 
     /// How loud all beds together are, frame by frame. They are looked at with the music off and nobody around.
@@ -709,7 +823,8 @@ mod tests {
         let noises = noises.map(|name| director.find(name).expect("it exists"));
         let mut rng = Rng::new(1, "fight");
         let moods = [
-            "title", "roam", "fight", "roam", "fight", "fallen", "roam", "fight", "victory", "title",
+            "title", "roam", "fight", "roam", "boss", "fight", "fallen", "roam", "boss", "roam", "fight", "victory",
+            "title",
         ];
         for (index, mood) in moods.into_iter().enumerate() {
             let score = &library.music[mood];
@@ -732,7 +847,7 @@ mod tests {
                 }
                 let moment = Moment {
                     mood: Some(mood),
-                    is_watched: mood == "fight",
+                    is_watched: mood == "fight" || mood == "boss",
                     speed: 12.0,
                     ..STILL
                 };

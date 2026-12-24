@@ -1,22 +1,50 @@
 //! A clearing with everything that can be heard, in a window or in the browser: `cargo run -p ts_audio --example sounds`.
 //!
 //! The first key or click starts a game. Then the camera turns, steps and calls come from their places, and every half minute three
-//! enemies attack for a while. Enter plays the next sound of the game, V changes the volume, P pauses.
+//! enemies attack for a while: the three oldest, then three of those who came later, then the lords with their own music. Enter plays the
+//! next sound of the game, V switches everything off and on, 1 the music, 2 the forest, 3 the effects, and P pauses.
 
 use bevy::prelude::*;
 use ts_audio::AudioPlugin;
-use ts_contracts::{AppState, ContractsPlugin, Enemy, Hero, Life, MainCamera, Options, Phase, PlaySound, Sound};
+use ts_contracts::{
+    AppState, BossFight, ContractsPlugin, Enemy, Hero, Life, MainCamera, Options, Phase, PlaySound, Sound,
+};
 use ts_core::{EnemyKind, HeroId, PowerId, WeaponId};
 
-const FIGHT: [(f32, Sound); 7] = [
-    (0.0, Sound::Ambush),
-    (1.0, Sound::Voice(EnemyKind::RagnoTessitore)),
-    (2.2, Sound::Voice(EnemyKind::TrollDiFango)),
-    (3.5, Sound::Voice(EnemyKind::DroneSegatore)),
-    (4.0, Sound::Weapon(WeaponId::GuantoVoltaico)),
-    (5.0, Sound::Power(PowerId::ScossaTellurica)),
-    (6.5, Sound::EnemyDown(EnemyKind::TrollDiFango)),
+/// Who attacks, one round after the other.
+const ROUNDS: [[EnemyKind; 3]; 3] = [
+    [
+        EnemyKind::RagnoTessitore,
+        EnemyKind::TrollDiFango,
+        EnemyKind::DroneSegatore,
+    ],
+    [
+        EnemyKind::GiaguaroDOmbra,
+        EnemyKind::TrollDelleRadici,
+        EnemyKind::SentinellaTrivella,
+    ],
+    [
+        EnemyKind::Mapinguari,
+        EnemyKind::ReDellaFangaia,
+        EnemyKind::ColossoDisboscatore,
+    ],
 ];
+
+/// What is heard in a round, and after how many seconds.
+fn story([first, second, third]: [EnemyKind; 3]) -> [(f32, Sound); 10] {
+    [
+        (0.0, Sound::Ambush),
+        (1.0, Sound::Voice(first)),
+        (2.6, Sound::Voice(second)),
+        (4.2, Sound::Voice(third)),
+        (5.4, Sound::Weapon(WeaponId::GuantoVoltaico)),
+        (6.0, Sound::Power(PowerId::ScossaTellurica)),
+        (7.5, Sound::Voice(second)),
+        (9.0, Sound::EnemyDown(first)),
+        (11.0, Sound::EnemyDown(second)),
+        (13.0, Sound::EnemyDown(third)),
+    ]
+}
 
 fn main() {
     let window = Window {
@@ -136,8 +164,16 @@ fn keys(
         });
         *count += 1;
     }
-    if keys.just_pressed(KeyCode::KeyV) {
-        options.0.volume = if options.0.volume > 0.0 { 0.0 } else { 0.8 };
+    let settings = &mut options.0;
+    for (key, volume, loud) in [
+        (KeyCode::KeyV, &mut settings.volume, 0.8),
+        (KeyCode::Digit1, &mut settings.music, 1.0),
+        (KeyCode::Digit2, &mut settings.ambience, 1.0),
+        (KeyCode::Digit3, &mut settings.effects, 1.0),
+    ] {
+        if keys.just_pressed(key) {
+            *volume = if *volume > 0.0 { 0.0 } else { loud };
+        }
     }
     if let Some(phase) = phase
         && keys.just_pressed(KeyCode::KeyP)
@@ -159,11 +195,14 @@ fn fight(
     time: Res<Time>,
     enemies: Query<Entity, With<Enemy>>,
     mut sounds: MessageWriter<PlaySound>,
+    mut boss: ResMut<BossFight>,
+    mut round: Local<usize>,
     mut clock: Local<f32>,
     mut steps: Local<f32>,
 ) {
     let before = *clock;
     *clock = (*clock + time.delta_secs()) % 30.0;
+    let kinds = ROUNDS[*round % ROUNDS.len()];
     *steps += time.delta_secs();
     if *steps > 0.35 {
         *steps -= 0.35;
@@ -174,20 +213,23 @@ fn fight(
     }
     let is_fight = *clock > 15.0;
     if is_fight && enemies.is_empty() {
-        for turn in [0.0_f32, 2.1, 4.2] {
-            commands.spawn((
-                Enemy {
-                    kind: EnemyKind::TrollDiFango,
-                },
+        for (kind, turn) in kinds.into_iter().zip([0.0_f32, 2.1, 4.2]) {
+            let enemy = commands.spawn((
+                Enemy { kind },
                 Life { now: 1.0, full: 1.0 },
                 Transform::from_xyz(11.0 * turn.sin(), 0.0, 11.0 * turn.cos()),
             ));
+            if kind.is_boss() {
+                boss.0 = Some(enemy.id());
+            }
         }
-    } else if !is_fight {
+    } else if !is_fight && !enemies.is_empty() {
         enemies.iter().for_each(|enemy| commands.entity(enemy).despawn());
+        boss.0 = None;
+        *round += 1;
     }
     if is_fight {
-        for (index, (at, sound)) in FIGHT.into_iter().enumerate() {
+        for (index, (at, sound)) in story(kinds).into_iter().enumerate() {
             if (before..*clock).contains(&(15.0 + at)) {
                 let turn = index as f32 * 2.1;
                 sounds.write(PlaySound {
@@ -198,7 +240,7 @@ fn fight(
         }
         let blows = [
             Sound::Weapon(WeaponId::LameGemelle),
-            Sound::Struck(EnemyKind::RagnoTessitore),
+            Sound::Struck(kinds[*clock as usize % 3]),
             Sound::Weapon(WeaponId::MartelloSismico),
         ];
         for (index, sound) in blows.into_iter().enumerate() {
