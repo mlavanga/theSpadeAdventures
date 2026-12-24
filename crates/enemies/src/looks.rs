@@ -115,9 +115,8 @@ impl Looks {
         let done = self.kinds.len() as f32;
         let all = EnemyKind::ALL.len() as f32;
         if let Some(kind) = EnemyKind::ALL.iter().find(|kind| !self.kinds.contains_key(kind)) {
-            let (grain, eyes) = kinds::skin(*kind);
             let Some(material) = self.material.take() else {
-                let painting = self.painting.get_or_insert_with(|| Painting::new(grain));
+                let painting = self.painting.get_or_insert_with(|| Painting::new(kinds::grain(*kind)));
                 let painted = painting.go_on();
                 if painted >= 1.0 {
                     let finish = self.finish.get_or_insert_with(|| Finish::new(&mut stores.images));
@@ -146,7 +145,7 @@ impl Looks {
                     bind: model.bind,
                     inverse: stores.inverses.add(SkinnedMeshInverseBindposes::from(inverse)),
                     material,
-                    eyes,
+                    eyes: kinds::eyes(*kind),
                     thrown,
                 },
             );

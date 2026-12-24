@@ -632,24 +632,32 @@ fn tuft(shape: &mut Shape, rng: &mut Rng, root: &Point, look: Look) {
     }
 }
 
-pub const GRAIN: Grain = Grain {
-    paint: |at| {
+pub fn grain() -> Grain {
+    let bends = noise::Tile::new(6, 3, 13);
+    let cracks = noise::Cells::new(9, 5);
+    let plates = noise::Tile::new(4, 3, 17);
+    let holes = noise::Cells::new(46, 8);
+    let wrinkles = noise::Tile::new(22, 3, 23);
+    let mud = noise::Tile::new(9, 4, 29);
+    let paint = move |at: Vec2| {
         // Dried mud that has cracked into plates, over wrinkled skin with pores.
-        let bent = at + Vec2::splat(0.03) * noise::tile(at, 6, 3, 13);
-        let (near, next) = noise::cells(bent, 9, 5);
+        let bent = at + Vec2::splat(0.03) * bends.at(at);
+        let (near, next) = cracks.at(bent);
         let crack = 1.0 - step(0.02, 0.12, next - near);
-        let plates = step(-0.1, 0.25, noise::tile(at, 4, 3, 17));
-        let crack = crack * plates;
-        let (pore, _) = noise::cells(at, 46, 8);
+        let crack = crack * step(-0.1, 0.25, plates.at(at));
+        let (pore, _) = holes.at(at);
         let pores = 1.0 - step(0.12, 0.34, pore);
-        let wrinkle = noise::tile(vec2(at.x * 0.6 + bent.x * 0.4, at.y), 22, 3, 23);
-        let clumps = noise::tile(at, 9, 4, 29);
+        let wrinkle = wrinkles.at(vec2(at.x * 0.6 + bent.x * 0.4, at.y));
+        let clumps = mud.at(at);
         let light = 0.80 + 0.22 * clumps + 0.12 * wrinkle - 0.42 * crack - 0.2 * pores;
         let color = vec3(1.0, 0.97, 0.92) * light.clamp(0.2, 1.0);
         (color, 0.5 * clumps + 0.35 * wrinkle - 0.8 * crack - 0.3 * pores)
-    },
-    relief: 3.2,
-};
+    };
+    Grain {
+        paint: Box::new(paint),
+        relief: 3.2,
+    }
+}
 
 /// Where the hands and the trunk are at a moment of a movement, in the space of the body.
 #[derive(Clone, Copy, Debug)]

@@ -39,12 +39,21 @@ pub fn motion(kind: EnemyKind) -> Box<dyn Motion> {
     }
 }
 
-/// Surface of a kind and the colour of its eyes.
-pub fn skin(kind: EnemyKind) -> (Grain, LinearRgba) {
+/// The surface of a kind.
+pub fn grain(kind: EnemyKind) -> Grain {
     match kind {
-        EnemyKind::RagnoTessitore => (spider::GRAIN, LinearRgba::rgb(3.2, 0.75, 0.06)),
-        EnemyKind::DroneSegatore => (drone::GRAIN, LinearRgba::rgb(7.0, 0.35, 0.05)),
-        EnemyKind::TrollDiFango => (troll::GRAIN, LinearRgba::rgb(3.6, 1.7, 0.12)),
+        EnemyKind::RagnoTessitore => spider::grain(),
+        EnemyKind::DroneSegatore => drone::grain(),
+        EnemyKind::TrollDiFango => troll::grain(),
+    }
+}
+
+/// How its eyes shine.
+pub fn eyes(kind: EnemyKind) -> LinearRgba {
+    match kind {
+        EnemyKind::RagnoTessitore => LinearRgba::rgb(3.2, 0.75, 0.06),
+        EnemyKind::DroneSegatore => LinearRgba::rgb(7.0, 0.35, 0.05),
+        EnemyKind::TrollDiFango => LinearRgba::rgb(3.6, 1.7, 0.12),
     }
 }
 
@@ -235,7 +244,7 @@ mod tests {
             let made = start.elapsed().as_secs_f32();
             let _ = model.mesh.with_generated_skinned_mesh_bounds();
             let bounds = start.elapsed().as_secs_f32();
-            let mut painting = crate::skin::Painting::new(skin(*kind).0);
+            let mut painting = crate::skin::Painting::new(grain(*kind));
             while painting.go_on() < 1.0 {}
             let done = start.elapsed().as_secs_f32();
             println!(

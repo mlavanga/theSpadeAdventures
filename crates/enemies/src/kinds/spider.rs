@@ -498,19 +498,26 @@ pub fn web() -> Shape {
     shape
 }
 
-pub const GRAIN: Grain = Grain {
-    paint: |at| {
+pub fn grain() -> Grain {
+    let bends = noise::Tile::new(6, 2, 3);
+    let fur = noise::Tile::new(96, 2, 11);
+    let hairs = noise::Tile::new(64, 2, 5);
+    let tufts = noise::Tile::new(12, 3, 9);
+    let paint = move |at: Vec2| {
         // Short fur that lies in strands.
-        let bent = at + Vec2::splat(0.018) * noise::tile(at, 6, 2, 3);
-        let strands = noise::tile(vec2(bent.x, bent.y * 0.25), 96, 2, 11);
-        let fine = noise::tile(at, 64, 2, 5);
-        let clumps = noise::tile(at, 12, 3, 9);
+        let bent = at + Vec2::splat(0.018) * bends.at(at);
+        let strands = fur.at(vec2(bent.x, bent.y * 0.25));
+        let fine = hairs.at(at);
+        let clumps = tufts.at(at);
         let light = 0.72 + 0.45 * strands + 0.18 * fine + 0.25 * clumps;
         let color = vec3(1.0, 0.95, 0.9) * light.clamp(0.25, 1.0);
         (color, 0.6 * strands + 0.35 * clumps + 0.2 * fine)
-    },
-    relief: 2.2,
-};
+    };
+    Grain {
+        paint: Box::new(paint),
+        relief: 2.2,
+    }
+}
 
 #[derive(Default)]
 pub struct Spider {

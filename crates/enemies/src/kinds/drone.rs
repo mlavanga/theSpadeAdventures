@@ -515,21 +515,29 @@ fn leaf(shape: &mut Shape, rng: &mut Rng, at: Vec3, hold: Hold) {
     shape.triangles.push([ids[0], ids[2], ids[3]]);
 }
 
-pub const GRAIN: Grain = Grain {
-    paint: |at| {
+pub fn grain() -> Grain {
+    let flakes = noise::Tile::new(7, 5, 21);
+    let holes = noise::Tile::new(34, 3, 27);
+    let streaks = noise::Tile::new(48, 2, 31);
+    let scratches = noise::Tile::new(11, 2, 35);
+    let dust = noise::Tile::new(80, 2, 5);
+    let paint = move |at: Vec2| {
         // Scratched paint with flakes of rust and streaks where the rain ran down.
-        let rust = step(0.12, 0.3, noise::tile(at, 7, 5, 21));
-        let pits = step(0.18, 0.34, noise::tile(at, 34, 3, 27));
-        let streak = noise::tile(vec2(at.x, at.y * 0.15), 48, 2, 31);
-        let scratch = 1.0 - step(0.0, 0.035, (noise::tile(at + vec2(0.3 * at.y, 0.0), 11, 2, 35)).abs());
-        let fine = noise::tile(at, 80, 2, 5);
+        let rust = step(0.12, 0.3, flakes.at(at));
+        let pits = step(0.18, 0.34, holes.at(at));
+        let streak = streaks.at(vec2(at.x, at.y * 0.15));
+        let scratch = 1.0 - step(0.0, 0.035, scratches.at(at + vec2(0.3 * at.y, 0.0)).abs());
+        let fine = dust.at(at);
         let paint = Vec3::splat((0.86 + 0.16 * streak + 0.08 * fine).clamp(0.0, 1.0));
         let color = paint.lerp(vec3(0.62, 0.36, 0.2) * (0.8 + 0.5 * fine), 0.85 * rust.max(0.7 * pits));
         let color = color.lerp(Vec3::splat(1.0), 0.35 * scratch * (1.0 - rust));
         (color, -0.35 * rust - 0.3 * pits - 0.12 * scratch + 0.12 * fine * rust)
-    },
-    relief: 2.0,
-};
+    };
+    Grain {
+        paint: Box::new(paint),
+        relief: 2.0,
+    }
+}
 
 #[derive(Default)]
 pub struct Drone {

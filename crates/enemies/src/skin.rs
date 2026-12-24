@@ -27,10 +27,12 @@ pub fn finish(look: &Look) -> Vec2 {
     vec2(across, look.metal)
 }
 
+/// Colour, as in a painting program from 0 to 1, and height, over places from 0 to 1.
+pub type Paint = Box<dyn Fn(Vec2) -> (Vec3, f32) + Send + Sync>;
+
 /// The fine surface of a kind. The colour multiplies the tint of the points, so it is bright and nearly grey.
 pub struct Grain {
-    /// Colour, as in a painting program from 0 to 1, and height, over places from 0 to 1.
-    pub paint: fn(Vec2) -> (Vec3, f32),
+    pub paint: Paint,
     /// Steepness of the relief.
     pub relief: f32,
 }
@@ -116,9 +118,10 @@ impl Painting {
 
     /// Colours with the pattern of the dissolving, and the normal map.
     fn textures(&self) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
+        let dissolving = noise::Tile::new(9, 3, 41);
         let height = |x: usize, y: usize| self.texels[(y % SIZE) * SIZE + x % SIZE].1;
         let colors = self.texels.iter().enumerate().map(|(i, (color, _))| {
-            let dissolve = 0.5 + 0.75 * noise::tile(place(i), 9, 3, 41);
+            let dissolve = 0.5 + 0.75 * dissolving.at(place(i));
             [color.x, color.y, color.z, dissolve.clamp(0.02, 0.98)]
         });
         let relief = (0..SIZE * SIZE).map(|i| {
