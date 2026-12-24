@@ -1,7 +1,8 @@
 //! Pictures of the heroes in `artifacts/B/animation/`: `cargo run -p ts_animation --example heroes -- [what...]`.
 //!
 //! `lineup` shows all four from the front and from behind, `slope` on steep ground, `close` each of them from near by, `clips` the recorded movements (to choose the numbers in
-//! `assets/data/looks.ron`), and `moves` one hero after the other running, leaping, swinging, fighting and falling.
+//! `assets/data/looks.ron`), `moves` one hero after the other running, leaping, swinging, fighting and falling, and `worn` what they
+//! wear from behind: with either weapon in hand, and with both on the body on a vine and on a ladder.
 //! `moves:iara` shows one of them only.
 
 use std::f32::consts::PI;
@@ -33,6 +34,11 @@ fn main() {
             ("moves", only) => {
                 for hero in HeroId::ALL.iter().filter(|hero| only.is_empty() || hero.key() == only) {
                     moves(*hero);
+                }
+            }
+            ("worn", only) => {
+                for hero in HeroId::ALL.iter().filter(|hero| only.is_empty() || hero.key() == only) {
+                    worn(*hero);
                 }
             }
             _ => eprintln!("unknown: {wish}"),
@@ -473,4 +479,45 @@ fn moves(hero: HeroId) {
         film.stage.play(0.5);
         film.shoot(&format!("down_{i}"), side);
     }
+}
+
+/// Everything that the hero wears, from behind.
+fn worn(hero: HeroId) {
+    let mut film = Film::new(hero);
+    let start = film.stage.world().resource::<Realm>().places.start + Vec3::new(5.0, 0.6, 0.0);
+    let back = Vec3::new(0.6, 0.7, -3.2);
+    let near = Vec3::new(-0.9, 0.5, -1.9);
+    for slot in 0..2u8 {
+        film.put(start, 0.0);
+        film.hold(slot);
+        film.shoot(&format!("worn_stand_{slot}"), back);
+        for (name, speed) in [("walk", 2.0), ("run", 6.0)] {
+            film.script(|script| script.wish = Vec3::NEG_Z * speed);
+            film.stage.play(0.7);
+            for i in 0..2 {
+                film.stage.play(0.17);
+                film.shoot(&format!("worn_{name}_{slot}{i}"), if i == 0 { back } else { near });
+            }
+        }
+        for number in 0..2u8 {
+            film.put(start, 0.0);
+            film.act(Deed::Cast(number), 0.7);
+            film.stage.play(0.3);
+            film.shoot(&format!("worn_cast_{slot}{number}"), back);
+        }
+    }
+    film.put(start, 0.0);
+    film.script(|script| script.swing = Some((1, 0.6)));
+    film.stage.play(1.2);
+    film.shoot("worn_vine_0", back);
+    film.stage.play(0.5);
+    film.shoot("worn_vine_1", near);
+    let ladder = film.stage.world().resource::<Vines>().0.len() - 1;
+    let vine = film.stage.world().resource::<Vines>().0[ladder];
+    film.put(vine.tip.with_y(2.0) + Vec3::Z * 0.42, 0.0);
+    film.script(|script| script.climb = Some((ladder, 2.0)));
+    film.stage.play(0.2);
+    film.shoot("worn_ladder_0", back);
+    film.stage.play(0.3);
+    film.shoot("worn_ladder_1", near);
 }

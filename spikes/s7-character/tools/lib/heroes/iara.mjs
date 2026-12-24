@@ -160,8 +160,9 @@ export function dress(tools) {
     tools.hang(shop.feather({ at: root, way: [sign * 0.12, -1, 0.1], out: [sign, 0.1, 0.35], long: 0.15 - 0.02 * i, wide: 0.026, bend: 0.01 }, feather(i ? '2a8292' : 'e4dcc6', i ? '10303f' : '2f8f9d', { bars: i ? 0 : 3 })), () => ({ Head: 1 }))
   }
 
-  tools.arm(0, WEAPONS.bastone_delle_maree, [{ on: 'spine_03', at: [0.0, 1.2, -0.205], out: [0, 0, 1], up: [-0.5, 1, 0] }])
-  tools.arm(1, WEAPONS.falce_di_luna, [{ on: 'spine_03', at: [0.045, 1.12, -0.2], out: [-1, -0.5, 0.0], up: [-0.5, 1, 0] }])
+  // The moon of the sickle lies around her back and its shaft hangs down at the left side. The staff crosses the back further out.
+  tools.arm(0, WEAPONS.bastone_delle_maree, [{ on: 'spine_03', at: [0.131, 0.95, -0.246], out: [-0.247, -0.099, 0.964], up: [-0.557, 0.829, -0.057] }])
+  tools.arm(1, WEAPONS.falce_di_luna, [{ on: 'spine_03', at: [0.269, 0.78, -0.14], out: [-0.899, -0.019, -0.437], up: [0.026, 0.995, -0.098] }])
 }
 
 const clampShare = t => Math.min(1, Math.max(0, t))

@@ -26,7 +26,7 @@ use crate::reverb::Reverb;
 use crate::synth::decibel;
 use crate::voices::{Heard, Mix, Start};
 
-/// Seconds in which loudness and side follow, and in which a voice fades that has to give way to another one.
+/// Seconds in which loudness and side follow, and in which a voice fades that has to give way to another one at once.
 const EASE: f64 = 0.012;
 const GIVE_WAY: f64 = 0.02;
 /// Seconds in which a loop comes up.
@@ -51,9 +51,11 @@ struct Slot {
     /// Loudness, side, end of the high tones and loudness in the echo, as in [`Heard`], and what they were told last.
     params: [AudioParam; 4],
     heard: Heard,
+    /// The wave of the last voice. It stays here while it fades, or it would come up again with the next voice.
     source: Option<AudioBufferSourceNode>,
     begins: f64,
     ends: f64,
+    is_leaving: bool,
 }
 
 impl Speaker {
@@ -120,8 +122,9 @@ impl Speaker {
         if let Some(old) = slot.source.take()
             && slot.ends > now
         {
-            slot.fade(&old, now, GIVE_WAY)?;
             at = at.max(now + GIVE_WAY);
+            // The filter still holds its last samples, and they must not meet the loudness of the new one.
+            slot.fade(&old, now, at - LOOK - now);
         }
         let source = self.context.create_buffer_source()?;
         source.set_buffer(Some(wave));
@@ -130,6 +133,7 @@ impl Speaker {
         source.connect_with_audio_node(&slot.clear)?;
         source.start_with_when(at)?;
         slot.source = Some(source);
+        slot.is_leaving = false;
         slot.begins = at;
         slot.ends = if start.is_loop {
             f64::INFINITY
@@ -164,8 +168,7 @@ impl Output for Speaker {
     fn steer(&mut self, slot: usize, heard: &Heard) {
         let now = self.context.current_time();
         let Some(slot) = self.slots.get_mut(slot) else { return };
-        if slot.source.is_none() {
-            // It is fading away already.
+        if slot.source.is_none() || slot.is_leaving {
             return;
         }
         if slot.begins > now {
@@ -178,11 +181,18 @@ impl Output for Speaker {
     fn stop(&mut self, slot: usize, seconds: f32) {
         let now = self.context.current_time();
         if let Some(slot) = self.slots.get_mut(slot)
-            && let Some(source) = slot.source.take()
+            && let Some(source) = &slot.source
+            && slot.ends > now
         {
-            let seconds = if slot.begins > now { 0.0 } else { f64::from(seconds) };
-            slot.ends = now + seconds;
-            let _ = slot.fade(&source, now, seconds);
+            // One that has not begun never does. Until then the voice before it goes on fading in the same slot.
+            let seconds = if slot.begins > now {
+                slot.begins - now
+            } else {
+                f64::from(seconds)
+            };
+            slot.fade(source, now, seconds);
+            slot.ends = slot.ends.min(now + seconds);
+            slot.is_leaving = true;
         }
     }
 }
@@ -216,6 +226,7 @@ impl Slot {
             source: None,
             begins: 0.0,
             ends: 0.0,
+            is_leaving: false,
         })
     }
 
@@ -241,13 +252,14 @@ impl Slot {
         }
     }
 
-    fn fade(&self, source: &AudioBufferSourceNode, now: f64, seconds: f64) -> Result<(), JsValue> {
+    /// Also for a voice that fades already: the last word counts.
+    fn fade(&self, source: &AudioBufferSourceNode, now: f64, seconds: f64) {
         for param in [&self.params[0], &self.params[3]] {
             let _ = param.cancel_scheduled_values(now);
             ease(param, 0.0, now, seconds / 4.6);
         }
         let source: &AudioScheduledSourceNode = source;
-        source.stop_with_when(now + seconds)
+        let _ = source.stop_with_when(now + seconds);
     }
 }
 

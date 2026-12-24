@@ -15,8 +15,10 @@ pub const RATE: u32 = 44_100;
 pub const CHUNK: usize = 64;
 /// Share of the way that loudness and side go in each chunk towards where they belong: about a hundredth of a second.
 const EASE: f32 = 0.16;
-/// Seconds in which a voice fades that has to give way to another one.
+/// Seconds in which a voice fades that has to give way to another one at once.
 const GIVE_WAY: f32 = 0.02;
+/// Nothing can be heard of a voice that is no louder.
+const SILENT: f32 = 3e-4;
 /// From here on loud passages are pressed together, and nothing gets above the sum of both.
 const KNEE: f32 = 0.55;
 const ROOM: f32 = 0.42;
@@ -53,6 +55,10 @@ impl Gains {
             echo: heard.echo,
             clear: 1.0 - libm::expf(-2.0 * PI * heard.clear.min(20_000.0) / RATE as f32),
         }
+    }
+
+    fn loudest(&self) -> f32 {
+        self.left.max(self.right).max(self.echo)
     }
 
     fn closer(&self, goal: &Self, share: f32) -> Self {
@@ -154,12 +160,13 @@ impl Mixer {
 
 impl Output for Mixer {
     fn start(&mut self, start: Start) {
+        let time = (start.at - self.now()) as f32;
         let Some(slot) = self.slots.get_mut(start.slot) else {
             return;
         };
         match &mut slot.play {
             Some(old) => {
-                old.end(GIVE_WAY);
+                old.end(time.max(GIVE_WAY));
                 slot.next = Some(start);
             }
             None => slot.play = begin(&self.waves, &start),
@@ -212,10 +219,11 @@ fn begin(waves: &[Arc<Wave>], start: &Start) -> Option<Play> {
 }
 
 impl Play {
-    /// Fades to a hundredth within so many seconds.
+    /// Fades and is over after so many seconds.
     fn end(&mut self, seconds: f32) {
         let chunks = seconds * RATE as f32 / CHUNK as f32;
-        self.ending = Some(1.0 - libm::expf(-4.6 / chunks.max(1.0)));
+        let depth = SILENT / self.now.loudest().max(SILENT);
+        self.ending = Some(1.0 - libm::powf(depth, 1.0 / chunks.max(1.0)));
         self.goal = Gains {
             clear: self.goal.clear,
             ..Gains::default()
@@ -264,7 +272,7 @@ impl Play {
             }
         }
         self.now.clear = next.clear;
-        self.ending.is_some() && self.now.left.max(self.now.right).max(self.now.echo) < 3e-4
+        self.ending.is_some() && self.now.loudest() <= SILENT
     }
 }
 
@@ -404,6 +412,49 @@ mod tests {
             power(&left[15 * tenth..]) < 1e-5 * voice,
             "it has gone after its 1.3 seconds"
         );
+    }
+
+    /// Power of a tone in some samples: 200 Hz are 220.5 samples a turn.
+    fn tone(samples: &[f32]) -> f32 {
+        let (mut a, mut b) = (0.0, 0.0);
+        for (index, value) in samples.iter().enumerate() {
+            let turn = 2.0 * PI * 200.0 * index as f32 / RATE as f32;
+            a += value * libm::cosf(turn);
+            b += value * libm::sinf(turn);
+        }
+        (a * a + b * b) / (samples.len() as f32).powi(2)
+    }
+
+    #[test]
+    fn a_voice_fades_until_the_one_that_takes_its_place_begins_and_never_comes_back() {
+        for is_leaving in [false, true] {
+            let mut mixer = mixer();
+            mixer.start(start(0, 0.0, 0.5, 0.0));
+            play(&mut mixer, 0.5);
+            if is_leaving {
+                mixer.stop(0, 1.6);
+                play(&mut mixer, 0.1);
+            }
+            let [before, _] = play(&mut mixer, 0.01);
+            let next = Start {
+                wave: 1,
+                is_loop: false,
+                ..start(0, mixer.now() + 0.3, 0.5, 0.0)
+            };
+            mixer.start(next);
+            let [left, _] = play(&mut mixer, 0.6);
+            let at = |seconds: f32| (seconds * RATE as f32) as usize;
+            let early = tone(&left[..at(0.01)]) / tone(&before);
+            assert!(early > 0.3, "it is not cut off, but has {early} of its power");
+            assert!(peak(&left[at(0.29)..at(0.298)]) < 2e-3, "it is over in time");
+            let begin = left.iter().skip(at(0.298)).position(|value| value.abs() > 0.02);
+            assert!(
+                begin.is_some_and(|late| late < at(0.004)),
+                "the next one is late: {begin:?}"
+            );
+            assert!(peak(&left[at(0.299)..at(0.4)]) > 0.2, "and as loud as it should be");
+            assert_eq!(peak(&left[at(0.41)..]), 0.0, "nothing of the old one comes back");
+        }
     }
 
     #[test]

@@ -8,8 +8,9 @@
     seed: 20061224,
 
     mix: (
-        // At most so many sounds at the same time, and how many of them the forest and the music may take.
-        voices: 24, forest_voices: 11, music_voices: 8,
+        // At most so many sounds at the same time, and how many of them the forest and the music may take. The music of a fight needs all of
+        // its 12. What has almost faded away does not count and makes room for the others.
+        voices: 24, forest_voices: 11, music_voices: 12,
         master: 5.0, effects: 0.0, forest: 0.0, music: 0.0,
         // What is left of forest and music during a pause.
         paused: -9.0,

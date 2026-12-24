@@ -9,8 +9,8 @@ const ROOT = join(import.meta.dirname, '../../../..')
 const { archives, prepared } = JSON.parse(readFileSync(join(import.meta.dirname, '../characters.json')))
 const text = readFileSync(join(ROOT, 'assets/LICENSES.md'), 'utf8')
 
-/** `file or pack` -> the cells of its row. */
-const rows = new Map(text.split('\n').filter(line => line.startsWith('| `')).map(line => {
+/** `file or pack` -> the cells of its row. The table of the photographs is another one, with three columns. */
+const rows = new Map(text.split('\n').filter(line => line.startsWith('| `') && line.split('|').length === 8).map(line => {
   const [file, author, source, sha256, licence, use] = line.split('|').slice(1, -1).map(cell => cell.trim())
   return [/^`([^`]+)`/.exec(file)[1], { author, source, sha256: sha256.replaceAll('`', ''), licence, use }]
 }))
@@ -42,6 +42,13 @@ test('every font has a row and the licence text beside it', () => {
 
 test('the rows equal the files on disk', () => {
   for (const [file, { sha256 }] of rows) if (existsSync(join(ROOT, file))) assert.equal(sha256, hash(file), file)
+})
+
+test('every photograph has a row with its authors and its page', () => {
+  const sources = JSON.parse(readFileSync(join(ROOT, 'tools/surfaces/sources.json'), 'utf8'))
+  for (const name of new Set(sources.map(({ file }) => file.split('.')[0]))) {
+    assert.match(text, new RegExp(`^\\| \`${name}\` \\| [^|]{4,} \\| https://polyhaven\\.com/a/${name} \\|$`, 'm'), name)
+  }
 })
 
 test('the licence of each pack is quoted from its page and from its archive', () => {

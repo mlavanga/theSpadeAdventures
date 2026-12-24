@@ -79,7 +79,11 @@ export function tailor({ joints, skin, eyes, brows, hair }) {
         return { [parent]: held, ...weights }
       }
     },
-    /** The weapons: `wear` gives for every part { on, at, out, up }, its place on the body while the other weapon is in hand. */
+    /**
+     * The weapons: `wear` gives for every part { on, at, out, up }, its place on the body while it is not in hand. On a vine both
+     * weapons are worn, so their places must leave room for each other, and for the arms and the weapon that move past them.
+     * `cargo test -p ts_animation worn` plays the movements and tells what goes through what.
+     */
     arm(slot, { parts, arrow }, wear) {
       for (const [i, { hand, make }] of parts.entries()) {
         const side = hand === 'l' ? 1 : -1

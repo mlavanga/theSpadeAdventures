@@ -155,6 +155,7 @@ export function dress(tools) {
     strap(tools, coat, { from: [sign * 0.115, 1.52, 0], to: [sign * 0.15, 1.12, 0], depth: 0, width: 0.032, gap: 0.004, count: 26, paint: hide })
   }
 
-  tools.arm(0, WEAPONS.guanto_voltaico, [{ on: 'pelvis', at: add(around(tools, tails.mesh, waist - 0.14, 122, 0.055).at, [0, 0, 0]), out: [0.1, -1, 0], up: [1, 0, 0.7] }])
-  tools.arm(1, WEAPONS.balestra_a_rampino, [{ on: 'spine_03', at: [0.09, 1.2, -0.37], out: [-0.45, 1, 0], up: [0, 0.05, -1] }])
+  // The gauntlet hangs on the engine with the claws down, where neither hand comes by.
+  tools.arm(0, WEAPONS.guanto_voltaico, [{ on: 'spine_03', at: [-0.147, 1.061, -0.242], out: [0.163, -0.969, 0.184], up: [-0.935, -0.211, -0.286] }])
+  tools.arm(1, WEAPONS.balestra_a_rampino, [{ on: 'spine_03', at: [0.09, 1.2, -0.4], out: [-0.45, 1, 0], up: [0, 0.05, -1] }])
 }

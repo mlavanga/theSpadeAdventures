@@ -20,11 +20,19 @@ const TURNED: Quat = Quat::from_xyzw(0.0, 1.0, 0.0, 0.0);
 pub(crate) struct Doll {
     hero: HeroId,
     model: Entity,
-    /// Missing until the file is loaded and its entities exist.
+    /// Missing until the entities of the model exist.
     parts: Option<Box<Parts>>,
+    /// The model lacks a joint, so it can never be shown.
+    is_broken: bool,
 }
 
 impl Doll {
+    /// Nothing more is to be expected.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.parts.is_some() || self.is_broken
+    }
+
+    #[cfg(test)]
     pub(crate) fn is_ready(&self) -> bool {
         self.parts.is_some()
     }
@@ -64,11 +72,12 @@ struct Part {
     is_in_hand: Option<bool>,
 }
 
-/// Gives every new figure its model, and another one when the hero changes.
+/// Gives every figure its model as soon as the file is there, and another one when the hero changes.
 pub(crate) fn dress(
     mut commands: Commands,
     wardrobe: Res<Wardrobe>,
-    figures: Query<(Entity, &Figure, Option<&Doll>), Changed<Figure>>,
+    models: Res<Assets<Gltf>>,
+    figures: Query<(Entity, &Figure, Option<&Doll>)>,
 ) {
     for (entity, figure, doll) in &figures {
         if doll.is_some_and(|doll| doll.hero == figure.hero) {
@@ -76,12 +85,16 @@ pub(crate) fn dress(
         }
         if let Some(doll) = doll {
             commands.entity(doll.model).despawn();
+            commands.entity(entity).remove::<Doll>();
         }
+        let Some(scene) = wardrobe.scene(&models, figure.hero) else {
+            continue;
+        };
         let look = looks().of(figure.hero);
         let model = commands
             .spawn((
                 Model,
-                WorldAssetRoot(wardrobe.scene(figure.hero)),
+                WorldAssetRoot(scene),
                 Transform::from_rotation(TURNED).with_scale(Vec3::splat(look.size)),
                 // Nobody sees it before it has a pose.
                 Visibility::Hidden,
@@ -93,6 +106,7 @@ pub(crate) fn dress(
             hero: figure.hero,
             model,
             parts: None,
+            is_broken: false,
         });
     }
 }
@@ -146,7 +160,10 @@ fn assemble(
             }
             doll.parts = Some(Box::new(parts));
         }
-        Err(missing) => error!("the model of {:?} has no joint {missing}", doll.hero),
+        Err(missing) => {
+            error!("the model of {:?} has no joint {missing}", doll.hero);
+            doll.is_broken = true;
+        }
     }
 }
 
@@ -385,48 +402,62 @@ pub(crate) fn animate(
                     .insert(ChildOf(if is_in_hand { part.grip } else { part.wear }));
             }
         }
-        parts.move_string(shown_grips(&parts.rig, &parts.motion), &mut joints);
+        parts.move_string(&mut joints);
         parts.move_tails(&mut joints);
     }
 }
 
-fn shown_grips(rig: &Rig, motion: &Motion) -> [Isometry3d; 2] {
-    Side::BOTH.map(|side| rig.grip_of(&motion.shown.pose, side))
-}
-
 impl Parts {
-    /// The string of the bow follows the right hand, and the arrow lies on it.
-    fn move_string(&self, [left, right]: [Isometry3d; 2], joints: &mut Query<&mut Transform, With<Joint>>) {
-        let Some((string, rest)) = self.string else {
-            return;
-        };
+    /// The string of the bow follows the right hand, and the arrow lies on it: both within the bow.
+    fn string_places(&self) -> Option<(Vec3, Vec3)> {
+        let (_, rest) = self.string?;
+        let [left, right] = Side::BOTH.map(|side| self.rig.grip_of(&self.motion.shown.pose, side));
         let hand = left.rotation.inverse() * Vec3::from(right.translation - left.translation);
         let pulled = rest.lerp(hand, self.motion.drawn);
+        Some((pulled, pulled - rest))
+    }
+
+    fn move_string(&self, joints: &mut Query<&mut Transform, With<Joint>>) {
+        let (Some((string, _)), Some((pulled, moved))) = (self.string, self.string_places()) else {
+            return;
+        };
         if let Ok(mut place) = joints.get_mut(string) {
             place.translation = pulled;
         }
         if let Some(Ok(mut place)) = self.arrow.map(|arrow| joints.get_mut(arrow)) {
-            place.translation = pulled - rest;
+            place.translation = moved;
             place.scale = Vec3::splat(if self.motion.has_arrow { 1.0 } else { 0.0 });
         }
     }
 
-    fn move_tails(&self, joints: &mut Query<&mut Transform, With<Joint>>) {
-        for (pieces, leans) in self.tails.iter().zip(&self.motion.tails) {
-            let mut above = self.rig.turn_of(&self.motion.shown.pose, 0);
+    /// The pieces of cloth with their turns within whatever they hang on.
+    fn tail_turns(&self) -> impl Iterator<Item = (Entity, Quat)> {
+        self.tails.iter().zip(&self.motion.tails).flat_map(|(pieces, leans)| {
+            let hips = self.rig.turn_of(&self.motion.shown.pose, 0);
             // Cloth follows the hips around, but it does not tip over with them.
-            let facing = above * self.rig.at_rest(0).inverse() * Vec3::Z;
+            let facing = hips * self.rig.at_rest(0).inverse() * Vec3::Z;
             let around = Quat::from_rotation_y(facing.x.atan2(facing.z));
-            for ((entity, rest), lean) in pieces.iter().zip(leans) {
+            let turns = pieces.iter().zip(leans);
+            turns.scan(hips, move |above, ((entity, rest), lean)| {
                 let turn = around * Quat::from_rotation_x(-lean) * *rest;
-                if let Ok(mut place) = joints.get_mut(*entity) {
-                    place.rotation = above.inverse() * turn;
-                }
-                above = turn;
+                let within = above.inverse() * turn;
+                *above = turn;
+                Some((*entity, within))
+            })
+        })
+    }
+
+    fn move_tails(&self, joints: &mut Query<&mut Transform, With<Joint>>) {
+        for (entity, turn) in self.tail_turns() {
+            if let Ok(mut place) = joints.get_mut(entity) {
+                place.rotation = turn;
             }
         }
     }
 }
+
+#[cfg(test)]
+mod worn;
 
 #[cfg(test)]
 mod tests {
@@ -437,23 +468,23 @@ mod tests {
     use crate::load::{clips_file, model_file};
     use crate::looks::Style;
 
-    fn read(file: &str) -> Vec<u8> {
+    pub(super) fn read(file: &str) -> Vec<u8> {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/");
         std::fs::read(format!("{path}{file}")).unwrap_or_else(|error| panic!("{file}: {error}"))
     }
 
     /// The description at the beginning of a binary glTF file.
-    fn description(bytes: &[u8]) -> Value {
+    pub(super) fn description(bytes: &[u8]) -> Value {
         assert_eq!(&bytes[..4], b"glTF");
         let size = u32::from_le_bytes(bytes[12..16].try_into().expect("four bytes")) as usize;
         serde_json::from_slice(&bytes[20..20 + size]).expect("the description is JSON")
     }
 
-    fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
+    pub(super) fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
         value[name].as_array().map(Vec::as_slice).unwrap_or_default()
     }
 
-    fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
+    pub(super) fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
         let numbers: Vec<f32> = value
             .as_array()?
             .iter()
@@ -543,7 +574,7 @@ mod tests {
         assert!(together <= 12_000_000, "the heroes have {together} bytes");
     }
 
-    fn entity_at(index: usize) -> Entity {
+    pub(super) fn entity_at(index: usize) -> Entity {
         Entity::from_raw_u32(index as u32).expect("a small number")
     }
 

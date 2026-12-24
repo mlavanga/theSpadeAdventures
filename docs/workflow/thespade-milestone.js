@@ -14,7 +14,10 @@ export const meta = {
   ],
 }
 
-const cfg = Object.assign({ maxParallel: 4, maxFixRounds: 2, maxVerifyRounds: 3, lenses: null, note: '' }, args || {})
+// recheck: false trusts the owner's repair of an item, because integration and judges look at everything again.
+// buildOnly: true stops after the items, so that items can start in several runs while others still work; the last run gets their
+// results as args.prior and integrates and judges the whole.
+const cfg = Object.assign({ maxParallel: 4, maxFixRounds: 2, maxVerifyRounds: 3, lenses: null, note: '', recheck: true, buildOnly: false }, args || {})
 const M = cfg.milestone
 if (!M) throw new Error('args.milestone is required, e.g. { milestone: "M1" }')
 
@@ -137,6 +140,10 @@ const build = async item => {
       'commands.\n' + JSON.stringify(open),
       { label: 'fix:' + item.id + '#' + (round + 1), phase: 'Fix', schema: REPORT, ...MAX })
     if (fixed) report = fixed
+    if (fixed && !cfg.recheck) {
+      review = { ...review, findings: review.findings.map(f => isBlocking(f) ? { ...f, severity: 'minor', title: 'Repaired by the owner, not reviewed again: ' + f.title } : f) }
+      break
+    }
   }
   if (!review) log('No review for ' + item.id + ': treated as unverified')
   return { id: item.id, title: item.title, report, review }
@@ -178,6 +185,8 @@ while (waiting.length || running.size) {
 const results = plan.items.map(i => finished.get(i.id)).filter(Boolean)
 const lost = plan.items.filter(i => !finished.get(i.id)).map(i => i.id)
 if (lost.length) log('Items without a result (agent failed or was skipped): ' + lost.join(', '))
+
+if (cfg.buildOnly) return { milestone: M, status: lost.length ? 'needs-attention' : 'built', items: results, itemsWithoutResult: lost }
 
 // ---- Integrate ------------------------------------------------------------------------------------
 phase('Integrate')

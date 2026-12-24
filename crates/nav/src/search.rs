@@ -103,6 +103,26 @@ impl Ways {
         arrives && (level - to.y).abs() < 1.0
     }
 
+    /// `place` itself where a body can stand, or else the first free place behind it in the direction of `way`: on the far side of
+    /// the trunk that stands there. For whoever wants to get past it, not to it.
+    pub fn beyond(&self, solids: &Solids, place: Vec3, way: Vec3) -> Vec3 {
+        const PIECE: f32 = 0.25;
+        /// More than the thickest trunk with its roots.
+        const FARTHEST: f32 = 16.0;
+        let piece = flat(way).normalize_or_zero() * PIECE;
+        let mut here = place;
+        for _ in 0..(FARTHEST / PIECE) as u32 {
+            if let Some(level) = self.ground.level(solids, here, PIECE) {
+                here.y = level;
+                if self.ground.is_free(here, ROOM) {
+                    return here;
+                }
+            }
+            here += piece;
+        }
+        place
+    }
+
     /// Fills `route` with the corners of the way to `goal`, its end included. Both places are for the soles.
     pub fn find(&mut self, solids: &Solids, from: Vec3, goal: Vec3, route: &mut Vec<Vec3>) -> Arrival {
         route.clear();
@@ -348,6 +368,29 @@ mod tests {
         );
         let end = route[route.len() - 1];
         assert!((-8.0..-7.0).contains(&end.z), "{end}");
+    }
+
+    #[test]
+    fn behind_a_trunk_is_the_first_place_on_its_far_side() {
+        for radius in [0.15, 0.6, 2.5] {
+            let (solids, ways) = world(vec![trunk(4.5, -6.0, radius)], vec![]);
+            let ground = |x: f32, z: f32| vec3(x, solids.ground(x, z), z);
+            for inside in [0.9, 0.0, -0.9] {
+                let place = ways.beyond(&solids, ground(4.5, -6.0 + inside * radius), Vec3::NEG_Z);
+                let gap = -6.0 - radius - place.z;
+                assert!((0.4..0.9).contains(&gap), "{gap} m behind a trunk of radius {radius}");
+                assert_eq!(place, ground(4.5, place.z));
+            }
+            let free = ground(8.0, -6.0);
+            assert_eq!(ways.beyond(&solids, free, Vec3::NEG_Z), free);
+        }
+        // On a platform it does not lead over the rim, however little room there is.
+        for (radius, end) in [(3.2, -1.75), (1.4, 0.5)] {
+            let center = vec3(0.0, 10.0, 0.0);
+            let (solids, ways) = world(vec![trunk(0.0, 0.0, 1.1)], vec![Floor { center, radius }]);
+            let place = ways.beyond(&solids, vec3(0.0, 10.0, 0.5), Vec3::NEG_Z);
+            assert!(place.distance(vec3(0.0, 10.0, end)) < 0.2, "{place}");
+        }
     }
 
     #[test]
