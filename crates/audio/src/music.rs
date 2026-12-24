@@ -7,6 +7,8 @@ use crate::synth::decibel;
 
 /// Seconds that notes are ordered ahead of time. A game that stops for a moment does not make the music stumble.
 const AHEAD: f64 = 0.35;
+/// Nobody plays like a machine: at most so many seconds late.
+const LATE: f32 = 0.018;
 
 /// One mood.
 #[derive(Clone, Debug, Deserialize)]
@@ -74,6 +76,8 @@ pub struct Note<'a> {
     pub side: f32,
     /// Seconds from now.
     pub delay: f64,
+    /// Seconds until the player lets go of it, or `None` if it rings as long as it can.
+    pub holds: Option<f32>,
 }
 
 /// Plays one mood at a time.
@@ -138,9 +142,12 @@ impl Composer {
             if self.silent[index] || !is_played {
                 continue;
             }
-            // Nobody plays like a machine.
-            let late = f64::from(rng.range(0.0, 0.018));
+            let late = f64::from(rng.range(0.0, LATE));
             let softer = if sign == b'o' { -4.0 } else { 0.0 };
+            // A chord ends with its bar, or it would sound into the next one, where it does not belong. The players let go when that one is
+            // ordered.
+            let bar = (score.bar - step) as f32 * score.step - AHEAD as f32 - LATE;
+            let holds = matches!(part.plays, Notes::Chord).then_some(bar.max(0.0));
             let mut play = |semitones: i32, side: f32, rng: &mut Rng| {
                 order(Note {
                     sound: &part.sound,
@@ -148,6 +155,7 @@ impl Composer {
                     gain: decibel(part.gain + softer + rng.range(-2.0, 1.0)),
                     side,
                     delay: (delay + late).max(0.0),
+                    holds,
                 });
             };
             match part.plays {
@@ -255,6 +263,33 @@ mod tests {
             (2.0..2.6).contains(&gap),
             "one bar of silence after the chords, not {gap} s"
         );
+    }
+
+    #[test]
+    fn a_chord_is_held_until_the_next_one_is_ordered() {
+        let score = score();
+        let mut composer = Composer::new(1);
+        // When each note of a chord was ordered, when it begins, and until when it is held.
+        let mut chords = Vec::new();
+        for frame in 0..60 * 30 {
+            let now = f64::from(frame) / 60.0;
+            composer.play(now, &score, |note| {
+                assert_eq!(note.holds.is_some(), note.sound == "pad");
+                let begins = now + note.delay;
+                chords.extend(note.holds.map(|holds| (now, begins, begins + f64::from(holds))));
+            });
+        }
+        assert!(chords.len() > 15);
+        // Three notes each, and every third bar is silent.
+        for (index, pair) in chords.as_chunks::<3>().0.windows(2).enumerate() {
+            for (last, next) in pair[0].iter().zip(pair[1]) {
+                assert!(last.2 <= next.0, "{last:?} is in the way of {next:?}");
+                assert!(
+                    index % 2 == 1 || next.1 - last.2 < 0.4,
+                    "{last:?} is too short for {next:?}"
+                );
+            }
+        }
     }
 
     #[test]

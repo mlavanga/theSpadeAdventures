@@ -1,4 +1,5 @@
-//! Who may sound: a limited number of voices, placed around the listener. The nearest and newest win.
+//! Who may sound: a limited number of voices, placed around the listener. The nearest and newest win, and what has almost faded away
+//! makes room before anything else.
 
 use glam::Vec3;
 use serde::Deserialize;
@@ -71,6 +72,35 @@ pub struct Heard {
 
 const CLEAR: f32 = 18_000.0;
 
+/// Share of its loudest moment below which nobody misses a sound any more: 20 decibels less.
+const SPENT: f32 = 0.1;
+
+/// How a wave fades: the loudest that is still to come after each part of it, as a share of its loudest moment.
+#[derive(Clone, Copy, Debug)]
+pub struct Fade([f32; Self::PARTS]);
+
+impl Fade {
+    const PARTS: usize = 24;
+
+    pub fn of(samples: &[f32]) -> Self {
+        let mut power = [0.0_f32; Self::PARTS];
+        let length = samples.len().div_ceil(Self::PARTS).max(1);
+        for (power, part) in power.iter_mut().zip(samples.chunks(length)) {
+            *power = part.iter().map(|value| value * value).sum();
+        }
+        for index in (1..Self::PARTS).rev() {
+            power[index - 1] = power[index - 1].max(power[index]);
+        }
+        let most = power[0].max(1e-9);
+        Self(power.map(|power| (power / most).sqrt()))
+    }
+
+    /// What is left after this share of the wave.
+    pub fn left(&self, share: f32) -> f32 {
+        self.0[((share * Self::PARTS as f32) as usize).min(Self::PARTS - 1)]
+    }
+}
+
 impl Heard {
     /// Whether the difference to another one can be heard, in the order of the fields.
     pub fn differs(&self, other: &Self) -> [bool; 4] {
@@ -108,6 +138,9 @@ pub struct Request {
     pub delay: f64,
     /// How long it sounds, or `None` for ever.
     pub seconds: Option<f32>,
+    pub fade: Fade,
+    /// Seconds after which it is let go, if it still sounds then: a chord makes room for the next one.
+    pub holds: Option<f32>,
 }
 
 /// What the output has to start.
@@ -127,6 +160,21 @@ struct Voice {
     begins: f64,
     ends: f64,
     heard: Heard,
+    /// It has been told to end and fades.
+    is_leaving: bool,
+}
+
+impl Voice {
+    /// The loudest that is still to come, as a share of its loudest moment.
+    fn left(&self, now: f64) -> f32 {
+        self.request
+            .fade
+            .left(((now - self.begins) / (self.ends - self.begins)) as f32)
+    }
+
+    fn is_spent(&self, now: f64) -> bool {
+        self.is_leaving || self.left(now) < SPENT
+    }
 }
 
 pub struct Voices {
@@ -189,6 +237,7 @@ impl Voices {
                 .seconds
                 .map_or(f64::INFINITY, |seconds| begins + f64::from(seconds)),
             heard,
+            is_leaving: false,
         });
         Some(Start {
             slot,
@@ -207,28 +256,43 @@ impl Voices {
             Group::Forest => self.mix.forest_voices,
             Group::Music => self.mix.music_voices,
         };
-        let is_own = |voice: &Voice| voice.request.group == request.group;
-        let is_full = self.slots.iter().flatten().filter(|voice| is_own(voice)).count() >= most;
+        let is_music = |voice: &Voice| voice.request.group == Group::Music;
+        // What is spent takes up no share any more.
+        let counts = |voice: &Voice| voice.request.group == request.group && !voice.is_spent(now);
+        let is_full = self.slots.iter().flatten().filter(|voice| counts(voice)).count() >= most;
         if !is_full && let Some(free) = self.slots.iter().position(Option::is_none) {
             return Some(free);
         }
-        // Loud or near and new: every second that a sound is old halves its weight. The music and the wind are never cut off.
+        // What is spent goes first, then what is far, soft and old: every second that a sound is old halves its weight. The music gives
+        // way to nobody else, and to a new note it gives the one of which the least is left.
         let weigh = |voice: &Voice| {
-            let age = (now - voice.begins).max(0.0) as f32;
-            voice.heard.gain * libm::exp2f(-age)
+            if voice.is_spent(now) {
+                0.0
+            } else if is_music(voice) {
+                voice.left(now)
+            } else {
+                voice.heard.gain * libm::exp2f(-(now - voice.begins) as f32)
+            }
         };
+        // The wind never goes, and nobody who has not begun yet: until then the voice before it fades in the same slot.
         let may_go = |voice: &Voice| {
-            voice.request.group != Group::Music && voice.ends.is_finite() && (!is_full || is_own(voice))
+            let is_asked = if is_full {
+                counts(voice)
+            } else {
+                !is_music(voice) || voice.is_spent(now)
+            };
+            is_asked && voice.ends.is_finite() && voice.begins <= now
         };
-        let (slot, weight) = self
+        let (slot, weight, _) = self
             .slots
             .iter()
             .enumerate()
             .filter_map(|(slot, voice)| voice.as_ref().map(|voice| (slot, voice)))
             .filter(|(_, voice)| may_go(voice))
-            .map(|(slot, voice)| (slot, weigh(voice)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
-        (weight <= gain).then_some(slot)
+            .map(|(slot, voice)| (slot, weigh(voice), voice.begins))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)))?;
+        // The music gets its share, however loud the others are.
+        (weight <= gain || request.group == Group::Music).then_some(slot)
     }
 
     /// Follows the listener. Calls `change` for every voice that now arrives differently.
@@ -255,13 +319,29 @@ impl Voices {
         }
     }
 
-    /// Lets every voice of a group end. Calls `stop` for each of them.
-    pub fn end(&mut self, now: f64, group: Group, seconds: f32, mut stop: impl FnMut(usize)) {
+    /// Lets every voice of a group fade away within so many seconds. Calls `stop` for each of them.
+    pub fn end(&mut self, now: f64, group: Group, seconds: f32, stop: impl FnMut(usize)) {
+        self.dismiss(now, seconds, |voice| voice.request.group == group, stop);
+    }
+
+    /// The same for every voice that has been held long enough.
+    pub fn let_go(&mut self, now: f64, seconds: f32, stop: impl FnMut(usize)) {
+        let is_over = |voice: &Voice| {
+            let holds = voice.request.holds;
+            holds.is_some_and(|holds| voice.begins + f64::from(holds) <= now)
+        };
+        self.dismiss(now, seconds, is_over, stop);
+    }
+
+    fn dismiss(&mut self, now: f64, seconds: f32, goes: impl Fn(&Voice) -> bool, mut stop: impl FnMut(usize)) {
+        let end = now + f64::from(seconds);
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if let Some(voice) = slot
-                && voice.request.group == group
+                && goes(voice)
+                && (voice.ends > end || !voice.is_leaving)
             {
-                voice.ends = voice.ends.min(now + f64::from(seconds));
+                voice.is_leaving = true;
+                voice.ends = voice.ends.min(end);
                 stop(index);
             }
         }
@@ -337,6 +417,8 @@ mod tests {
             speed: 1.0,
             delay: 0.0,
             seconds: Some(1.0),
+            fade: Fade([1.0; Fade::PARTS]),
+            holds: None,
         }
     }
 
@@ -380,6 +462,152 @@ mod tests {
         assert_eq!(voices.count(Group::Music), 8);
         assert_eq!(voices.count(Group::Forest), 0, "the forest gives way");
         assert_eq!(voices.count(Group::Effects), 16);
+    }
+
+    /// A note that fades evenly, by 60 decibels within so many seconds.
+    fn note(sound: usize, seconds: f32) -> Request {
+        let samples: Vec<f32> = (0..2400)
+            .map(|index| libm::expf(-6.9 * index as f32 / 2400.0))
+            .collect();
+        Request {
+            place: Place::Side(0.0),
+            seconds: Some(seconds),
+            fade: Fade::of(&samples),
+            ..request(Group::Music, sound, Vec3::ZERO)
+        }
+    }
+
+    #[test]
+    fn what_is_still_to_come_counts() {
+        let mut samples = vec![0.5; 2400];
+        samples[300..1500].fill(0.001);
+        samples[2000..].fill(0.001);
+        let fade = Fade::of(&samples);
+        assert_eq!(
+            [fade.left(-1.0), fade.left(0.0), fade.left(0.5)],
+            [1.0; 3],
+            "the best comes last"
+        );
+        assert!(fade.left(0.9) < 0.01 && fade.left(7.0) < 0.01);
+    }
+
+    #[test]
+    fn a_new_note_takes_the_place_of_the_one_of_which_the_least_is_left() {
+        let mut voices = Voices::new(mix());
+        let ear = Ear::default();
+        let lengths = [6.0, 5.0, 4.0, 2.0, 3.0, 5.0, 6.0, 4.0];
+        let slots = lengths.map(|seconds| voices.begin(0.0, &ear, note(1, seconds)).map(|start| start.slot));
+        // A soft note as well, which only begins a little later. Nobody takes its place before it has been heard.
+        let soft = Request {
+            gain: 0.1,
+            delay: 0.3,
+            ..note(2, 1.0)
+        };
+        let soft = voices.begin(0.4, &ear, soft).expect("every note is heard").slot;
+        assert_eq!(Some(soft), slots[3], "the shortest has faded most");
+        let next = voices.begin(0.5, &ear, note(3, 1.0)).map(|start| start.slot);
+        assert_eq!(next, slots[4]);
+        assert_eq!(voices.count(Group::Music), 8);
+        // Later the six others have almost faded away. They do not count any more, and as long as there is room nobody cuts them off.
+        for sound in 0..8 {
+            assert!(voices.begin(3.0, &ear, note(sound, 6.0)).is_some());
+        }
+        assert_eq!(voices.count(Group::Music), 6 + 8);
+    }
+
+    #[test]
+    fn the_music_gets_its_share_in_the_wildest_fight() {
+        let mut voices = Voices::new(mix());
+        let ear = Ear::default();
+        for sound in 0..24 {
+            voices.begin(0.0, &ear, request(Group::Effects, sound, Vec3::Z));
+        }
+        for sound in 0..12 {
+            let soft = Request {
+                gain: 0.01,
+                ..note(sound, 2.0)
+            };
+            assert!(voices.begin(0.1, &ear, soft).is_some());
+            assert!(voices.count(Group::Music) <= 8);
+        }
+        // The notes that have almost faded away leave their place to the fight again.
+        let begin =
+            |voices: &mut Voices, now, sound| voices.begin(now, &ear, request(Group::Effects, sound, Vec3::Z * 60.0));
+        assert!(
+            begin(&mut voices, 0.5, 90).is_none(),
+            "far away, and nobody has faded yet"
+        );
+        assert!((90..98).all(|sound| begin(&mut voices, 0.9, sound).is_some()));
+        assert_eq!(voices.count(Group::Music), 0);
+    }
+
+    #[test]
+    fn nobody_takes_the_place_of_a_voice_that_has_not_begun_yet() {
+        let mut voices = Voices::new(mix());
+        let ear = Ear::default();
+        let answer = Request {
+            delay: 2.0,
+            ..request(Group::Forest, 1, Vec3::Z * 60.0)
+        };
+        let slot = voices.begin(0.0, &ear, answer).map(|start| start.slot);
+        let mut takes_it = |now, sound| {
+            let start = voices.begin(now, &ear, request(Group::Effects, sound, Vec3::Z));
+            start.expect("it is louder").slot == slot.expect("there is room")
+        };
+        assert!(
+            !(0..60).any(|sound| takes_it(1.0, sound)),
+            "it is soft and far away, but still to come"
+        );
+        assert!((0..60).any(|sound| takes_it(2.1, sound)));
+    }
+
+    #[test]
+    fn the_next_mood_does_not_wait_until_the_last_one_has_faded() {
+        let mut voices = Voices::new(mix());
+        let ear = Ear::default();
+        for sound in 0..8 {
+            voices.begin(0.0, &ear, note(sound, 9.0));
+        }
+        let mut stopped = Vec::new();
+        voices.end(1.0, Group::Music, 1.6, |slot| stopped.push(slot));
+        voices.end(1.1, Group::Music, 1.6, |slot| stopped.push(slot));
+        assert_eq!(stopped, [0, 1, 2, 3, 4, 5, 6, 7], "each of them once");
+        let mut begin = |sound| voices.begin(1.1, &ear, note(sound, 9.0)).map(|start| start.slot);
+        let slots: Vec<_> = (0..8).filter_map(&mut begin).collect();
+        assert_eq!(
+            slots,
+            [8, 9, 10, 11, 12, 13, 14, 15],
+            "nobody is in the way, and nobody is cut off"
+        );
+        for sound in 0..20 {
+            voices.begin(1.2, &ear, request(Group::Effects, sound, Vec3::Z));
+        }
+        assert_eq!(voices.count(Group::Effects), 16);
+        assert_eq!(voices.count(Group::Music), 8, "what fades makes room first");
+        assert!(voices.slots[8..16].iter().flatten().all(|voice| !voice.is_leaving));
+    }
+
+    #[test]
+    fn a_chord_is_let_go_once_when_its_time_is_over() {
+        let mut voices = Voices::new(mix());
+        let ear = Ear::default();
+        let chord = Request {
+            delay: 0.3,
+            holds: Some(2.0),
+            ..note(1, 9.0)
+        };
+        voices.begin(0.0, &ear, chord);
+        voices.begin(0.0, &ear, note(2, 9.0));
+        let mut stopped = Vec::new();
+        for now in [1.0, 2.25, 2.35, 3.0] {
+            voices.let_go(now, 4.0, |slot| stopped.push((now, slot)));
+        }
+        assert_eq!(stopped, [(2.35, 0)]);
+        // The next mood is in more of a hurry.
+        voices.end(3.0, Group::Music, 1.6, |slot| stopped.push((3.0, slot)));
+        assert_eq!(stopped[1..], [(3.0, 0), (3.0, 1)]);
+        voices.follow(4.7, &ear, |_, _| ());
+        assert_eq!(voices.count(Group::Music), 0);
     }
 
     #[test]

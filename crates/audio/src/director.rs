@@ -10,11 +10,13 @@ use crate::forest::Life;
 use crate::library::{Library, Recipe, Wave};
 use crate::music::Composer;
 use crate::synth::decibel;
-use crate::voices::{Ear, Group, Heard, Place, Request, Start, Voices};
+use crate::voices::{Ear, Fade, Group, Heard, Place, Request, Start, Voices};
 
 /// Seconds in which the music of one mood gives way to the next, and the pause between them.
 const CHANGE: f32 = 1.6;
 const BREATH: f64 = 0.35;
+/// Seconds in which a chord fades while the next one comes up.
+const LET_GO: f32 = 4.0;
 /// Seconds in which the rush of air follows the speed. A landing ends it quickly, but not with a click.
 const CATCH_UP: f32 = 0.1;
 
@@ -87,7 +89,7 @@ impl Director {
         let shelf = self.stock.shelves.iter().find(|shelf| shelf.waves.contains(&next))?;
         let take = (next - shelf.waves.start) as u32;
         let wave = shelf.recipe.make(&shelf.name, take, self.library.seed);
-        self.stock.lengths.push(wave.seconds());
+        self.stock.lengths.push((wave.seconds(), Fade::of(&wave.samples)));
         Some(wave)
     }
 
@@ -199,6 +201,7 @@ impl Director {
 
     fn make_music(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
         let stock = &mut self.stock;
+        stock.voices.let_go(now, LET_GO, |slot| out.stop(slot, LET_GO));
         let mood = moment
             .mood
             .and_then(|mood| self.library.music.keys().position(|name| name == mood));
@@ -221,6 +224,7 @@ impl Director {
                 gain: note.gain,
                 speed: libm::exp2f((note.pitch as f32 - own) / 12.0),
                 delay: note.delay,
+                holds: note.holds,
                 take: None,
             };
             stock.begin(now, &moment.ear, sound, asked, out);
@@ -239,8 +243,8 @@ struct Shelf {
 struct Stock {
     /// In the order of their names.
     shelves: Vec<Shelf>,
-    /// Seconds of every wave that is finished.
-    lengths: Vec<f32>,
+    /// Seconds of every wave that is finished, and how it fades.
+    lengths: Vec<(f32, Fade)>,
     voices: Voices,
     rng: Rng,
 }
@@ -286,7 +290,7 @@ impl Stock {
         shelf.last = wave;
         let recipe = &shelf.recipe;
         let speed = asked.speed * libm::exp2f(recipe.pitch * self.rng.range(-1.0, 1.0));
-        let length = *self.lengths.get(wave)?;
+        let (length, fade) = *self.lengths.get(wave)?;
         let request = Request {
             group: asked.group,
             sound,
@@ -298,6 +302,8 @@ impl Stock {
             speed,
             delay: asked.delay,
             seconds: (recipe.repeats == 0.0).then_some(length / speed),
+            fade,
+            holds: asked.holds,
         };
         let start = self.voices.begin(now, ear, request)?;
         out.start(start);
@@ -312,6 +318,7 @@ struct Asked {
     gain: f32,
     speed: f32,
     delay: f64,
+    holds: Option<f32>,
     /// A certain wave instead of one by chance.
     take: Option<usize>,
 }
@@ -324,6 +331,7 @@ impl Default for Asked {
             gain: 1.0,
             speed: 1.0,
             delay: 0.0,
+            holds: None,
             take: None,
         }
     }
@@ -376,6 +384,139 @@ mod tests {
         let first = paper.started.iter().find(|start| waves.contains(&start.wave));
         let first = first.expect("it plays").at - 10.0;
         assert!(wait > 1.0 && (wait..wait + 1.0).contains(&first), "after {first} s");
+    }
+
+    #[test]
+    fn every_note_of_a_score_is_heard() {
+        let library = Library::read().unwrap_or_else(|error| panic!("{error}"));
+        let mut finished = Director::new(library.clone());
+        while finished.make().is_some() {}
+        let mut lost = Vec::new();
+        for (mood, score) in &library.music {
+            let mut director = Director::new(library.clone());
+            director.stock.lengths.clone_from(&finished.stock.lengths);
+            // The same composer once more writes down what it wants to hear.
+            let mut composer = Composer::new(library.seed);
+            composer.change(0.0, BREATH + f64::from(score.wait));
+            let (mut wanted, mut paper) = (Vec::new(), Paper::default());
+            for frame in 0..60 * 60 {
+                let now = f64::from(frame) / 60.0;
+                composer.play(now, score, |note| wanted.push(note.sound));
+                let moment = Moment {
+                    ear: Ear::default(),
+                    mood: Some(mood),
+                    is_paused: false,
+                    is_fight: false,
+                    speed: 0.0,
+                    home: &|_| None,
+                };
+                director.go_on(now, &moment, &mut paper);
+            }
+            for shelf in &director.stock.shelves {
+                let wanted = wanted.iter().filter(|sound| **sound == shelf.name).count();
+                let heard = paper.started.iter().filter(|start| shelf.waves.contains(&start.wave));
+                let heard = heard.count();
+                if heard < wanted {
+                    lost.push(format!("{mood}: {} {heard} of {wanted}", shelf.name));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "notes are lost: {}", lost.join(", "));
+    }
+
+    /// Listens to every slot and notices what is cut off although it can still be heard.
+    struct Critic {
+        now: f64,
+        lengths: Vec<(f32, Fade)>,
+        slots: Vec<Option<Start>>,
+        started: Vec<Start>,
+        cut: Vec<(Start, f32)>,
+    }
+
+    impl Output for Critic {
+        fn start(&mut self, start: Start) {
+            if let Some(old) = self.slots[start.slot].replace(start) {
+                let (length, fade) = self.lengths[old.wave];
+                let left = fade.left((self.now - old.at) as f32 * old.speed / length);
+                if left > 0.1 {
+                    self.cut.push((old, left));
+                }
+            }
+            self.started.push(start);
+        }
+
+        fn steer(&mut self, _: usize, _: &Heard) {}
+
+        fn stop(&mut self, slot: usize, _: f32) {
+            self.slots[slot] = None;
+        }
+    }
+
+    #[test]
+    fn no_note_is_lost_or_cut_off_by_another_mood_or_a_wild_fight() {
+        let library = Library::read().unwrap_or_else(|error| panic!("{error}"));
+        let mut director = Director::new(library.clone());
+        while director.make().is_some() {}
+        let mut critic = Critic {
+            now: 0.0,
+            lengths: director.stock.lengths.clone(),
+            slots: vec![None; library.mix.voices],
+            started: Vec::new(),
+            cut: Vec::new(),
+        };
+        // The same composer once more writes down what it wants to hear, and when.
+        let mut composer = Composer::new(library.seed);
+        let mut wanted = Vec::new();
+        let noises = ["Step", "Blade", "Hit", "Spark", "DroneSaw", "TrollRoar", "EnemyDown"];
+        let noises = noises.map(|name| director.find(name).expect("it exists"));
+        let mut rng = Rng::new(1, "fight");
+        let moods = [
+            "title", "roam", "fight", "roam", "fight", "fallen", "roam", "fight", "victory", "title",
+        ];
+        for (index, mood) in moods.into_iter().enumerate() {
+            let score = &library.music[mood];
+            for frame in 0..60 * 10 {
+                let now = index as f64 * 10.0 + f64::from(frame) / 60.0;
+                if frame == 0 {
+                    composer.change(now, BREATH + f64::from(score.wait));
+                }
+                composer.play(now, score, |note| {
+                    // What the next mood interrupts before it begins is not heard.
+                    wanted.push((now + note.delay, director.stock.find(note.sound)));
+                });
+                critic.now = now;
+                let ear = Ear::default();
+                for sound in noises {
+                    if rng.chance(1.7 / 60.0) {
+                        let place = rng.heading() * rng.range(2.0, 20.0);
+                        director.play(now, &ear, sound, Some(place), &mut critic);
+                    }
+                }
+                let moment = Moment {
+                    ear,
+                    mood: Some(mood),
+                    is_paused: false,
+                    is_fight: mood == "fight",
+                    speed: 12.0,
+                    home: &|_| None,
+                };
+                director.go_on(now, &moment, &mut critic);
+            }
+        }
+        let shelves = &director.stock.shelves;
+        let shelf_of = |start: &Start| shelves.iter().position(|shelf| shelf.waves.contains(&start.wave));
+        let is_note = |start: &Start| {
+            let name = shelf_of(start).map(|shelf| &shelves[shelf].name);
+            let mut parts = library.music.values().flat_map(|score| &score.parts);
+            parts.any(|part| Some(&part.sound) == name)
+        };
+        let notes: Vec<_> = critic.started.iter().filter(|start| is_note(start)).collect();
+        assert_eq!(notes.len(), wanted.len(), "notes are lost");
+        for (note, wanted) in notes.into_iter().zip(wanted) {
+            assert_eq!((note.at, shelf_of(note)), wanted);
+        }
+        let cut: Vec<_> = critic.cut.iter().filter(|(start, _)| is_note(start)).collect();
+        assert!(cut.is_empty(), "notes are cut off: {cut:?}");
     }
 
     #[test]
