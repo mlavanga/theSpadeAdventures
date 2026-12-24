@@ -54,6 +54,9 @@ struct Varying {
     @location(5) way: vec3<f32>,
     @if(FOLIAGE)
     @location(5) way: vec4<f32>,
+    // Where a leaf passes the line from the eye to the hero, in metres to the right and up, z: how many metres before him
+    @if(FOLIAGE)
+    @location(6) sight: vec3<f32>,
 }
 
 // Light in the shade on a surface with this normal: from above, from the ground, and more of it from where the sun is.
@@ -90,6 +93,11 @@ fn vertex(packed: Vertex) -> Varying {
         out.uv = vec4(plant(vertex.uv, vertex.color.a), foot / GAPS);
         out.world = vec4(world + light.to_sun.xyz * (3.0 * light.to_sun.w), out.position.w);
         out.way = vec4(way, select(0.0, 1.0, is_twig(vertex.color.a)));
+        // `sight.rs` of ts_render writes where the hero is: how many metres ahead, and to the right and up for each of them.
+        let hero = view.color_grading.midtone_range;
+        let line = vec2(floor(hero.y) / 512.0, fract(hero.y) * 4.0) - 2.0;
+        let across = -vec2(dot(way, view.world_from_view[0].xyz), dot(way, view.world_from_view[1].xyz));
+        out.sight = vec3(across - line * out.position.w, hero.x - out.position.w);
         let to_eye = normalize(way);
         // Seen against the sun a leaf glows, because the light comes through it, and that is yellower than what is thrown back.
         let against = saturate(0.45 - 0.75 * dot(to_eye, light.to_sun.xyz));
@@ -205,12 +213,26 @@ fn turned(way: vec4<f32>, square: f32) -> f32 {
     return max(smoothstep(0.006, 0.09, facing), max(square / 1200.0 - 0.33, 1.0 - way.w));
 }
 
+// Whether a leaf before the hero is drawn at this pixel: they open around him, as wide and as high as he is with his weapon, and thin out
+// towards the opening.
+@if(FOLIAGE)
+fn aside(in: Varying) -> f32 {
+    let at = in.sight.xy * ((in.sight.z + in.world.w) / in.world.w) * vec2(1.05, 0.72);
+    let left = max(smoothstep(0.30, 1.25, dot(at, at)), 1.0 - smoothstep(0.1, 0.45, in.sight.z));
+    return step(fract(dot(vec2(171.0, 231.0), in.position.xy) * (1.0 / 71.0)), left);
+}
+
 @if(FOLIAGE)
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, base_sampler, in.uv.xy);
     let square = dot(in.way.xyz, in.way.xyz);
-    if base.a * turned(in.way, square) < light.sun.a {
+    var left = base.a * turned(in.way, square);
+    // Most leaves are behind him.
+    if in.sight.z > 0.1 {
+        left *= aside(in);
+    }
+    if left < light.sun.a {
         discard;
     }
     let sun = sunlight(in, 1.0);

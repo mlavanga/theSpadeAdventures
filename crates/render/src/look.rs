@@ -6,6 +6,7 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, ShadowFilteringMethod};
 use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
+use bevy::render::view::ColorGrading;
 use ts_contracts::{Detail, MainCamera};
 use ts_quality::graphics;
 
@@ -80,6 +81,7 @@ fn dress(
             Tonemapping::AcesFitted,
             DebandDither::Disabled,
             Exposure::default(),
+            ColorGrading::default(),
             ShadowFilteringMethod::Hardware2x2,
             around(&mut images),
             haze(1.0, Share(graphics().light.heroes.sun.1)),

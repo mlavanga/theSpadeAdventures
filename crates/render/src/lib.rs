@@ -12,6 +12,7 @@ mod look;
 mod pace;
 #[cfg(not(target_arch = "wasm32"))]
 mod repeat;
+mod sight;
 
 use bevy::prelude::*;
 
@@ -21,7 +22,13 @@ pub struct RenderPlugin;
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((look::plugin, around::plugin, finish::plugin, pace::plugin));
+        app.add_plugins((
+            look::plugin,
+            around::plugin,
+            sight::plugin,
+            finish::plugin,
+            pace::plugin,
+        ));
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(beat::plugin);
         #[cfg(not(target_arch = "wasm32"))]
