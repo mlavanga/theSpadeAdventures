@@ -167,8 +167,8 @@ fn the_last_part_that_this_forest_knows_counts() {
     let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
     for (found, altar) in [
         (&["luogo-tana", "luogo-villaggio"][..], Some(on(8.0, 118.0))),
-        (&["luogo-tana", "luogo-fangaia", "luogo-altrove"], Some(on(120.0, 10.0))),
-        (&["luogo-altrove"], None),
+        (&["luogo-tana", "luogo-fangaia", "altrove"], Some(on(120.0, 10.0))),
+        (&["altrove"], None),
         (&[], None),
     ] {
         let old = Progress {
