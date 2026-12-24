@@ -6832,6 +6832,7 @@ dependencies = [
  "bevy",
  "ron",
  "serde",
+ "ts_arsenal",
  "ts_collision",
  "ts_contracts",
  "ts_core",

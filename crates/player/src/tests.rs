@@ -5,10 +5,10 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_collision::{Capsule, Floor, Solids};
 use ts_contracts::{
-    Act, AppState, Body, Conditions, ContractsPlugin, Dash, Deed, Energy, Game, Harm, Hero, Intent, Keep, Life,
-    MainAction, Phase, Places, Realm, Respawn, SaveNow, Strike, Vine, Vines, Way, Wound, course,
+    Act, AppState, Body, Conditions, ContractsPlugin, Dash, Deed, Enemy, Energy, Game, Harm, Hero, Intent, Keep, Life,
+    MainAction, MainCamera, Phase, Places, Realm, Respawn, SaveNow, Strike, Target, Vine, Vines, Way, Wound, course,
 };
-use ts_core::{Difficulty, HeroId, Progress, Rng};
+use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
 use ts_traversal::flat;
 
 use crate::PlayerPlugin;
@@ -562,8 +562,8 @@ fn a_click_on_an_enemy_does_not_move_the_hero_and_a_strike_turns_it_there() {
     let feet = play.feet();
     let place = feet + Vec3::new(4.0, 0.0, 0.5);
     let enemy = (
-        ts_contracts::Enemy {
-            kind: ts_core::EnemyKind::ALL[0],
+        Enemy {
+            kind: EnemyKind::ALL[0],
         },
         Body::new(ts_collision::Shape::HERO, place, 0.0),
     );
@@ -572,7 +572,7 @@ fn a_click_on_an_enemy_does_not_move_the_hero_and_a_strike_turns_it_there() {
     play.steps(60);
     assert!(play.feet().distance(feet) < 0.05, "{}", play.feet());
     // While it strikes, it looks there and moves slowly.
-    play.0.world_mut().resource_mut::<ts_contracts::Target>().0 = Some(enemy);
+    play.0.world_mut().resource_mut::<Target>().0 = Some(enemy);
     let world = play.0.world_mut();
     let mut acts = world.query_filtered::<&mut Act, With<Hero>>();
     *acts.single_mut(world).unwrap() = Act {
@@ -778,4 +778,534 @@ fn enter_means_the_seed_and_then_the_heart_where_no_vine_is_in_reach() {
     );
     play.0.world_mut().resource_mut::<Game>().0.is_won = true;
     assert_eq!(put(&mut play, places.heart), MainAction::Attack, "it burns already");
+}
+
+/// At the rim of the first platform, in front of the vine that leads to the second one.
+fn at_the_first_vine(difficulty: Difficulty) -> Play {
+    let mut play = Play::new(difficulty);
+    let center = play.floor(0);
+    let ahead = flat(play.floor(1) - center).normalize();
+    let world = play.0.world_mut();
+    let mut bodies = world.query_filtered::<&mut Body, With<Hero>>();
+    let mut body = bodies.single_mut(world).unwrap();
+    body.teleport(center + ahead * 2.4 + Vec3::Y * 0.05, 0.0);
+    body.turn_to(ahead, 9.0);
+    play.steps(20);
+    assert_eq!(play.action(), MainAction::Grab(0));
+    play
+}
+
+/// Impatient players click twice. The second click must not take back the first one.
+#[test]
+fn the_same_click_again_during_the_leap_still_leads_to_the_platform() {
+    for difficulty in [Difficulty::Facile, Difficulty::Medio] {
+        for steps in [3, 15, 30, 40] {
+            let mut play = at_the_first_vine(difficulty);
+            let place = play.floor(1) + Vec3::new(1.4, 0.0, 1.8);
+            play.click(place);
+            play.until("the leap", 3.0, |play| !play.is_on_ground());
+            play.steps(steps);
+            assert!(!play.is_on_ground() && play.way() == Way::Free, "still in the air");
+            play.click(place);
+            play.until("the platform that was clicked twice", 12.0, |play| play.stands_on(1));
+        }
+    }
+}
+
+/// The hero leaps to the vine already: Enter once more must not make him miss it.
+#[test]
+fn enter_twice_still_catches_the_vine() {
+    for difficulty in [Difficulty::Facile, Difficulty::Medio, Difficulty::Difficile] {
+        for steps in [1, 4, 8, 12, 24] {
+            let mut play = at_the_first_vine(difficulty);
+            play.enter();
+            play.steps(steps);
+            play.enter();
+            let mut is_caught = false;
+            for _ in 0..90 {
+                play.steps(1);
+                is_caught |= play.way() == Way::Vine(0);
+            }
+            assert!(
+                is_caught,
+                "{difficulty:?}: missed after a second Enter {steps} steps after the first"
+            );
+        }
+    }
+}
+
+/// A click on the way up counts as soon as the hero has arrived there.
+#[test]
+fn a_click_on_the_ladder_is_not_forgotten() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.click(play.vine(4).tip + Vec3::Y * 2.0);
+    play.until("the ladder", 6.0, |play| matches!(play.way(), Way::Climb(..)));
+    play.steps(60);
+    let place = play.floor(0) + Vec3::new(2.3, 0.0, -1.0);
+    let eye = place + Vec3::new(1.0, 5.0, 3.0);
+    play.step(Intent {
+        pointer: Some(Ray3d::new(eye, Dir3::new(place - eye).unwrap())),
+        click: true,
+        ..default()
+    });
+    play.until("the place that was clicked on the ladder", 10.0, |play| {
+        flat(play.feet() - place).length() < 0.5
+    });
+}
+
+/// Whoever holds the button and points ahead runs through the forest. A thin trunk on the way is no goal.
+#[test]
+fn the_held_button_leads_around_a_trunk() {
+    for radius in [0.15, 0.3, 1.2] {
+        let trunk = Capsule::new(Vec3::Y * -2.0, Vec3::Y * 20.0, radius);
+        let realm = Realm {
+            solids: Solids::new(80.0, 81, |_, _| 0.0, vec![trunk], vec![]),
+            places: Places {
+                start: Vec3::Z * 10.0,
+                ..default()
+            },
+        };
+        let mut play = Play::within(realm, Vines::default(), Difficulty::Facile);
+        // The pointer rests above the hero in the picture, as the camera behind him shows it.
+        for step in 0..60 * 6 {
+            let eye = play.feet() + Vec3::new(0.0, 3.0, 5.0);
+            let pointer = Some(Ray3d::new(eye, Dir3::new(Vec3::new(0.0, -0.12, -1.0)).unwrap()));
+            play.step(Intent {
+                pointer,
+                click: step == 0,
+                is_held: true,
+                ..default()
+            });
+        }
+        let feet = play.feet();
+        assert!(feet.z < -5.0, "stands before a trunk of radius {radius} at {feet}");
+    }
+}
+
+/// Enter leads to the vine, and a click in the air says where to go from there.
+#[test]
+fn a_click_in_the_air_counts_as_soon_as_the_hero_holds_the_vine() {
+    for difficulty in [Difficulty::Facile, Difficulty::Medio] {
+        for steps in [1, 20, 45] {
+            let mut play = at_the_first_vine(difficulty);
+            play.enter();
+            play.steps(steps);
+            assert!(!play.is_on_ground() && play.way() == Way::Free, "still in the air");
+            play.click(play.floor(1) + Vec3::new(1.4, 0.0, 1.8));
+            play.until("the platform that was clicked in the air", 12.0, |play| {
+                play.stands_on(1)
+            });
+        }
+    }
+    // The last click counts, also back to where he comes from.
+    let mut play = at_the_first_vine(Difficulty::Facile);
+    play.click(play.floor(1) + Vec3::new(1.4, 0.0, 1.8));
+    play.until("the leap", 3.0, |play| !play.is_on_ground());
+    play.steps(10);
+    let back = play.floor(0) + Vec3::new(2.2, 0.0, 0.6);
+    play.click(back);
+    play.until("the place on the first platform", 15.0, |play| {
+        play.is_on_ground() && play.feet().distance(back) < 0.1
+    });
+}
+
+/// Who does not move the pointer clicks on the same thing once more, even if the picture has moved on meanwhile.
+#[test]
+fn a_second_click_with_the_pointer_at_rest_changes_nothing() {
+    /// From the hero to the camera, which never turns here. So a pointer at rest is a ray that never turns.
+    const EYE: Vec3 = Vec3::new(1.5, 3.5, 3.0);
+    fn point(play: &mut Play, direction: Vec3, click: bool) {
+        let ray = Ray3d::new(play.feet() + EYE, Dir3::new(direction).expect("a direction"));
+        play.step(Intent {
+            pointer: Some(ray),
+            click,
+            is_held: click,
+            ..default()
+        });
+    }
+    let click_twice = |steps: u32, aside: Vec3| {
+        let mut play = at_the_first_vine(Difficulty::Medio);
+        play.0.world_mut().spawn((MainCamera, Transform::default()));
+        let direction = play.floor(1) + Vec3::new(1.4, 0.0, 2.4) - play.feet() - EYE;
+        point(&mut play, direction, true);
+        play.until("the leap", 3.0, |play| !play.is_on_ground());
+        for _ in 0..steps {
+            point(&mut play, direction, false);
+        }
+        point(&mut play, direction + aside, true);
+        (0..60 * 12).any(|_| {
+            play.steps(1);
+            play.stands_on(1)
+        })
+    };
+    for steps in [2, 10, 25, 40, 70] {
+        assert!(click_twice(steps, Vec3::ZERO), "{steps} steps after the leap");
+    }
+    // It does count if the pointer has moved: to the ground far behind the platform.
+    assert!(!click_twice(25, Vec3::Y * 1.5));
+    // And always on foot. Whoever taps on the ground ahead of the hero again and again keeps him running.
+    let mut play = Play::new(Difficulty::Medio);
+    play.0.world_mut().spawn((MainCamera, Transform::default()));
+    let start = play.feet();
+    for step in 0..120 {
+        point(&mut play, Vec3::new(3.0, 0.0, 0.5) - EYE, step % 15 == 0);
+        let speed = play.hero::<Body>().mover.velocity.length();
+        assert!(step < 15 || speed > 5.0, "{speed} m/s after {step} steps");
+    }
+    assert!(play.feet().distance(start) > 10.0);
+}
+
+/// A click on the ground below leads to the rim of the platform, and the next one down from there. A double click is only one.
+#[test]
+fn a_double_click_on_the_way_to_the_rim_does_not_lead_over_it() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.climb_up();
+    for place in [Vec3::new(2.4, 10.0, 0.8), Vec3::new(2.0, 10.0, -1.2)] {
+        play.click(place);
+        play.until("the place on the platform", 5.0, |play| {
+            play.feet().distance(place) < 0.1
+        });
+    }
+    play.steps(30);
+    let click = |play: &mut Play| {
+        let eye = play.feet() + Vec3::new(0.0, 3.5, 5.0);
+        let direction = Vec3::new(14.0, 0.0, -25.0) - eye;
+        play.step(Intent {
+            pointer: Some(Ray3d::new(eye, Dir3::new(direction).unwrap())),
+            click: true,
+            ..default()
+        });
+    };
+    click(&mut play);
+    play.steps(15);
+    click(&mut play);
+    play.steps(60 * 3);
+    let feet = play.feet();
+    assert!(play.stands_on(0) && flat(feet).length() > 2.6, "at {feet}");
+    // Now he waits there. The next click is meant for the ground, however often it comes.
+    click(&mut play);
+    play.steps(5);
+    click(&mut play);
+    play.until("the ground", 5.0, |play| play.is_on_ground() && play.feet().y < 1.0);
+}
+
+/// On the way up a click on the ground leads down again and on to the place, however high it seems to be in the picture.
+#[test]
+fn a_click_on_the_ground_leads_down_the_ladder_and_on() {
+    for (x, z) in [(7.0, 9.0), (-16.0, -18.0), (22.0, -30.0)] {
+        for is_repeated in [false, true] {
+            let mut play = Play::new(Difficulty::Facile);
+            play.click(play.vine(4).tip + Vec3::Y * 2.0);
+            play.until("the ladder", 6.0, |play| matches!(play.way(), Way::Climb(..)));
+            play.steps(60);
+            let ground = play.0.world().resource::<Realm>().solids.ground(x, z);
+            let place = Vec3::new(x, ground, z);
+            for _ in 0..if is_repeated { 4 } else { 1 } {
+                play.step(Intent {
+                    pointer: Some(Ray3d::new(place + Vec3::Y * 20.0, Dir3::NEG_Y)),
+                    click: true,
+                    ..default()
+                });
+                play.steps(10);
+            }
+            play.until("the place on the ground", 12.0, |play| {
+                play.is_on_ground() && flat(play.feet() - place).length() < 0.05
+            });
+        }
+    }
+}
+
+#[test]
+fn a_click_on_a_platform_is_kept_during_the_climb_however_often_it_is_repeated() {
+    let place = |play: &Play| play.floor(0) + Vec3::new(2.3, 0.0, -1.0);
+    for steps in [30, 90, 140, 170] {
+        let mut play = Play::new(Difficulty::Medio);
+        let place = place(&play);
+        let click = |play: &mut Play| {
+            play.step(Intent {
+                pointer: Some(Ray3d::new(place + Vec3::Y * 4.0, Dir3::NEG_Y)),
+                click: true,
+                ..default()
+            });
+        };
+        click(&mut play);
+        for _ in 0..3 {
+            play.steps(steps);
+            click(&mut play);
+        }
+        play.until("the place on the platform", 10.0, |play| {
+            play.is_on_ground() && play.feet().distance(place) < 0.1
+        });
+    }
+}
+
+/// The trunk with the ladder fills the picture of whoever climbs. Above the hero it means up, and below him down.
+#[test]
+fn a_click_on_the_trunk_of_the_ladder_says_only_up_or_down() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.click(play.vine(4).tip + Vec3::Y * 2.0);
+    play.until("the ladder", 6.0, |play| matches!(play.way(), Way::Climb(..)));
+    play.steps(70);
+    let mut click = |height: f32| {
+        let (feet, eye) = (play.feet(), play.feet() + Vec3::new(0.0, 3.0, 5.5));
+        let at = Vec3::new(0.4, feet.y + height, 1.0);
+        play.step(Intent {
+            pointer: Some(Ray3d::new(eye, Dir3::new(at - eye).unwrap())),
+            click: true,
+            is_held: true,
+            ..default()
+        });
+        play.steps(5);
+        match play.way() {
+            Way::Climb(_, speed) => speed.signum(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(click(3.5), 1.0, "above him");
+    assert_eq!(click(1.0), 1.0, "on himself");
+    assert_eq!(click(-1.0), -1.0, "below him");
+    assert_eq!(click(1.0), -1.0, "on himself");
+    assert_eq!(click(3.5), 1.0, "above him again");
+    play.until("the platform", 5.0, |play| play.stands_on(0));
+}
+
+/// W and S mean the vine itself. Nobody comes back to an earlier click after that.
+#[test]
+fn keys_on_the_ladder_replace_the_click() {
+    let mut play = Play::new(Difficulty::Facile);
+    let place = play.floor(0) + Vec3::new(2.3, 0.0, -1.0);
+    let pointer = Some(Ray3d::new(place + Vec3::Y * 4.0, Dir3::NEG_Y));
+    play.step(Intent {
+        pointer,
+        click: true,
+        ..default()
+    });
+    play.until("the ladder", 6.0, |play| matches!(play.way(), Way::Climb(..)));
+    play.steps(60);
+    for _ in 0..10 {
+        play.step(Intent {
+            go: Vec3::Z,
+            ..default()
+        });
+    }
+    play.until("the ground", 5.0, |play| play.is_on_ground());
+    play.steps(120);
+    assert!(play.is_on_ground() && play.feet().y < 1.0, "at {}", play.feet());
+}
+
+/// On Facile the hero lets go and flies to the next vine by himself. Enter on the way must not spoil it.
+#[test]
+fn enter_during_the_flight_to_the_next_vine_still_catches_it() {
+    let world = || {
+        let realm = Realm {
+            solids: Solids::new(100.0, 101, |_, _| 0.0, vec![], vec![]),
+            places: Places {
+                start: Vec3::new(0.0, 12.0, 6.0),
+                ..default()
+            },
+        };
+        let vines = [0.0, -13.0].map(|z| Vine::new(Vec3::new(0.0, 25.0, z), 11.0));
+        (realm, Vines(vines.to_vec()))
+    };
+    // Lets go in the same moment every time, and presses once more after some steps.
+    let fly = |again: Option<u32>| {
+        let (realm, vines) = world();
+        let mut play = Play::within(realm, vines, Difficulty::Facile);
+        let map = play.0.world_mut();
+        let mut bodies = map.query_filtered::<&mut Body, With<Hero>>();
+        let mut body = bodies.single_mut(map).unwrap();
+        body.teleport(Vec3::new(0.0, 12.0, 1.0), 0.0);
+        play.until("the first vine is offered", 1.0, |play| {
+            play.action() == MainAction::Grab(0)
+        });
+        play.enter();
+        play.until("a hold on it", 1.0, |play| play.way() == Way::Vine(0));
+        let go = Intent {
+            go: Vec3::NEG_Z,
+            ..default()
+        };
+        loop {
+            assert!(play.seconds() < 30.0, "never swings high enough");
+            play.step(go);
+            let body = play.hero::<Body>().mover;
+            if body.feet.z < -4.0 && body.velocity.z < -3.0 {
+                break;
+            }
+        }
+        play.step(Intent { main: true, ..go });
+        for step in 0..120 {
+            if play.way() == Way::Vine(1) {
+                return Some(step);
+            }
+            play.step(Intent {
+                main: again == Some(step),
+                ..default()
+            });
+        }
+        None
+    };
+    let alone = fly(None).expect("he gets there without another press");
+    assert!(alone > 20, "{alone}");
+    for again in 0..alone {
+        let caught = fly(Some(again));
+        assert!(
+            caught.is_some_and(|step| step <= alone),
+            "Enter after {again} of {alone} steps: {caught:?}"
+        );
+    }
+}
+
+/// Only who holds the button wants to get past a trunk. A click on it, even a slow one, leads to its foot.
+#[test]
+fn a_click_on_a_trunk_still_leads_to_its_foot() {
+    let trunk = Capsule::new(Vec3::Y * -2.0, Vec3::Y * 20.0, 0.8);
+    for steps in [1, 24] {
+        let realm = Realm {
+            solids: Solids::new(80.0, 81, |_, _| 0.0, vec![trunk], vec![]),
+            places: Places {
+                start: Vec3::Z * 10.0,
+                ..default()
+            },
+        };
+        let mut play = Play::within(realm, Vines::default(), Difficulty::Facile);
+        for step in 0..steps {
+            let eye = play.feet() + Vec3::new(0.0, 3.0, 5.0);
+            let pointer = Some(Ray3d::new(eye, Dir3::new(Vec3::new(0.0, -0.12, -1.0)).unwrap()));
+            play.step(Intent {
+                pointer,
+                click: step == 0,
+                is_held: true,
+                ..default()
+            });
+        }
+        play.steps(60 * 5);
+        let feet = play.feet();
+        assert!(
+            (1.1..1.5).contains(&feet.z) && feet.x.abs() < 0.3,
+            "after {steps} steps at {feet}"
+        );
+    }
+}
+
+/// The trunk in the middle of a platform hides its other side, and behind that is nothing but air.
+#[test]
+fn the_held_button_leads_around_the_trunk_of_a_platform_but_not_over_its_rim() {
+    let mut play = Play::new(Difficulty::Facile);
+    play.climb_up();
+    let center = play.floor(0);
+    assert!(play.feet().z > 1.5, "the trunk is ahead");
+    for step in 0..60 * 4 {
+        let eye = play.feet() + Vec3::new(0.0, 3.0, 5.0);
+        let direction = Vec3::new(center.x, 11.5, center.z) - eye;
+        play.step(Intent {
+            pointer: Some(Ray3d::new(eye, Dir3::new(direction).unwrap())),
+            click: step == 0,
+            is_held: true,
+            ..default()
+        });
+        assert!(
+            play.feet().y > center.y - 0.2,
+            "falls off after {step} steps at {}",
+            play.feet()
+        );
+        if play.feet().z < -1.4 {
+            return;
+        }
+    }
+    panic!("never gets around the trunk, at {}", play.feet());
+}
+
+/// Whoever points at an enemy wants to strike at it, just as whoever points at a vine wants to grab it.
+#[test]
+fn enter_strikes_at_the_enemy_under_the_pointer() {
+    fn set_weapon(play: &mut Play, held: u8) {
+        let world = play.0.world_mut();
+        world.query::<&mut Hero>().single_mut(world).unwrap().held = held;
+    }
+    let mut play = at_the_first_vine(Difficulty::Medio);
+    let enemy = play.0.world_mut().spawn((
+        Enemy {
+            kind: EnemyKind::ALL[0],
+        },
+        Body::new(ts_collision::Shape::HERO, Vec3::ZERO, 0.0),
+        Life { now: 50.0, full: 50.0 },
+    ));
+    let enemy = enemy.id();
+    play.0.world_mut().resource_mut::<Target>().0 = Some(enemy);
+    let point = |play: &mut Play, at: Option<Vec3>| {
+        let pointer = at.map(|at| play.ray(at));
+        play.step(Intent { pointer, ..default() });
+        play.action()
+    };
+    let rim = play.feet();
+    for (ahead, aside, lower) in [
+        (8.0, 2.0, 0.0),
+        (8.0, 5.0, 0.0),
+        (12.0, 2.0, 0.0),
+        (12.0, -5.0, 0.0),
+        (12.0, 2.0, 10.0),
+        (18.0, 5.0, 10.0),
+        (18.0, -5.0, 10.0),
+    ] {
+        let place = rim + Vec3::new(aside, -lower, -ahead);
+        play.0.world_mut().get_mut::<Body>(enemy).unwrap().teleport(place, 0.0);
+        let at = Some(place + Vec3::Y);
+        assert_eq!(
+            point(&mut play, at),
+            MainAction::Attack,
+            "with the bow, the enemy at {place}"
+        );
+        let pointer = Some(play.ray(place + Vec3::Y));
+        play.step(Intent {
+            pointer,
+            main: true,
+            ..default()
+        });
+        play.steps(20);
+        assert!(play.feet().distance(rim) < 0.05, "leaps although he aims at {place}");
+        // The pointer on the vine, where nobody stands behind it, and no pointer at all mean the vine.
+        let grip = play.vine(0).tip + Vec3::Y * 3.0;
+        assert_eq!(point(&mut play, Some(grip)), MainAction::Grab(0));
+        assert_eq!(point(&mut play, None), MainAction::Grab(0));
+        // Blades do not reach that far.
+        set_weapon(&mut play, 1);
+        assert_eq!(
+            point(&mut play, at),
+            MainAction::Grab(0),
+            "with the blades, the enemy at {place}"
+        );
+        set_weapon(&mut play, 0);
+        play.0.world_mut().get_mut::<Life>(enemy).unwrap().now = 0.0;
+        assert_eq!(point(&mut play, at), MainAction::Grab(0), "nobody strikes at the dead");
+        play.0.world_mut().get_mut::<Life>(enemy).unwrap().now = 50.0;
+    }
+    // Whatever was clicked there before: who holds the button on an enemy does not run after him.
+    let place = rim + Vec3::new(5.0, 0.0, -8.0);
+    play.0.world_mut().spawn((MainCamera, Transform::default()));
+    let intent = |play: &mut Play, click: bool| {
+        let pointer = Some(play.ray(place + Vec3::Y));
+        play.step(Intent {
+            pointer,
+            click,
+            is_held: true,
+            ..default()
+        });
+    };
+    play.0
+        .world_mut()
+        .get_mut::<Body>(enemy)
+        .unwrap()
+        .teleport(Vec3::ZERO, 0.0);
+    intent(&mut play, true);
+    play.steps(5);
+    play.0.world_mut().get_mut::<Body>(enemy).unwrap().teleport(place, 0.0);
+    play.step(Intent::default());
+    for step in 0..60 {
+        intent(&mut play, step == 0);
+    }
+    assert!(play.stands_on(0), "runs after the enemy, at {}", play.feet());
+    // Right here he fights in any case.
+    let place = rim + Vec3::new(3.0, 0.0, -4.0);
+    play.0.world_mut().get_mut::<Body>(enemy).unwrap().teleport(place, 0.0);
+    assert_eq!(point(&mut play, None), MainAction::Attack);
 }

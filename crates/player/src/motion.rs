@@ -4,15 +4,15 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_collision::{Floor, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
-    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, MainAction, PlaySound, Realm,
-    Shake, Sound, Strike, Target, Vines, Way, Wound,
+    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, MainAction, MainCamera,
+    PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
 };
 use ts_nav::{Arrival, Walk, Ways};
 use ts_traversal::{
     Flight, Help, Mark, Tuning, bend, distance_to_grip, flat, is_free, leap, ledge, push_towards, release, tuning,
 };
 
-use crate::pointer::{self, Spot};
+use crate::pointer::{self, Met, Shown, Spot};
 use crate::vines::Ropes;
 
 /// The ways on foot through this forest.
@@ -50,12 +50,13 @@ pub enum Mode {
     },
 }
 
-/// Where a click sends the hero.
+/// Where the last click sends the hero. It stays until he is there or finds no way, or until the player wants something else.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Goal {
     Place(Vec3),
     /// Straight there, over the rim of a platform.
     Down(Vec3),
+    /// Into the hands. One that is climbed: to its end.
     Vine(usize),
 }
 
@@ -65,6 +66,8 @@ enum Press {
     #[default]
     Nothing,
     Ground,
+    /// The goal has moved with the pointer since then.
+    Following,
 }
 
 /// What the movement remembers from step to step.
@@ -72,6 +75,9 @@ enum Press {
 pub struct Motion {
     pub mode: Mode,
     goal: Option<Goal>,
+    /// The vine to which the way on foot leads, if nobody gets to the place of the goal otherwise. A part of the plan, not of the
+    /// goal: the plan begins anew wherever the hero gets ground under his feet or a vine into his hands.
+    by: Option<usize>,
     walk: Walk,
     /// Where the current way was looked for, how it ends, and whether it was looked for a second time.
     began: Vec3,
@@ -82,6 +88,8 @@ pub struct Motion {
     shove: Vec3,
     press: Press,
     held: f32,
+    /// Where in the picture the click was that set the goal, as a direction that the camera sees.
+    clicked: Option<Vec3>,
     /// Highest place of the soles since they left the ground.
     highest: f32,
     /// Last place on firm ground.
@@ -94,8 +102,6 @@ pub struct Motion {
     stride: f32,
     /// The leap that Enter begins now.
     pub leap: Option<Flight>,
-    /// The platform where a click leads that needs a vine on the way.
-    beyond: Option<Vec3>,
     /// The vine that was left last, and how many seconds ago.
     left_vine: Option<(usize, f32)>,
     /// Change of the velocity that a release towards the goal needed in the step before.
@@ -109,6 +115,7 @@ impl Motion {
         Self {
             mode: Mode::Foot,
             goal: None,
+            by: None,
             walk: Walk::default(),
             began: feet,
             arrival: Arrival::There,
@@ -117,13 +124,13 @@ impl Motion {
             shove: Vec3::ZERO,
             press: Press::Nothing,
             held: 0.0,
+            clicked: None,
             highest: feet.y,
             firm: feet,
             searched: 0.0,
             rest: 0.0,
             stride: 0.0,
             leap: None,
-            beyond: None,
             left_vine: None,
             need: f32::MAX,
             seconds: 0.0,
@@ -142,13 +149,19 @@ impl Motion {
 
     /// Where a click sends the hero, for the mark on the ground.
     pub fn destination(&self) -> Option<Vec3> {
-        if self.beyond.is_some() {
-            return self.beyond;
-        }
         match self.goal? {
-            Goal::Place(_) => self.walk.end(),
-            Goal::Down(place) => Some(place),
+            // On foot he ends beside whatever stands there.
+            Goal::Place(place) if self.by.is_none() => self.walk.end().or(Some(place)),
+            Goal::Place(place) | Goal::Down(place) => Some(place),
             Goal::Vine(_) => None,
+        }
+    }
+
+    /// The vine that the hero gets next into his hands: the one to which he flies or runs.
+    fn next_vine(&self) -> Option<usize> {
+        match self.mode {
+            Mode::Flight { vine: Some(vine), .. } => Some(vine),
+            _ => self.by,
         }
     }
 
@@ -172,7 +185,10 @@ impl Motion {
 #[cfg(test)]
 impl std::fmt::Display for Motion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} to {:?} by {:?}", self.mode, self.goal, self.walk.route)
+        let Self {
+            mode, goal, by, walk, ..
+        } = self;
+        write!(f, "{mode:?} to {goal:?} by {by:?} along {:?}", walk.route)
     }
 }
 
@@ -210,6 +226,7 @@ pub fn advance(
     mut out: Out,
     mut heroes: Query<(Entity, &mut Body, &mut Motion, &mut Way, &mut Act, &mut Conditions), With<Hero>>,
     enemies: Query<(Entity, &Body), (With<Enemy>, Without<Hero>)>,
+    cameras: Query<&Transform, With<MainCamera>>,
 ) {
     let (Some(game), Ok((hero, mut body, mut motion, mut way, mut act, mut conditions))) = (game, heroes.single_mut())
     else {
@@ -229,6 +246,7 @@ pub fn advance(
             .and_then(|target| enemies.get(target).ok())
             .map(|(_, enemy)| enemy.mover.feet - body.mover.feet),
         intent: &intent,
+        eye: cameras.single().ok().map(|camera| camera.rotation),
         solids: &realm.solids,
         vines: &mut vines,
         ropes: &mut ropes,
@@ -277,6 +295,8 @@ struct Step<'a, 'w> {
     /// Way to the enemy that the hero strikes at.
     facing: Option<Vec3>,
     intent: &'a Intent,
+    /// How the camera is turned, by which the pointer was read.
+    eye: Option<Quat>,
     solids: &'a Solids,
     vines: &'a mut Vines,
     ropes: &'a mut Ropes,
@@ -308,6 +328,11 @@ impl Step<'_, '_> {
         self.body.mover.ground.is_some()
     }
 
+    /// Whether he can run now.
+    fn is_on_foot(&self) -> bool {
+        self.motion.mode == Mode::Foot && self.is_on_ground()
+    }
+
     /// Direction from the keys W, A, S and D.
     fn keys(&self) -> Option<Vec3> {
         let go = flat(self.intent.go);
@@ -331,25 +356,34 @@ impl Step<'_, '_> {
         let intent = self.intent;
         if !intent.click && !intent.is_held {
             // Whoever ran after the pointer stops where the button is let go.
-            if self.motion.held > SLOW_CLICK && matches!(self.motion.goal, Some(Goal::Place(_))) {
-                self.motion.goal = None;
+            let has_followed = self.motion.press == Press::Following && self.motion.held > SLOW_CLICK;
+            if has_followed && matches!(self.motion.goal, Some(Goal::Place(_))) {
+                self.give_up();
             }
             (self.motion.held, self.motion.press) = (0.0, Press::Nothing);
             return;
         }
         let Some(ray) = intent.pointer else { return };
+        // The picture moves on while the hero leaps, swings and climbs. As long as the pointer rests in it, the player still means
+        // what he clicked, however often he repeats it.
+        let is_the_same = self.goes_over_vines() && self.rests_since_click(ray);
         if intent.click {
             (self.motion.held, self.motion.press) = (0.0, Press::Nothing);
+            let shown = pointer::place(ray, self.solids, self.nearby);
+            // The vine that he gets next in any case only hangs in front of a platform, unless it is all that he wants.
+            let passed = self
+                .motion
+                .next_vine()
+                .filter(|vine| self.motion.goal != Some(Goal::Vine(*vine)) && self.platform_at(shown.place).is_some());
             let (vines, ropes, hands, held) = (&*self.vines, &*self.ropes, self.hands(), self.motion.vine());
-            let rise = self.tuning.leap.rise * self.tuning.leap.rise / (2.0 * self.tuning.gravity);
-            let soles = self.body.mover.feet;
+            let (rise, soles) = (self.highest_leap(), self.soles());
             let (motion, clear) = (&*self.motion, self.tuning.catch.clear);
             let ease = |index: usize| {
                 let (vine, way) = (vines.0[index], ropes.0[index].tip - hands);
                 let is_out_of_reach = held == Some(index) || flat(way).length() > 40.0;
                 // It swings past the hero while he clicks on something else.
                 let is_left = motion.has_just_left(index, clear);
-                if is_out_of_reach || is_left {
+                if is_out_of_reach || is_left || passed == Some(index) {
                     0.0
                 } else if !vine.is_ladder {
                     // On foot only a leap leads there.
@@ -362,52 +396,152 @@ impl Step<'_, '_> {
                 }
             };
             match pointer::look(ray, self.solids, self.nearby, enemies, vines, ease) {
-                Spot::Enemy => {}
+                Spot::Enemy => return,
+                _ if is_the_same => {
+                    if !matches!(self.motion.goal, Some(Goal::Vine(_))) {
+                        self.motion.press = Press::Ground;
+                    }
+                    return;
+                }
                 Spot::Vine(vine) => self.set_goal(Goal::Vine(vine)),
-                Spot::Place(place) => {
+                Spot::Place(_) => {
                     self.motion.press = Press::Ground;
-                    self.set_goal(Goal::Place(place));
+                    self.go_to(ray, shown);
                 }
             }
-        } else if self.motion.press == Press::Ground {
+            self.motion.clicked = self.in_picture(ray);
+        } else if self.motion.press != Press::Nothing {
             self.motion.held += STEP_SECONDS;
-            if self.motion.held > HOLD {
-                let (place, _) = pointer::place(ray, self.solids, self.nearby);
-                self.follow_pointer(place);
+            // On the way over a vine a slow click stays one, because the picture has moved on before it ends.
+            let is_running = self.is_on_foot() && self.motion.by.is_none();
+            if !is_the_same && self.motion.held > if is_running { HOLD } else { SLOW_CLICK } {
+                self.follow_pointer(ray);
             }
         }
     }
 
+    /// Direction of a ray as the camera sees it. It is the same as long as the pointer rests in the picture.
+    fn in_picture(&self, ray: Ray3d) -> Option<Vec3> {
+        Some(self.eye?.inverse() * *ray.direction)
+    }
+
+    /// Whether the pointer still rests where it was in the picture at the click that set the goal.
+    fn rests_since_click(&self, ray: Ray3d) -> bool {
+        /// Fingers never rest completely: about 20 pixels of a large screen.
+        const STILL: f32 = 0.02;
+        let clicked = self.motion.clicked.zip(self.in_picture(ray));
+        clicked.is_some_and(|(before, now)| before.distance(now) < STILL)
+    }
+
+    /// Whether the hero is on his way to a vine or to a platform behind one, or climbs to where he goes.
+    fn goes_over_vines(&self) -> bool {
+        let is_climbing = matches!(self.motion.mode, Mode::Climb { .. });
+        match self.motion.goal {
+            None => false,
+            Some(Goal::Vine(_)) => true,
+            Some(_) if is_climbing || self.motion.by.is_some() => true,
+            Some(Goal::Place(place) | Goal::Down(place)) => !self.is_on_foot() && self.platform_at(place).is_some(),
+        }
+    }
+
+    /// To the place that the pointer shows. On a vine that he climbs the pointer may also show only where that leads: up.
+    fn go_to(&mut self, ray: Ray3d, shown: Shown) {
+        if let Mode::Climb { vine, up, .. } = self.motion.mode
+            && (shown.met == Met::Sky || self.platform_at(shown.place).is_none())
+            && let Some(height) = pointer::height_on(vine, ray, shown, self.solids, self.vines)
+            && height > self.soles().y
+        {
+            // Who climbs up already stays on his way, and so does everybody if the pointer rests on the hero himself.
+            if height > self.hands().y && (up < 0.0 || self.motion.goal.is_none()) {
+                self.motion.goal = Some(Goal::Vine(vine));
+                self.turn_on_vine(true);
+            }
+            return;
+        }
+        self.set_goal(Goal::Place(shown.place));
+    }
+
+    /// The hero sets out at once if he can. In the air and on a vine he remembers the goal and goes on from where that ends.
     fn set_goal(&mut self, goal: Goal) {
+        /// Slower than this he stands, in metres per second.
+        const STANDS: f32 = 0.5;
+        let gets_down = matches!(self.motion.goal, Some(Goal::Down(_))) || self.motion.pace.length() < STANDS;
         self.motion.goal = Some(goal);
-        self.motion.beyond = None;
         self.motion.is_retry = false;
-        self.motion.need = f32::MAX;
-        self.motion.walk.clear();
-        let is_on_foot = self.motion.mode == Mode::Foot && self.is_on_ground();
-        if !is_on_foot {
+        self.begin_anew();
+        if let Mode::Climb { line, low, high, .. } = self.motion.mode {
+            let is_up = self.begins_above(goal, line.with_y(low), line.with_y(high));
+            return self.turn_on_vine(is_up);
+        }
+        if !self.is_on_foot() {
             return;
         }
-        self.find_way();
-        let Goal::Place(place) = goal else { return };
-        if self.motion.arrival == Arrival::There {
-            return;
-        }
-        if let Some(vine) = self.vine_to(place) {
-            self.motion.goal = Some(Goal::Vine(vine));
-            self.motion.beyond = Some(place);
-            self.find_way();
-        } else if self.stands_at_the_rim(place) {
-            // Whoever stands at the rim of a platform already and clicks on the ground below wants to get down.
+        self.plan();
+        if let Goal::Place(place) = goal
+            && self.motion.by.is_none()
+            && gets_down
+            && self.is_at_the_rim(place)
+        {
+            // Whoever stands at the rim of a platform already and clicks on the ground below wants to get down. On the way to the
+            // rim the same click once more only leads there.
             self.motion.goal = Some(Goal::Down(place));
         }
     }
 
-    /// The vine that leads to a platform where nobody gets on foot: one that is climbed along its trunk, or one that hangs between
-    /// here and there.
-    fn vine_to(&self, place: Vec3) -> Option<usize> {
+    /// Looks for the way to the goal: on foot, or else to the vine that leads on.
+    fn plan(&mut self) {
+        self.motion.by = None;
+        self.find_way();
+        if let Some(Goal::Place(place)) = self.motion.goal
+            && self.motion.arrival == Arrival::Near
+            && let Some(vine) = self.vine_to(self.soles(), place)
+        {
+            self.motion.by = Some(vine);
+            self.find_way();
+        }
+    }
+
+    /// The way that was planned does not count any longer, because the hero gets on differently. The goal stays.
+    fn begin_anew(&mut self) {
+        self.motion.by = None;
+        self.motion.need = f32::MAX;
+        self.motion.walk.clear();
+    }
+
+    /// Whether the way to a goal leads over the upper end of the vine that the hero climbs, and not over the lower one.
+    fn begins_above(&self, goal: Goal, low: Vec3, high: Vec3) -> bool {
+        match goal {
+            Goal::Place(place) | Goal::Down(place) => self.platform_at(place).is_some_and(|floor| {
+                let is_next = self.is_beside(&floor, high) || self.vine_to(high, place).is_some();
+                // A platform to which no vine leads from either end: nearer to the higher one, unless it lies below the hero
+                let is_higher = floor.center.y > self.soles().y && self.vine_to(low, place).is_none();
+                is_next || is_higher
+            }),
+            // Too high for a leap from the ground
+            Goal::Vine(vine) => self.ropes.0[vine].tip.y > low.y + self.tuning.swing.hands + self.highest_leap(),
+        }
+    }
+
+    /// Whether a vine that ends at this place leads onto the platform.
+    fn is_beside(&self, floor: &Floor, end: Vec3) -> bool {
+        (floor.center.y - end.y).abs() < 0.01 && flat(floor.center - end).length() < floor.radius + 1.0
+    }
+
+    fn turn_on_vine(&mut self, is_up: bool) {
+        if let Mode::Climb { up, .. } = &mut self.motion.mode {
+            *up = if is_up { 1.0 } else { -1.0 };
+        }
+    }
+
+    /// How far the hands come up in a leap.
+    fn highest_leap(&self) -> f32 {
+        self.tuning.leap.rise * self.tuning.leap.rise / (2.0 * self.tuning.gravity)
+    }
+
+    /// The vine that leads from somewhere to a platform where nobody gets on foot: one that is climbed along its trunk, or one that
+    /// hangs in between.
+    fn vine_to(&self, soles: Vec3, place: Vec3) -> Option<usize> {
         let floor = self.platform_at(place)?;
-        let soles = self.soles();
         let own = self.platform_at(soles);
         let ways = self.vines.0.iter().enumerate().filter_map(|(index, vine)| {
             let end = vine.anchor - Vec3::Y * vine.length;
@@ -431,7 +565,8 @@ impl Step<'_, '_> {
         ways.min_by(|one, other| one.1.total_cmp(&other.1)).map(|way| way.0)
     }
 
-    fn stands_at_the_rim(&self, place: Vec3) -> bool {
+    /// Whether nobody gets closer on foot to a place that lies below.
+    fn is_at_the_rim(&self, place: Vec3) -> bool {
         let end = self.motion.walk.end().unwrap_or(self.soles());
         self.motion.arrival == Arrival::Near
             && flat(end - self.soles()).length() < 0.6
@@ -439,22 +574,35 @@ impl Step<'_, '_> {
     }
 
     /// The button is held: the goal moves with the pointer.
-    fn follow_pointer(&mut self, place: Vec3) {
+    fn follow_pointer(&mut self, ray: Ray3d) {
         /// As long as the pointer moves less than this, the way there stays the same.
         const SAME: f32 = 0.6;
+        let shown = pointer::place(ray, self.solids, self.nearby);
+        let is_on_foot = self.is_on_foot();
         // Still the platform to which the hero is on his way
-        if let Some(beyond) = self.motion.beyond {
-            if (place.y - beyond.y).abs() < 0.3 && flat(place - beyond).length() < 4.0 {
-                return;
-            }
-            self.give_up();
-        }
-        if self.motion.mode != Mode::Foot || !self.is_on_ground() {
-            self.motion.goal = Some(Goal::Place(place));
-            self.motion.walk.clear();
+        if let Some(Goal::Place(known)) = self.motion.goal
+            && (self.motion.by.is_some() || !is_on_foot)
+            && self.is_same_platform(known, shown.place)
+        {
             return;
         }
+        self.motion.press = Press::Following;
+        if !is_on_foot {
+            return self.go_to(ray, shown);
+        }
+        if self.motion.by.is_some() {
+            self.give_up();
+        }
         let soles = self.soles();
+        // Whoever follows the pointer wants to get on. A trunk only hides where to, and the way leads around it. A slow click still
+        // means its foot.
+        let is_hidden = matches!(shown.met, Met::Trunk(_)) && self.motion.held > SLOW_CLICK;
+        let place = if is_hidden {
+            let place = pointer::behind_trunks(ray, self.solids, soles);
+            self.ways.beyond(self.solids, place, *ray.direction)
+        } else {
+            shown.place
+        };
         if flat(place - soles).length() < 0.5 && (place.y - soles.y).abs() < 1.0 {
             return self.give_up();
         }
@@ -475,47 +623,73 @@ impl Step<'_, '_> {
             }
             self.motion.goal = Some(Goal::Place(place));
             self.find_way();
-        } else if self.motion.walk.idle() > 0.4 && self.stands_at_the_rim(place) {
+        } else if !is_hidden && self.motion.walk.idle() > 0.4 && self.is_at_the_rim(place) {
             self.motion.goal = Some(Goal::Down(place));
         }
     }
 
     /// Wants to go nowhere any longer.
     fn give_up(&mut self) {
-        (self.motion.goal, self.motion.beyond) = (None, None);
+        (self.motion.goal, self.motion.by) = (None, None);
     }
 
-    /// On to the platform for whose sake the hero has come here, if there is one.
-    fn go_beyond(&mut self) {
-        self.motion.goal = self.motion.beyond.take().map(Goal::Place);
-        self.motion.need = f32::MAX;
-        self.motion.walk.clear();
+    /// The hero hangs on a vine, or has got to the end of one that he climbed. Whoever wanted more than that goes on from here.
+    fn arrive_at(&mut self, vine: usize) {
+        if self.motion.goal == Some(Goal::Vine(vine)) {
+            self.motion.goal = None;
+        }
+        self.begin_anew();
     }
 
-    /// Looks for the way to the goal.
-    fn find_way(&mut self) {
-        let place = match self.motion.goal {
-            Some(Goal::Place(place) | Goal::Down(place)) => place,
-            // Below the end of the vine, on the level where the hero is.
-            Some(Goal::Vine(vine)) => self.ropes.0[vine].tip.with_y(self.soles().y),
-            None => return,
+    /// Where the way on foot has to lead: to the goal, or to a vine.
+    fn aim(&self) -> Option<Vec3> {
+        let vine = match (self.motion.goal?, self.motion.by) {
+            (Goal::Vine(vine), _) | (_, Some(vine)) => vine,
+            (Goal::Place(place) | Goal::Down(place), None) => return Some(place),
         };
+        // Below its end, on the level where the hero is.
+        Some(self.ropes.0[vine].tip.with_y(self.soles().y))
+    }
+
+    fn find_way(&mut self) {
+        let Some(aim) = self.aim() else { return };
         let soles = self.soles();
-        self.motion.arrival = self.ways.find(self.solids, soles, place, &mut self.motion.walk.route);
+        self.motion.arrival = self.ways.find(self.solids, soles, aim, &mut self.motion.walk.route);
         self.motion.walk.begin();
         self.motion.began = soles;
         self.motion.searched = 0.0;
     }
 
+    /// Enter means this vine.
     fn grab(&mut self, vine: usize) {
-        self.motion.beyond = None;
+        if let Mode::Flight {
+            vine: Some(next), grip, ..
+        } = self.motion.mode
+            && next == vine
+            && grip < self.radius
+        {
+            // The flight leads there already. Whoever cannot wait gets hold of it as soon as it is within reach.
+            if self.distance_to(vine) <= self.radius {
+                self.hold(vine);
+            }
+            return;
+        }
+        let is_on_his_way = self.motion.by == Some(vine);
         if self.vines.0[vine].is_ladder {
-            self.set_goal(Goal::Vine(vine));
+            if !is_on_his_way {
+                self.motion.clicked = None;
+                self.set_goal(Goal::Vine(vine));
+            }
         } else if let Some(flight) = self.motion.leap.take() {
+            if !is_on_his_way {
+                self.give_up();
+            }
             self.leap_to(vine, flight);
         } else {
-            // Already in the air.
-            self.motion.goal = None;
+            // Already in the air. Whoever jumped down has changed his mind, any other click still counts.
+            if matches!(self.motion.goal, Some(Goal::Down(_))) {
+                self.give_up();
+            }
             self.motion.mode = Mode::Flight {
                 left: (self.tuning.catch.early / STEP_SECONDS) as u32 + 6,
                 vine: Some(vine),
@@ -524,9 +698,13 @@ impl Step<'_, '_> {
         }
     }
 
+    /// From the hands to the part of a vine that can be caught.
+    fn distance_to(&self, vine: usize) -> f32 {
+        distance_to_grip(&self.ropes.0[vine], self.hands(), self.tuning.catch.grip)
+    }
+
     fn leap_to(&mut self, vine: usize, flight: Flight) {
         self.take_off(flight.velocity);
-        self.motion.goal = None;
         self.motion.mode = Mode::Flight {
             left: flight.steps,
             vine: Some(vine),
@@ -536,6 +714,7 @@ impl Step<'_, '_> {
     }
 
     fn take_off(&mut self, velocity: Vec3) {
+        self.begin_anew();
         self.body.mover.launch(velocity);
         self.motion.highest = self.soles().y;
         self.motion.pace = Vec3::ZERO;
@@ -548,7 +727,7 @@ impl Step<'_, '_> {
         if matches!(self.motion.mode, Mode::Climb { .. }) {
             self.leave(vine, Vec3::ZERO);
             self.motion.mode = Mode::Foot;
-            return;
+            return self.take_over();
         }
         let velocity = self.ropes.0[vine].velocity;
         // Where the player points or steers, or else where the swing goes.
@@ -564,7 +743,7 @@ impl Step<'_, '_> {
             .flatten()
             .or_else(|| self.find_release(vine, own));
         self.leave(vine, release.map_or(velocity, |release| release.flight.velocity));
-        self.motion.goal = None;
+        self.take_over();
         self.motion.mode = match release {
             Some(release) => Mode::Flight {
                 left: release.flight.steps,
@@ -576,6 +755,14 @@ impl Step<'_, '_> {
             },
             None => Mode::Foot,
         };
+    }
+
+    /// The player decides himself how he goes on over vines and platforms. To a place on the ground he gets by letting go.
+    fn take_over(&mut self) {
+        let is_down = |place| self.platform_at(place).is_none();
+        if !matches!(self.motion.goal, Some(Goal::Place(place) | Goal::Down(place)) if is_down(place)) {
+            self.give_up();
+        }
     }
 
     fn find_release(&mut self, held: usize, towards: Vec3) -> Option<ts_traversal::Release> {
@@ -616,7 +803,7 @@ impl Step<'_, '_> {
             vine,
             slack: hands - rope.tip,
         };
-        self.go_beyond();
+        self.arrive_at(vine);
         self.motion.highest = self.soles().y;
         self.out.sound(Sound::VineGrab, hands);
         self.out.burst(Effect::Leaves, hands, Vec3::NEG_Y);
@@ -632,8 +819,8 @@ impl Step<'_, '_> {
         let way = match (self.keys().or(running), self.intent.pointer) {
             (Some(way), _) => way,
             (None, Some(ray)) => {
-                let (place, _) = pointer::place(ray, self.solids, self.nearby);
-                let way = flat(place - self.soles());
+                let shown = pointer::place(ray, self.solids, self.nearby);
+                let way = flat(shown.place - self.soles());
                 if way.length() > 1.0 { way } else { self.body.forward() }
             }
             (None, None) => self.body.forward(),
@@ -659,7 +846,7 @@ impl Step<'_, '_> {
             is_dodge,
         };
         // The way to a goal goes on from where the rush ends.
-        self.motion.walk.clear();
+        self.begin_anew();
     }
 
     fn take_push(&mut self, push: Vec3) {
@@ -781,15 +968,17 @@ impl Step<'_, '_> {
             }
             // Down there: on from here on foot.
             Some(Goal::Down(place)) => self.set_goal(Goal::Place(place)),
-            Some(Goal::Vine(vine)) => {
-                if self.reach_for(vine) {
-                    return Vec3::ZERO;
-                }
-            }
-            Some(Goal::Place(_)) => {}
+            Some(Goal::Vine(_) | Goal::Place(_)) => {}
         }
         if self.motion.walk.end().is_none() {
-            self.find_way();
+            self.plan();
+        }
+        let vine = match self.motion.goal {
+            Some(Goal::Vine(vine)) => Some(vine),
+            _ => self.motion.by,
+        };
+        if vine.is_some_and(|vine| self.reach_for(vine)) {
+            return Vec3::ZERO;
         }
         let Some((way, left)) = self.motion.walk.ahead(soles) else {
             self.give_up();
@@ -802,10 +991,8 @@ impl Step<'_, '_> {
         }
         // A long way is found in pieces, and a blocked one is looked for once more.
         let has_got_on = flat(self.motion.began - soles).length() > 10.0;
-        let is_far = match self.motion.goal {
-            Some(Goal::Place(place)) => self.motion.arrival == Arrival::Near && flat(place - soles).length() > 2.0,
-            _ => false,
-        };
+        let is_far =
+            self.motion.arrival == Arrival::Near && self.aim().is_some_and(|aim| flat(aim - soles).length() > 2.0);
         if (is_far && has_got_on) || (is_stuck && !self.motion.is_retry && left > 0.3) {
             self.motion.is_retry = is_stuck;
             self.find_way();
@@ -870,8 +1057,9 @@ impl Step<'_, '_> {
             return;
         }
         let fall = self.motion.highest - soles.y;
-        // Whoever has missed the vine does not get to the platform behind it.
-        self.motion.beyond = None;
+        if fall > 1.0 {
+            self.begin_anew();
+        }
         self.motion.mode = Mode::Foot;
         self.motion.highest = soles.y;
         self.motion.firm = soles;
@@ -929,7 +1117,7 @@ impl Step<'_, '_> {
             },
         };
         if let Some(vine) = vine {
-            let distance = distance_to_grip(&self.ropes.0[vine], self.hands(), self.tuning.catch.grip);
+            let distance = self.distance_to(vine);
             if distance <= grip || (left <= 1 && distance <= self.radius) {
                 return self.hold(vine);
             }
@@ -952,7 +1140,7 @@ impl Step<'_, '_> {
         let place = match (self.motion.goal, self.intent.pointer) {
             (Some(Goal::Vine(other)), _) => self.ropes.0[other].tip,
             (Some(Goal::Place(place) | Goal::Down(place)), _) => place,
-            (None, Some(ray)) => pointer::place(ray, self.solids, self.nearby).0,
+            (None, Some(ray)) => pointer::place(ray, self.solids, self.nearby).place,
             (None, None) => return Vec3::ZERO,
         };
         let way = flat(place - self.ropes.0[vine].anchor);
@@ -1077,7 +1265,6 @@ impl Step<'_, '_> {
             vine: caught,
             grip: EXACT,
         };
-        self.motion.walk.clear();
         true
     }
 
@@ -1088,6 +1275,11 @@ impl Step<'_, '_> {
             (floor.center.y - place.y).abs() < 0.3 && flat(floor.center - place).length() <= floor.radius
         });
         found.copied()
+    }
+
+    fn is_same_platform(&self, one: Vec3, other: Vec3) -> bool {
+        let floor = self.platform_at(one);
+        floor.is_some() && floor == self.platform_at(other)
     }
 
     /// Takes hold of a vine that leads up along a trunk. The hero climbs by itself: up from the ground, down from a platform.
@@ -1161,7 +1353,7 @@ impl Step<'_, '_> {
             high,
             up: if soles.y > high - 1.5 { -1.0 } else { 1.0 },
         };
-        self.motion.goal = None;
+        self.begin_anew();
         self.motion.pace = Vec3::ZERO;
         self.out.sound(Sound::VineGrab, self.hands());
     }
@@ -1169,17 +1361,12 @@ impl Step<'_, '_> {
     fn climb(&mut self, vine: usize, line: Vec3, low: f32, high: f32, mut up: f32) -> f32 {
         let into = flat(self.vines.0[vine].tip - line).normalize_or(self.body.forward());
         let mut soles = self.soles();
-        if let Some(go) = self.keys() {
-            // Towards the trunk is up.
-            if go.dot(into).abs() > 0.3 {
-                up = go.dot(into).signum();
-            }
-        } else if self.intent.is_held
-            && let Some(ray) = self.intent.pointer
+        if let Some(go) = self.keys()
+            && go.dot(into).abs() > 0.3
         {
-            // Above or below the hero, as the player sees it.
-            let to_hero = (soles + Vec3::Y - ray.origin).normalize_or_zero();
-            up = if ray.direction.y > to_hero.y { 1.0 } else { -1.0 };
+            // Towards the trunk is up. Who steers like this no longer goes where he clicked.
+            up = go.dot(into).signum();
+            self.give_up();
         }
         let beside = flat(line - soles);
         soles += beside.clamp_length_max(5.0 * STEP_SECONDS);
@@ -1214,12 +1401,12 @@ impl Step<'_, '_> {
         if !has_arrived {
             return speed;
         }
+        self.arrive_at(vine);
         let is_top = up > 0.0;
         if is_top && !floor {
             // Beside the platform: over its rim. Without any platform the hero waits at the end of the vine.
-            let away = self.solids.floors().iter().find(|floor| {
-                (floor.center.y - high).abs() < 0.01 && flat(floor.center - line).length() < floor.radius + 1.0
-            });
+            let end = line.with_y(high);
+            let away = self.solids.floors().iter().find(|floor| self.is_beside(floor, end));
             let Some(floor) = away else { return 0.0 };
             let place = floor.center - flat(floor.center - soles).normalize_or_zero() * (floor.radius - 0.6);
             let steps = 24;
@@ -1229,7 +1416,6 @@ impl Step<'_, '_> {
                 vine: None,
                 grip: 0.0,
             };
-            self.go_beyond();
             return 0.0;
         }
         // Firm ground under the feet.
@@ -1237,7 +1423,6 @@ impl Step<'_, '_> {
         self.body.mover.velocity = Vec3::ZERO;
         self.motion.mode = Mode::Foot;
         self.motion.left_vine = Some((vine, 0.0));
-        self.go_beyond();
         0.0
     }
 

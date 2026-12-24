@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use ts_collision::Nearby;
-use ts_contracts::{Body, Enemy, Game, Hero, Intent, MainAction, Realm, Target, Vines};
+use ts_contracts::{Body, Enemy, Game, Hero, Intent, Life, MainAction, Realm, Target, Vines};
 use ts_core::SEEDS;
 use ts_traversal::{from_the_air, from_the_ground, is_free, tuning};
 
@@ -20,10 +20,10 @@ pub fn choose(
     vines: Res<Vines>,
     ropes: Res<Ropes>,
     mut nearby: Local<Nearby>,
-    mut heroes: Query<(&Body, &mut Motion), With<Hero>>,
-    enemies: Query<&Body, (With<Enemy>, Without<Hero>)>,
+    mut heroes: Query<(&Hero, &Body, &mut Motion)>,
+    enemies: Query<(Entity, &Body, Option<&Life>), (With<Enemy>, Without<Hero>)>,
 ) {
-    let (Some(game), Ok((body, mut motion))) = (game, heroes.single_mut()) else {
+    let (Some(game), Ok((hero, body, mut motion))) = (game, heroes.single_mut()) else {
         action.set_if_neq(MainAction::Attack);
         return;
     };
@@ -35,19 +35,33 @@ pub fn choose(
     });
     let is_ready = game.0.seed_count() >= SEEDS && !game.0.is_won;
     let is_at_heart = is_ready && soles.distance(realm.places.heart) <= near.heart;
-    // Enter means the enemy or the seed right here, unless the pointer shows a vine.
-    let is_fighting = target.0.is_some_and(|target| {
-        const FIGHT: f32 = 6.0;
-        enemies
-            .get(target)
-            .is_ok_and(|enemy| enemy.mover.feet.distance(soles) < FIGHT)
+    // On foot the pointer may show a vine, or an enemy that the weapon in his hands reaches.
+    let is_on_foot = motion.mode == Mode::Foot && body.mover.ground.is_some();
+    let shown = intent.pointer.filter(|_| is_on_foot).map(|ray| {
+        let reach = ts_arsenal::weapon(hero.weapon()).sight();
+        let targets = enemies.iter().filter(|(_, enemy, life)| {
+            let gap = body.mover.center().distance(enemy.mover.center()) - enemy.mover.shape.radius;
+            gap <= reach && life.is_none_or(|life| life.now > 0.0)
+        });
+        let targets = targets.map(|(entity, enemy, _)| (entity, enemy));
+        let hands = soles + Vec3::Y * tuning().swing.hands;
+        pointer::look(ray, &realm.solids, &mut nearby, targets, &vines, |index| {
+            let is_near = ropes.0[index].tip.distance(hands) < tuning().leap.reach + 4.0;
+            f32::from(u8::from(is_near))
+        })
     });
+    // Enter means the enemy or the seed right here, unless the pointer shows a vine.
+    let is_close = |target| {
+        let enemy = enemies.get(target);
+        enemy.is_ok_and(|(_, enemy, _)| enemy.mover.feet.distance(soles) < near.fight)
+    };
+    let is_fighting = shown == Some(Spot::Enemy) || target.0.is_some_and(is_close);
     let is_busy = is_fighting || seed.is_some() || is_at_heart;
     let radius = ts_rules::trial(game.0.difficulty).catch_radius;
     let vine = offer(
         body,
         &mut motion,
-        &intent,
+        shown,
         is_busy,
         radius,
         &realm,
@@ -73,7 +87,7 @@ pub fn choose(
 fn offer(
     body: &Body,
     motion: &mut Motion,
-    intent: &Intent,
+    shown: Option<Spot>,
     is_busy: bool,
     radius: f32,
     realm: &Realm,
@@ -98,23 +112,14 @@ fn offer(
             tuning,
         ),
         _ => {
-            let shown = intent.pointer.and_then(|ray| {
-                match pointer::look(ray, &realm.solids, nearby, [], vines, |index| {
-                    let is_near = ropes.0[index].tip.distance(hands) < tuning.leap.reach + 4.0;
-                    f32::from(u8::from(is_near))
-                }) {
-                    Spot::Vine(vine) => Some(vine),
-                    _ => None,
-                }
-            });
             // Straight ahead is where the hero looks, or where the pointer shows a vine.
             let (only, ahead) = match shown {
-                Some(vine) => (
+                Some(Spot::Vine(vine)) => (
                     Some(vine),
                     ts_traversal::flat(ropes.0[vine].tip - soles).normalize_or(body.forward()),
                 ),
-                None if is_busy => return None,
-                None => (None, body.forward()),
+                _ if is_busy => return None,
+                _ => (None, body.forward()),
             };
             let is_meant = |index: usize| only.is_none_or(|only| only == index);
             let ladder = vines.0.iter().enumerate().find(|(index, vine)| {

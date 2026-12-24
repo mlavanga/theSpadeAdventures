@@ -52,6 +52,7 @@
     difficile: (bend: 1.0, ledge: 0.7, catches: false),
     // Falls up to this height do not hurt, every further metre does.
     fall: (free: 6.0, damage: 9.0),
-    // How close the hero has to be to an ancient seed and to the heart of the forest.
-    near: (seed: 2.5, heart: 5.0),
+    // How close the hero has to be to an ancient seed and to the heart of the forest, and to an enemy so that Enter strikes at it
+    // instead of leaping to a vine. If the pointer rests on the enemy, the reach of the weapon counts as well.
+    near: (seed: 2.5, heart: 5.0, fight: 6.0),
 )
