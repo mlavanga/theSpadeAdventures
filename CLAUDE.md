@@ -19,7 +19,9 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
    `restore`, `reset`, `clean`, `tag`). The orchestrator commits. Never push or publish anything.
 3. **Cargo.** One shared `target/`. Never `cargo clean`, `cargo update`, or delete `target/`. Always select packages with
    `-p`. Never use `--workspace`, `RUSTFLAGS`, another target directory, other `bevy` features or ad-hoc profiles: each of
-   these compiles the engine again (10 minutes and more). "Blocking waiting for file lock" is normal: wait. Only checks and builds
+   these compiles the engine again (10 minutes and more, and everybody waits). So does **one command for a pure crate and an engine
+   crate**, such as `cargo test -p ts_save -p ts_net`: test them one after the other (`xtask/src/deps.rs` lists which is which).
+   "Blocking waiting for file lock" is normal: wait. Only checks and builds
    for Windows and macOS use `CARGO_TARGET_DIR=target/cross`, because another `--target` in `target/` blocks everybody.
 4. **Docs first.** Engine knowledge from memory is stale. Read the pinned sources before writing engine code (below).
 5. **Italian.** Player-facing text goes through `ts_i18n` keys in correct Italian (plan §5.13), never in code.

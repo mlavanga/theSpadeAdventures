@@ -148,6 +148,11 @@ fn show_specimens(commands: &mut Commands, meshes: &mut Assets<Mesh>, eye: &Tran
     }
 }
 
+/// Ground, places and vines of the game's forest without a single picture, for tests of the rules.
+pub fn realm_of_the_game() -> (Realm, Vines) {
+    realm(&Forest::grow(WorldData::of_the_game()))
+}
+
 /// What the rules know about the forest.
 fn realm(forest: &Forest) -> (Realm, Vines) {
     let land = &forest.land;

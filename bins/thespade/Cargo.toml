@@ -21,6 +21,7 @@ ts_animation.workspace = true
 ts_app.workspace = true
 ts_audio.workspace = true
 ts_camera.workspace = true
+ts_collision.workspace = true
 ts_combat.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true

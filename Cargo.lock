@@ -5968,11 +5968,11 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
- "js-sys",
- "serde",
- "serde_json",
+ "ts_animation",
+ "ts_collision",
+ "ts_contracts",
+ "ts_core",
  "ts_unify",
- "wasm-bindgen",
  "web-sys",
 ]
 
@@ -6176,6 +6176,7 @@ dependencies = [
  "ts_app",
  "ts_audio",
  "ts_camera",
+ "ts_collision",
  "ts_combat",
  "ts_contracts",
  "ts_core",
@@ -6198,9 +6199,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
- "axum-server",
- "rcgen",
- "rustls",
  "serde",
  "serde_json",
  "tempfile",
@@ -6615,13 +6613,12 @@ name = "ts_ai"
 version = "0.1.0"
 dependencies = [
  "glam",
- "proptest",
+ "libm",
+ "parry3d",
  "ron",
  "serde",
- "thiserror 2.0.23",
  "ts_collision",
  "ts_core",
- "ts_nav",
  "ts_rules",
 ]
 
@@ -6630,10 +6627,13 @@ name = "ts_animation"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.23",
  "ts_collision",
  "ts_contracts",
  "ts_core",
- "ts_traversal",
 ]
 
 [[package]]
@@ -6646,11 +6646,7 @@ dependencies = [
  "serde_json",
  "ts_contracts",
  "ts_core",
- "ts_i18n",
- "ts_quality",
- "ts_save",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -6659,10 +6655,10 @@ name = "ts_arsenal"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libm",
  "proptest",
  "ron",
  "serde",
- "thiserror 2.0.23",
  "ts_core",
  "ts_rules",
 ]
@@ -6684,9 +6680,10 @@ name = "ts_camera"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
  "ts_collision",
  "ts_contracts",
- "ts_core",
 ]
 
 [[package]]
@@ -6703,6 +6700,7 @@ name = "ts_combat"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "libm",
  "ts_arsenal",
  "ts_collision",
  "ts_contracts",
@@ -6739,7 +6737,6 @@ dependencies = [
  "ts_collision",
  "ts_contracts",
  "ts_core",
- "ts_nav",
  "ts_rules",
 ]
 
@@ -6749,9 +6746,10 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "libm",
- "proptest",
- "serde",
+ "ts_collision",
  "ts_core",
+ "ts_routes",
+ "ts_worldgen",
 ]
 
 [[package]]
@@ -6759,6 +6757,8 @@ name = "ts_hud"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ts_arsenal",
+ "ts_collision",
  "ts_contracts",
  "ts_core",
  "ts_i18n",
@@ -6770,9 +6770,7 @@ name = "ts_i18n"
 version = "0.1.0"
 dependencies = [
  "fluent-bundle",
- "fluent-syntax",
- "proptest",
- "thiserror 2.0.23",
+ "ts_core",
  "unic-langid",
 ]
 
@@ -6781,8 +6779,11 @@ name = "ts_input"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
  "ts_contracts",
- "ts_core",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -6800,8 +6801,6 @@ name = "ts_nav"
 version = "0.1.0"
 dependencies = [
  "glam",
- "proptest",
- "serde",
  "ts_collision",
  "ts_core",
 ]
@@ -6827,6 +6826,8 @@ name = "ts_player"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
  "ts_collision",
  "ts_contracts",
  "ts_core",
@@ -6840,6 +6841,7 @@ name = "ts_powers"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "libm",
  "ts_arsenal",
  "ts_collision",
  "ts_contracts",
@@ -6852,7 +6854,9 @@ name = "ts_quality"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "ron",
  "serde",
+ "ts_core",
 ]
 
 [[package]]
@@ -6862,7 +6866,9 @@ dependencies = [
  "bevy",
  "ts_contracts",
  "ts_core",
+ "ts_flora",
  "ts_quality",
+ "ts_worldgen",
 ]
 
 [[package]]
@@ -6871,11 +6877,8 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "libm",
- "proptest",
- "serde",
- "ts_collision",
  "ts_core",
- "ts_traversal",
+ "ts_worldgen",
 ]
 
 [[package]]
@@ -6905,6 +6908,9 @@ name = "ts_story"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
+ "ts_collision",
  "ts_contracts",
  "ts_core",
  "ts_i18n",
@@ -6916,7 +6922,8 @@ name = "ts_traversal"
 version = "0.1.0"
 dependencies = [
  "glam",
- "proptest",
+ "libm",
+ "ron",
  "serde",
  "ts_collision",
  "ts_core",
@@ -6927,10 +6934,12 @@ name = "ts_ui"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ts_arsenal",
  "ts_contracts",
  "ts_core",
  "ts_i18n",
  "ts_rules",
+ "web-sys",
 ]
 
 [[package]]
@@ -6961,10 +6970,10 @@ name = "ts_world"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "ts_collision",
  "ts_contracts",
  "ts_core",
- "ts_quality",
+ "ts_flora",
+ "ts_worldgen",
 ]
 
 [[package]]
@@ -6973,9 +6982,8 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "libm",
- "proptest",
+ "ron",
  "serde",
- "ts_collision",
  "ts_core",
 ]
 
