@@ -1,7 +1,7 @@
 //! Pictures of the display during the game: `cargo run -p ts_hud --example display -- [folder] [width] [height]`, by default 1280 x 720 in
-//! `artifacts/B/ui`. First every hint in the order of a first game, then a fight, a wound and a fall.
+//! `artifacts/full/A8`. First every hint in the order of a first game, then the village and its quests, a fight, a wound and a fall.
 //!
-//! The forest is the practice course, and capsules stand in for the hero and an enemy.
+//! The forest is the practice course, and capsules stand in for the hero, for Mirta and for an enemy.
 
 use std::path::{Path, PathBuf};
 
@@ -12,10 +12,10 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    Act, AppState, Banner, Body, Course, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
-    MainCamera, Realm, Recharge, Saving, Stage, Strike, Target, Vines, Way, Wound,
+    Act, AppState, Banner, Body, Course, Deed, Does, Enemy, Energy, FrameInput, Game, Harm, Hero, Landmark, Life,
+    MainAction, MainCamera, Person, Realm, Recharge, Saving, Stage, Strike, Target, Vines, Way, Wound,
 };
-use ts_core::{EnemyKind, HeroId};
+use ts_core::{EnemyKind, Errand, HeroId, PersonId, Progress};
 use ts_hud::HudPlugin;
 use ts_i18n::{Key, key, text};
 
@@ -35,7 +35,7 @@ struct Show {
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
-    let folder = arguments.next().unwrap_or("artifacts/B/ui".into());
+    let folder = arguments.next().unwrap_or("artifacts/full/A8".into());
     let mut number = |or: u32| arguments.next().and_then(|text| text.parse().ok()).unwrap_or(or);
     let size = UVec2::new(number(1280), number(720));
     let mut stage = Stage::new(|app| {
@@ -66,7 +66,17 @@ fn main() {
         enemy: enemy.expect("there is an enemy"),
     };
     show.first_minutes();
+    show.village();
     show.fight();
+}
+
+/// A quest at one of its tasks.
+fn errand(name: &str, step: u8, count: u32) -> Errand {
+    Errand {
+        name: name.into(),
+        step,
+        count,
+    }
 }
 
 impl Show {
@@ -140,6 +150,7 @@ impl Show {
 
         self.stand(start, 0.1);
         self.meet();
+        *self.stage.world().resource_mut::<Target>() = Target(Some(self.enemy));
         self.stage.play(0.8);
         self.hint("45-hint-strike", key!("impara-attacca"));
         self.act(self.hero, Deed::Attack(0), 1.3);
@@ -150,10 +161,81 @@ impl Show {
         self.act(self.enemy, Deed::Windup, 1.0);
         self.hint("46-hint-dodge", key!("impara-schiva"));
         self.act(self.hero, Deed::Dodge, 0.5);
+        *self.stage.world().resource_mut::<Target>() = Target(None);
+    }
+
+    /// Somebody to talk to, the lesson, a quest from its beginning to its gift, and Linfa.
+    fn village(&mut self) {
+        let world = self.stage.world();
+        let mut realm = world.resource_mut::<Realm>();
+        realm.places.landmarks.push(Landmark {
+            name: "luogo-tana",
+            center: Vec3::new(-40.0, 0.0, -110.0),
+            radius: 25.0,
+        });
+        let start = realm.places.start;
+        // The one that he has left last, so the quest has counted it.
+        let vine = world.resource::<Vines>().0[2];
+        // The enemy has gone.
+        let mut body = world.get_mut::<Body>(self.enemy).expect("an enemy has a body");
+        body.teleport(start + Vec3::new(60.0, 0.0, 20.0), 0.0);
+        self.game(|game| {
+            // Ambra gives the quest herself, and nobody asks himself for anything.
+            game.hero = HeroId::Toro;
+            game.sap = 3;
+            ts_quests::begin(game);
+        });
+        self.stand(start, 0.1);
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Talk(PersonId::Mirta);
+        self.stage.play(1.6);
+        self.hint("60-talk", key!("impara-parla"));
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Attack;
+        // He knows how to climb, and is told all the same. The compass leads to the ladder.
+        self.game(|game| game.errands = vec![errand("passi", 1, 0)]);
+        self.stand(start + Vec3::new(-6.0, 0.0, 6.0), 2.5);
+        self.hint("61-lesson", key!("impara-scala"));
+
+        self.game(|game| {
+            game.errands = vec![errand("passi", Errand::DONE, 0), errand("rami", 0, 0)];
+            game.follows = Some("rami".into());
+        });
+        self.stage.play(4.5);
+        self.game(|game| game.errands[1].count = 1);
+        self.picture("62-quest");
+        self.game(|game| game.errands[1] = errand("rami", 1, 1));
+        self.of_hero(|way: &mut Way| *way = Way::Vine(2));
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::LetGo;
+        self.stand(vine.tip - Vec3::Y * 2.0, 1.5);
+        self.picture("63-chain");
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        self.game(|game| {
+            game.errands[1] = errand("rami", Errand::DONE, 0);
+            game.follows = None;
+        });
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Attack;
+        self.stand(start, 3.8);
+        self.picture("64-gift");
+        self.of_hero(|life: &mut Life| life.now = 0.45 * life.full);
+        self.stage.play(1.5);
+        self.hint("65-linfa", key!("impara-linfa"));
+        self.game(|game| game.sap = 0);
+        self.of_hero(|life: &mut Life| life.now = life.full);
+        self.stage.play(1.0);
+        self.picture("66-no-flask-left");
+        self.game(|game| {
+            game.hero = HeroId::Ambra;
+            game.sap = 5;
+        });
+    }
+
+    fn game(&mut self, change: impl FnOnce(&mut Progress)) {
+        change(&mut self.stage.world().resource_mut::<Game>().0);
+        self.stage.play(0.1);
     }
 
     fn fight(&mut self) {
         let (hero, enemy) = (self.hero, self.enemy);
+        self.meet();
         let world = self.stage.world();
         *world.resource_mut::<MainAction>() = MainAction::Grab(0);
         let mut game = world.resource_mut::<Game>();
@@ -311,6 +393,15 @@ fn people(
         Recharge::default(),
         Body::new(Shape::HERO, start, 0.0),
         children![capsule(Color::srgb(0.8, 0.4, 0.1), 0.35, 1.1)],
+    ));
+    let mirta = Person {
+        id: PersonId::Mirta,
+        does: Does::default(),
+    };
+    commands.spawn((
+        mirta,
+        Transform::from_translation(start + Vec3::new(1.4, 0.0, -2.4)),
+        children![capsule(Color::srgb(0.75, 0.75, 0.7), 0.3, 1.0)],
     ));
     // It waits far away until it is needed.
     commands.spawn((

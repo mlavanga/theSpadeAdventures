@@ -6,11 +6,13 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    Act, Banner, Body, Cause, ContractsPlugin, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
-    MainCamera, Options, Realm, Recharge, SaveTrouble, Saving, Strike, Target, Vines, Way, Wound, course,
+    Act, Banner, Body, Cause, Conditions, ContractsPlugin, Deed, Does, Enemy, Energy, FrameInput, Game, GoalAt, Harm,
+    Hero, Landmark, Life, MainAction, MainCamera, Options, Panel, Person, Realm, Recharge, SaveTrouble, Saving, Strike,
+    Target, Vines, Way, Wound, course,
 };
-use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
+use ts_core::{Bound, Control, Difficulty, EnemyKind, Errand, HeroId, PersonId, Progress};
 use ts_i18n::{names, text};
+use ts_quests::{LESSON, What};
 
 use super::*;
 
@@ -133,6 +135,14 @@ impl Test {
             Val::Px(x) => x,
             other => panic!("{other:?}"),
         }
+    }
+
+    /// What the compass leads to, if it leads anywhere.
+    fn goal_name(&self) -> Option<String> {
+        let compass = self.0.world().resource::<compass::Compass>();
+        let world = self.0.world();
+        let is_there = world.get::<Visibility>(compass.marker()) != Some(&Visibility::Hidden);
+        is_there.then(|| world.get::<Text>(compass.goal()).expect("it has a name").0.clone())
     }
 
     /// Another game begins, or a saved one goes on.
@@ -511,7 +521,7 @@ fn the_compass_leads_to_the_seeds_then_to_the_heart_and_then_nowhere() {
 #[test]
 fn a_note_of_the_last_game_is_gone_in_the_next_one() {
     let mut test = Test::new();
-    let altar = "L'Altare cura le tue ferite e salva la partita.";
+    let altar = "L'Altare cura le tue ferite, riempie le fiale di Linfa e salva la partita.";
     test.0.world_mut().write_message(Banner { text: "avviso-altare" });
     test.play(1.0);
     assert!(test.shows(altar));
@@ -533,13 +543,13 @@ fn an_altar_promises_only_what_it_can_do() {
     for (trouble, hint, note) in [
         (
             SaveTrouble::None,
-            "La luce verde segnala un Altare: ti cura e salva la partita.",
-            "L'Altare cura le tue ferite e salva la partita.",
+            ALTAR,
+            "L'Altare cura le tue ferite, riempie le fiale di Linfa e salva la partita.",
         ),
         (
             SaveTrouble::TooNew,
-            "La luce verde segnala un Altare: ti cura.",
-            "L'Altare cura le tue ferite.",
+            "La luce verde segnala un Altare:\nti cura e riempie le fiale di Linfa.",
+            "L'Altare cura le tue ferite e riempie le fiale di Linfa.",
         ),
     ] {
         let mut test = Test::new();
@@ -554,10 +564,11 @@ fn an_altar_promises_only_what_it_can_do() {
 }
 
 const RUN: &str = "sul terreno per correre fin lì";
-const GOAL: &str = "Segui il segno dorato in alto: ti porta al prossimo Seme Antico.";
-const DODGE: &str = "per schivare, quando sul nemico brilla una stella";
+const GOAL: &str = "Segui il segno dorato in alto:\nti porta alla prossima meta.";
+const DODGE: &str = "per schivare,\nquando sul nemico brilla una stella";
+const LET_GO: &str = "per lasciarti andare,\nquando la liana ti porta in avanti";
 const CLIMB: &str = "su una scala di liane per salire";
-const ALTAR: &str = "La luce verde segnala un Altare: ti cura e salva la partita.";
+const ALTAR: &str = "La luce verde segnala un Altare: ti cura,\nriempie le fiale di Linfa e salva la partita.";
 
 #[test]
 fn it_says_first_how_to_run_and_never_again() {
@@ -599,7 +610,7 @@ fn every_hint_of_the_way_comes_when_it_is_needed_and_goes_when_it_is_done() {
     test.stand(vines[2].tip - Vec3::Y, 1.5);
     test.teaches("Clic", "su una liana fiorita per afferrarla");
     test.hero(|way: &mut Way| *way = Way::Vine(2), 1.2);
-    test.teaches("Invio", "per lasciarti andare, quando la liana ti porta in avanti");
+    test.teaches("Invio", LET_GO);
     test.hero(|way: &mut Way| *way = Way::Free, 0.5);
     assert_eq!(test.hint(), None);
     // He lands. On the next vine he learns what else Enter does, and he can still read it in flight.
@@ -627,7 +638,7 @@ fn every_hint_of_the_way_comes_when_it_is_needed_and_goes_when_it_is_done() {
     assert_eq!(test.hint(), None, "it has been read");
     let altar = realm.places.altars[0];
     test.stand(altar + Vec3::X * 10.0, 1.5);
-    test.teaches("", "La luce verde segnala un Altare: ti cura e salva la partita.");
+    test.teaches("", ALTAR);
     test.stand(altar + Vec3::X, 0.5);
     assert_eq!(test.hint(), None);
     // Everything once more: nobody hears anything twice.
@@ -741,6 +752,7 @@ fn a_fight_teaches_every_hero_to_strike_to_dodge_and_to_use_both_powers() {
             .world_mut()
             .spawn((enemy, Transform::from_translation(place + Vec3::X * 6.0)));
         let enemy = enemy.id();
+        test.set(Target(Some(enemy)));
         // It does not wait until something calmer has been read.
         test.play(0.7);
         test.teaches("Invio", "per attaccare il nemico");
@@ -871,9 +883,9 @@ fn what_the_player_has_learnt_he_still_knows_another_day() {
         kind: EnemyKind::DroneSegatore,
     };
     let life = Life { now: 5.0, full: 50.0 };
-    test.0
-        .world_mut()
-        .spawn((enemy, life, Transform::from_translation(wood + Vec3::X * 6.0)));
+    let place = Transform::from_translation(wood + Vec3::X * 6.0);
+    let enemy = test.0.world_mut().spawn((enemy, life, place)).id();
+    test.set(Target(Some(enemy)));
     test.play(0.7);
     test.teaches("Invio", "per attaccare il nemico");
     test.act(Some(Deed::Attack(0)), 0.3);
@@ -963,4 +975,523 @@ fn every_ground_is_painted_in_one_piece() {
         }
     }
     assert_eq!(count, 1, "the red rim. Dark grounds are pictures: look::dark");
+}
+
+// People, quests, the first lesson and Linfa.
+
+/// A quest at one of its tasks.
+fn errand(name: &str, step: u8, count: u32) -> Errand {
+    Errand {
+        name: name.into(),
+        step,
+        count,
+    }
+}
+
+fn finished(name: &str) -> Errand {
+    errand(name, Errand::DONE, 0)
+}
+
+impl Test {
+    /// Something has happened in the game.
+    fn game(&mut self, change: impl FnOnce(&mut Progress)) {
+        change(&mut self.0.world_mut().resource_mut::<Game>().0);
+        self.play(0.1);
+    }
+
+    /// The compass shows this quest at this task.
+    fn asks(&mut self, name: &str, step: u8, count: u32) {
+        self.game(|game| {
+            game.errands = vec![errand(name, step, count)];
+            game.follows = Some(name.into());
+        });
+    }
+
+    fn goal(&self) -> Option<Vec3> {
+        self.0.world().resource::<GoalAt>().0
+    }
+
+    fn person(&mut self, id: PersonId, place: Vec3) {
+        let person = Person {
+            id,
+            does: Does::default(),
+        };
+        self.0.world_mut().spawn((person, Transform::from_translation(place)));
+        self.play(0.1);
+    }
+
+    /// Nobody has to be told how to run, where the goal is, and so on.
+    fn knows(&mut self, hints: &[&str]) {
+        let hints = hints.iter().map(|hint| format!("impara-{hint}")).collect();
+        self.0.world_mut().resource_mut::<Options>().0.learnt = hints;
+        self.play(0.1);
+    }
+
+    /// What the line of the task says, if it is there.
+    fn task(&mut self) -> Option<String> {
+        let (plate, words) = self.0.world().resource::<task::Line>().parts();
+        let world = self.0.world();
+        let is_there = world.get::<Visibility>(plate) != Some(&Visibility::Hidden);
+        is_there.then(|| world.get::<Text>(words).expect("it has words").0.clone())
+    }
+
+    /// How many flasks are left, as the display says it, if it says anything.
+    fn flasks(&mut self) -> Option<String> {
+        let (slot, number) = self.0.world().resource::<hands::Hands>().flask();
+        let world = self.0.world();
+        let is_there = world.get::<Visibility>(slot) != Some(&Visibility::Hidden);
+        is_there.then(|| world.get::<Text>(number).expect("it has a number").0.clone())
+    }
+
+    /// Which of these words come up within so many seconds, one after the other.
+    fn comes(&mut self, seconds: f32, words: &[&'static str]) -> Vec<&'static str> {
+        let mut seen = Vec::new();
+        for _ in 0..(seconds * 5.0) as u32 {
+            self.play(0.2);
+            for word in words {
+                if !seen.contains(word) && self.shows(word) {
+                    seen.push(*word);
+                }
+            }
+        }
+        seen
+    }
+
+    fn choose_key(&mut self, control: Control, code: &str) {
+        let key = Bound {
+            code: code.into(),
+            label: String::new(),
+        };
+        self.0.world_mut().resource_mut::<Options>().0.bind(control, key);
+        self.play(0.1);
+    }
+}
+
+/// Whatever the quests ask for, also those that somebody will write later.
+#[test]
+fn every_task_leads_to_a_point_with_a_name() {
+    let mut test = Test::new();
+    for (index, id) in PersonId::ALL.iter().enumerate() {
+        test.person(*id, Vec3::new(10.0 + 3.0 * index as f32, 0.0, 14.0));
+    }
+    let mut tasks = 0;
+    for quest in ts_quests::quests() {
+        for (step, task) in quest.tasks.iter().enumerate() {
+            test.game(|game| {
+                // Nobody gives a quest to himself.
+                let is_toro = quest.giver.hero() == Some(HeroId::Toro);
+                game.hero = if is_toro { HeroId::Ambra } else { HeroId::Toro };
+                game.errands = vec![errand(quest.name, step as u8, 0)];
+                game.follows = Some(quest.name.into());
+            });
+            // A forest with all the places that the quests speak of
+            let goal = ts_quests::goal(&test.0.world().resource::<Game>().0);
+            let names: &[&'static str] = match &goal {
+                ts_quests::Goal::Place(name) => std::slice::from_ref(name),
+                ts_quests::Goal::Places(names, _) => names,
+                _ => &[],
+            };
+            let mut realm = test.0.world_mut().resource_mut::<Realm>();
+            for name in names.iter().copied() {
+                let marks = &mut realm.places.landmarks;
+                let center = Vec3::new(-60.0, 0.0, 12.0 * marks.len() as f32);
+                if marks.iter().all(|mark| mark.name != name) {
+                    marks.push(Landmark {
+                        name,
+                        center,
+                        radius: 20.0,
+                    });
+                }
+            }
+            test.play(0.1);
+            let what = task.what;
+            let (goal, name) = (test.goal(), test.goal_name());
+            if let What::Cast(_) = what {
+                // That can be done anywhere.
+                assert_eq!((goal, name), (None, None), "{what:?}");
+            } else {
+                assert!(goal.is_some(), "{} leads nowhere: {what:?}", quest.name);
+                assert!(name.is_some_and(|name| !name.is_empty()), "{what:?} has no name");
+            }
+            tasks += 1;
+        }
+    }
+    assert!(tasks >= 16, "{tasks}");
+    // The main story, step by step
+    let places = course().0.places;
+    test.game(|game| *game = Progress::new(HeroId::Toro, Difficulty::Facile, 1));
+    assert_eq!(test.goal(), Some(places.seeds[0]));
+    test.game(|game| game.seeds_found = 0b111);
+    assert_eq!(test.goal(), Some(places.heart));
+    test.game(|game| game.is_won = true);
+    assert_eq!((test.goal(), test.goal_name()), (None, None));
+}
+
+/// The map and the sheet lie over a game that rests, and the player chooses there what the compass shows.
+#[test]
+fn the_goal_follows_what_the_player_chooses_during_a_pause() {
+    let mut test = Test::new();
+    let mirta = Vec3::new(4.0, 0.0, 9.0);
+    test.person(PersonId::Mirta, mirta);
+    test.go(Phase::Paused);
+    assert_eq!(test.goal(), Some(course().0.places.seeds[0]));
+    test.asks(LESSON, 0, 0);
+    assert_eq!(test.goal(), Some(mirta));
+    test.go(Phase::Running);
+    assert!(test.shows("Mirta"));
+    // Whoever begins another game starts without a goal of the last one.
+    test.go(AppState::MainMenu);
+    test.game(|game| *game = Progress::new(HeroId::Toro, Difficulty::Facile, 1));
+    test.go(AppState::InGame);
+    assert_eq!(test.goal(), Some(course().0.places.seeds[0]));
+}
+
+/// The quest counts a vine one step after he has left it, and until then it is the nearest one.
+#[test]
+fn a_chain_of_vines_leads_on_and_not_back() {
+    let mut test = Test::new();
+    let Vines(vines) = course().1;
+    let end = |index: usize| Some(vines[index].anchor - Vec3::Y * vines[index].length);
+    let floor = Ground {
+        normal: Vec3::Y,
+        capsule: None,
+    };
+    test.asks("rami", 1, 0);
+    test.stand(vines[0].tip + Vec3::new(0.0, -1.0, 4.0), 0.1);
+    assert_eq!(test.goal(), end(0));
+    for (index, vine) in vines.iter().enumerate().take(2) {
+        let next = end(index + 1);
+        test.hero(|body: &mut Body| body.mover.ground = None, 0.0);
+        test.stand(vine.tip - Vec3::Y, 0.0);
+        test.hero(|way: &mut Way| *way = Way::Vine(index), 0.1);
+        assert_eq!(test.goal(), next, "there he has to fly next");
+        test.hero(|way: &mut Way| *way = Way::Free, 0.1);
+        assert_eq!(test.goal(), next, "he has just left vine {index}");
+        test.asks("rami", 1, index as u32 + 1);
+        test.hero(|body: &mut Body| body.mover.ground = Some(floor), 0.1);
+        assert_eq!(test.goal(), next, "he has landed on a platform");
+    }
+}
+
+#[test]
+fn it_says_to_whom_enter_talks() {
+    let mut test = Test::new();
+    for (person, words) in [
+        (PersonId::Mirta, "Parla con Mirta"),
+        // The same thing to do, but somebody else
+        (PersonId::Ambra, "Parla con Ambra"),
+        (PersonId::Zeno, "Parla con Zeno"),
+    ] {
+        test.set(MainAction::Talk(person));
+        assert!(test.shows(words), "{words}");
+    }
+    test.set(MainAction::Attack);
+    assert!(test.shows("Attacca") && !test.shows("Parla con Zeno"));
+}
+
+#[test]
+fn a_quest_is_told_when_it_begins_and_when_it_ends_and_never_again() {
+    const NEW: &str = "Nuovo incarico";
+    const DONE: &str = "Incarico concluso";
+    const GIFT: &str = "Hai ricevuto un dono";
+    let mut test = Test::new();
+    // A saved game goes on: the lesson and one quest are finished, another one is open.
+    test.go(AppState::MainMenu);
+    let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
+    game.errands = vec![finished(LESSON), finished("rami"), errand("acque", 0, 0b1)];
+    test.set(Game(game));
+    test.go(AppState::InGame);
+    let nothing: [&str; 0] = [];
+    assert_eq!(test.comes(8.0, &[NEW, DONE, GIFT]), nothing, "that is old");
+    test.game(|game| game.errands.push(errand("ferri", 0, 0)));
+    assert_eq!(
+        test.comes(8.0, &[NEW, DONE, GIFT, "Cuori di rame"]),
+        [NEW, "Cuori di rame"]
+    );
+    // One more altar is no news, and neither is the next task.
+    test.game(|game| game.errands[2].count = 0b11);
+    test.game(|game| game.errands[2].step = 1);
+    assert_eq!(test.comes(8.0, &[NEW, DONE, GIFT]), nothing);
+    test.game(|game| game.errands[2].step = Errand::DONE);
+    let words = [NEW, DONE, "L'acqua ricorda", GIFT, "Conchiglia del Fiume"];
+    assert_eq!(test.comes(12.0, &words), words[1..]);
+    // Something that a newer version of the game knows
+    test.game(|game| game.errands.push(errand("futuro", 3, 9)));
+    assert_eq!(test.comes(4.0, &[NEW, DONE, GIFT]), nothing);
+    test.enter_again();
+    assert_eq!(test.comes(8.0, &[NEW, DONE, GIFT]), nothing);
+}
+
+/// It begins with the game itself, and Mirta has not said a word yet.
+#[test]
+fn the_first_lesson_is_no_new_quest_but_it_is_finished_one_day() {
+    let mut test = Test::new();
+    let title = "Primi passi";
+    test.asks(LESSON, 0, 0);
+    assert!(test.comes(6.0, &["Nuovo incarico", title]).is_empty());
+    test.game(|game| game.errands = vec![finished(LESSON)]);
+    assert_eq!(
+        test.comes(8.0, &["Hai ricevuto un dono", "Incarico concluso", title]),
+        ["Incarico concluso", title]
+    );
+}
+
+#[test]
+fn the_flask_says_how_many_are_left_and_is_gone_when_there_are_none() {
+    let mut test = Test::new();
+    assert_eq!(test.flasks(), None, "a new hero has not been to the village yet");
+    for (sap, number) in [
+        (3, Some("3")),
+        (2, Some("2")),
+        (5, Some("5")),
+        (0, None),
+        (1, Some("1")),
+    ] {
+        test.game(|game| game.sap = sap);
+        assert_eq!(test.flasks().as_deref(), number);
+        // Its key comes and goes with it.
+        assert_eq!(test.shows("H"), number.is_some(), "{sap}");
+    }
+}
+
+#[test]
+fn the_task_is_there_as_long_as_there_is_one() {
+    let mut test = Test::new();
+    let mut says = |name: &str, step: u8, count: u32| {
+        test.asks(name, step, count);
+        test.task().expect("there is something to do")
+    };
+    assert_eq!(says(LESSON, 0, 0), "Parla con Mirta");
+    assert_eq!(says(LESSON, 1, 0), "Sali sulla piattaforma");
+    assert_eq!(says(LESSON, 3, 0), "Usa il primo superpotere: Tab");
+    assert_eq!(says("rami", 0, 2), "Scaccia i Mostri: 2 su 3");
+    assert_eq!(says("acque", 0, 0b1001), "Fermati ad Altari diversi: 2 su 3");
+    // The main story, whenever the compass shows nothing else
+    test.game(|game| game.follows = None);
+    assert_eq!(test.task().as_deref(), Some("Trova i Semi Antichi: 0 su 3"));
+    test.game(|game| game.seeds_found = 0b101);
+    assert_eq!(test.task().as_deref(), Some("Trova i Semi Antichi: 2 su 3"));
+    test.game(|game| game.seeds_found = 0b111);
+    assert_eq!(
+        test.task().as_deref(),
+        Some("Pianta i Semi tra le radici della Grande Ceiba")
+    );
+    // After the ending it is whatever is left.
+    test.game(|game| game.is_won = true);
+    assert_eq!(test.task().as_deref(), Some("Fermati ad Altari diversi: 2 su 3"));
+    test.game(|game| game.errands = vec![finished("acque")]);
+    assert_eq!(test.task(), None);
+}
+
+/// A player with one hand on the arrows has changed them.
+#[test]
+fn every_key_on_the_display_is_the_one_that_the_player_has_chosen() {
+    let mut test = Test::new();
+    test.game(|game| game.sap = 3);
+    test.asks(LESSON, 3, 0);
+    let is_there = |test: &mut Test, labels: &[&str]| labels.iter().all(|label| test.shows(label));
+    assert!(is_there(&mut test, &["Tab", "Maiusc", "1", "2", "H", "Invio"]));
+    for (control, code) in [
+        (Control::PotereUno, "KeyU"),
+        (Control::PotereDue, "KeyI"),
+        (Control::ArmaUno, "Digit7"),
+        (Control::ArmaDue, "Digit8"),
+        (Control::Cura, "KeyB"),
+        (Control::Azione, "KeyR"),
+    ] {
+        test.choose_key(control, code);
+    }
+    assert!(is_there(&mut test, &["U", "I", "7", "8", "B", "R"]));
+    for old in ["Tab", "Maiusc", "2", "H", "Invio"] {
+        assert!(!test.shows(old), "{old}");
+    }
+    assert_eq!(test.task().as_deref(), Some("Usa il primo superpotere: U"));
+    // The hint that is there speaks of it as well.
+    test.play(1.5);
+    test.teaches("U", "per il superpotere Scossa Tellurica");
+    test.choose_key(Control::PotereUno, "KeyZ");
+    test.teaches("Z", "per il superpotere Scossa Tellurica");
+}
+
+const EVERYTHING: [&str; 16] = [
+    "corri",
+    "scala",
+    "liana",
+    "lascia",
+    "ancora",
+    "attacca",
+    "schiva",
+    "potere-uno",
+    "potere-due",
+    "linfa",
+    "parla",
+    "mappa",
+    "scheda",
+    "meta",
+    "visuale",
+    "altare",
+];
+
+/// Another hero begins, and Mirta asks him to do what the player knows by heart. He only wants to know which key it was.
+#[test]
+fn the_first_lesson_is_explained_to_everybody_for_as_long_as_it_takes() {
+    let mut test = Test::new();
+    test.knows(&EVERYTHING);
+    let Vines(vines) = course().1;
+    let index = vines.iter().position(|vine| vine.is_ladder).expect("there is a ladder");
+    test.asks(LESSON, 0, 0);
+    test.play(3.0);
+    assert_eq!(test.hint(), None, "that is said by the prompt in front of her");
+
+    // Up. He is not even near a ladder: the compass leads there.
+    test.asks(LESSON, 1, 0);
+    test.play(1.0);
+    test.teaches("Clic", CLIMB);
+    test.play(40.0);
+    test.teaches("Clic", CLIMB);
+    test.hero(|way: &mut Way| *way = Way::Climb(index, 4.0), 0.5);
+    assert_eq!(test.hint(), None, "he does it");
+    // He has fallen down again.
+    test.hero(|way: &mut Way| *way = Way::Free, 1.5);
+    test.teaches("Clic", CLIMB);
+
+    // Over to the next platform, but from the ground nobody reaches a vine.
+    test.asks(LESSON, 2, 0);
+    test.play(1.5);
+    test.teaches("Clic", CLIMB);
+    test.stand(vines[0].tip - Vec3::Y, 2.5);
+    test.teaches("Clic", "su una liana fiorita per afferrarla");
+    test.hero(|way: &mut Way| *way = Way::Vine(0), 2.0);
+    test.teaches("Invio", LET_GO);
+    test.play(30.0);
+    test.teaches("Invio", LET_GO);
+    test.hero(|way: &mut Way| *way = Way::Free, 0.0);
+
+    // Both powers, and nobody is there who could be hit.
+    for (step, slot, key, power) in [
+        (3, 0, "Tab", "Scossa Tellurica"),
+        (4, 1, "Maiusc", "Corteccia di Ferro"),
+    ] {
+        test.asks(LESSON, step, 0);
+        test.play(1.5);
+        test.teaches(key, &format!("per il superpotere {power}"));
+        test.act(Some(Deed::Cast(slot)), 0.1);
+        test.act(None, 0.0);
+    }
+    // Back to her: nothing of this is new to him.
+    test.asks(LESSON, 5, 0);
+    test.play(3.0);
+    assert_eq!(test.hint(), None);
+}
+
+#[test]
+fn whoever_stands_before_somebody_learns_to_talk() {
+    let mut test = Test::new();
+    test.asks(LESSON, 0, 0);
+    test.set(MainAction::Talk(PersonId::Mirta));
+    test.play(1.0);
+    test.teaches("Invio", "per parlare con chi ti sta davanti");
+    assert!(test.shows("Parla con Mirta"));
+    test.go(Phase::Talking);
+    test.go(Phase::Running);
+    test.play(2.0);
+    assert_ne!(
+        test.hint().map(|(_, words)| words).as_deref(),
+        Some("per parlare con chi ti sta davanti")
+    );
+    let learnt = &test.0.world().resource::<Options>().0.learnt;
+    assert_eq!(learnt[..], ["impara-parla"]);
+    // Whoever has got a quest has talked to somebody.
+    let mut test = Test::new();
+    test.asks("rami", 0, 0);
+    test.enter_again();
+    test.play(1.0);
+    assert!(
+        test.0
+            .world()
+            .resource::<Options>()
+            .0
+            .learnt
+            .contains(&"impara-parla".into())
+    );
+}
+
+#[test]
+fn whoever_is_hurt_learns_to_drink() {
+    const DRINK: &str = "per bere la Linfa e curarti";
+    let mut test = Test::new();
+    test.knows(&["corri", "altare", "meta", "visuale"]);
+    test.stand(Vec3::new(50.0, 0.0, 25.0), 0.1);
+    let hurt = |test: &mut Test| test.hero(|life: &mut Life| life.now = 0.4 * life.full, 1.5);
+    hurt(&mut test);
+    assert_eq!(test.hint(), None, "he has nothing to drink");
+    test.game(|game| game.sap = 2);
+    test.play(1.0);
+    test.teaches("H", DRINK);
+    // Another power heals him meanwhile.
+    test.hero(|conditions: &mut Conditions| conditions.healing = 9.0, 3.0);
+    assert_eq!(test.hint(), None);
+    test.hero(|conditions: &mut Conditions| conditions.healing = 0.0, 1.0);
+    test.teaches("H", DRINK);
+    test.game(|game| game.sap = 1);
+    test.play(1.5);
+    assert_eq!(test.hint(), None);
+    assert!(
+        test.0
+            .world()
+            .resource::<Options>()
+            .0
+            .learnt
+            .contains(&"impara-linfa".into())
+    );
+}
+
+#[test]
+fn whoever_is_on_his_way_learns_of_the_sheet_and_of_the_map() {
+    let knows = ["corri", "scala", "liana", "meta", "visuale", "altare", "parla"];
+    let opens = |test: &mut Test, panel| {
+        test.set(FrameInput {
+            panel: Some(panel),
+            ..default()
+        });
+        test.set(FrameInput::default());
+        test.play(1.5);
+    };
+    let mut test = Test::new();
+    test.knows(&knows);
+    let far = Vec3::new(50.0, 0.0, 25.0);
+    test.stand(far, 3.0);
+    assert_eq!(test.hint(), None, "he has only begun");
+    test.asks("acque", 0, 0);
+    test.play(1.5);
+    test.teaches("C", "per vedere il tuo eroe e gli incarichi");
+    opens(&mut test, Panel::Sheet);
+    assert_eq!(test.hint(), None);
+    // 50 metres on foot, and the first seed lies far away.
+    test.game(|game| game.errands.clear());
+    for _ in 0..500 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    test.play(1.5);
+    test.teaches("M", "per aprire la mappa");
+    opens(&mut test, Panel::Map);
+    assert_eq!(test.hint(), None);
+    let learnt = &test.0.world().resource::<Options>().0.learnt;
+    assert_eq!(learnt[knows.len()..], ["impara-scheda", "impara-mappa"]);
+}
+
+/// It told a hero to strike who had nobody before him, only somebody behind a tree.
+#[test]
+fn nobody_is_told_to_strike_at_nothing() {
+    let mut test = Test::new();
+    test.knows(&["corri"]);
+    let place = Vec3::new(50.0, 0.0, 25.0);
+    test.stand(place, 0.1);
+    test.aim_from(9.0, Some(EnemyKind::TrollDiFango));
+    let enemy = std::mem::take(&mut *test.0.world_mut().resource_mut::<Target>());
+    test.play(1.5);
+    assert_eq!(test.hint(), None);
+    test.set(enemy);
+    test.play(1.0);
+    test.teaches("Invio", "per attaccare il nemico");
 }

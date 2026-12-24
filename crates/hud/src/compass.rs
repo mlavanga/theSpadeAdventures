@@ -3,13 +3,15 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
-use ts_contracts::{Body, Enemy, Game, Hero, Life, MainCamera, Places, Realm, Target};
-use ts_core::{Progress, SEEDS};
+use ts_contracts::{Body, Enemy, Game, GoalAt, Hero, Life, MainCamera, Realm, Target};
+use ts_core::SEEDS;
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
 use crate::eye::Eye;
+use crate::goal::Goal;
 use crate::look::{Dark, GOLD, IVORY, LIFE, NIGHT, Symbol, dark, rim, strong, symbol, words};
+use crate::task;
 
 /// Width of the compass. It shows a little more than half a turn, so that east and west are there while the camera looks north.
 const WIDTH: f32 = 460.0;
@@ -277,84 +279,6 @@ fn mark(commands: &mut Commands, strip: Entity, index: i32) -> Entity {
     place
 }
 
-/// The next thing to do, to which the golden marker leads. It is remembered: between two seeds at nearly the same distance the nearest one is
-/// another one after every few steps, and nobody follows a marker that jumps.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Goal {
-    /// A game has just begun, or nothing is left to do.
-    #[default]
-    None,
-    Seed(u8),
-    /// The heart of the forest
-    Heart,
-}
-
-/// Another seed becomes the goal when the hero comes by: when it is nearer than so many metres, and nearer than this share of the way to the
-/// one that is shown.
-const NEAR: f32 = 40.0;
-const NEARER: f32 = 0.6;
-
-impl Goal {
-    /// What it is now for somebody at this place: a seed until it has been taken, then the nearest one that is missing, then the heart.
-    /// Nothing after the end.
-    fn next(self, game: &Progress, places: &Places, from: Vec3) -> Self {
-        if game.is_won {
-            return Self::None;
-        }
-        let far = |seed: u8| places.seeds[usize::from(seed)].distance(from);
-        let missing = (0..SEEDS).filter(|seed| !game.has_seed(*seed));
-        let Some(nearest) = missing.min_by(|a, b| far(*a).total_cmp(&far(*b))) else {
-            return Self::Heart;
-        };
-        let shown = match self {
-            Self::Seed(seed) => seed,
-            // The guards of the first one are made for whoever is new here (assets/data/encounters.ron).
-            _ if game.seeds_found == 0 => 0,
-            // Whoever goes on with his game sees the same as before.
-            _ => nearest,
-        };
-        let comes_by = far(nearest) < NEAR.min(NEARER * far(shown));
-        Self::Seed(if comes_by || game.has_seed(shown) {
-            nearest
-        } else {
-            shown
-        })
-    }
-
-    pub fn place(self, places: &Places) -> Option<Vec3> {
-        match self {
-            Self::None => None,
-            Self::Seed(seed) => places.seeds.get(usize::from(seed)).copied(),
-            Self::Heart => Some(places.heart),
-        }
-    }
-
-    fn name(self) -> Option<Key> {
-        match self {
-            Self::None => None,
-            Self::Seed(_) => Some(key!("meta-seme")),
-            Self::Heart => Some(key!("meta-cuore")),
-        }
-    }
-}
-
-/// Another game begins or goes on.
-pub fn forget(mut goal: ResMut<Goal>) {
-    *goal = Goal::None;
-}
-
-pub fn choose(
-    game: Option<Res<Game>>,
-    realm: Option<Res<Realm>>,
-    heroes: Query<&Body, With<Hero>>,
-    mut goal: ResMut<Goal>,
-) {
-    if let (Some(game), Some(realm), Some(hero)) = (game, realm, heroes.iter().next()) {
-        let next = goal.next(&game.0, &realm.places, hero.mover.feet);
-        goal.set_if_neq(next);
-    }
-}
-
 /// Angle of a direction, clockwise from north.
 fn bearing(direction: Vec3) -> f32 {
     f32::atan2(direction.x, -direction.z)
@@ -406,6 +330,7 @@ fn metres(metres: u32) -> String {
 pub fn show(
     compass: Res<Compass>,
     goal: Res<Goal>,
+    at: Res<GoalAt>,
     realm: Option<Res<Realm>>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<&Transform, With<Hero>>,
@@ -422,7 +347,7 @@ pub fn show(
     for (letter, at) in compass.letters {
         brush.show(letter, (at + turned).abs() < HALF - 11.0);
     }
-    let place = realm.and_then(|realm| goal.place(&realm.places));
+    let place = at.0;
     brush.show(compass.marker, place.is_some());
     let before = *told;
     let mut now = Told {
@@ -439,7 +364,8 @@ pub fn show(
     }
     *told = now;
     if now.goal != before.goal {
-        brush.write(compass.goal, now.goal.name().map(text).unwrap_or_default());
+        let name = realm.and_then(|realm| now.goal.name(&realm.places));
+        brush.write(compass.goal, name.map(text).unwrap_or_default());
     }
     if (now.goal, now.metres) != (before.goal, before.metres) {
         let far = place.map(|_| metres(now.metres));
@@ -453,17 +379,19 @@ pub fn show(
 }
 
 /// Where the arrow of an enemy stands, and how far it is turned. Over his head it points down. If he is out of the picture, or as good as,
-/// it stays at the edge and points to him. `aside` is the angle from where the camera looks to him, for the one behind it.
-fn held(head: Option<Vec2>, aside: f32, screen: Vec2) -> (Vec2, f32) {
+/// it stays at the edge and points to him. `aside` is the angle from where the camera looks to him, for the one behind it. The seeds and
+/// the task take the upper left corner as far as `taken`.
+fn held(head: Option<Vec2>, aside: f32, screen: Vec2, taken: Vec2) -> (Vec2, f32) {
     // At the lower edge the bars, the weapons and the powers come first.
     let (first, last) = (Vec2::new(30.0, 48.0), screen - Vec2::new(30.0, 130.0));
     // From the side to the middle of the lower edge while he goes behind the camera
     let behind = || screen * Vec2::new(0.5 + 1.5 * aside.sin(), 0.5 - 1.5 * aside.cos());
     let head = head.unwrap_or_else(behind);
     let mut place = head.clamp(first, last.max(first));
-    if place.x < 210.0 && place.y < 115.0 {
-        // Below the seeds, not on them
-        place.y = 115.0;
+    let free = taken + Vec2::new(0.5 * POINTER, POINTER);
+    if place.x < free.x && place.y < free.y {
+        // Below them, not on them
+        place.y = free.y;
     }
     let way = head - place;
     let turn = if way == Vec2::ZERO {
@@ -483,6 +411,8 @@ pub fn show_target(
     compass: Res<Compass>,
     target: Res<Target>,
     enemies: Query<(&Enemy, &Life, Option<&Body>, Option<&Transform>)>,
+    (line, task): (Res<task::Line>, Res<task::Shown>),
+    nodes: Query<&ComputedNode>,
     eye: Eye,
     mut brush: Brush,
     mut shown: Local<Option<Entity>>,
@@ -498,9 +428,10 @@ pub fn show_target(
         if let (Some(body), Some(transform)) = (body, transform) {
             let head = transform.translation + Vec3::Y * (body.mover.shape.height + ABOVE);
             let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
+            let taken = line.room(&task, &nodes);
             place = aside
                 .zip(eye.screen())
-                .map(|(aside, screen)| held(eye.see(head), aside, screen));
+                .map(|(aside, screen)| held(eye.see(head), aside, screen, taken));
         }
     }
     brush.show(compass.pointer, place.is_some());
@@ -532,6 +463,11 @@ impl Compass {
         self.marker
     }
 
+    /// The name of what it stands at
+    pub fn goal(&self) -> Entity {
+        self.goal
+    }
+
     pub fn pointer(&self) -> Entity {
         self.pointer
     }
@@ -547,16 +483,17 @@ impl Compass {
 
 #[cfg(test)]
 mod tests {
-    use ts_core::{Difficulty, HeroId};
-
     use super::*;
 
     /// After a roll the troll was below the picture, and nothing told where.
     #[test]
     fn the_arrow_of_an_enemy_out_of_the_picture_points_to_him_from_its_edge() {
         let screen = Vec2::new(1280.0, 720.0);
+        // The longest line of a quest, in two rows
+        let taken = Vec2::new(412.0, 130.0);
+        let held = |head: Option<Vec2>, aside: f32| held(head, aside, screen, taken);
         let over = Vec2::new(500.0, 300.0);
-        assert_eq!(held(Some(over), 0.0, screen), (over, 0.0));
+        assert_eq!(held(Some(over), 0.0), (over, 0.0));
         let inner = Rect::new(20.0, 40.0, 1260.0, 600.0);
         for (head, aside, way) in [
             (Some(Vec2::new(2000.0, 300.0)), 0.9, Vec2::X),
@@ -569,58 +506,23 @@ mod tests {
             (None, 0.52 * PI, Vec2::X),
             (None, -0.52 * PI, -Vec2::X),
         ] {
-            let (place, turn) = held(head, aside, screen);
+            let (place, turn) = held(head, aside);
             assert!(inner.contains(place), "{head:?}, {aside}: {place}");
-            assert!(!Rect::new(0.0, 0.0, 190.0, 80.0).contains(place), "it hides the seeds");
+            let covered = Rect::from_corners(place - Vec2::new(18.0, 36.0), place + Vec2::X * 18.0);
+            let task = Rect::from_corners(Vec2::ZERO, taken);
+            assert!(
+                covered.intersect(task).is_empty(),
+                "{place}: it hides the seeds or the task"
+            );
             let points = Rot2::radians(turn) * Vec2::Y;
             assert!(points.dot(way) > 0.9, "{head:?}, {aside}: {points}");
         }
         // It slides along the edge while he goes around behind the camera.
-        let around = |step: u32| held(None, PI * (0.5 + step as f32 / 100.0), screen).0;
+        let around = |step: u32| held(None, PI * (0.5 + step as f32 / 100.0)).0;
         for step in 1..=100 {
             let far = around(step).distance(around(step - 1));
             assert!(far < 65.0, "{far} pixels at step {step}");
         }
-    }
-
-    #[test]
-    fn the_goal_is_a_seed_until_it_is_taken_and_at_last_the_heart() {
-        // As in the real forest: the first two are 102 and 106 metres away from the start.
-        let places = Places {
-            seeds: [
-                Vec3::new(-71.5, 1.1, 17.3),
-                Vec3::new(70.2, 10.7, 10.8),
-                Vec3::new(-2.3, -0.8, -83.3),
-            ],
-            ..default()
-        };
-        let start = Vec3::new(0.0, -1.2, 90.0);
-        let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
-        let begin = |game: &Progress, from: Vec3| Goal::None.next(game, &places, from);
-        assert_eq!(begin(&game, start), Goal::Seed(0));
-        let first = Goal::Seed(0);
-        // 60 metres from the second one and 82 from the first one, then 39 and 103: on the way, but not there yet, and then there.
-        assert_eq!(first.next(&game, &places, Vec3::new(10.2, 10.7, 10.8)), first);
-        assert_eq!(first.next(&game, &places, Vec3::new(31.2, 10.7, 10.8)), Goal::Seed(1));
-        // Somebody who has gone on with his game right between two of them, 35 and 40 metres away: nearer, but not by much.
-        let close = Places {
-            seeds: [Vec3::X * -40.0, Vec3::X * 35.0, Vec3::Z * 300.0],
-            ..default()
-        };
-        assert_eq!(first.next(&game, &close, Vec3::ZERO), first);
-        // It has been taken, and the way leads to the nearest one from here.
-        game.seeds_found = 0b001;
-        assert_eq!(first.next(&game, &places, places.seeds[0]), Goal::Seed(2));
-        assert_eq!(first.next(&game, &places, start), Goal::Seed(1));
-        assert_eq!(begin(&game, start), Goal::Seed(1));
-        // The second one was the first that he took. The way leads to the third one, and does so when he goes on another day.
-        game.seeds_found = 0b010;
-        assert_eq!(Goal::Seed(1).next(&game, &places, places.seeds[1]), Goal::Seed(2));
-        assert_eq!(begin(&game, places.seeds[1]), Goal::Seed(2));
-        game.seeds_found = 0b111;
-        assert_eq!(Goal::Seed(1).next(&game, &places, start), Goal::Heart);
-        game.is_won = true;
-        assert_eq!(Goal::Heart.next(&game, &places, start), Goal::None);
     }
 
     #[test]

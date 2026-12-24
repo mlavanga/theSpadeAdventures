@@ -9,7 +9,9 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use ts_contracts::{Banner, Body, Enemy, Game, Hero, SaveTrouble, Saving, Target};
+use ts_core::Errand;
 use ts_i18n::{Key, fill, key, names, text};
+use ts_quests::LESSON;
 
 use crate::brush::Brush;
 use crate::look::{DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol, words};
@@ -63,6 +65,8 @@ pub struct Notes {
     fight: f32,
     /// How many of the places that the hero has found have got their note.
     named: usize,
+    /// The quests as the player knows them
+    errands: Vec<Errand>,
 }
 
 /// Where a row is shown.
@@ -164,12 +168,13 @@ fn plate(commands: &mut Commands, parent: Entity, node: Node, ground: Dark) -> P
     Plate { ground, above, text }
 }
 
-/// Another game begins or goes on. Whoever goes on knows the places that this game has found so far.
+/// Another game begins or goes on. Whoever goes on knows the places that this game has found so far, and its quests.
 pub fn forget(game: Option<Res<Game>>, mut notes: ResMut<Notes>, mut banners: ResMut<Messages<Banner>>) {
-    *notes = Notes {
-        named: game.map_or(0, |game| game.0.places_found.len()),
-        ..default()
-    };
+    *notes = default();
+    if let Some(game) = game {
+        notes.named = game.0.places_found.len();
+        notes.errands.clone_from(&game.0.errands);
+    }
     banners.clear();
 }
 
@@ -188,6 +193,45 @@ pub fn name_places(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
             patience: PATIENCE,
         });
     }
+}
+
+/// Says which quests are new, which are finished, and what the hero has got for them.
+pub fn name_quests(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
+    let Some(game) = game.filter(DetectChanges::is_changed) else {
+        return;
+    };
+    let notes = &mut *notes;
+    let errands = &game.0.errands;
+    if notes.errands == *errands {
+        return;
+    }
+    for quest in ts_quests::quests() {
+        let find = |errands: &[Errand]| {
+            let errand = errands.iter().find(|errand| errand.name == quest.name);
+            errand.map(|errand| errand.step == Errand::DONE)
+        };
+        let mut say = |above: Key, name: &'static str| {
+            if let Some(name) = Key::find(name) {
+                notes.story.waiting.push_back(Note {
+                    above: Some(above),
+                    text: text(name),
+                    patience: PATIENCE,
+                });
+            }
+        };
+        match (find(&notes.errands), find(errands)) {
+            (None | Some(false), Some(true)) => {
+                say(key!("nota-concluso"), quest.title);
+                if let Some(gift) = quest.gift {
+                    say(key!("nota-dono"), gift);
+                }
+            }
+            // The first lesson begins by itself, and nobody has asked for anything yet.
+            (None, Some(false)) if quest.name != LESSON => say(key!("nota-incarico"), quest.title),
+            _ => {}
+        }
+    }
+    notes.errands.clone_from(errands);
 }
 
 pub fn show_banners(

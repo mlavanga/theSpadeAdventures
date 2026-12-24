@@ -15,10 +15,13 @@ pub struct Brush<'w, 's> {
 }
 
 impl Brush<'_, '_> {
-    /// Call it only when the text is another one: it costs a new layout.
+    /// Call it only when the text may be another one: a new one costs a new layout.
     pub fn write(&mut self, node: Entity, text: impl Into<String>) {
-        if let Ok(mut old) = self.texts.get_mut(node) {
-            old.0 = text.into();
+        let text = text.into();
+        if let Ok(mut old) = self.texts.get_mut(node)
+            && old.0 != text
+        {
+            old.0 = text;
         }
     }
 

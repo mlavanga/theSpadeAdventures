@@ -1,18 +1,23 @@
-//! What the hero can do now: both weapons and both powers at the lower right, and what Enter does at the lower middle.
+//! What the hero can do now: both weapons and both powers at the lower right, his Linfa beside his life, and what Enter does at the lower
+//! middle.
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Body, Energy, Hero, MainAction, Recharge, Vines};
-use ts_i18n::{Key, key, text};
+use ts_contracts::{Body, Conditions, Energy, Game, Hero, Life, MainAction, Recharge, Vines};
+use ts_core::{Control, PersonId};
+use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
+use crate::caps::cap;
 use crate::eye::{Eye, size};
-use crate::look::{Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, cap, dark, keys, rim, strong, symbol};
+use crate::look::{Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol};
 
-/// One weapon or one power.
+/// One weapon, one power, or the Linfa.
 #[derive(Clone, Copy)]
 struct Slot {
+    /// The whole, with its key
+    column: Entity,
     frame: Entity,
     symbol: Entity,
 }
@@ -29,13 +34,20 @@ struct PowerSlot {
 pub struct Hands {
     powers: [PowerSlot; 2],
     weapons: [Slot; 2],
+    /// Linfa, and how many flasks of it are left
+    flask: Slot,
+    flasks: Entity,
     /// What Enter does: the place in the middle, the prompt with the key, and its words
     middle: Entity,
     prompt: Entity,
     action: Entity,
 }
 
-fn slot(commands: &mut Commands, row: Entity, size: f32, key: Key) -> Slot {
+/// What the keys of the weapons and of the superpowers do, in the order of the hero's own.
+const WEAPONS: [Control; 2] = [Control::ArmaUno, Control::ArmaDue];
+const POWERS: [Control; 2] = [Control::PotereUno, Control::PotereDue];
+
+fn slot(commands: &mut Commands, row: Entity, size: f32, control: Control) -> Slot {
     let column = Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
@@ -62,8 +74,36 @@ fn slot(commands: &mut Commands, row: Entity, size: f32, key: Key) -> Slot {
     let symbol = commands
         .spawn((symbol(Symbol::Emblem, size * 0.64, IVORY), ChildOf(frame)))
         .id();
-    commands.spawn((cap(key, 12.0), ChildOf(column)));
-    Slot { frame, symbol }
+    commands.spawn((cap(control, 12.0), ChildOf(column)));
+    Slot { column, frame, symbol }
+}
+
+/// Right of the life, as low as the weapons.
+fn hang_flask(commands: &mut Commands, root: Entity) -> (Slot, Entity) {
+    let place = Node {
+        position_type: PositionType::Absolute,
+        left: px(386),
+        bottom: px(20),
+        ..default()
+    };
+    let place = commands.spawn((place, Pickable::IGNORE, ChildOf(root))).id();
+    let slot = slot(commands, place, 42.0, Control::Cura);
+    let badge = Node {
+        position_type: PositionType::Absolute,
+        right: px(-9),
+        top: px(-9),
+        min_width: px(22),
+        height: px(22),
+        border: UiRect::all(px(1.5)),
+        border_radius: BorderRadius::MAX,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    let looks = (BackgroundColor(NIGHT), BorderColor::all(GOLD), Pickable::IGNORE);
+    let badge = commands.spawn((badge, looks, ChildOf(slot.frame))).id();
+    let flasks = commands.spawn((strong("", 14.0, IVORY), ChildOf(badge))).id();
+    (slot, flasks)
 }
 
 pub fn hang(commands: &mut Commands, root: Entity) {
@@ -76,14 +116,14 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         ..default()
     };
     let row = commands.spawn((row, Pickable::IGNORE, ChildOf(root))).id();
-    let weapons = keys::WEAPONS.map(|key| slot(commands, row, 54.0, key));
+    let weapons = WEAPONS.map(|control| slot(commands, row, 54.0, control));
     let gap = Node {
         width: px(12),
         ..default()
     };
     commands.spawn((gap, Pickable::IGNORE, ChildOf(row)));
-    let powers = keys::POWERS.map(|key| {
-        let slot = slot(commands, row, 72.0, key);
+    let powers = POWERS.map(|control| {
+        let slot = slot(commands, row, 72.0, control);
         let cover = Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -105,6 +145,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         let seconds = commands.spawn((strong("", 25.0, IVORY), rim(), ChildOf(clock))).id();
         PowerSlot { slot, clock, seconds }
     });
+    let (flask, flasks) = hang_flask(commands, root);
 
     let middle = Node {
         position_type: PositionType::Absolute,
@@ -134,13 +175,15 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         ..default()
     };
     commands.spawn((around, dark(Dark::Middle, 0.62), Pickable::IGNORE, ChildOf(prompt)));
-    commands.spawn((cap(keys::ENTER, 16.0), ChildOf(prompt)));
+    commands.spawn((cap(Control::Azione, 16.0), ChildOf(prompt)));
     let action = commands
         .spawn((strong(text(key!("invio-attacca")), 21.0, IVORY), rim(), ChildOf(prompt)))
         .id();
     commands.insert_resource(Hands {
         powers,
         weapons,
+        flask,
+        flasks,
         middle,
         prompt,
         action,
@@ -236,14 +279,49 @@ pub fn show_weapons(hands: Res<Hands>, heroes: Query<&Hero, Changed<Hero>>, mut 
     }
 }
 
+/// What the flask showed last.
+#[derive(Default)]
+pub struct Sap {
+    flasks: u8,
+    /// From 1 to 0 after their number has changed
+    flash: f32,
+}
+
+/// It is gone when nothing is left. Its frame shines as soon as nothing of a whole flask would be wasted.
+pub fn show_flask(
+    time: Res<Time<Real>>,
+    hands: Res<Hands>,
+    game: Option<Res<Game>>,
+    heroes: Query<(&Life, &Conditions), With<Hero>>,
+    mut brush: Brush,
+    mut shown: Local<Sap>,
+) {
+    let slot = hands.flask;
+    let flasks = game.map_or(0, |game| game.0.sap);
+    if shown.flasks != flasks {
+        (shown.flasks, shown.flash) = (flasks, 1.0);
+        brush.write(hands.flasks, flasks.to_string());
+    }
+    brush.show(slot.column, flasks > 0);
+    let is_welcome = heroes.iter().any(|(life, conditions)| {
+        life.now > 0.0 && life.share() <= 1.0 - ts_rules::flask().share && conditions.healing <= 0.0
+    });
+    brush.image(slot.symbol, Some(Symbol::Flask.area()));
+    brush.tint(slot.symbol, if is_welcome { GOLD } else { IVORY.with_alpha(0.8) });
+    brush.edge(slot.frame, if is_welcome { GOLD } else { IVORY.with_alpha(0.28) });
+    shown.flash = approach(shown.flash, 0.0, time.delta_secs(), 0.35);
+    brush.grow(slot.frame, 1.0 + 0.14 * shown.flash);
+}
+
 pub fn show_action(
     hands: Res<Hands>,
     action: Res<MainAction>,
     vines: Res<Vines>,
     heroes: Query<&Body, With<Hero>>,
     mut brush: Brush,
-    mut shown: Local<Option<Key>>,
+    mut shown: Local<Option<(Key, Option<PersonId>)>>,
 ) {
+    let mut person = None;
     let label = match *action {
         MainAction::Attack => key!("invio-attacca"),
         MainAction::Grab(vine) => {
@@ -258,19 +336,26 @@ pub fn show_action(
         MainAction::LetGo => key!("invio-lascia"),
         MainAction::TakeSeed(_) => key!("invio-seme"),
         MainAction::Rekindle => key!("invio-cuore"),
-        MainAction::Talk(_) => key!("invio-parla"),
+        MainAction::Talk(who) => {
+            person = Some(who);
+            key!("invio-parla")
+        }
     };
-    if shown.replace(label) == Some(label) {
+    if shown.replace((label, person)) == Some((label, person)) {
         return;
     }
     let color = if *action == MainAction::Attack { IVORY } else { GOLD };
-    brush.write(hands.action, text(label));
+    let words = match person {
+        Some(who) => fill(label, &[("nome", text(names::person(who)).into())]).into(),
+        None => text(label),
+    };
+    brush.write(hands.action, words);
     brush.letters(hands.action, color);
 }
 
 /// The prompt needs this much room above the lower edge of the display, and the weapons and powers this much at the right.
 const PROMPT: f32 = 68.0;
-const WEAPONS: f32 = 356.0;
+const RIGHT: f32 = 356.0;
 /// Half the width of a hero, compared to the height.
 const SLIM: f32 = 0.30;
 /// Seconds for which its place has to be free before the prompt comes back, and seconds for the way.
@@ -323,8 +408,16 @@ fn way_aside(soles: Vec2, crown: Vec2, screen: Vec2, width: f32) -> Option<f32> 
     let from_middle = soles.x - 0.5 * screen.x;
     let is_low = soles.y > screen.y - PROMPT && crown.y < screen.y;
     let is_near = from_middle.abs() < 0.5 * width + half;
-    let room = 0.5 * screen.x - WEAPONS - 0.5 * width;
+    let room = 0.5 * screen.x - RIGHT - 0.5 * width;
     (is_low && is_near).then(|| (from_middle + half + 0.5 * width).min(room))
+}
+
+#[cfg(test)]
+impl Hands {
+    /// The flask with its key, and the number of those that are left.
+    pub fn flask(&self) -> (Entity, Entity) {
+        (self.flask.column, self.flasks)
+    }
 }
 
 #[cfg(test)]

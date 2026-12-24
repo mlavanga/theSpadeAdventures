@@ -1,20 +1,26 @@
-//! `ts_hud` (engine): what the player sees during the game: life, powers, weapons, compass, target, what Enter does, banners, hints.
+//! `ts_hud` (engine): what the player sees during the game: life, powers, weapons, Linfa, compass, task, target, what Enter does, banners,
+//! hints.
 //!
 //! Everything is created once, while loading, and stays. Systems only write what has changed, and only move things (`UiTransform`)
 //! instead of laying them out again. All of it lets the pointer through, because `ts_input` counts everything else as interface.
 //!
 //! - The next thing to show: its nodes and its system in one of the modules, the nodes hung up in [`hang`], the system registered below.
-//! - The next enemy, power, weapon or place appears by itself. The next goal: `compass::Goal`. The next hint: `hints::Hint`.
-//! - Colours, letters and symbols come from `crates/ui/src/look`, the texts from `assets/i18n/it/hud.ftl`.
+//! - The next enemy, power, weapon, place or quest appears by itself. The next goal: `goal::Goal`. The next hint: `hints::Hint`.
+//! - What a part of the display does is a `ts_core::Control`. Which key that is, is written in `caps` alone.
+//! - Colours, letters and symbols come from `crates/ui/src/look`, the texts from `assets/i18n/it/hud.ftl`, those of the quests from
+//!   `dialoghi.ftl`.
 
 mod brush;
+mod caps;
 mod compass;
 mod eye;
+mod goal;
 mod hands;
 mod hints;
 #[path = "../../ui/src/look/mod.rs"]
 pub mod look;
 mod notes;
+mod task;
 mod vitals;
 
 #[cfg(test)]
@@ -40,9 +46,10 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         look::build(app);
         notes::build(app);
+        task::build(app);
         hints::build(app);
         app.init_resource::<UiScale>()
-            .init_resource::<compass::Goal>()
+            .init_resource::<goal::Goal>()
             .world_mut()
             .resource_mut::<Loading>()
             .report(PART, 0.0);
@@ -51,29 +58,26 @@ impl Plugin for HudPlugin {
             (
                 hands::show_powers,
                 hands::show_weapons,
+                hands::show_flask,
                 hands::show_action,
                 hands::clear_the_hero,
             )
                 .chain(),
-            (
-                compass::choose,
-                compass::show,
-                compass::show_target,
-                compass::show_seeds,
-            )
-                .chain(),
-            (notes::name_places, notes::show_banners).chain(),
-            hints::show,
+            (compass::show, compass::show_target, compass::show_seeds, task::show).chain(),
+            (notes::name_places, notes::name_quests, notes::show_banners).chain(),
+            (hints::show, caps::write).chain(),
         );
         app.add_systems(Startup, hang)
             .add_systems(
                 OnEnter(AppState::InGame),
-                (notes::forget, hints::begin, compass::forget),
+                (notes::forget, task::forget, hints::begin, goal::forget),
             )
+            .add_systems(OnEnter(Phase::Talking), hints::talked)
             .add_systems(
                 Update,
                 (
                     appear,
+                    goal::choose.run_if(in_state(AppState::InGame)),
                     show.chain().run_if(in_state(Phase::Running)),
                     notes::show_saving.run_if(not(in_state(AppState::Loading))),
                 )
@@ -94,6 +98,7 @@ fn hang(mut commands: Commands) {
     vitals::hang(&mut commands, root);
     hands::hang(&mut commands, root);
     compass::hang(&mut commands, root);
+    task::hang(&mut commands, root);
     notes::hang(&mut commands, root);
     hints::hang(&mut commands, root);
 }
