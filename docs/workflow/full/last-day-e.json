@@ -9,18 +9,17 @@
   {
    "id": "T4",
    "dependsOn": [],
-   "title": "The trial by touch: in the browser, in the emulator, on the phone",
-   "brief": "Item T4 of docs/design/touch-and-android.md (section 5). Everything that it tests exists: fingers (T1), display (T2), pages (T3), the app (N1, with its socket for scripts: artifacts/full/android/NOTES.md). Write a driver that plays with fingers: it turns what the player script wants (e2e/play/player.mjs) into touches: the stick for running, a tap on a far place, a drag for the view, a pad for every control, a tap on buttons and rows. In Chrome the touches go through CDP (Input.dispatchTouchEvent, several fingers at once) with the sizes and densities of a phone and a tablet; in the app through the socket. Then let the same steps be played by touch alone, on both. What does not work with fingers is the result that counts: repair it where it is small and belongs to nobody else at this moment, or say exactly what is wrong. Q1 changes the steps of the script at the same moment: your part stays in files of its own. The owner's devices are a Samsung Galaxy S26 Ultra (the hour with us) and a Xiaomi Pad, which the owner tries alone (section 6). For the hour with the phone, which will not come twice: one command (`node e2e/touch/phone.mjs`) that finds the phone, installs the app, plays by itself for ten minutes, takes pictures, writes down pictures per second (longest and 95 %), memory, temperature, model, size of the screen, graphics chip and the log, tries the levels of quality, and leaves the phone as it was apart from the app; it must cope with a screen that is locked, a refused connection (Samsung's Auto Blocker, the question on the phone that nobody has answered) and another size of screen. Try it on the emulator from start to end. docs/PHONE.md says in plain English what the owner prepares, what they do and what happens in which minute: 20 minutes at noon, 40 in the afternoon; and how the app gets onto the tablet without a cable and without us.",
+   "title": "The trial by touch: in the browser and in the emulator",
+   "brief": "Item T4 of docs/design/touch-and-android.md (section 5). Everything that it tests exists: fingers (T1), display (T2), pages (T3), the app (N1, with its socket for scripts: artifacts/full/android/NOTES.md), the script for the hour with the phone (P1: e2e/touch/phone.mjs, e2e/touch/phone/, artifacts/full/P1). Write a driver that plays with fingers: it turns what the player script wants (e2e/play/player.mjs) into touches: the stick for running, a tap on a far place, a drag for the view, a pad for every control, a tap on buttons and rows. In Chrome the touches go through CDP (Input.dispatchTouchEvent, several fingers at once) with the sizes and densities of a phone and a tablet; in the app through the socket. Then let the same steps be played by touch alone, on both. What does not work with fingers is the result that counts: repair it where it is small and belongs to nobody else at this moment, or say exactly what is wrong. Q1 changes the steps of the script at the same moment: your part stays in files of its own. The owner's devices are a Samsung Galaxy S26 Ultra and a Xiaomi Pad (section 6). At the end plug your driver into phone.mjs at the place that P1 left for it, and let it run once in the emulator from start to end.",
    "owns": [
-    "e2e/touch",
+    "e2e/touch except phone.mjs and phone/",
     "e2e/play/touch.mjs",
-    "one line each in e2e/play.mjs and e2e/play/drivers.mjs",
-    "docs/PHONE.md"
+    "one line each in e2e/play.mjs and e2e/play/drivers.mjs"
    ],
    "acceptance": [
     "In Chrome at 891 x 411 (density 3.5), 1280 x 854 (density 2.5) and 740 x 360 the script plays by touch alone: new game, run, climb, four vines in a row, a fight with both superpowers, dodge, second weapon, flask, map, sheet, options, pause, save, Continua; pictures and log in artifacts/full/T4, looked at",
     "In the emulator the same with the APK, once with the size of the phone and once with that of the tablet (section 6 of the design), and home key, back key, end of the process and Continua",
-    "`node e2e/touch/phone.mjs` runs from start to end on the emulator in at most 15 minutes and writes one readable report with all numbers",
+    "`node e2e/touch/phone.mjs` plays with it in the emulator from start to end",
     "npm --prefix e2e test passes"
    ]
   },
