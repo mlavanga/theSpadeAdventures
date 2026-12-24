@@ -15,9 +15,12 @@ fn main() {
     });
     stage.play(0.5);
     let places = stage.world().resource::<Realm>().places.clone();
+    // The first seed lies on a platform. Whoever stands below it looks up.
+    let foot = places.seeds[0].with_y(0.0);
     let views = [
         ("40-seed-near", places.seeds[1], 4.0),
         ("41-seed-far", places.seeds[1], 38.0),
+        ("44-seed-above", foot, 9.0),
         ("42-heart", places.heart, 16.0),
         ("43-ending", places.heart, 16.0),
     ];

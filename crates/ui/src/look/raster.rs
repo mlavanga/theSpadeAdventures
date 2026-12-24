@@ -31,14 +31,15 @@ pub enum Stroke {
 
 const CURVE_PIECES: usize = 14;
 
-/// How much of the point is covered, from 0 to 1. `sharpness` is the number of pixels per unit.
-pub fn coverage(strokes: &[Stroke], at: Vec2, sharpness: f32) -> f32 {
+/// How much of the point is covered, from 0 to 1. `sharpness` is the number of pixels per unit, and everything that is added gets wider by
+/// `rim` units on all sides.
+pub fn coverage(strokes: &[Stroke], at: Vec2, sharpness: f32, rim: f32) -> f32 {
     let ink = |distance: f32| (0.5 - distance * sharpness).clamp(0.0, 1.0);
     let mirrored = Vec2::new(24.0 - at.x, at.y);
     strokes.iter().fold(0.0, |before: f32, stroke| match stroke {
-        Stroke::Add(shape) => before.max(ink(distance(shape, at))),
+        Stroke::Add(shape) => before.max(ink(distance(shape, at) - rim)),
         Stroke::Cut(shape, more) => before.min(1.0 - ink(distance(shape, at) - more)),
-        Stroke::Twice(shape) => before.max(ink(distance(shape, at).min(distance(shape, mirrored)))),
+        Stroke::Twice(shape) => before.max(ink(distance(shape, at).min(distance(shape, mirrored)) - rim)),
     })
 }
 
@@ -94,10 +95,12 @@ mod tests {
     #[test]
     fn shapes_cover_what_is_inside() {
         let square = Shape::Area(&[(4.0, 4.0), (20.0, 4.0), (20.0, 20.0), (4.0, 20.0)]);
-        let covered = |strokes: &[Stroke], x: f32, y: f32| coverage(strokes, Vec2::new(x, y), 4.0);
+        let covered = |strokes: &[Stroke], x: f32, y: f32| coverage(strokes, Vec2::new(x, y), 4.0, 0.0);
         assert_eq!(covered(&[Stroke::Add(square)], 12.0, 12.0), 1.0);
         assert_eq!(covered(&[Stroke::Add(square)], 2.0, 12.0), 0.0);
         assert_eq!(covered(&[Stroke::Add(square)], 4.0, 12.0), 0.5);
+        let rimmed = |x: f32| coverage(&[Stroke::Add(square)], Vec2::new(x, 12.0), 4.0, 2.0);
+        assert_eq!((rimmed(3.0), rimmed(2.0), rimmed(1.0)), (1.0, 0.5, 0.0));
         let hole = [Stroke::Add(square), Stroke::Cut(Shape::Disc((12.0, 12.0), 3.0), 0.0)];
         assert_eq!((covered(&hole, 12.0, 12.0), covered(&hole, 17.0, 12.0)), (0.0, 1.0));
         let twice = [Stroke::Twice(Shape::Disc((4.0, 12.0), 2.0))];

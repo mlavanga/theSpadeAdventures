@@ -108,8 +108,9 @@ comandi-rotella = Due dita o rotella
 comandi-trascina = Clic destro e trascina
 comandi-frecce = Frecce
 comando-corri = Sul terreno: corri fin lì. Se tieni premuto, segui il puntatore
-comando-bersaglio = Su un nemico: diventa il tuo bersaglio
+comando-bersaglio = Su un nemico: lo prendi di mira e, se serve, corri fino a lui
 comando-salta = Su una liana: corri, salta e afferrala
+comando-scala = Su una scala di liane: corri e sali fino in cima
 comando-azione = Attacca, afferra una liana, lasciati andare, raccogli un seme
 comando-potere-uno = Primo superpotere
 comando-potere-due = Secondo superpotere
@@ -148,9 +149,9 @@ domanda-senza-si = Sì, gioca lo stesso
 domanda-altra = Vuoi iniziare un'altra partita?
 domanda-altra-testo = Questa partita non è salvata: se ne inizi un'altra, andrà persa. Nemmeno la nuova verrà salvata, per non rovinare quella della versione più recente.
 conflitto = Un altro dispositivo ha salvato una partita
-conflitto-testo = Mentre giocavi, qualcuno ha salvato da un altro dispositivo. Puoi conservare una sola partita: vuoi sostituire l'altra con questa?
+conflitto-testo = Mentre giocavi, qualcuno ha salvato da un altro dispositivo. Puoi conservare una sola partita: vuoi sostituire l'altra con la tua?
 conflitto-altra = L'altra partita
-conflitto-si = Sì, tieni questa
+conflitto-si = Sì, tieni la mia
 conflitto-no = No, torna al menu
 
 ## Guasto del programma

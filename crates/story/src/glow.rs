@@ -1,7 +1,8 @@
 //! The ancient seeds: kernels that float and shine, and a beam of light that shows them from afar. The same light stands at the foot of
 //! the great Ceiba when all seeds have been found, and a lower one in green at every altar.
 //!
-//! All of them share three meshes and three materials, so they cost few draw calls.
+//! All of them share three meshes and three materials, so they cost few draw calls. Only a seed on a platform has a light and a pool of its
+//! own: they also reach down to the ground, where somebody at the foot of the tree sees them.
 
 use std::f32::consts::{PI, TAU};
 
@@ -86,8 +87,8 @@ impl FromWorld for Looks {
         };
         let gold = light(Color::linear_rgb(1.5, 0.90, 0.24));
         let altar = light(Color::linear_rgb(0.10, 0.62, 0.42));
-        let [kernel_mesh, light_mesh, pool] =
-            [kernel_mesh(), light_mesh(), pool_mesh()].map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
+        let [kernel_mesh, light_mesh, pool] = [kernel_mesh(), light_mesh(None), pool_mesh(None)]
+            .map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
         let [kernel, light, altar] =
             [kernel, gold, altar].map(|material| world.resource_mut::<Assets<StandardMaterial>>().add(material));
         Self {
@@ -99,9 +100,25 @@ impl FromWorld for Looks {
     }
 }
 
+/// What lies below a seed on a platform, seen from the seed.
+#[derive(Clone, Copy)]
+struct Below<'a> {
+    /// The platform goes around a tree. This is the middle of both.
+    middle: Vec3,
+    radius: f32,
+    /// The height of the ground of the forest there
+    ground: &'a dyn Fn(Vec3) -> f32,
+}
+
 /// A seed with its light, standing on this place.
-fn seed(looks: &Looks, place: Vec3) -> impl Bundle {
+fn seed(looks: &Looks, meshes: &mut Assets<Mesh>, place: Vec3, below: Option<Below>) -> impl Bundle {
     let kernel = Transform::from_translation(Vec3::Y * HEIGHT);
+    // Not two more parts, but other ones: they cost as many draw calls as those of every seed.
+    let [upright, flat] = if below.is_some() {
+        [light_mesh(below), pool_mesh(below)].map(|mesh| meshes.add(mesh))
+    } else {
+        [looks.light.0.clone(), looks.pool.clone()]
+    };
     (
         Transform::from_translation(place),
         Visibility::default(),
@@ -114,8 +131,8 @@ fn seed(looks: &Looks, place: Vec3) -> impl Bundle {
                 // It is a light itself. A shadow would also need a program of its own, made in the middle of the game.
                 bevy::light::NotShadowCaster,
             ),
-            light(looks, &looks.light.1, Vec3::ONE),
-            pool(looks, &looks.light.1, Vec3::ONE),
+            (Light(1.0), glow(&upright, &looks.light.1, Vec3::ONE)),
+            glow(&flat, &looks.light.1, Vec3::ONE),
         ],
     )
 }
@@ -128,7 +145,7 @@ fn pool(looks: &Looks, material: &Handle<StandardMaterial>, scale: Vec3) -> impl
     glow(&looks.pool, material, scale)
 }
 
-fn glow(mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle {
+fn glow(mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle + use<> {
     (
         Transform::from_scale(scale),
         Mesh3d(mesh.clone()),
@@ -142,6 +159,7 @@ fn glow(mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, scale: Vec3) -
 fn rehearse(
     mut commands: Commands,
     looks: Res<Looks>,
+    mut meshes: ResMut<Assets<Mesh>>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     specimens: Query<Entity, With<Specimen>>,
     mut loading: ResMut<Loading>,
@@ -154,7 +172,8 @@ fn rehearse(
         && let Some(camera) = camera
     {
         let place = camera.translation() + camera.forward() * 5.0 - Vec3::Y * HEIGHT;
-        commands.spawn((Specimen, seed(&looks, place), DespawnOnExit(AppState::Loading)));
+        let seed = seed(&looks, &mut meshes, place, None);
+        commands.spawn((Specimen, seed, DespawnOnExit(AppState::Loading)));
     }
     if *frames == SHOWN {
         loading.report(PART, 1.0);
@@ -162,13 +181,29 @@ fn rehearse(
 }
 
 /// A seed at every place where the hero has not found it yet.
-fn scatter(mut commands: Commands, looks: Res<Looks>, realm: Option<Res<Realm>>, game: Option<Res<Game>>) {
+fn scatter(
+    mut commands: Commands,
+    looks: Res<Looks>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    realm: Option<Res<Realm>>,
+    game: Option<Res<Game>>,
+) {
     let (Some(realm), Some(game)) = (realm, game) else {
         return;
     };
     for (index, place) in (0..SEEDS).zip(realm.places.seeds) {
         if !game.0.has_seed(index) {
-            commands.spawn((Waiting(index), seed(&looks, place), DespawnOnExit(AppState::InGame)));
+            let ground = |side: Vec3| realm.solids.ground(place.x + side.x, place.z + side.z) - place.y;
+            let below = realm.solids.floors().iter().find_map(|floor| {
+                let middle = floor.center - place;
+                (middle.xz().length() < floor.radius && middle.y.abs() < 1.0).then_some(Below {
+                    middle,
+                    radius: floor.radius,
+                    ground: &ground,
+                })
+            });
+            let seed = seed(&looks, &mut meshes, place, below);
+            commands.spawn((Waiting(index), seed, DespawnOnExit(AppState::InGame)));
         }
     }
     commands.spawn((
@@ -344,30 +379,24 @@ fn paint(strength: f32) -> [f32; 4] {
     [1.0, 1.0, 1.0, strength]
 }
 
-/// What stands upright: a beam, and a halo around the kernel. It looks along +Z.
-fn light_mesh() -> Mesh {
+/// What stands upright: a beam, and a halo around the kernel. It looks along +Z. From a seed on a platform light also falls down to the ground.
+fn light_mesh(below: Option<Below>) -> Mesh {
     let mut positions = Vec::new();
     let mut colors = Vec::new();
     let mut indices = Vec::new();
 
     // The beam: bright in the middle, clear at both sides and at the top. It gets dark slowly at first and slowly at last, because the eye
     // sees an edge where a light suddenly begins to fall.
-    const RINGS: [(f32, f32); 5] = [(0.0, 0.0), (0.05, 0.34), (0.25, 0.36), (0.6, 0.18), (1.0, 0.0)];
-    const COLUMNS: u32 = 8;
-    for (share, strength) in RINGS {
-        for column in 0..=COLUMNS {
-            let side = 2.0 * column as f32 / COLUMNS as f32 - 1.0;
-            let bright = (1.0 - side * side) * (1.0 - side * side);
-            positions.push(Vec3::new(side * (0.24 + 0.84 * share), BEAM * share, 0.0));
-            colors.push(paint(strength * bright));
-        }
-    }
-    for ring in 0..RINGS.len() as u32 - 1 {
-        for column in 0..COLUMNS {
-            let a = ring * (COLUMNS + 1) + column;
-            let above = a + COLUMNS + 1;
-            indices.extend([a, a + 1, above, above, a + 1, above + 1]);
-        }
+    const UP: [(f32, f32); 5] = [(0.0, 0.0), (0.05, 0.34), (0.25, 0.36), (0.6, 0.18), (1.0, 0.0)];
+    beam(&mut positions, &mut colors, &mut indices, &UP, |share| {
+        Vec2::new(0.24 + 0.84 * share, BEAM * share)
+    });
+    if let Some(below) = below {
+        // Its upper end is hidden by the planks.
+        const DOWN: [(f32, f32); 4] = [(0.0, 0.40), (0.5, 0.38), (0.88, 0.30), (1.0, 0.0)];
+        beam(&mut positions, &mut colors, &mut indices, &DOWN, |share| {
+            Vec2::new(0.24 + 0.56 * share, (below.ground)(Vec3::ZERO) * share)
+        });
     }
 
     let halo = [(0.0, 0.75), (0.25, 0.34), (0.55, 0.10), (1.0, 0.0)];
@@ -382,18 +411,60 @@ fn light_mesh() -> Mesh {
     mesh(positions, colors, indices)
 }
 
-/// The glow on the ground.
-fn pool_mesh() -> Mesh {
+/// Adds a flat beam. The rings give the share of the way along it and the strength there, `edge` how far it reaches to both sides and up.
+fn beam(
+    positions: &mut Vec<Vec3>,
+    colors: &mut Vec<[f32; 4]>,
+    indices: &mut Vec<u32>,
+    rings: &[(f32, f32)],
+    edge: impl Fn(f32) -> Vec2,
+) {
+    const COLUMNS: u32 = 8;
+    let first = positions.len() as u32;
+    for (share, strength) in rings {
+        let edge = edge(*share);
+        for column in 0..=COLUMNS {
+            let side = 2.0 * column as f32 / COLUMNS as f32 - 1.0;
+            let bright = (1.0 - side * side) * (1.0 - side * side);
+            positions.push(Vec3::new(side * edge.x, edge.y, 0.0));
+            colors.push(paint(strength * bright));
+        }
+    }
+    for ring in 0..rings.len() as u32 - 1 {
+        for column in 0..COLUMNS {
+            let a = first + ring * (COLUMNS + 1) + column;
+            let next = a + COLUMNS + 1;
+            indices.extend([a, a + 1, next, next, a + 1, next + 1]);
+        }
+    }
+}
+
+/// The glow around the foot of the beam, and for a seed on a platform another one on the ground.
+fn pool_mesh(below: Option<Below>) -> Mesh {
+    /// Metres above the ground, so that no hummock covers it
+    const RISES: f32 = 0.14;
     let (mut positions, mut colors, mut indices) = default();
-    let ground = [(0.0, 0.42), (0.3, 0.29), (0.6, 0.12), (0.85, 0.03), (1.1, 0.0)];
-    disc(
-        &mut positions,
-        &mut colors,
-        &mut indices,
-        Vec3::Y * 0.14,
-        Vec3::Z,
-        &ground,
-    );
+    let near = [(0.0, 0.42), (0.3, 0.29), (0.6, 0.12), (0.85, 0.03), (1.1, 0.0)];
+    let place = Vec3::Y * RISES;
+    disc(&mut positions, &mut colors, &mut indices, place, Vec3::Z, &near);
+    if let Some(below) = below {
+        // All around the foot of the tree, or it would hide the light from one side. It lies on every hummock instead of being cut off by it.
+        let share = [
+            (0.0, 0.42),
+            (0.4, 0.42),
+            (0.65, 0.30),
+            (0.9, 0.14),
+            (1.15, 0.04),
+            (1.4, 0.0),
+        ];
+        let far = share.map(|(share, strength)| (share * below.radius, strength));
+        let first = positions.len();
+        let place = below.middle.with_y(RISES);
+        disc(&mut positions, &mut colors, &mut indices, place, Vec3::Z, &far);
+        for point in &mut positions[first..] {
+            point.y += (below.ground)(*point);
+        }
+    }
     mesh(positions, colors, indices)
 }
 
@@ -453,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_beam_has_no_visible_edge() {
-        let mesh = light_mesh();
+        let mesh = light_mesh(None);
         let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
             panic!("a light has colours");
         };

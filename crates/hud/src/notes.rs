@@ -1,11 +1,14 @@
-//! What comes and goes: lines of story and names of places in the upper middle, one after the other, and how saving went.
+//! What comes and goes: lines of story and names of places in the upper middle, one after the other, a new level at the lower right, and how
+//! saving went.
+//!
+//! In a fight the upper middle belongs to the head of the enemy. Whatever has time waits until it is over.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Banner, Game, SaveTrouble, Saving};
+use ts_contracts::{Banner, Body, Enemy, Game, Hero, SaveTrouble, Saving, Target};
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
@@ -17,36 +20,63 @@ const GOES: f32 = 0.5;
 /// Seconds that every note stays, and more for every letter.
 const STAYS: f32 = 1.9;
 const PER_LETTER: f32 = 0.038;
+/// Metres to the enemy from which on it is a fight. Whoever shoots aims at him long before, and is still on the way.
+const FIGHT: f32 = 10.0;
+/// Seconds that a note waits for the end of a fight. After them it comes all the same.
+const PATIENCE: f32 = 15.0;
+/// Seconds without a target after which a fight is over: when one enemy falls the next one may be there, and whoever runs away from one does
+/// not aim at him meanwhile.
+const CALM: f32 = 1.5;
+/// What happens right now, and would be old after a fight.
+const NOW: [Key; 2] = [key!("avviso-imboscata"), key!("storia-cuore")];
 /// How dark it is behind the words.
 const GROUND: f32 = 0.88;
 /// Seconds that the result of saving stays.
 const SAVED: f32 = 2.2;
 const NOT_SAVED: f32 = 5.0;
 
-#[derive(Clone, Debug, PartialEq)]
 struct Note {
     /// Small words above it
     above: Option<Key>,
     text: Cow<'static, str>,
+    /// Seconds for which it still lets a fight go first
+    patience: f32,
 }
 
-/// Notes that are waiting, and the one that is shown.
-#[derive(Resource, Default)]
-pub struct Notes {
+/// The notes that come one after the other at the same place: those that are waiting, and the one that is shown.
+#[derive(Default)]
+struct Row {
     waiting: VecDeque<Note>,
     /// How many seconds it is still there
     left: f32,
     /// How clearly it is seen
     share: f32,
+}
+
+#[derive(Resource, Default)]
+pub struct Notes {
+    /// Upper middle: the story, places, and what has happened
+    story: Row,
+    /// Lower right, beside the hero and above his weapons and powers: a new level, which comes in the middle of a fight
+    level: Row,
+    /// Seconds for which the fight still goes on
+    fight: f32,
     /// How many of the places that the hero has found have got their note.
     named: usize,
 }
 
-#[derive(Resource)]
-pub struct Board {
-    plate: Entity,
+/// Where a row is shown.
+#[derive(Clone, Copy)]
+struct Plate {
+    ground: Entity,
     above: Entity,
     text: Entity,
+}
+
+#[derive(Resource)]
+pub struct Board {
+    story: Plate,
+    level: Plate,
     saving: Entity,
     saving_symbol: Entity,
     saving_text: Entity,
@@ -65,36 +95,23 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         ..default()
     };
     let place = commands.spawn((place, Pickable::IGNORE, ChildOf(root))).id();
-    let plate = Node {
-        flex_direction: FlexDirection::Column,
+    let middle = Node {
         align_items: AlignItems::Center,
         min_width: px(560),
         padding: UiRect::axes(px(90), px(10)),
         ..default()
     };
-    let plate = commands
-        .spawn((
-            plate,
-            dark(Dark::Middle, GROUND),
-            UiTransform::IDENTITY,
-            Pickable::IGNORE,
-            ChildOf(place),
-        ))
-        .id();
-    let above = commands.spawn((words("", 16.0, MIST), ChildOf(plate))).id();
-    let narrow = Node {
-        max_width: px(800),
+    let story = plate(commands, place, middle, Dark::Middle);
+    let right = Node {
+        position_type: PositionType::Absolute,
+        right: px(0),
+        // Above the weapons and powers.
+        bottom: px(138),
+        align_items: AlignItems::FlexEnd,
+        padding: UiRect::new(px(110), px(28), px(10), px(10)),
         ..default()
     };
-    let text = commands
-        .spawn((
-            strong("", 27.0, IVORY),
-            TextLayout::justify(Justify::Center),
-            rim(),
-            narrow,
-            ChildOf(plate),
-        ))
-        .id();
+    let level = plate(commands, root, right, Dark::Right);
 
     let saving = Node {
         position_type: PositionType::Absolute,
@@ -120,13 +137,31 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         .id();
     let saving_text = commands.spawn((words("", 16.0, IVORY), ChildOf(saving))).id();
     commands.insert_resource(Board {
-        plate,
-        above,
-        text,
+        story,
+        level,
         saving,
         saving_symbol,
         saving_text,
     });
+}
+
+fn plate(commands: &mut Commands, parent: Entity, node: Node, ground: Dark) -> Plate {
+    let node = Node {
+        flex_direction: FlexDirection::Column,
+        ..node
+    };
+    let looks = (dark(ground, GROUND), UiTransform::IDENTITY, Pickable::IGNORE);
+    let ground = commands.spawn((node, looks, ChildOf(parent))).id();
+    let above = commands.spawn((words("", 16.0, MIST), ChildOf(ground))).id();
+    let narrow = Node {
+        max_width: px(800),
+        ..default()
+    };
+    let centred = TextLayout::justify(Justify::Center);
+    let text = commands
+        .spawn((strong("", 27.0, IVORY), centred, rim(), narrow, ChildOf(ground)))
+        .id();
+    Plate { ground, above, text }
 }
 
 /// Another game begins or goes on. Whoever goes on knows the places that this game has found so far.
@@ -147,9 +182,10 @@ pub fn name_places(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
             warn!("no text {place}");
             continue;
         };
-        notes.waiting.push_back(Note {
+        notes.story.waiting.push_back(Note {
             above: Some(key!("scoperta")),
             text: text(name),
+            patience: PATIENCE,
         });
     }
 }
@@ -159,6 +195,9 @@ pub fn show_banners(
     board: Res<Board>,
     game: Option<Res<Game>>,
     trouble: Res<SaveTrouble>,
+    target: Res<Target>,
+    enemies: Query<&Transform, With<Enemy>>,
+    heroes: Query<&Body, With<Hero>>,
     mut banners: MessageReader<Banner>,
     mut notes: ResMut<Notes>,
     mut brush: Brush,
@@ -175,41 +214,72 @@ pub fn show_banners(
             ("nome", text(names::hero(game.hero)).into()),
             crate::saves(&trouble),
         ];
-        let note = Note {
-            above: None,
-            text: fill(key, &values).into(),
+        let text = fill(key, &values);
+        let row = if key == key!("avviso-livello") {
+            &mut notes.level
+        } else {
+            &mut notes.story
         };
-        if notes.waiting.back() != Some(&note) {
-            notes.waiting.push_back(note);
+        if row.waiting.back().is_none_or(|last| last.text != text) {
+            row.waiting.push_back(Note {
+                above: None,
+                text: text.into(),
+                patience: if NOW.contains(&key) { 0.0 } else { PATIENCE },
+            });
         }
     }
     let delta = time.delta_secs();
-    if notes.left <= 0.0 && notes.share <= 0.0 {
-        let Some(note) = notes.waiting.pop_front() else {
-            // The specimen of the loading screen may still be there, or the note that the player saw when leaving the last game.
-            brush.show(board.plate, false);
+    let enemy = target.0.and_then(|enemy| enemies.get(enemy).ok());
+    let is_close = |enemy: &Transform| {
+        heroes
+            .iter()
+            .any(|hero| hero.mover.feet.distance(enemy.translation) < FIGHT)
+    };
+    notes.fight = if enemy.is_some_and(is_close) {
+        CALM
+    } else {
+        notes.fight - delta
+    };
+    let is_fight = notes.fight > 0.0;
+    notes.story.show(board.story, is_fight, delta, &mut brush);
+    // Nothing is in its way there.
+    notes.level.show(board.level, false, delta, &mut brush);
+}
+
+impl Row {
+    fn show(&mut self, plate: Plate, is_fight: bool, delta: f32, brush: &mut Brush) {
+        for note in &mut self.waiting {
+            note.patience -= delta;
+        }
+        if self.left <= 0.0 && self.share <= 0.0 {
+            let mut waiting = self.waiting.iter();
+            let next = waiting.position(|note| !is_fight || note.patience <= 0.0);
+            let Some(note) = next.and_then(|next| self.waiting.remove(next)) else {
+                // The specimen of the loading screen may still be there, or the note that the player saw when leaving the last game.
+                brush.show(plate.ground, false);
+                return;
+            };
+            self.left = STAYS + PER_LETTER * note.text.chars().count() as f32;
+            brush.write(plate.above, note.above.map(text).unwrap_or_default());
+            brush.write(plate.text, note.text);
+        }
+        let goal = if self.left > 0.0 { 1.0 } else { 0.0 };
+        // It stays shorter if others are waiting.
+        let haste = if self.waiting.is_empty() { 1.0 } else { 1.6 };
+        if self.share >= 1.0 || goal == 0.0 {
+            self.left -= delta * haste;
+        }
+        let share = approach(self.share, goal, delta, if goal > 0.0 { COMES } else { GOES });
+        if share == self.share {
             return;
-        };
-        notes.left = STAYS + PER_LETTER * note.text.chars().count() as f32;
-        brush.write(board.above, note.above.map(text).unwrap_or_default());
-        brush.write(board.text, note.text);
+        }
+        self.share = share;
+        brush.show(plate.ground, share > 0.0);
+        brush.letters(plate.text, IVORY.with_alpha(share));
+        brush.letters(plate.above, GOLD.with_alpha(share));
+        brush.shift(plate.ground, 0.0, -14.0 * (1.0 - share).powi(2));
+        brush.tint(plate.ground, NIGHT.with_alpha(GROUND * share));
     }
-    let goal = if notes.left > 0.0 { 1.0 } else { 0.0 };
-    // It stays shorter if others are waiting.
-    let haste = if notes.waiting.is_empty() { 1.0 } else { 1.6 };
-    if notes.share >= 1.0 || goal == 0.0 {
-        notes.left -= delta * haste;
-    }
-    let share = approach(notes.share, goal, delta, if goal > 0.0 { COMES } else { GOES });
-    if share == notes.share {
-        return;
-    }
-    notes.share = share;
-    brush.show(board.plate, share > 0.0);
-    brush.letters(board.text, IVORY.with_alpha(share));
-    brush.letters(board.above, GOLD.with_alpha(share));
-    brush.shift(board.plate, 0.0, -14.0 * (1.0 - share).powi(2));
-    brush.tint(board.plate, NIGHT.with_alpha(GROUND * share));
 }
 
 pub fn show_saving(

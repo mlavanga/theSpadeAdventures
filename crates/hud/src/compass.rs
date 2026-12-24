@@ -3,7 +3,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
-use ts_contracts::{Body, Enemy, Game, Hero, Life, MainCamera, Realm, Target};
+use ts_contracts::{Body, Enemy, Game, Hero, Life, MainCamera, Places, Realm, Target};
 use ts_core::{Progress, SEEDS};
 use ts_i18n::{Key, fill, key, names, text};
 
@@ -26,6 +26,10 @@ pub struct Compass {
     marker: Entity,
     goal: Entity,
     distance: Entity,
+    /// How much higher or lower it is: the whole, its arrow and its number
+    rise: Entity,
+    rise_arrow: Entity,
+    rise_metres: Entity,
     target: Entity,
     target_name: Entity,
     target_life: Entity,
@@ -106,6 +110,23 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     let line = commands.spawn((line, Pickable::IGNORE, ChildOf(board))).id();
     let goal = commands.spawn((strong("", 16.0, GOLD), rim(), ChildOf(line))).id();
     let distance = commands.spawn((words("", 16.0, IVORY), rim(), ChildOf(line))).id();
+    // It hangs beside the words, which stay in the middle whether it is there or not.
+    let beside = Node {
+        position_type: PositionType::Absolute,
+        left: percent(100),
+        height: percent(100),
+        margin: UiRect::left(px(10)),
+        align_items: AlignItems::Center,
+        column_gap: px(4),
+        ..default()
+    };
+    let rise = commands
+        .spawn((beside, Visibility::Hidden, Pickable::IGNORE, ChildOf(line)))
+        .id();
+    let rise_arrow = commands
+        .spawn((symbol(Symbol::Arrow, 16.0, GOLD), UiTransform::IDENTITY, ChildOf(rise)))
+        .id();
+    let rise_metres = commands.spawn((words("", 16.0, IVORY), rim(), ChildOf(rise))).id();
 
     let target = Node {
         margin: UiRect::top(px(8)),
@@ -180,16 +201,10 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         height: px(POINTER),
         ..default()
     };
-    // By itself the arrow looks to the right.
-    let arrow = UiTransform::from_rotation(Rot2::FRAC_PI_2);
+    // Gold is for what the hero looks for, red for whom he fights.
     let pointer = commands
-        .spawn((
-            pointer,
-            UiTransform::IDENTITY,
-            Pickable::IGNORE,
-            ChildOf(root),
-            children![(symbol(Symbol::Chevron, POINTER, GOLD), arrow)],
-        ))
+        .spawn((symbol(Symbol::Aim, POINTER, LIFE), UiTransform::IDENTITY, ChildOf(root)))
+        .insert(pointer)
         .id();
     let seeds = std::array::from_fn(|_| {
         commands
@@ -201,6 +216,9 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         marker,
         goal,
         distance,
+        rise,
+        rise_arrow,
+        rise_metres,
         target,
         target_name,
         target_life,
@@ -246,16 +264,82 @@ fn mark(commands: &mut Commands, strip: Entity, index: i32) {
     }
 }
 
-/// The next thing to do: the nearest seed that is missing, then the heart of the forest. Nothing after the end.
-pub fn goal(game: &Progress, realm: &Realm, from: Vec3) -> Option<(Key, Vec3)> {
-    if game.is_won {
-        return None;
+/// The next thing to do, to which the golden marker leads. It is remembered: between two seeds at nearly the same distance the nearest one is
+/// another one after every few steps, and nobody follows a marker that jumps.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Goal {
+    /// A game has just begun, or nothing is left to do.
+    #[default]
+    None,
+    Seed(u8),
+    /// The heart of the forest
+    Heart,
+}
+
+/// Another seed becomes the goal when the hero comes by: when it is nearer than so many metres, and nearer than this share of the way to the
+/// one that is shown.
+const NEAR: f32 = 40.0;
+const NEARER: f32 = 0.6;
+
+impl Goal {
+    /// What it is now for somebody at this place: a seed until it has been taken, then the nearest one that is missing, then the heart.
+    /// Nothing after the end.
+    fn next(self, game: &Progress, places: &Places, from: Vec3) -> Self {
+        if game.is_won {
+            return Self::None;
+        }
+        let far = |seed: u8| places.seeds[usize::from(seed)].distance(from);
+        let missing = (0..SEEDS).filter(|seed| !game.has_seed(*seed));
+        let Some(nearest) = missing.min_by(|a, b| far(*a).total_cmp(&far(*b))) else {
+            return Self::Heart;
+        };
+        let shown = match self {
+            Self::Seed(seed) => seed,
+            // The guards of the first one are made for whoever is new here (assets/data/encounters.ron).
+            _ if game.seeds_found == 0 => 0,
+            // Whoever goes on with his game sees the same as before.
+            _ => nearest,
+        };
+        let comes_by = far(nearest) < NEAR.min(NEARER * far(shown));
+        Self::Seed(if comes_by || game.has_seed(shown) {
+            nearest
+        } else {
+            shown
+        })
     }
-    let missing = (0..SEEDS).filter(|seed| !game.has_seed(*seed));
-    let seeds = missing.map(|seed| realm.places.seeds[usize::from(seed)]);
-    let nearest = seeds.min_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from)));
-    let heart = (key!("meta-cuore"), realm.places.heart);
-    Some(nearest.map_or(heart, |seed| (key!("meta-seme"), seed)))
+
+    pub fn place(self, places: &Places) -> Option<Vec3> {
+        match self {
+            Self::None => None,
+            Self::Seed(seed) => places.seeds.get(usize::from(seed)).copied(),
+            Self::Heart => Some(places.heart),
+        }
+    }
+
+    fn name(self) -> Option<Key> {
+        match self {
+            Self::None => None,
+            Self::Seed(_) => Some(key!("meta-seme")),
+            Self::Heart => Some(key!("meta-cuore")),
+        }
+    }
+}
+
+/// Another game begins or goes on.
+pub fn forget(mut goal: ResMut<Goal>) {
+    *goal = Goal::None;
+}
+
+pub fn choose(
+    game: Option<Res<Game>>,
+    realm: Option<Res<Realm>>,
+    heroes: Query<&Body, With<Hero>>,
+    mut goal: ResMut<Goal>,
+) {
+    if let (Some(game), Some(realm), Some(hero)) = (game, realm, heroes.iter().next()) {
+        let next = goal.next(&game.0, &realm.places, hero.mover.feet);
+        goal.set_if_neq(next);
+    }
 }
 
 /// Angle of a direction, clockwise from north.
@@ -277,52 +361,81 @@ fn rounded(metres: f32) -> u32 {
     }
 }
 
+/// Metres by which the goal has to be higher or lower than the hero before the compass tells it: more than a hill, less than a platform.
+const RISE: f32 = 3.0;
+
+/// The height that the compass tells, if it has told this one before. Every hummock changes it a little, so a number that is nearly right
+/// stays.
+fn rise(metres: f32, told: i32) -> i32 {
+    let least = if told == 0 { RISE } else { RISE - 0.5 };
+    if metres.abs() <= least {
+        0
+    } else if told != 0 && (metres - told as f32).abs() < 0.8 {
+        told
+    } else {
+        metres.round() as i32
+    }
+}
+
+/// What stands below the marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Told {
+    goal: Goal,
+    metres: u32,
+    /// Metres by which it is higher, or lower if this is negative. 0 if nobody has to climb.
+    rise: i32,
+}
+
+fn metres(metres: u32) -> String {
+    fill(key!("misura-metri"), &[("metri", metres.into())])
+}
+
 pub fn show(
     compass: Res<Compass>,
-    game: Option<Res<Game>>,
+    goal: Res<Goal>,
     realm: Option<Res<Realm>>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<&Transform, With<Hero>>,
     mut brush: Brush,
-    // What stands there before the first goal is known is the specimen of the loading screen.
-    mut shown: Local<Option<Option<(Key, u32)>>>,
+    mut told: Local<Told>,
 ) {
     let (Some(camera), Some(hero)) = (cameras.iter().next(), heroes.iter().next()) else {
         return;
     };
     let heading = bearing(camera.forward().into());
     brush.shift(compass.strip, -(heading * PIXELS_PER_RADIAN).round(), 0.0);
-    let (Some(game), Some(realm)) = (game, realm) else {
-        return;
+    let place = realm.and_then(|realm| goal.place(&realm.places));
+    brush.show(compass.marker, place.is_some());
+    let before = *told;
+    let mut now = Told {
+        goal: *goal,
+        ..default()
     };
-    let goal = goal(&game.0, &realm, hero.translation);
-    brush.show(compass.marker, goal.is_some());
-    let Some((name, place)) = goal else {
-        if shown.replace(None) != Some(None) {
-            brush.write(compass.goal, "");
-            brush.write(compass.distance, "");
-        }
-        return;
-    };
-    let way = place - hero.translation;
-    let x = aside(way, camera.forward().into()) * PIXELS_PER_RADIAN;
-    let x = x.clamp(-HALF + 10.0, HALF - 10.0);
-    brush.shift(compass.marker, x.round(), 0.0);
-    let metres = rounded(way.length());
-    let before = shown.replace(Some((name, metres))).flatten();
-    if before.map(|(name, _)| name) != Some(name) {
-        brush.write(compass.goal, text(name));
+    if let Some(place) = place {
+        let way = place - hero.translation;
+        let x = aside(way, camera.forward().into()) * PIXELS_PER_RADIAN;
+        let x = x.clamp(-HALF + 10.0, HALF - 10.0);
+        brush.shift(compass.marker, x.round(), 0.0);
+        now.metres = rounded(way.length());
+        now.rise = rise(way.y, before.rise);
     }
-    if before.map(|(_, metres)| metres) != Some(metres) {
-        brush.write(
-            compass.distance,
-            fill(key!("misura-metri"), &[("metri", metres.into())]),
-        );
+    *told = now;
+    if now.goal != before.goal {
+        brush.write(compass.goal, now.goal.name().map(text).unwrap_or_default());
+    }
+    if (now.goal, now.metres) != (before.goal, before.metres) {
+        let far = place.map(|_| metres(now.metres));
+        brush.write(compass.distance, far.unwrap_or_default());
+    }
+    if now.rise != before.rise {
+        brush.show(compass.rise, now.rise != 0);
+        brush.turn(compass.rise_arrow, if now.rise < 0 { PI } else { 0.0 });
+        brush.write(compass.rise_metres, metres(now.rise.unsigned_abs()));
     }
 }
 
 /// Size of the arrow above the enemy, and its distance from the head in metres.
-const POINTER: f32 = 26.0;
+const POINTER: f32 = 36.0;
 const ABOVE: f32 = 0.35;
 
 pub fn show_target(
@@ -369,21 +482,71 @@ pub fn show_seeds(compass: Res<Compass>, game: Option<Res<Game>>, mut brush: Bru
 }
 
 #[cfg(test)]
+impl Compass {
+    pub fn marker(&self) -> Entity {
+        self.marker
+    }
+
+    pub fn pointer(&self) -> Entity {
+        self.pointer
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use ts_core::{Difficulty, HeroId};
 
     use super::*;
 
     #[test]
-    fn the_goal_is_the_nearest_missing_seed_and_then_the_heart() {
-        let (realm, _) = ts_contracts::course();
+    fn the_goal_is_a_seed_until_it_is_taken_and_at_last_the_heart() {
+        // As in the real forest: the first two are 102 and 106 metres away from the start.
+        let places = Places {
+            seeds: [
+                Vec3::new(-71.5, 1.1, 17.3),
+                Vec3::new(70.2, 10.7, 10.8),
+                Vec3::new(-2.3, -0.8, -83.3),
+            ],
+            ..default()
+        };
+        let start = Vec3::new(0.0, -1.2, 90.0);
         let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
-        let from = realm.places.seeds[1];
-        assert_eq!(goal(&game, &realm, from).unwrap().1, realm.places.seeds[1]);
+        let begin = |game: &Progress, from: Vec3| Goal::None.next(game, &places, from);
+        assert_eq!(begin(&game, start), Goal::Seed(0));
+        let first = Goal::Seed(0);
+        // 60 metres from the second one and 82 from the first one, then 39 and 103: on the way, but not there yet, and then there.
+        assert_eq!(first.next(&game, &places, Vec3::new(10.2, 10.7, 10.8)), first);
+        assert_eq!(first.next(&game, &places, Vec3::new(31.2, 10.7, 10.8)), Goal::Seed(1));
+        // Somebody who has gone on with his game right between two of them, 35 and 40 metres away: nearer, but not by much.
+        let close = Places {
+            seeds: [Vec3::X * -40.0, Vec3::X * 35.0, Vec3::Z * 300.0],
+            ..default()
+        };
+        assert_eq!(first.next(&game, &close, Vec3::ZERO), first);
+        // It has been taken, and the way leads to the nearest one from here.
+        game.seeds_found = 0b001;
+        assert_eq!(first.next(&game, &places, places.seeds[0]), Goal::Seed(2));
+        assert_eq!(first.next(&game, &places, start), Goal::Seed(1));
+        assert_eq!(begin(&game, start), Goal::Seed(1));
+        // The second one was the first that he took. The way leads to the third one, and does so when he goes on another day.
         game.seeds_found = 0b010;
-        assert_ne!(goal(&game, &realm, from).unwrap().1, realm.places.seeds[1]);
+        assert_eq!(Goal::Seed(1).next(&game, &places, places.seeds[1]), Goal::Seed(2));
+        assert_eq!(begin(&game, places.seeds[1]), Goal::Seed(2));
         game.seeds_found = 0b111;
-        assert_eq!(goal(&game, &realm, from).unwrap().1, realm.places.heart);
+        assert_eq!(Goal::Seed(1).next(&game, &places, start), Goal::Heart);
+        game.is_won = true;
+        assert_eq!(Goal::Heart.next(&game, &places, start), Goal::None);
+    }
+
+    #[test]
+    fn the_height_of_the_goal_is_told_when_somebody_has_to_climb_and_rests() {
+        assert_eq!([2.9, 3.0, -3.0, 0.0].map(|metres| rise(metres, 0)), [0; 4]);
+        assert_eq!((rise(3.2, 0), rise(11.9, 0), rise(-9.8, 0)), (3, 12, -10));
+        // Up and down over the hummocks
+        assert_eq!([11.4, 12.7, 11.9].map(|metres| rise(metres, 12)), [12; 3]);
+        assert_eq!((rise(10.9, 12), rise(2.8, 3), rise(2.4, 3)), (11, 3, 0));
+        // From a platform to the ground in one frame
+        assert_eq!(rise(-5.0, 12), -5);
     }
 
     #[test]

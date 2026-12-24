@@ -210,6 +210,102 @@ fn no_light_of_the_story_throws_a_shadow() {
     );
 }
 
+/// One seed lies on a platform. Whoever stands at the foot of the tree has to see that it is up there.
+#[test]
+fn the_light_of_a_seed_reaches_the_ground_below_it() {
+    let mut test = Test::begin();
+    let world = test.0.world_mut();
+    let mut seeds = world.query::<(&Waiting, &Transform, &Children)>();
+    let mut parts = world.query::<(&Transform, &Mesh3d)>();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let realm = world.resource::<Realm>();
+    let mut on_platforms = 0;
+    for (_, seed, children) in seeds.iter(world) {
+        let ground = realm.solids.ground(seed.translation.x, seed.translation.z);
+        let is_high = seed.translation.y - ground > 3.0;
+        on_platforms += usize::from(is_high);
+        assert_eq!(children.len(), 3, "every part more is a draw call more");
+        // Height above the ground of every point that shines: the upright light, and what lies on the ground.
+        let mut shining = Vec::new();
+        for (place, mesh) in children.iter().filter_map(|child| parts.get(world, child).ok()) {
+            let mesh = meshes.get(mesh).expect("the mesh is there");
+            let points = mesh
+                .attribute(Mesh::ATTRIBUTE_POSITION)
+                .and_then(|points| points.as_float3());
+            let points = points.expect("a mesh has points").iter();
+            shining.push(points.map(|point| {
+                let point = (*seed * *place).transform_point((*point).into());
+                point.y - realm.solids.ground(point.x, point.z)
+            }));
+        }
+        let mut lowest: Vec<f32> = shining
+            .into_iter()
+            .map(|points| points.fold(f32::MAX, f32::min))
+            .collect();
+        lowest.sort_by(f32::total_cmp);
+        assert!(
+            (-0.1..0.3).contains(&lowest[0]),
+            "it ends {} m above the ground",
+            lowest[0]
+        );
+        assert!(
+            (-0.1..0.3).contains(&lowest[1]),
+            "nothing lies on the ground: {lowest:?}"
+        );
+    }
+    assert_eq!(on_platforms, 1, "this course has one seed on a platform");
+}
+
+/// It lay right below the seed, and the tree hid it from everybody who came from the start and from the ladder.
+#[test]
+fn the_light_on_the_ground_is_seen_from_every_side_of_the_tree() {
+    let mut test = Test::begin();
+    let world = test.0.world_mut();
+    let mut seeds = world.query::<(&Transform, &Children)>();
+    let mut meshes_of = world.query::<&Mesh3d>();
+    let realm = world.resource::<Realm>();
+    let above = realm.places.seeds[0];
+    let trees = realm.solids.capsules().iter();
+    let tree = trees
+        .min_by(|a, b| {
+            let far = |tree: &ts_collision::Capsule| tree.segment.a.xz().distance(above.xz());
+            far(a).total_cmp(&far(b))
+        })
+        .expect("there are trees");
+    let foot = tree
+        .segment
+        .a
+        .with_y(realm.solids.ground(tree.segment.a.x, tree.segment.a.z));
+    let (seed, children) = seeds
+        .iter(world)
+        .find(|(seed, _)| seed.translation == above)
+        .expect("the seed is there");
+    // What shines more than faintly close above the ground.
+    let mut shining = Vec::new();
+    for mesh in children.iter().filter_map(|child| meshes_of.get(world, child).ok()) {
+        let mesh = world.resource::<Assets<Mesh>>().get(mesh).expect("the mesh is there");
+        let points = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|points| points.as_float3());
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
+            continue;
+        };
+        let points = points.expect("a mesh has points").iter().zip(colors);
+        let bright = points.filter(|(_, color)| color[3] > 0.1);
+        shining.extend(bright.map(|(point, _)| seed.translation + Vec3::from(*point)));
+    }
+    shining.retain(|point| point.y - realm.solids.ground(point.x, point.z) < 0.5);
+    for step in 0..8 {
+        let angle = step as f32 * std::f32::consts::TAU / 8.0;
+        let side = Vec2::from_angle(angle);
+        let is_lit = shining.iter().any(|point| {
+            let away = point.xz() - foot.xz();
+            away.length() > tree.radius + 0.5 && away.angle_to(side).abs() < 0.4
+        });
+        assert!(is_lit, "dark on the side {side}");
+    }
+}
+
 #[test]
 fn a_place_is_remembered_once_when_the_hero_has_been_there() {
     let mut test = Test::begin();

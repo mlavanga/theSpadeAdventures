@@ -8,8 +8,8 @@ Spade manda te. Ritrova i **tre Semi Antichi**, riportali alla Grande Ceiba e ri
 
 1. Alla schermata del titolo premi **Invio**, oppure fai clic.
 2. Scegli **Nuova partita**, poi il tuo eroe e la difficoltà. **Facile** è già selezionata.
-3. Segui il segno dorato sulla bussola, in alto: ti porta al Seme Antico più vicino. Quando li hai tutti e tre, ti porta alla
-   Grande Ceiba.
+3. Segui il segno dorato sulla bussola, in alto: ti porta al prossimo Seme Antico. Una freccia accanto alla distanza ti dice di quanti
+   metri è più in alto o più in basso di te. Quando li hai tutti e tre, il segno ti porta alla Grande Ceiba.
 4. Accanto a un seme, o ai piedi della Grande Ceiba, premi **Invio**.
 
 Non serve imparare niente prima: nei primi minuti un breve suggerimento, in basso a sinistra, ti dice che cosa puoi fare proprio in
@@ -22,7 +22,7 @@ Nei menu bastano le frecce, **Invio** ed **Esc**. Se preferisci, usa solo il mou
 | Eroe | Ruolo | Vita | Energia | Prima arma (tasto 1) | Seconda arma (tasto 2) |
 |---|---|---|---|---|---|
 | Ambra | la Cacciatrice | 100 | 100 | **Arco di Ossidiana**: colpisce da lontano. Tieni premuto Invio per tenderlo: il tiro carico trapassa i nemici. | **Lame Gemelle**: tre colpi rapidi, uno dopo l'altro. Perfette da vicino. |
-| Toro | il Guardiano | 150 | 80 | **Martello Sismico**: lento e devastante. Colpisce tutto intorno, respinge e stordisce. | **Ascia Bipenne**: due larghi fendenti, ideali contro più nemici insieme. |
+| Toro | il Guardiano | 150 | 80 | **Martello Sismico**: lento e devastante. Colpisce davanti e di lato, respinge e stordisce. | **Ascia Bipenne**: due larghi fendenti, ideali contro più nemici insieme. |
 | Iara | la Sciamana delle Acque | 90 | 130 | **Bastone delle Maree**: lancia sfere d'acqua che inseguono il bersaglio e bagnano chi gli sta accanto. | **Falce di Luna**: ampi colpi a media distanza. Il terzo è un giro completo. |
 | Zeno | l'Inventore | 110 | 110 | **Guanto Voltaico**: pugni elettrici. La scarica salta sul nemico più vicino. | **Balestra a Rampino**: un dardo potente, con un rampino che trascina verso di te i nemici leggeri. |
 
@@ -49,11 +49,14 @@ Al posto di Tab puoi usare **Q**, al posto di Maiusc puoi usare **E**.
 | Mouse o touchpad | Che cosa fa |
 |---|---|
 | Clic sul terreno | Corri fin lì. Se tieni premuto, segui il puntatore |
-| Clic su un nemico | Diventa il tuo bersaglio |
+| Clic su un nemico | Diventa il tuo bersaglio. Se combatti da vicino, corri fino a lui |
 | Clic su una liana | Corri, salti e la afferri |
+| Clic su una scala di liane | Corri e sali fino alla piattaforma. Da lassù scendi allo stesso modo |
 | Clic destro | Schivi |
 | Clic destro e trascina, oppure Alt e trascina | Giri la visuale |
 | Due dita o rotella | Avvicini o allontani la visuale |
+
+Su un Mac il clic destro si fa con due dita, oppure con Ctrl e un clic. Alt è il tasto Opzione (⌥).
 
 | Tastiera | Che cosa fa |
 |---|---|
@@ -89,3 +92,6 @@ Puoi cambiarla in ogni momento nelle **Opzioni**: vale per i nemici che incontre
 - Sconfiggere i nemici e trovare i semi ti dà esperienza. A ogni livello la tua forza cresce.
 - Contro i robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.
 - Se il gioco va a scatti, nelle Opzioni imposta **Priorità** su Fluidità e abbassa la **Qualità grafica**.
+- Il puntatore del touchpad si ferma quando premi un tasto? È il sistema, che lo spegne mentre scrivi. In KDE apri Impostazioni di
+  Sistema, Touchpad, e togli la spunta a «Disabilita durante la digitazione». Su Windows apri Impostazioni, Bluetooth e dispositivi,
+  Touchpad, e scegli la sensibilità massima.

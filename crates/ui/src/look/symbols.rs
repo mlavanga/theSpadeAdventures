@@ -30,18 +30,24 @@ pub enum Symbol {
     Altar,
     /// To the right. Turn it for the other directions.
     Chevron,
+    /// Upwards. Turn it for the other directions.
+    Arrow,
+    /// Down at an enemy
+    Aim,
     /// Part of a ring, to be turned
     Busy,
     Done,
     Failed,
 }
 
-const LAST: [Symbol; 8] = [
+const LAST: [Symbol; 10] = [
     Symbol::Seed,
     Symbol::Emblem,
     Symbol::Marker,
     Symbol::Altar,
     Symbol::Chevron,
+    Symbol::Arrow,
+    Symbol::Aim,
     Symbol::Busy,
     Symbol::Done,
     Symbol::Failed,
@@ -70,6 +76,11 @@ impl Symbol {
     pub fn area(self) -> Rect {
         let corner = corner(all().position(|symbol| symbol == self).unwrap_or(0));
         Rect::from_corners(corner, corner + Vec2::splat(CELL as f32))
+    }
+
+    /// Units of the rim around it, which stays dark in every colour. Whatever has a dark ground of its own needs none.
+    fn rim(self) -> f32 {
+        if self == Self::Aim { 1.7 } else { 0.0 }
     }
 }
 
@@ -162,24 +173,33 @@ pub fn atlas() -> Image {
     let rows = (count + 2).div_ceil(COLUMNS);
     let width = COLUMNS * CELL;
     let mut pixels = [255_u8, 255, 255, 0].repeat(width * rows * CELL);
-    let mut paint = |index: usize, alpha: &dyn Fn(usize, usize) -> f32| {
+    // How much of its colour a pixel gets, and how much it covers.
+    let mut paint = |index: usize, ink: &dyn Fn(usize, usize) -> (f32, f32)| {
         let corner = (index / COLUMNS * CELL) * width + index % COLUMNS * CELL;
         for y in 0..CELL {
             for x in 0..CELL {
-                pixels[(corner + y * width + x) * 4 + 3] = (alpha(x, y) * 255.0) as u8;
+                let first = (corner + y * width + x) * 4;
+                let (color, alpha) = ink(x, y);
+                pixels[first..first + 3].fill((color * 255.0) as u8);
+                pixels[first + 3] = (alpha * 255.0) as u8;
             }
         }
     };
     let sharpness = CELL as f32 / (24.0 + 2.0 * MARGIN);
     for (index, symbol) in all().enumerate() {
-        let strokes = strokes(symbol);
+        let (strokes, rim) = (strokes(symbol), symbol.rim());
         paint(index, &|x, y| {
             let at = (Vec2::new(x as f32, y as f32) + 0.5) / sharpness - MARGIN;
-            coverage(strokes, at, sharpness)
+            let inside = coverage(strokes, at, sharpness, 0.0);
+            if rim > 0.0 {
+                (inside, coverage(strokes, at, sharpness, rim))
+            } else {
+                (1.0, inside)
+            }
         });
     }
-    paint(count, &|x, y| softness(x, y));
-    paint(count + 1, &|x, y| softness(y, x));
+    paint(count, &|x, y| (1.0, softness(x, y)));
+    paint(count + 1, &|x, y| (1.0, softness(y, x)));
     let size = Extent3d {
         width: width as u32,
         height: (rows * CELL) as u32,
@@ -458,6 +478,11 @@ fn strokes(symbol: Symbol) -> &'static [Stroke] {
             Twice(Line(&[(7.0, 3.4), (8.2, 4.4)], 1.4)),
         ],
         Symbol::Chevron => &[Add(Line(&[(8.4, 4.6), (15.8, 12.0), (8.4, 19.4)], 2.8))],
+        Symbol::Arrow => &[
+            Add(Area(&[(12.0, 1.0), (20.4, 11.6), (3.6, 11.6)])),
+            Add(Line(&[(12.0, 11.0), (12.0, 20.0)], 5.4)),
+        ],
+        Symbol::Aim => &[Add(Line(&[(4.8, 7.4), (12.0, 15.6), (19.2, 7.4)], 5.2))],
         Symbol::Busy => &[
             Add(Ring((12.0, 12.0), 9.0, 2.6)),
             Cut(Area(&[(12.0, 12.0), (12.0, -4.0), (30.0, -4.0), (30.0, 12.0)]), 0.0),
@@ -506,6 +531,28 @@ mod tests {
         }
         let [left, right, middle] = [Dark::Left, Dark::Right, Dark::Middle].map(Dark::area);
         assert_eq!((right.min, right.max.x, left.max), (middle.min, left.min.x, middle.max));
+    }
+
+    /// Between bright leaves only the rim shows where a red arrow ends.
+    #[test]
+    fn the_arrow_at_an_enemy_has_a_dark_rim_all_around() {
+        let image = atlas();
+        let data = image.data.as_ref().expect("the image is in memory");
+        let corner = Symbol::Aim.area().min.as_uvec2();
+        // Down through the middle, from the free air into the notch and out at the tip.
+        let line = (0..CELL).map(|y| {
+            let first = ((corner.y as usize + y) * COLUMNS * CELL + corner.x as usize + CELL / 2) * 4;
+            (data[first], data[first + 3])
+        });
+        let covered: Vec<u8> = line
+            .filter(|(_, alpha)| *alpha == 255)
+            .map(|(color, _)| color)
+            .collect();
+        let is_bright = |color: &u8| *color == 255;
+        let (first, last) = (covered.iter().position(is_bright), covered.iter().rposition(is_bright));
+        let (first, last) = (first.expect("it has a colour"), last.expect("it has a colour"));
+        assert!(first >= 5 && covered.len() - last > 5, "{covered:?}");
+        assert!(last - first > 15, "it is thin: {covered:?}");
     }
 
     #[test]

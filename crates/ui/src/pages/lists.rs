@@ -153,10 +153,11 @@ fn power_line(table: &mut Parent, hero: HeroId, slot: usize, power: PowerId, is_
 
 pub fn controls(sheet: &mut Parent, slide: Slide) {
     shade(sheet, 0.90);
-    let pointer: [(&[Key], Key); 6] = [
+    let pointer: [(&[Key], Key); 7] = [
         (&[keys::CLICK], key!("comando-corri")),
         (&[keys::CLICK], key!("comando-bersaglio")),
         (&[keys::CLICK], key!("comando-salta")),
+        (&[keys::CLICK], key!("comando-scala")),
         (&[key!("comandi-clic-destro")], key!("comando-schiva")),
         (&[keys::DRAG], key!("comando-visuale")),
         (&[key!("comandi-rotella")], key!("comando-zoom")),

@@ -76,7 +76,9 @@ impl Show {
         let start = world.resource::<Realm>().places.start;
         let altar = world.resource::<Realm>().places.altars[0];
         let vines = world.resource::<Vines>().0.clone();
-        let ladder = vines.iter().find(|vine| vine.is_ladder).expect("there is a ladder").tip;
+        let index = vines.iter().position(|vine| vine.is_ladder);
+        let index = index.expect("there is a ladder");
+        let ladder = vines[index];
         world.write_message(Banner { text: "storia-inizio" });
         self.stand(start, 1.8);
         self.hint("40-hint-run", key!("impara-corri"));
@@ -84,11 +86,16 @@ impl Show {
             self.of_hero(|body: &mut Body| body.mover.feet.x -= 0.1);
             self.stage.play(1.0 / 60.0);
         }
-        self.stand(ladder + Vec3::new(-0.6, -0.4, 6.0), 1.6);
+        self.stand(ladder.tip + Vec3::new(-0.6, -0.4, 6.0), 1.6);
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Grab(index);
+        self.stage.play(0.1);
         self.hint("41-hint-climb", key!("impara-scala"));
         self.of_hero(|way: &mut Way| *way = Way::Climb(4, 4.0));
         self.stage.play(0.3);
         self.of_hero(|way: &mut Way| *way = Way::Free);
+        // The first goal lies on the last platform: as high as this one, and higher than the ground.
+        self.stand(ladder.anchor + Vec3::new(0.0, -2.0, 0.6), 1.0);
+        self.picture("52-at-the-top");
         self.stand(Vec3::new(-2.0, 10.0, -36.0 - 2.4), 1.6);
         self.hint("42-hint-grab", key!("impara-liana"));
         self.of_hero(|way: &mut Way| *way = Way::Vine(2));
@@ -171,6 +178,8 @@ impl Show {
                 held: 1,
             },
         ));
+        // The story waits until the fight is over, and the new level is told beside the hero.
+        world.write_message(Banner { text: "avviso-livello" });
         self.stage.play(0.5);
         self.picture("31-hud-fight");
 

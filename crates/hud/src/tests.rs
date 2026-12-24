@@ -7,7 +7,7 @@ use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
     Act, Banner, Body, ContractsPlugin, Deed, Enemy, Energy, FrameInput, Game, Harm, Hero, Life, MainAction,
-    MainCamera, Options, Recharge, SaveTrouble, Saving, Strike, Target, Vines, Way, Wound, course,
+    MainCamera, Options, Realm, Recharge, SaveTrouble, Saving, Strike, Target, Vines, Way, Wound, course,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
 use ts_i18n::{names, text};
@@ -125,6 +125,64 @@ impl Test {
         assert_eq!(self.hint(), Some((key.into(), words.into())));
     }
 
+    /// Pixels from the middle of the compass to the golden marker.
+    fn marker(&self) -> f32 {
+        let marker = self.0.world().resource::<compass::Compass>().marker();
+        let shift = self.0.world().get::<UiTransform>(marker).expect("it moves");
+        match shift.translation.x {
+            Val::Px(x) => x,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Another game begins, or a saved one goes on.
+    fn enter_again(&mut self) {
+        self.go(AppState::MainMenu);
+        self.go(AppState::InGame);
+    }
+
+    fn banner(&mut self, text: &'static str) {
+        self.0.world_mut().write_message(Banner { text });
+    }
+
+    /// Somebody within reach at whom the hero aims, or nobody.
+    fn aim(&mut self, kind: Option<EnemyKind>) {
+        self.aim_from(3.0, kind);
+    }
+
+    /// The same from so many metres away.
+    fn aim_from(&mut self, distance: f32, kind: Option<EnemyKind>) {
+        let world = self.0.world_mut();
+        let mut heroes = world.query_filtered::<&Body, With<Hero>>();
+        let place = heroes.single(world).expect("there is a hero").mover.feet + Vec3::X * distance;
+        let enemy = kind.map(|kind| {
+            let life = Life { now: 50.0, full: 50.0 };
+            world
+                .spawn((Enemy { kind }, life, Transform::from_translation(place)))
+                .id()
+        });
+        *world.resource_mut::<Target>() = Target(enemy);
+    }
+
+    /// Pixels between the lower edge of the screen and what holds these words, if that is where it hangs.
+    fn above_the_edge(&mut self, words: &str) -> Option<f32> {
+        let world = self.0.world_mut();
+        let mut texts = world.query::<(Entity, &Text)>();
+        let found = texts.iter(world).find(|(_, text)| text.0 == words);
+        let mut parent = found.map(|(entity, _)| entity);
+        while let Some(entity) = parent {
+            if let Some(Node {
+                bottom: Val::Px(bottom),
+                ..
+            }) = world.get::<Node>(entity)
+            {
+                return Some(*bottom);
+            }
+            parent = world.get::<ChildOf>(entity).map(ChildOf::parent);
+        }
+        None
+    }
+
     /// Whether the words are on the screen, as far as visibility decides it.
     fn shows(&mut self, words: &str) -> bool {
         let world = self.0.world_mut();
@@ -187,6 +245,188 @@ fn it_says_what_enter_does_and_whom_the_hero_aims_at() {
     test.0.world_mut().despawn(enemy);
     test.play(0.1);
     assert!(!test.shows("Drone Segatore"));
+}
+
+/// After the first climb it said "Afferra la liana", and Enter led back down.
+#[test]
+fn at_a_ladder_it_says_where_enter_leads() {
+    let mut test = Test::new();
+    let Vines(vines) = course().1;
+    let index = vines.iter().position(|vine| vine.is_ladder).expect("there is a ladder");
+    let ladder = vines[index];
+    for (place, words, other) in [
+        (ladder.tip - Vec3::Y * 0.4, "Sali", "Scendi"),
+        // The same vine and the same action, but at its other end.
+        (ladder.anchor - Vec3::Y * 2.0, "Scendi", "Sali"),
+        (ladder.tip - Vec3::Y * 0.4, "Sali", "Scendi"),
+    ] {
+        test.stand(place, 0.1);
+        test.set(MainAction::Grab(index));
+        assert!(test.shows(words), "{words} at {place}");
+        assert!(
+            !test.shows(other) && !test.shows("Afferra la liana"),
+            "{other} at {place}"
+        );
+    }
+    test.set(MainAction::Grab(0));
+    assert!(test.shows("Afferra la liana") && !test.shows("Sali"), "this one swings");
+}
+
+/// The judges saw it jump by a quarter of a turn, there and back again, before the first platform.
+#[test]
+fn the_marker_stays_with_its_seed_on_the_first_steps() {
+    // The measures of the real forest: at the start the first two seeds are 102 and 106 metres away, to the left and to the right of north.
+    let start = Vec3::new(0.0, -1.2, 90.0);
+    let seeds = [
+        Vec3::new(-71.5, 1.1, 17.3),
+        Vec3::new(70.2, 10.7, 10.8),
+        Vec3::new(-2.3, -0.8, -83.3),
+    ];
+    let mut test = Test::new();
+    let mut realm = test.0.world_mut().resource_mut::<Realm>();
+    (realm.places.start, realm.places.seeds) = (start, seeds);
+    let mut cameras = test.0.world_mut().query_filtered::<&mut Transform, With<MainCamera>>();
+    for mut camera in cameras.iter_mut(test.0.world_mut()) {
+        camera.translation = start;
+    }
+    test.stand(start, 0.1);
+    test.enter_again();
+    let mut before = test.marker();
+    assert!(
+        before < -60.0,
+        "the first seed is that of the trolls, to the left: {before}"
+    );
+    let circle = (0..=72).map(|step| {
+        let angle = step as f32 * std::f32::consts::TAU / 72.0;
+        start + 10.0 * Vec3::new(angle.sin(), 0.0, angle.cos())
+    });
+    // To the ladder, up, and once around the first platform.
+    let climb = (0..=12).map(|metre| Vec3::new(0.0, metre as f32 - 1.2, 79.6));
+    let platform = (0..=36).map(|step| {
+        let angle = step as f32 * std::f32::consts::TAU / 36.0;
+        Vec3::new(3.0 * angle.sin(), 10.9, 76.6 + 3.0 * angle.cos())
+    });
+    for place in circle.chain(climb).chain(platform) {
+        test.stand(place, 1.0 / 60.0);
+        let now = test.marker();
+        assert!(
+            (now - before).abs() < 30.0,
+            "it jumps from {before} to {now} at {place}"
+        );
+        before = now;
+    }
+    // Whoever stands beside another one is not sent away from it.
+    test.stand(Vec3::new(41.8, 10.4, 33.4), 0.1);
+    assert!(
+        test.marker() > 60.0,
+        "36 metres from the second seed: {}",
+        test.marker()
+    );
+    // It stays with that one as well.
+    test.stand(start, 0.1);
+    assert!(test.marker() > 60.0, "{}", test.marker());
+    // A game that begins again begins with the first one.
+    test.enter_again();
+    test.stand(start, 0.1);
+    assert!(test.marker() < -60.0, "{}", test.marker());
+    // It has been taken.
+    test.0.world_mut().resource_mut::<Game>().0.seeds_found = 0b001;
+    test.play(0.1);
+    assert!(test.marker() > 60.0, "{}", test.marker());
+}
+
+/// Nothing said that the second seed lies on a platform.
+#[test]
+fn it_says_how_much_higher_or_lower_the_goal_is() {
+    let mut test = Test::new();
+    // On the last platform, 10 metres above the ground.
+    let seed = course().0.places.seeds[0];
+    test.stand(seed + Vec3::new(0.0, -10.0, 8.0), 0.1);
+    assert!(test.shows("13\u{a0}m") && test.shows("10\u{a0}m"), "it lies above");
+    test.stand(seed + Vec3::new(0.0, 5.0, 8.0), 0.1);
+    assert!(test.shows("9\u{a0}m") && test.shows("5\u{a0}m"), "it lies below");
+    for rise in [-2.4, 0.0, 2.4] {
+        test.stand(seed + Vec3::new(0.0, rise, 8.0), 0.1);
+        assert!(test.shows("8\u{a0}m"), "{rise}");
+        assert!(
+            !test.shows("10\u{a0}m") && !test.shows("5\u{a0}m") && !test.shows("2\u{a0}m"),
+            "{rise}"
+        );
+    }
+}
+
+/// The name of the place stood over the head of the troll, and so did the new level.
+#[test]
+fn in_a_fight_the_story_waits_and_a_new_level_is_told_below() {
+    let mut test = Test::new();
+    let story = "Ritrova i tre Semi Antichi e riportali alla Grande Ceiba.";
+    let level = "Livello 2: la tua forza cresce!";
+    let village = "Il Villaggio Sospeso";
+    test.0.world_mut().resource_mut::<Game>().0.level = 2;
+    test.aim(Some(EnemyKind::TrollDiFango));
+    test.banner("storia-compito");
+    test.banner("avviso-livello");
+    test.play(1.0);
+    assert!(test.shows(level) && !test.shows(story));
+    let bottom = test.above_the_edge(level);
+    assert!(
+        bottom.is_some_and(|bottom| bottom < 190.0),
+        "in the lower third: {bottom:?}"
+    );
+    // He has fallen. A moment later the next one is there, or the hero, who ran away from him, turns round: the fight goes on.
+    test.play(1.0);
+    test.aim(None);
+    test.play(0.6);
+    assert!(!test.shows(story));
+    test.aim(Some(EnemyKind::TrollDiFango));
+    test.play(0.4);
+    assert!(!test.shows(story));
+    // Now nobody is left, and it has not waited for 6 seconds yet.
+    test.aim(None);
+    test.play(2.0);
+    assert!(test.shows(story));
+    test.play(8.0);
+    assert!(!test.shows(story) && !test.shows(level));
+    // A long fight does not keep it for ever.
+    test.aim(Some(EnemyKind::DroneSegatore));
+    let mut game = test.0.world_mut().resource_mut::<Game>();
+    game.0.places_found.push("luogo-villaggio".into());
+    test.play(14.5);
+    assert!(!test.shows(village));
+    test.play(1.0);
+    assert!(test.shows(village));
+    // Whoever is attacked wants to know it now.
+    test.play(6.0);
+    test.banner("avviso-imboscata");
+    test.play(0.5);
+    assert!(test.shows("Imboscata!"));
+}
+
+/// Whoever shoots aims at the troll from 25 metres. The name of his place waited until he stood before the hero.
+#[test]
+fn a_place_is_named_on_the_way_to_a_fight() {
+    let mut test = Test::of(HeroId::Ambra);
+    let place = "La Fangaia";
+    test.aim_from(20.0, Some(EnemyKind::TrollDiFango));
+    let mut game = test.0.world_mut().resource_mut::<Game>();
+    game.0.places_found.push("luogo-fangaia".into());
+    test.play(0.5);
+    assert!(test.shows(place), "she is still running");
+}
+
+/// The arrow over his head had the gold of the goal, the seeds, the ring and the flowers.
+#[test]
+fn the_arrow_over_an_enemy_is_large_and_as_red_as_his_life() {
+    let mut test = Test::new();
+    let arrow = test.0.world().resource::<compass::Compass>().pointer();
+    let world = test.0.world_mut();
+    let mut pictures = world.query::<(Entity, &ImageNode, &Node, Option<&ChildOf>)>();
+    let of_it: Vec<_> = pictures
+        .iter(world)
+        .filter(|(entity, _, _, parent)| *entity == arrow || parent.is_some_and(|parent| parent.parent() == arrow))
+        .map(|(_, picture, node, _)| (picture.color, node.width, node.height))
+        .collect();
+    assert_eq!(of_it, [(look::LIFE, px(36), px(36))]);
 }
 
 #[test]
@@ -285,8 +525,10 @@ fn an_altar_promises_only_what_it_can_do() {
 }
 
 const RUN: &str = "sul terreno per correre fin lì";
-const GOAL: &str = "Segui il segno dorato in alto: ti porta al Seme Antico più vicino.";
-const DODGE: &str = "per schivare, quando un nemico si prepara a colpire";
+const GOAL: &str = "Segui il segno dorato in alto: ti porta al prossimo Seme Antico.";
+const DODGE: &str = "per schivare, quando sul nemico brilla una stella";
+const CLIMB: &str = "su una scala di liane per salire";
+const ALTAR: &str = "La luce verde segnala un Altare: ti cura e salva la partita.";
 
 #[test]
 fn it_says_first_how_to_run_and_never_again() {
@@ -363,6 +605,58 @@ fn every_hint_of_the_way_comes_when_it_is_needed_and_goes_when_it_is_done() {
     for place in [ladder - Vec3::X * 6.0, vines[2].tip, wood, altar + Vec3::X * 10.0] {
         test.stand(place, 3.0);
         assert_eq!(test.hint(), None, "{place}");
+    }
+}
+
+/// Somebody with a third of his life read about ladders, the seed and the view first: 43 seconds later his life was full again.
+#[test]
+fn a_wounded_hero_hears_of_the_altar_first() {
+    let mut test = Test::new();
+    // The altar is 4 metres away, and so is a ladder.
+    test.stand(course().0.places.start, 1.5);
+    test.teaches("Clic", RUN);
+    test.hero(|life: &mut Life| life.now = 45.0, 1.8);
+    test.teaches("", ALTAR);
+    // Whoever is well reads the others first.
+    let mut test = Test::new();
+    test.0.world_mut().resource_mut::<Options>().0.learnt = vec!["impara-corri".into()];
+    test.stand(course().0.places.start, 1.5);
+    test.teaches("Clic", CLIMB);
+}
+
+/// One seed lies 11 metres up, and nobody gets there without climbing.
+#[test]
+fn a_ladder_is_explained_again_until_he_has_climbed_one() {
+    let mut test = Test::new();
+    let others = [
+        "impara-corri",
+        "impara-liana",
+        "impara-meta",
+        "impara-visuale",
+        "impara-altare",
+    ];
+    test.0.world_mut().resource_mut::<Options>().0.learnt = others.map(Into::into).into();
+    let Vines(vines) = course().1;
+    let index = vines.iter().position(|vine| vine.is_ladder).expect("there is a ladder");
+    test.stand(vines[index].tip - Vec3::X * 6.0, 1.5);
+    let climb = Some(("Clic".into(), CLIMB.into()));
+    assert_eq!(test.hint(), climb);
+    test.play(15.0);
+    assert_eq!(test.hint(), None, "it has been read");
+    let learnt = |test: &Test| test.0.world().resource::<Options>().0.learnt.clone();
+    assert_eq!(learnt(&test), others, "read is not done");
+    for _ in 0..23 {
+        test.play(5.0);
+        assert_eq!(test.hint(), None, "once in two minutes is enough");
+    }
+    test.play(10.0);
+    assert_eq!(test.hint(), climb);
+    test.hero(|way: &mut Way| *way = Way::Climb(index, 4.0), 0.5);
+    test.hero(|way: &mut Way| *way = Way::Free, 0.5);
+    assert_eq!(learnt(&test).last().map(String::as_str), Some("impara-scala"));
+    for _ in 0..14 {
+        test.play(10.0);
+        assert_eq!(test.hint(), None, "he knows it");
     }
 }
 

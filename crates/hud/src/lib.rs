@@ -4,7 +4,7 @@
 //! instead of laying them out again. All of it lets the pointer through, because `ts_input` counts everything else as interface.
 //!
 //! - The next thing to show: its nodes and its system in one of the modules, the nodes hung up in [`hang`], the system registered below.
-//! - The next enemy, power, weapon or place appears by itself. The next goal: `compass::goal`. The next hint: `hints::Hint`.
+//! - The next enemy, power, weapon or place appears by itself. The next goal: `compass::Goal`. The next hint: `hints::Hint`.
 //! - Colours, letters and symbols come from `crates/ui/src/look`, the texts from `assets/i18n/it/hud.ftl`.
 
 mod brush;
@@ -42,6 +42,7 @@ impl Plugin for HudPlugin {
         notes::build(app);
         hints::build(app);
         app.init_resource::<UiScale>()
+            .init_resource::<compass::Goal>()
             .world_mut()
             .resource_mut::<Loading>()
             .report(PART, 0.0);
@@ -54,12 +55,21 @@ impl Plugin for HudPlugin {
                 hands::clear_the_hero,
             )
                 .chain(),
-            (compass::show, compass::show_target, compass::show_seeds).chain(),
+            (
+                compass::choose,
+                compass::show,
+                compass::show_target,
+                compass::show_seeds,
+            )
+                .chain(),
             (notes::name_places, notes::show_banners).chain(),
             hints::show,
         );
         app.add_systems(Startup, hang)
-            .add_systems(OnEnter(AppState::InGame), (notes::forget, hints::begin))
+            .add_systems(
+                OnEnter(AppState::InGame),
+                (notes::forget, hints::begin, compass::forget),
+            )
             .add_systems(
                 Update,
                 (

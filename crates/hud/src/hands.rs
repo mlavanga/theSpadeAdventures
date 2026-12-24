@@ -3,8 +3,8 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Body, Energy, Hero, MainAction, Recharge};
-use ts_i18n::{key, text};
+use ts_contracts::{Body, Energy, Hero, MainAction, Recharge, Vines};
+use ts_i18n::{Key, key, text};
 
 use crate::brush::Brush;
 use crate::eye::{Eye, size};
@@ -35,7 +35,7 @@ pub struct Hands {
     action: Entity,
 }
 
-fn slot(commands: &mut Commands, row: Entity, size: f32, key: ts_i18n::Key) -> Slot {
+fn slot(commands: &mut Commands, row: Entity, size: f32, key: Key) -> Slot {
     let column = Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
@@ -236,17 +236,33 @@ pub fn show_weapons(hands: Res<Hands>, heroes: Query<&Hero, Changed<Hero>>, mut 
     }
 }
 
-pub fn show_action(hands: Res<Hands>, action: Res<MainAction>, mut brush: Brush, mut shown: Local<Option<MainAction>>) {
-    if shown.replace(*action) == Some(*action) {
+pub fn show_action(
+    hands: Res<Hands>,
+    action: Res<MainAction>,
+    vines: Res<Vines>,
+    heroes: Query<&Body, With<Hero>>,
+    mut brush: Brush,
+    mut shown: Local<Option<Key>>,
+) {
+    let label = match *action {
+        MainAction::Attack => key!("invio-attacca"),
+        MainAction::Grab(vine) => {
+            // A ladder leads to its other end.
+            let ladder = vines.0.get(vine).filter(|vine| vine.is_ladder);
+            match ladder.zip(heroes.iter().next()) {
+                Some((ladder, hero)) if hero.mover.feet.y < ladder.anchor.midpoint(ladder.tip).y => key!("invio-sali"),
+                Some(_) => key!("invio-scendi"),
+                None => key!("invio-afferra"),
+            }
+        }
+        MainAction::LetGo => key!("invio-lascia"),
+        MainAction::TakeSeed(_) => key!("invio-seme"),
+        MainAction::Rekindle => key!("invio-cuore"),
+    };
+    if shown.replace(label) == Some(label) {
         return;
     }
-    let (label, color) = match *action {
-        MainAction::Attack => (key!("invio-attacca"), IVORY),
-        MainAction::Grab(_) => (key!("invio-afferra"), GOLD),
-        MainAction::LetGo => (key!("invio-lascia"), GOLD),
-        MainAction::TakeSeed(_) => (key!("invio-seme"), GOLD),
-        MainAction::Rekindle => (key!("invio-cuore"), GOLD),
-    };
+    let color = if *action == MainAction::Attack { IVORY } else { GOLD };
     brush.write(hands.action, text(label));
     brush.letters(hands.action, color);
 }

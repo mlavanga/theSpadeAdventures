@@ -1,6 +1,7 @@
 //! What the player has not done yet, said at the moment when it is needed: how to run, to climb and to swing, how to fight, where to go. One
 //! line at a time stands above the life at the lower left, away from the hero and from what Enter does. It goes as soon as the player has done
-//! it and never comes back, not even on another day: [`Options`] keep the names of the hints that he does not need any more.
+//! it and never comes back, not even on another day: [`Options`] keep the names of the hints that he does not need any more. Whatever has been
+//! read counts as done, except for what nobody can do without ([`Hint::comes_back`]).
 //!
 //! The next hint: a value in [`Hint`] and in [`ALL`], how it looks and how long it stays ([`Hint::about`]), when it is needed
 //! ([`Scene::needs`]), and how one sees that the player knows it ([`Scene::shows`]). Its text is in `assets/i18n/it/hud.ftl`.
@@ -36,7 +37,7 @@ enum Hint {
 }
 
 const COUNT: usize = 12;
-/// If several are needed, the first one is shown.
+/// If several are needed, the first one is shown, and an urgent one before the others ([`Scene::is_urgent`]).
 const ALL: [Hint; COUNT] = [
     Hint::Strike,
     Hint::Dodge,
@@ -100,12 +101,10 @@ impl Hint {
         }
     }
 
-    /// Cannot wait until a calmer one has been read.
-    fn is_urgent(self) -> bool {
-        matches!(
-            self,
-            Self::Strike | Self::Dodge | Self::Power(_) | Self::LetGo | Self::Catch
-        )
+    /// Seconds after which it is said again to somebody who has read it and still has not done it. Without climbing nobody gets to the
+    /// seed in the trees.
+    fn comes_back(self) -> Option<f32> {
+        (self == Self::Climb).then_some(120.0)
     }
 
     /// Whether whoever has played this game so far has done it.
@@ -178,8 +177,9 @@ struct Trail {
 #[derive(Resource, Debug, Default)]
 pub struct Hints {
     known: [bool; COUNT],
-    /// Seconds for which each of them has been there
+    /// Seconds for which each of them has been there, and until it may come again
     spent: [f32; COUNT],
+    pauses: [f32; COUNT],
     /// Its place in [`ALL`]
     shown: Option<usize>,
     /// How clearly it is seen
@@ -306,6 +306,15 @@ fn flat(way: Vec3) -> f32 {
 }
 
 impl Scene<'_> {
+    /// Cannot wait until a calmer one has been read. A wounded hero needs an altar more than a ladder or a view.
+    fn is_urgent(&self, hint: Hint) -> bool {
+        match hint {
+            Hint::Strike | Hint::Dodge | Hint::Power(_) | Hint::LetGo | Hint::Catch => true,
+            Hint::Altar => self.life < WEAK,
+            _ => false,
+        }
+    }
+
     fn needs(&self, hint: Hint) -> bool {
         let is_on_foot = matches!(self.way, Way::Free | Way::Dash);
         let is_calm = self.enemy > CALM;
@@ -390,8 +399,13 @@ impl Hints {
         for (hint, known) in ALL.iter().zip(&mut self.known) {
             *known |= scene.shows(*hint);
         }
-        let known = self.known;
-        let is_wanted = |index: usize| !known[index] && scene.needs(ALL[index]);
+        for pause in &mut self.pauses {
+            *pause -= delta;
+        }
+        let (known, pauses) = (self.known, self.pauses);
+        let is_wanted = |index: usize| !known[index] && pauses[index] <= 0.0 && scene.needs(ALL[index]);
+        // The smallest one comes first.
+        let rank = |index: usize| (!scene.is_urgent(ALL[index]), index);
         if let Some(shown) = self.shown {
             let about = ALL[shown].about();
             self.lingers = if scene.needs(ALL[shown]) {
@@ -400,9 +414,16 @@ impl Hints {
                 self.lingers - delta
             };
             self.spent[shown] += delta;
-            self.known[shown] |= self.spent[shown] >= about.lasts;
-            let is_pushed = (0..shown).any(|index| ALL[index].is_urgent() && is_wanted(index));
-            let stays = !self.known[shown] && self.lingers >= 0.0 && !is_pushed;
+            if self.spent[shown] >= about.lasts {
+                match ALL[shown].comes_back() {
+                    Some(seconds) => (self.spent[shown], self.pauses[shown]) = (0.0, seconds),
+                    None => self.known[shown] = true,
+                }
+            }
+            let is_urgent = |index: &usize| scene.is_urgent(ALL[*index]) && is_wanted(*index);
+            let is_pushed = (0..COUNT).filter(is_urgent).any(|index| rank(index) < rank(shown));
+            let is_over = self.known[shown] || self.pauses[shown] > 0.0;
+            let stays = !is_over && self.lingers >= 0.0 && !is_pushed;
             let (goal, seconds) = if stays { (1.0, COMES) } else { (0.0, GOES) };
             self.share = approach(self.share, goal, delta, seconds);
             if self.share <= 0.0 && !stays {
@@ -412,8 +433,10 @@ impl Hints {
             return None;
         }
         self.rests -= delta;
-        let next = (0..COUNT).find(|index| is_wanted(*index))?;
-        if self.rests > 0.0 && !ALL[next].is_urgent() {
+        let next = (0..COUNT)
+            .filter(|index| is_wanted(*index))
+            .min_by_key(|index| rank(*index))?;
+        if self.rests > 0.0 && !scene.is_urgent(ALL[next]) {
             return None;
         }
         self.shown = Some(next);
@@ -428,7 +451,7 @@ impl Hints {
 pub fn show(
     time: Res<Time>,
     plate: Res<Plate>,
-    game: Option<Res<Game>>,
+    goal: Res<compass::Goal>,
     trouble: Res<SaveTrouble>,
     realm: Option<Res<Realm>>,
     vines: Res<Vines>,
@@ -440,7 +463,7 @@ pub fn show(
     mut hints: ResMut<Hints>,
     mut brush: Brush,
 ) {
-    let (Some(game), Some(realm), Some(hero)) = (game, realm, heroes.iter().next()) else {
+    let (Some(realm), Some(hero)) = (realm, heroes.iter().next()) else {
         brush.show(plate.plate, false);
         return;
     };
@@ -463,7 +486,7 @@ pub fn show(
             striker = striker.min(away);
         }
     }
-    let way_to_goal = compass::goal(&game.0, &realm, soles).map(|(_, goal)| goal - soles);
+    let way_to_goal = goal.place(&realm.places).map(|goal| goal - soles);
     let aside = way_to_goal
         .zip(cameras.iter().next())
         .map_or(0.0, |(way, camera)| compass::aside(way, camera.forward().into()).abs());

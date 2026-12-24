@@ -835,6 +835,24 @@ fn whoever_plays_without_saving_reads_it_everywhere() {
     assert!(player.find(lost).is_some());
 }
 
+/// One seed lies up in the trees. The hint about ladders is gone after some seconds, and whoever looks for it finds it here.
+#[test]
+fn the_controls_and_the_guide_say_how_to_climb() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.click("Comandi");
+    assert_eq!(player.page(), Some(flow::Page::Controls));
+    let world = player.0.world_mut();
+    let mut texts = world.query::<(&Text, &InheritedVisibility)>();
+    let ladders = texts
+        .iter(world)
+        .filter(|(text, is_seen)| is_seen.get() && text.0.contains("scala di liane") && text.0.contains("sali"));
+    assert_eq!(ladders.count(), 1);
+    let guide = include_str!("../../../GUIDA.md");
+    let mut rows = guide.lines().filter(|line| line.starts_with("| Clic"));
+    assert!(rows.any(|row| row.contains("scala di liane") && row.contains("sali")));
+}
+
 /// Another source of pictures, sounds or letters has to be named as soon as one of its files is listed.
 #[test]
 fn the_credits_name_everybody_whose_files_are_used() {
