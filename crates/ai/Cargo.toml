@@ -19,3 +19,7 @@ serde.workspace = true
 ts_collision.workspace = true
 ts_core.workspace = true
 ts_rules.workspace = true
+
+# The scripted player of tests/balance.rs fights with the weapons and powers of the game.
+[dev-dependencies]
+ts_arsenal.workspace = true

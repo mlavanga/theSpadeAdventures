@@ -14,10 +14,10 @@ use ts_contracts::{
 use ts_core::EnemyKind;
 
 use crate::foes::{self, DISSOLVES, Foe, LIES};
-use crate::kinds;
 use crate::rig::{Motion, Now};
 use crate::shots::{Missile, Trace};
 use crate::skin::{Finish, Painting};
+use crate::{gleam, kinds};
 
 /// Name of this part on the loading screen.
 const PART: &str = "enemies";
@@ -29,6 +29,8 @@ const PATIENCE: u32 = 600;
 #[derive(Resource, Default)]
 struct Looks {
     kinds: BTreeMap<EnemyKind, Dress>,
+    /// The light of a warning, the same for all.
+    gleam: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
     finish: Option<Finish>,
     /// The surface that is being painted, and the material of the kind whose model comes next.
     painting: Option<Painting>,
@@ -59,6 +61,7 @@ struct Rig {
     joints: Vec<Entity>,
     pose: Vec<Transform>,
     material: Handle<StandardMaterial>,
+    gleam: Option<Entity>,
     /// Brightness and flash that the material shows at the moment, in steps, so that it changes only now and then.
     shown: (i32, i32),
     age: f32,
@@ -66,6 +69,10 @@ struct Rig {
 
 #[derive(Component)]
 struct Joint;
+
+/// The light of a warning. Hidden at all other times.
+#[derive(Component)]
+struct Gleam;
 
 /// Something that is shown only while the game is loading.
 #[derive(Component)]
@@ -101,6 +108,10 @@ struct Stores<'w> {
 impl Looks {
     /// Makes the next piece that is missing: a strip of a surface, a material or a model. Returns the share that is done.
     fn next(&mut self, stores: &mut Stores) -> f32 {
+        if self.gleam.is_none() {
+            let (mesh, material) = (gleam::mesh(), gleam::material());
+            self.gleam = Some((stores.meshes.add(mesh), stores.materials.add(material)));
+        }
         let done = self.kinds.len() as f32;
         let all = EnemyKind::ALL.len() as f32;
         if let Some(kind) = EnemyKind::ALL.iter().find(|kind| !self.kinds.contains_key(kind)) {
@@ -141,6 +152,11 @@ impl Looks {
             );
         }
         self.kinds.len() as f32 / EnemyKind::ALL.len() as f32
+    }
+
+    fn gleam(&self) -> Option<impl Bundle> {
+        let (mesh, material) = self.gleam.as_ref()?;
+        Some((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster))
     }
 
     fn thrown(&self, kind: EnemyKind) -> Option<&Ammunition> {
@@ -243,6 +259,10 @@ fn prepare(
             NotShadowCaster,
         ));
     }
+    if let Some(gleam) = looks.gleam() {
+        let on = place(3.0, &mut commands);
+        commands.entity(on).insert(gleam);
+    }
 }
 
 fn put_away(mut commands: Commands, specimens: Query<Entity, With<Specimen>>) {
@@ -270,11 +290,14 @@ fn dress(
         };
         let material = stores.materials.add(dress.material(1.0, 0.0));
         let joints = dress.put_on(&mut commands, entity, material.clone());
+        let gleam = looks.gleam();
+        let gleam = gleam.map(|gleam| commands.spawn((Gleam, gleam, Visibility::Hidden, ChildOf(entity))).id());
         commands.entity(entity).insert(Rig {
             motion: kinds::motion(foe.kind),
             joints,
             pose: dress.bind.clone(),
             material,
+            gleam,
             shown: (STEPS as i32, 0),
             age: foe.id as f32 * 3.7,
         });
@@ -302,13 +325,25 @@ fn animate(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut foes: Query<(&Foe, &Body, &Conditions, &Transform, &mut Rig), Without<Joint>>,
     heroes: Query<&Transform, (With<Hero>, Without<Joint>, Without<Foe>)>,
+    cameras: Query<&Transform, (With<MainCamera>, Without<Joint>, Without<Foe>)>,
     mut joints: Query<&mut Transform, (With<Joint>, Without<Foe>)>,
+    mut gleams: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<Gleam>,
+            Without<Joint>,
+            Without<Foe>,
+            Without<Hero>,
+            Without<MainCamera>,
+        ),
+    >,
     mut bursts: MessageWriter<Burst>,
     mut shakes: MessageWriter<Shake>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
     let delta = time.delta_secs().min(0.1);
     let hero = heroes.iter().next().map(|hero| hero.translation);
+    let camera = cameras.iter().next();
     for (foe, body, conditions, place, mut rig) in &mut foes {
         let rig = &mut *rig;
         rig.age += delta;
@@ -329,7 +364,7 @@ fn animate(
             attack: attack.filter(|_| !foe.is_down()),
             hurt: foe.hurt,
             blow: back * foe.blow,
-            is_stunned: conditions.stunned > 0.0 && !foe.is_down(),
+            is_stunned: foe.is_dazed(conditions),
             down: foe.down,
             prey: hero
                 .filter(|_| foe.brain.is_alert())
@@ -340,6 +375,20 @@ fn animate(
         for (joint, pose) in rig.joints.iter().zip(&rig.pose) {
             if let Ok(mut transform) = joints.get_mut(*joint) {
                 *transform = *pose;
+            }
+        }
+        if let Some((mut transform, mut visibility)) = rig.gleam.and_then(|gleam| gleams.get_mut(gleam).ok()) {
+            let shines = camera.filter(|_| !foe.is_down()).and_then(|camera| {
+                let share = foe.brain.share();
+                gleam::place(signs.eyes, mood, share, place, camera)
+            });
+            visibility.set_if_neq(if shines.is_some() {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+            if let Some(shines) = shines {
+                *transform = shines;
             }
         }
         if let Some(thud) = signs.thud {

@@ -7,6 +7,7 @@
 mod ambush;
 mod clay;
 mod foes;
+mod gleam;
 mod kinds;
 mod looks;
 mod noise;
@@ -41,12 +42,14 @@ fn rules(app: &mut App) {
 
 /// Puts one enemy into the running game at once: for examples and for the development tools. It looks along `look` and hunts.
 pub fn summon(world: &mut World, kind: ts_core::EnemyKind, feet: Vec3, look: Vec3) -> Entity {
-    let difficulty = world
+    let (difficulty, level) = world
         .get_resource::<ts_contracts::Game>()
-        .map_or(ts_core::Difficulty::Medio, |game| game.0.difficulty);
+        .map_or((ts_core::Difficulty::Medio, 1), |game| {
+            (game.0.difficulty, game.0.level)
+        });
     let foe = world.resource_scope(|world, mut arena: Mut<foes::Arena>| {
-        let trial = ts_rules::trial(difficulty);
-        foes::appear(&mut world.commands(), &mut arena, (kind, 1), trial, feet, look, None)
+        let rules = (ts_rules::trial(difficulty), level);
+        foes::appear(&mut world.commands(), &mut arena, (kind, 1), rules, feet, look, None)
     });
     world.flush();
     foe

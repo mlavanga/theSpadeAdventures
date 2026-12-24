@@ -15,6 +15,8 @@ pub struct Missile {
     pub before: Vec3,
     attack: u8,
     by: Entity,
+    /// Factor for its damage, from whoever has thrown it.
+    strength: f32,
 }
 
 /// What is left on the ground or on a trunk for a while.
@@ -34,7 +36,7 @@ impl Missile {
     }
 }
 
-pub fn leave(commands: &mut Commands, by: Entity, kind: EnemyKind, throw: Throw) {
+pub fn leave(commands: &mut Commands, by: Entity, (kind, strength): (EnemyKind, f32), throw: Throw) {
     let at = throw.shot.at;
     commands.spawn((
         Missile {
@@ -43,6 +45,7 @@ pub fn leave(commands: &mut Commands, by: Entity, kind: EnemyKind, throw: Throw)
             before: at,
             attack: throw.attack,
             by,
+            strength,
         },
         Transform::from_translation(at),
         Visibility::default(),
@@ -95,7 +98,7 @@ fn fly(
                 strikes.write(Strike {
                     to: *hero,
                     by: Some(missile.by),
-                    damage: attack.damage * force,
+                    damage: attack.damage * missile.strength * force,
                     harm: harm(attack.harm),
                     at,
                     push: (along + Vec3::Y * 0.3) * attack.push * force,

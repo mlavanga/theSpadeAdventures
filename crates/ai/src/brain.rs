@@ -7,7 +7,7 @@ use ts_rules::Trial;
 
 use crate::attack::{Actor, Blow, Mark, Strike, Throw};
 use crate::field::Field;
-use crate::species::{Attack, Form, Gait, Species, species};
+use crate::species::{Attack, CLOSE, Form, Gait, HIGH, Species, species};
 use crate::turns::Turns;
 use crate::way::Way;
 use crate::{flat, heading};
@@ -21,14 +21,27 @@ const LOOK: f32 = 0.15;
 const GUESS: f32 = 2.5;
 /// A guard goes back when it gets farther away from its post than this.
 const LEASH: f32 = 45.0;
-/// Longest run-up to an attack.
+/// Longest run-up to an attack, and for how long it prefers other attacks after one that led nowhere.
 const RUN_UP: f32 = 2.6;
-/// Extra distance at which a swipe is worth a run-up.
-const NEARBY: f32 = 3.5;
+const BARRED: f32 = 8.0;
 /// Share of the warning in which it still turns with the hero. Afterwards he can dodge.
 const FOLLOWS: f32 = 0.8;
-/// Free space between two enemies.
+/// A stun that is not longer than this delays a blow, but does not prevent it, neither before nor after it has begun.
+const SHOCK: f32 = 0.22;
+/// For how long a blow holds it up.
+const FLINCH: f32 = 0.2;
+/// How quickly a turn begins, compared with how quickly it gets up to its full speed on the way.
+const NIMBLE: f32 = 2.2;
+/// Free space between two enemies, and how close they come in the middle of a strike.
 const ELBOW_ROOM: f32 = 0.9;
+const TOUCH: f32 = 0.35;
+/// Nobody leaps or dives when another enemy is closer to its way than this, and how far beyond the hero a dive leads.
+const LANE: f32 = 0.25;
+const BEYOND: f32 = 3.0;
+/// Enemies within this distance of the hero share the place around him. One that has less than this part of its share hurries to a
+/// free side.
+const AROUND: f32 = 14.0;
+const CROWDED: f32 = 0.5;
 
 /// What it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,12 +64,35 @@ pub enum Mood {
     Reel,
 }
 
-/// Another enemy.
+/// The upright body of another enemy.
 #[derive(Clone, Copy, Debug)]
 pub struct Neighbour {
     pub id: u32,
     pub feet: Vec3,
     pub radius: f32,
+    pub height: f32,
+}
+
+impl Neighbour {
+    pub fn new(id: u32, body: &Mover) -> Self {
+        Self {
+            id,
+            feet: body.feet,
+            radius: body.shape.radius,
+            height: body.shape.height,
+        }
+    }
+
+    /// Free space between two upright bodies, and the direction that leads away from this one to the body of a species that stands
+    /// at `feet`. The direction is horizontal as long as their heights overlap.
+    fn gap(&self, species: &Species, feet: Vec3) -> (f32, Vec3) {
+        // The axes of the two capsules, between their round ends.
+        let (low, high) = (feet.y + species.radius, feet.y + species.height - species.radius);
+        let (bottom, top) = (self.feet.y + self.radius, self.feet.y + self.height - self.radius);
+        let above = (low - top).max(0.0) - (bottom - high).max(0.0);
+        let away = flat(feet - self.feet).with_y(above);
+        (away.length() - species.radius - self.radius, away)
+    }
 }
 
 /// What surrounds an enemy in this step.
@@ -107,6 +143,12 @@ pub struct Brain {
     mark: Mark,
     /// Until the next attack.
     pause: f32,
+    /// For how long it takes the way to the hero for barred, after a run-up that led nowhere.
+    barred: f32,
+    /// For how long it has been stunned.
+    stunned: f32,
+    /// For how long a blow that has hit it still holds it up.
+    flinch: f32,
     post: Option<Vec3>,
     /// Seconds since it last noticed the hero, where he was, and whether it sees him now.
     unseen: f32,
@@ -115,6 +157,8 @@ pub struct Brain {
     look: f32,
     way: Way,
     velocity: Vec3,
+    /// How fast it turns, in radians per second.
+    spin: f32,
     /// Direction in which it circles.
     side: f32,
     rng: Rng,
@@ -133,6 +177,9 @@ impl Brain {
             strike: Strike::new(0),
             mark: Mark::default(),
             pause: rng.range(0.3, 1.2),
+            barred: 0.0,
+            stunned: 0.0,
+            flinch: 0.0,
             post,
             unseen: f32::INFINITY,
             place: Vec3::ZERO,
@@ -140,6 +187,7 @@ impl Brain {
             look: rng.range(0.0, LOOK),
             way: Way::default(),
             velocity: Vec3::ZERO,
+            spin: 0.0,
             side: if rng.chance(0.5) { 1.0 } else { -1.0 },
             rng,
         }
@@ -149,13 +197,22 @@ impl Brain {
         self.mood
     }
 
-    /// How much of its warning, strike, recovery or staggering is over, from 0 to 1.
-    pub fn share(&self) -> f32 {
+    /// How long its warning, strike, recovery or staggering lasts if nothing holds it up, or 0 if that is not known.
+    pub fn lasts(&self) -> f32 {
         match self.mood {
-            Mood::Strike(index) => (self.strike.seconds / self.attack(index).lasts).min(1.0),
-            _ if self.lasts > 0.0 => (self.seconds / self.lasts).min(1.0),
-            _ => 0.0,
+            Mood::Strike(index) => self.attack(index).lasts,
+            _ => self.lasts,
         }
+    }
+
+    /// How much of that is over, from 0 to 1.
+    pub fn share(&self) -> f32 {
+        let seconds = match self.mood {
+            Mood::Strike(_) => self.strike.seconds,
+            _ => self.seconds,
+        };
+        let lasts = self.lasts();
+        if lasts > 0.0 { (seconds / lasts).min(1.0) } else { 0.0 }
     }
 
     pub fn species(&self) -> &'static Species {
@@ -177,10 +234,16 @@ impl Brain {
         self.place = place;
     }
 
+    /// A blow that hurts, but does not make it stagger, holds up the one that it announces.
+    pub fn flinch(&mut self) {
+        self.flinch = FLINCH;
+    }
+
     /// A hard blow interrupts it.
     pub fn stagger(&mut self, seconds: f32, turns: &mut Turns) {
         turns.give_back(self.id);
-        self.pause = self.pause.max(0.4);
+        // It has to collect itself before it strikes again.
+        self.pause = self.pause.max(seconds + 0.3);
         self.velocity = Vec3::ZERO;
         self.enter(Mood::Reel, seconds);
     }
@@ -204,23 +267,58 @@ impl Brain {
         let mut plan = Plan::default();
         self.seconds += STEP_SECONDS;
         self.pause = (self.pause - STEP_SECONDS).max(0.0);
+        self.barred = (self.barred - STEP_SECONDS).max(0.0);
         self.perceive(scene, nearby, &mut plan);
         if scene.pace <= 0.0 {
-            self.break_off(turns);
+            // A short shock only makes it lose time, in a warning as in a strike. A longer one also ends what it was about to do.
+            self.seconds -= STEP_SECONDS;
+            self.stunned += STEP_SECONDS;
+            if self.stunned > SHOCK {
+                self.break_off(turns);
+            }
+            self.spin = 0.0;
             return plan;
+        }
+        self.stunned = 0.0;
+        if self.flinch > 0.0 {
+            self.flinch -= STEP_SECONDS;
+            if matches!(self.mood, Mood::Windup(_)) {
+                self.seconds -= STEP_SECONDS;
+            }
         }
         if scene.is_distracted {
             self.break_off(turns);
             // Snaps at what circles around its head.
             plan.look = heading(scene.yaw + 0.8 * self.side);
             plan.turn = 0.7 * self.species().turn * STEP_SECONDS;
+            self.swing(scene, &mut plan);
             return plan;
         }
         self.decide(scene, field, nearby, turns, &mut plan);
         self.shove(scene, &mut plan);
         plan.turn *= scene.pace;
+        self.swing(scene, &mut plan);
         self.way.check(scene.body.feet, plan.wish, &mut self.rng);
         plan
+    }
+
+    /// Gives a turn weight: it begins gently and ends so.
+    fn swing(&mut self, scene: &Scene, plan: &mut Plan) {
+        let species = self.species();
+        let quickness = species.turn * species.haste / species.speed * NIMBLE;
+        let most = plan.turn / STEP_SECONDS;
+        let wanted = if plan.look == Vec3::ZERO {
+            0.0
+        } else {
+            let look = libm::atan2f(-plan.look.x, -plan.look.z);
+            let left = libm::remainderf(look - scene.yaw, std::f32::consts::TAU);
+            // As fast as it can still stop where it wants to look.
+            let speed = (2.0 * quickness * left.abs()).sqrt().min(left.abs() / STEP_SECONDS);
+            left.signum() * speed.min(most)
+        };
+        self.spin += (wanted - self.spin).clamp(-quickness * STEP_SECONDS, quickness * STEP_SECONDS);
+        let turn = self.spin * STEP_SECONDS;
+        (plan.look, plan.turn) = (heading(scene.yaw + turn), turn.abs());
     }
 
     /// Looks and listens.
@@ -294,7 +392,7 @@ impl Brain {
                 }
                 if self.pause <= 0.0
                     && let Some(index) = self.choose(scene)
-                    && turns.take(self.id)
+                    && turns.take(self.id, scene.trial)
                 {
                     self.enter(Mood::Close(index), 0.0);
                     return;
@@ -305,7 +403,12 @@ impl Brain {
                 let attack = self.attack(index);
                 let gap = self.gap(scene);
                 let fits = scene.prey.is_some() && self.sees && self.suits(attack, scene);
+                let is_near = !matches!(attack.form, Form::Swipe { .. }) || gap <= CLOSE * attack.reach.1;
                 if !fits || self.seconds > RUN_UP {
+                    if fits && !is_near && flat(scene.prey.map_or(Vec3::ZERO, |prey| prey.velocity)).length() < 1.0 {
+                        // He stands still and yet it does not get to him.
+                        self.barred = BARRED;
+                    }
                     turns.give_back(self.id);
                     self.pause = 0.5;
                     self.enter(Mood::Chase, 0.0);
@@ -313,7 +416,6 @@ impl Brain {
                 }
                 plan.look = flat(self.place - me);
                 plan.turn = turn;
-                let is_near = !matches!(attack.form, Form::Swipe { .. }) || gap <= 0.72 * attack.reach.1;
                 let is_ahead = plan.look.normalize_or_zero().dot(heading(scene.yaw)) > 0.85;
                 if is_near && is_ahead {
                     let warning = attack.warning * scene.trial.warning;
@@ -350,6 +452,7 @@ impl Brain {
                     prey: scene.prey,
                     mark: self.mark,
                     hand: species.eyes + 0.15,
+                    foresight: scene.trial.foresight,
                 };
                 let stroke = self.strike.step(attack, &actor);
                 (plan.leap, plan.blow, plan.throw) = (stroke.leap, stroke.blow, stroke.throw);
@@ -384,12 +487,13 @@ impl Brain {
             }
             Mood::Retreat => {
                 let away = flat(me - self.place).normalize_or(-heading(scene.yaw));
-                let aside = away.cross(Vec3::Y) * (0.6 * self.side);
-                let goal = me + (away + aside) * 4.0;
+                // Whoever shares its side of the hero with others backs off to where there is more room.
+                let aside = if self.spread(scene, away) { 1.6 } else { 0.6 };
+                let goal = me + (away + away.cross(Vec3::Y) * (aside * self.side)) * 4.0;
                 self.go(scene, field, nearby, goal, 0.7 * species.speed, plan);
                 plan.look = flat(self.place - me);
                 plan.turn = turn;
-                if self.seconds >= self.lasts || self.gap(scene) > species.circle + 2.0 {
+                if self.seconds >= self.lasts || self.gap(scene) > species.circle {
                     if self.rng.chance(0.4) {
                         self.side = -self.side;
                     }
@@ -412,15 +516,32 @@ impl Brain {
 
     /// Whether an attack makes sense from here, perhaps after a run-up.
     fn suits(&self, attack: &Attack, scene: &Scene) -> bool {
+        let rise = self.place.y - scene.body.feet.y;
+        self.species()
+            .span(attack, rise, self.barred > 0.0)
+            .is_some_and(|(near, far)| (near..=far).contains(&self.gap(scene)))
+    }
+
+    /// Whether no other enemy is in the way of an attack that carries it through the air.
+    fn has_a_lane(&self, attack: &Attack, scene: &Scene) -> bool {
+        let beyond = match attack.form {
+            Form::Swipe { .. } | Form::Throw { .. } => return true,
+            Form::Leap { .. } => 0.0,
+            Form::Dive { .. } => BEYOND,
+        };
         let species = self.species();
-        let (gap, rise) = (self.gap(scene), self.place.y - scene.body.feet.y);
-        let apart = (gap * gap + rise * rise).sqrt();
-        let (near, far) = attack.reach;
-        match attack.form {
-            Form::Swipe { .. } => gap <= far + NEARBY && (species.flies() || rise.abs() < 1.3),
-            Form::Leap { .. } => (near..=far).contains(&gap) && (-4.0..=2.0).contains(&rise),
-            Form::Dive { .. } | Form::Throw { .. } => (near..=far).contains(&apart),
-        }
+        let me = scene.body.feet;
+        let way = self.place - me;
+        let way = way + way.normalize_or_zero() * beyond;
+        let pieces = (way.length() / species.radius).ceil().max(1.0) as u32;
+        scene.others.iter().filter(|other| other.id != self.id).all(|other| {
+            let (now, _) = other.gap(species, me);
+            // Whoever is beside it already is passed.
+            (1..=pieces).all(|i| {
+                let (gap, _) = other.gap(species, me + way * (i as f32 / pieces as f32));
+                gap > LANE.min(now)
+            })
+        })
     }
 
     /// Draws one of the attacks that make sense now.
@@ -431,7 +552,7 @@ impl Brain {
         let mut sum = 0.0;
         let mut chosen = None;
         for (index, attack) in self.species().attacks.iter().enumerate() {
-            if self.suits(attack, scene) {
+            if self.suits(attack, scene) && self.has_a_lane(attack, scene) {
                 sum += attack.chance;
                 if self.rng.unit() * sum < attack.chance {
                     chosen = Some(index as u8);
@@ -441,26 +562,18 @@ impl Brain {
         chosen
     }
 
-    /// Comes closer until it is near enough, and circles around the hero there.
+    /// Comes closer until it is near enough, and moves around the hero there.
     fn chase(&mut self, scene: &Scene, field: &mut Field, nearby: &mut Nearby, plan: &mut Plan) {
         let species = self.species();
         let me = scene.body.feet;
         let out = flat(me - self.place);
         let gap = out.length();
-        // From right below a platform nobody sees who stands on it.
         let rise = self.place.y - me.y;
-        let near = if rise > 2.5 && !species.flies() {
-            species.circle + 0.8 * rise
-        } else {
-            species.circle
-        };
-        if gap > near + 1.5 || !self.sees {
-            let goal = if gap < near && !self.sees && rise > 2.5 {
-                me + out
-            } else {
-                self.place
-            };
-            self.go(scene, field, nearby, goal, species.speed, plan);
+        let keeps = species.keeps(rise, self.barred > 0.0);
+        // From below a platform it does not see who stands on it, so it runs around him until it does.
+        let searches = !self.sees && rise > HIGH && !species.flies() && gap < keeps + 3.0;
+        if !searches && (gap > keeps + 1.5 || !self.sees) {
+            self.go(scene, field, nearby, self.place, species.speed, plan);
             if self.way.is_stuck() || !self.sees {
                 return;
             }
@@ -468,14 +581,57 @@ impl Brain {
             return;
         }
         let out = out.normalize_or(-heading(scene.yaw));
+        let is_crowded = self.spread(scene, out);
         let along = out.cross(Vec3::Y) * self.side;
-        let goal = me + (along + out * ((near - gap) * 0.8).clamp(-1.5, 1.5)) * 2.5;
+        let goal = me + (along + out * ((keeps - gap) * 0.8).clamp(-1.5, 1.5)) * 2.5;
         if !species.flies() && !field.is_open(scene.solids, me, me + along * 1.2, species.radius) {
             self.side = -self.side;
         }
-        self.go(scene, field, nearby, goal, species.stroll, plan);
-        plan.look = -out;
+        let speed = if searches {
+            species.speed
+        } else if is_crowded {
+            0.5 * (species.stroll + species.speed)
+        } else {
+            species.stroll
+        };
+        self.go(scene, field, nearby, goal, speed, plan);
+        if !searches {
+            plan.look = -out;
+        }
         plan.turn = species.turn * STEP_SECONDS;
+    }
+
+    /// Turns to the side on which there is more room around the hero, so that a group surrounds him instead of standing in a row.
+    /// `out` leads from him to it. Returns whether it is crowded here.
+    fn spread(&mut self, scene: &Scene, out: Vec3) -> bool {
+        use std::f32::consts::TAU;
+        // Angles to the next one on either side, and how many share the place.
+        let (mut left, mut right) = (TAU, TAU);
+        let mut sharing = 1.0;
+        for other in scene.others.iter().filter(|other| other.id != self.id) {
+            let way = flat(other.feet - self.place);
+            if way.length() > AROUND {
+                continue;
+            }
+            sharing += 1.0;
+            let way = way.normalize_or(-out);
+            let ahead = libm::atan2f(out.cross(way).y, out.dot(way));
+            // Of two in the same direction the younger one goes to the left.
+            let ahead = if ahead.abs() < 1e-3 {
+                if other.id < self.id { -1e-3 } else { 1e-3 }
+            } else {
+                ahead
+            };
+            left = left.min(ahead.rem_euclid(TAU));
+            right = right.min((-ahead).rem_euclid(TAU));
+        }
+        // Whoever has most of its share of the circle walks on as it likes.
+        let nearest = left.min(right) * sharing / TAU;
+        if nearest < 0.8 && (left - right).abs() > 0.4 {
+            // `side` is 1 in the direction of falling angles.
+            self.side = if left > right { -1.0 } else { 1.0 };
+        }
+        nearest < CROWDED
     }
 
     /// Asks for the velocity that leads to a goal.
@@ -517,22 +673,21 @@ impl Brain {
     /// Keeps a distance from the others and does not run into the hero.
     fn shove(&self, scene: &Scene, plan: &mut Plan) {
         if matches!(self.mood, Mood::Strike(_)) {
+            self.pass(scene, plan);
             return;
         }
         let species = self.species();
         let me = scene.body.feet;
         let mut push = Vec3::ZERO;
         for other in scene.others.iter().filter(|other| other.id != self.id) {
-            let away = if species.flies() {
-                me - other.feet
-            } else {
-                flat(me - other.feet)
-            };
-            let gap = away.length() - species.radius - other.radius;
+            let (gap, away) = other.gap(species, me);
             if gap < ELBOW_ROOM {
+                let away = if species.flies() { away } else { flat(away) };
                 // Two in the same place part in different directions.
                 let direction = away.normalize_or(heading(self.id as f32));
                 push += direction * ((ELBOW_ROOM - gap) / ELBOW_ROOM).min(1.5);
+                // Nobody walks into another one.
+                plan.wish -= direction * plan.wish.dot(direction).min(0.0) * (1.0 - gap / ELBOW_ROOM).clamp(0.0, 1.0);
             }
         }
         plan.wish += push * species.stroll;
@@ -546,11 +701,34 @@ impl Brain {
             }
         }
     }
+
+    /// In a dive or a leap nobody gives way, but it slides past whoever has come into its way.
+    fn pass(&self, scene: &Scene, plan: &mut Plan) {
+        let species = self.species();
+        for other in scene.others.iter().filter(|other| other.id != self.id) {
+            let (gap, away) = other.gap(species, scene.body.feet);
+            if gap > TOUCH {
+                continue;
+            }
+            let direction = away.normalize_or(heading(self.id as f32));
+            if species.flies() {
+                plan.wish -= direction * plan.wish.dot(direction).min(0.0);
+                plan.wish += direction * (4.0 * (TOUCH - gap));
+            } else if scene.body.ground.is_none() && plan.leap.is_none() {
+                let velocity = scene.body.velocity;
+                let toward = velocity.dot(flat(direction));
+                if toward < 0.0 {
+                    plan.leap = Some(velocity - flat(direction) * toward);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use glam::vec3;
+    use ts_collision::Capsule;
     use ts_core::Difficulty;
     use ts_rules::trial;
 
@@ -625,11 +803,7 @@ mod tests {
             let others: Vec<Neighbour> = self
                 .foes
                 .iter()
-                .map(|foe| Neighbour {
-                    id: foe.brain.id,
-                    feet: foe.body.feet,
-                    radius: foe.body.shape.radius,
-                })
+                .map(|foe| Neighbour::new(foe.brain.id, &foe.body))
                 .collect();
             for foe in &mut self.foes {
                 let scene = Scene {
@@ -883,6 +1057,130 @@ mod tests {
     }
 
     #[test]
+    fn blows_and_short_shocks_hold_up_a_warning_but_do_not_prevent_the_blow() {
+        for kind in EnemyKind::ALL {
+            // Seconds from the warning to the strike when something happens to it a moment after the warning has begun.
+            let warned = |shock: f32, is_hit: bool| {
+                let mut arena = Arena::new(open(), Vec3::ZERO);
+                arena.add(*kind, vec3(5.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
+                while !matches!(arena.foes[0].brain.mood, Mood::Windup(_)) {
+                    arena.step();
+                }
+                arena.run(0.1);
+                if is_hit {
+                    arena.foes[0].brain.flinch();
+                }
+                arena.foes[0].pace = if shock > 0.0 { 0.0 } else { 1.0 };
+                arena.run(shock);
+                arena.foes[0].pace = 1.0;
+                let mut seconds = 0.1 + shock;
+                while matches!(arena.foes[0].brain.mood, Mood::Windup(_)) {
+                    arena.step();
+                    seconds += STEP_SECONDS;
+                }
+                (seconds, matches!(arena.foes[0].brain.mood, Mood::Strike(_)))
+            };
+            let (usual, strikes) = warned(0.0, false);
+            assert!(strikes);
+            let (hit, strikes) = warned(0.0, true);
+            assert!(
+                strikes && (hit - usual - FLINCH).abs() < 0.03,
+                "{kind:?}: {usual} {hit}"
+            );
+            let (shocked, strikes) = warned(0.15, false);
+            assert!(
+                strikes && (shocked - usual - 0.15).abs() < 0.03,
+                "{kind:?}: {usual} {shocked}"
+            );
+            assert!(!warned(0.4, false).1, "{kind:?} strikes in spite of a long shock");
+        }
+    }
+
+    #[test]
+    fn a_short_shock_delays_a_strike_and_only_a_long_one_prevents_it() {
+        for kind in EnemyKind::ALL {
+            // How often it hits a hero who stands still, of so many strikes with each of its attacks, when something happens to it
+            // in the middle of the strike.
+            let hits = |happens: &dyn Fn(&mut Foe, &mut Turns) -> f32| {
+                let attacks = species(*kind).attacks.len();
+                let (mut strikes, mut hits) = (vec![0; attacks], vec![0; attacks]);
+                for round in 0..60 {
+                    let mut arena = Arena::new(open(), Vec3::ZERO);
+                    // It begins where one attack after the other makes sense.
+                    let (near, far) = species(*kind).attacks[round % attacks].reach;
+                    let foe = arena.add(*kind, vec3(0.5 * (near + far), 0.0, 0.0), None);
+                    foe.brain = Brain::new(*kind, 0, round as u64, None);
+                    foe.brain.alarm(Vec3::ZERO);
+                    let index = loop {
+                        arena.step();
+                        match arena.foes[0].brain.mood {
+                            Mood::Strike(index) => break usize::from(index),
+                            _ => assert!(arena.steps < 60 * 60, "{kind:?} does not strike"),
+                        }
+                    };
+                    // The moment moves through the first third of the strike: nothing has landed yet.
+                    let early = LANDS * species(*kind).attacks[index].lasts * [0.1, 0.4, 0.7, 0.9][round % 4];
+                    arena.run(early);
+                    if !arena.blows.is_empty() || !arena.shots.is_empty() {
+                        continue;
+                    }
+                    let shock = happens(&mut arena.foes[0], &mut arena.turns);
+                    arena.foes[0].pace = if shock > 0.0 { 0.0 } else { 1.0 };
+                    arena.run(shock);
+                    arena.foes[0].pace = 1.0;
+                    strikes[index] += 1;
+                    while matches!(arena.foes[0].brain.mood, Mood::Strike(_)) {
+                        arena.step();
+                    }
+                    // What has left its hand is still on the way, but it does not begin again.
+                    arena.told.clear();
+                    while arena.told.is_empty() && !arena.shots.is_empty() {
+                        arena.step();
+                    }
+                    hits[index] += u32::from(!arena.blows.is_empty());
+                }
+                assert!(
+                    strikes.iter().all(|strikes| *strikes >= 4),
+                    "{kind:?} strikes too rarely: {strikes:?}"
+                );
+                (strikes, hits)
+            };
+            let share = |(strikes, hits): (Vec<u32>, Vec<u32>)| -> Vec<f32> {
+                let each = strikes.iter().zip(&hits);
+                each.map(|(strikes, hits)| *hits as f32 / *strikes as f32).collect()
+            };
+            let usual = share(hits(&|_, _| 0.0));
+            // What the glove gives with its two blows, now and before, and the longest one that counts as short.
+            for shock in [0.06, 0.1, 0.12, 0.18, 0.2] {
+                let shocked = share(hits(&|_, _| shock));
+                for (index, (shocked, usual)) in shocked.iter().zip(&usual).enumerate() {
+                    assert!(
+                        *usual > 0.8 && *shocked > usual - 0.15,
+                        "{kind:?}: attack {index} hits {shocked:.2} after a shock of {shock} s, {usual:.2} without one"
+                    );
+                }
+            }
+            for shock in [0.3, 0.6] {
+                let (strikes, hits) = hits(&|_, _| shock);
+                assert_eq!(
+                    hits.iter().sum::<u32>(),
+                    0,
+                    "{kind:?} strikes in spite of {shock} s: {hits:?} of {strikes:?}"
+                );
+            }
+            let (strikes, hits) = hits(&|foe, turns| {
+                foe.brain.stagger(0.5, turns);
+                0.0
+            });
+            assert_eq!(
+                hits.iter().sum::<u32>(),
+                0,
+                "{kind:?} strikes although it staggers: {hits:?} of {strikes:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_hero_high_up_is_reached_by_the_drone_and_by_the_mud() {
         let floor = ts_collision::Floor {
             center: vec3(0.0, 10.0, 0.0),
@@ -898,6 +1196,163 @@ mod tests {
             arena.run(30.0);
             assert!(!arena.blows.is_empty(), "{kind:?} does not reach the platform");
             assert!(arena.hero.feet.y > 9.5);
+        }
+    }
+
+    /// How often somebody strikes at a hero who stands still in this place.
+    fn strikes(kind: EnemyKind, solids: Solids, hero: Vec3, seconds: f32) -> usize {
+        let mut arena = Arena::new(solids, hero);
+        arena.add(kind, vec3(15.0, 0.0, 9.0), None).brain.alarm(hero);
+        arena.run(seconds);
+        assert!(
+            arena.hero.feet.distance(hero) < 1.0,
+            "the hero has fallen to {}",
+            arena.hero.feet
+        );
+        let is_strike = |told: &&(u32, u32, Mood)| matches!(told.2, Mood::Strike(_));
+        arena.told.iter().filter(is_strike).count()
+    }
+
+    #[test]
+    fn a_spider_below_a_platform_stays_within_the_reach_of_its_web() {
+        // The platforms of the forest are 9 to 12 m high.
+        for height in [4.0, 6.0, 8.0, 9.0, 10.0, 11.0, 12.0] {
+            let floor = ts_collision::Floor {
+                center: vec3(0.0, height, 0.0),
+                radius: 3.2,
+            };
+            let solids = Solids::new(120.0, 121, |_, _| 0.0, vec![trunk(0.0, 0.0, 1.1)], vec![floor]);
+            let hero = vec3(2.7, height + 0.02, 0.0);
+            let strikes = strikes(EnemyKind::RagnoTessitore, solids, hero, 40.0);
+            assert!(strikes >= 5, "{strikes} webs in 40 s at a hero {height} m above it");
+        }
+    }
+
+    #[test]
+    fn at_every_height_everybody_keeps_a_distance_from_which_it_can_strike() {
+        let mut dead = Vec::new();
+        for kind in EnemyKind::ALL {
+            // On the stump of a tree that nobody climbs, too broad for the arms of a troll.
+            for height in [0.6, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.2, 4.0] {
+                let broad = 1.7;
+                let stump = Capsule::new(vec3(0.0, -4.0, 0.0), vec3(0.0, height - broad, 0.0), broad);
+                let strikes = strikes(*kind, plain(vec![stump]), vec3(0.0, height + 0.02, 0.0), 60.0);
+                if strikes < 6 {
+                    dead.push(format!("{kind:?} {strikes} times at a hero {height} m above it"));
+                }
+            }
+        }
+        assert!(dead.is_empty(), "strikes in 60 s: {dead:#?}");
+    }
+
+    /// How deep two bodies are in each other.
+    fn overlap(one: &Mover, other: &Mover) -> f32 {
+        let ([low, high], [bottom, top]) = (one.core(), other.core());
+        let above = (bottom.y - high.y).max(low.y - top.y).max(0.0);
+        one.shape.radius + other.shape.radius - flat(one.feet - other.feet).with_y(above).length()
+    }
+
+    #[test]
+    fn nobody_flies_leaps_or_walks_through_another() {
+        use EnemyKind::{DroneSegatore as Drone, RagnoTessitore as Spider, TrollDiFango as Troll};
+        for (round, kinds) in [
+            [Troll, Troll, Drone, Drone, Drone],
+            [Spider, Spider, Spider, Spider, Troll],
+            [Drone, Drone, Spider, Spider, Troll],
+        ]
+        .iter()
+        .cycle()
+        .take(12)
+        .enumerate()
+        {
+            let mut arena = Arena::new(open(), Vec3::ZERO);
+            for (i, kind) in kinds.iter().enumerate() {
+                let turn = 2.4 * i as f32 + round as f32;
+                let at = 11.0 * vec3(libm::cosf(turn), 0.0, libm::sinf(turn));
+                arena.add(*kind, at, None).brain.alarm(Vec3::ZERO);
+            }
+            let (mut deepest, mut steps) = (0.0_f32, 0);
+            for step in 0..60 * 60 {
+                // He runs, stands and turns back.
+                arena.run_to = heading(1.3 * (step / 90) as f32) * [5.0, 0.0, -5.0][step as usize / 90 % 3];
+                arena.step();
+                for (i, one) in arena.foes.iter().enumerate() {
+                    for other in &arena.foes[i + 1..] {
+                        let deep = overlap(&one.body, &other.body);
+                        deepest = deepest.max(deep);
+                        steps += u32::from(deep > 0.1);
+                    }
+                }
+            }
+            assert!(
+                deepest < 0.25 && steps < 30,
+                "round {round}: {deepest:.2} m deep in each other, in {steps} steps of 3600"
+            );
+        }
+    }
+
+    /// The widest free angle around the hero, in degrees. 360 if everybody stands in the same direction.
+    fn widest_gap(arena: &Arena) -> f32 {
+        let mut turns: Vec<f32> = arena
+            .foes
+            .iter()
+            .map(|foe| foe.body.feet - arena.hero.feet)
+            .map(|way| libm::atan2f(way.x, way.z).to_degrees())
+            .collect();
+        turns.sort_by(f32::total_cmp);
+        let first = turns[0] + 360.0;
+        let next = turns[1..].iter().copied().chain([first]);
+        turns.iter().zip(next).map(|(a, b)| b - a).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn a_group_that_comes_from_one_place_surrounds_the_hero() {
+        use EnemyKind::{DroneSegatore as Drone, RagnoTessitore as Spider, TrollDiFango as Troll};
+        for (kinds, most) in [
+            (&[Spider, Spider][..], 235.0),
+            (&[Spider, Drone, Troll][..], 186.0),
+            (&[Spider, Spider, Spider, Drone][..], 160.0),
+        ] {
+            let mut arena = Arena::new(open(), Vec3::ZERO);
+            for (i, kind) in kinds.iter().enumerate() {
+                arena
+                    .add(*kind, vec3(20.0, 0.0, 1.8 * i as f32), None)
+                    .brain
+                    .alarm(Vec3::ZERO);
+            }
+            arena.run(5.0);
+            let mut sums = [0.0; 5];
+            for sum in &mut sums {
+                for _ in 0..5 * 60 {
+                    arena.step();
+                    *sum += widest_gap(&arena) / (5.0 * 60.0);
+                }
+            }
+            println!("{kinds:?}: {sums:.0?} degrees are free");
+            let mean = sums.iter().sum::<f32>() / sums.len() as f32;
+            assert!(mean < most, "{kinds:?} leave {mean:.0} degrees free");
+        }
+    }
+
+    #[test]
+    fn turns_begin_and_end_gently() {
+        for kind in EnemyKind::ALL {
+            let mut arena = Arena::new(open(), Vec3::ZERO);
+            arena.add(*kind, vec3(9.0, 0.0, 0.0), None).brain.alarm(Vec3::ZERO);
+            let (mut yaw, mut spin, mut fastest) = (arena.foes[0].yaw, 0.0, 0.0_f32);
+            let most = species(*kind).turn;
+            for step in 0..60 * 60 {
+                // The hero runs around it and turns back.
+                arena.run_to = heading(0.9 * (step / 60) as f32) * 6.0;
+                arena.step();
+                let now = arena.foes[0].yaw;
+                let turned = libm::remainderf(now - yaw, std::f32::consts::TAU) / STEP_SECONDS;
+                let jump = (turned - spin).abs();
+                assert!(jump < 0.2 * most, "{kind:?} turns {jump:.1} rad/s faster in one step");
+                fastest = fastest.max(turned.abs());
+                (yaw, spin) = (now, turned);
+            }
+            assert!(fastest > 0.8 * most, "{kind:?} turns with {fastest:.1} rad/s at most");
         }
     }
 

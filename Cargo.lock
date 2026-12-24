@@ -6617,6 +6617,7 @@ dependencies = [
  "parry3d",
  "ron",
  "serde",
+ "ts_arsenal",
  "ts_collision",
  "ts_core",
  "ts_rules",

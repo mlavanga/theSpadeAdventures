@@ -21,6 +21,7 @@ const BONES: usize = LEGS + 24;
 /// Joint between the two halves of the body.
 const WAIST: Vec3 = vec3(0.0, 0.66, 0.02);
 const JAW: Vec3 = vec3(0.085, 0.60, -0.60);
+const BROW: Vec3 = vec3(0.0, 0.74, -0.72);
 /// Lengths of thigh, shin and foot, and a factor for each pair of legs from front to back.
 const LENGTHS: [f32; 3] = [0.62, 0.62, 0.56];
 const PAIRS: [f32; 4] = [1.08, 0.98, 0.92, 1.12];
@@ -607,10 +608,11 @@ impl Motion for Spider {
         let heart = Vec3::Y * 0.6;
         let turn = Quat::from_rotation_z(self.lean + 0.25 * now.hurt * now.blow.x + flip * 3.05)
             * Quat::from_rotation_x(self.rear + 0.3 * now.hurt * now.blow.z);
-        let shift = vec3(0.0, bob - self.low + hop - 0.18 * flip, -self.lunge) + jerk + shiver;
+        let shift = vec3(0.0, bob - self.low + hop - 0.06 * flip, -self.lunge) + jerk + shiver;
         let body = Transform::from_translation(heart + shift - turn * heart).with_rotation(turn);
 
         bones[BODY] = body;
+        signs.eyes = body * BROW;
         let sway = -0.05 * velocity.x + 0.03 * (now.age * 1.7).sin();
         let droop = Quat::from_rotation_y(sway) * Quat::from_rotation_x(0.05 * (now.age * 2.2).sin() + 1.0 * self.curl);
         bones[ABDOMEN] = body * Transform::from_translation(WAIST).with_rotation(droop);

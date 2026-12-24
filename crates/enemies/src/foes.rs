@@ -29,8 +29,9 @@ pub struct Foe {
     pub brain: Brain,
     /// What it does in this step.
     pub plan: Plan,
-    /// The difficulty when it appeared.
+    /// The difficulty when it appeared, and what the level of the hero made of its life and its blows then (`Trial::strength`).
     trial: &'static Trial,
+    strength: f32,
     /// Velocity from blows. It fades.
     push: Vec3,
     /// 1 right after a blow, then fading, and the direction of the blow.
@@ -58,14 +59,40 @@ impl Foe {
     pub fn is_down(&self) -> bool {
         self.down.is_some()
     }
+
+    /// It is stunned and has lost what it was about to do. A short shock only makes it stop in the middle of a warning or a strike.
+    pub fn is_dazed(&self, conditions: &Conditions) -> bool {
+        let goes_on = matches!(self.brain.mood(), Mood::Windup(_) | Mood::Strike(_));
+        conditions.stunned > 0.0 && !goes_on && !self.is_down()
+    }
 }
 
-/// Puts an enemy into the forest. A guard has a post and the number of its seed.
+/// The deed that others see is the warning or the strike of the brain, with everything that holds it up. It ends when the brain has
+/// given it up. Staggering and falling come from blows, not from here.
+fn show(brain: &Brain, act: &mut Act) {
+    let deed = match brain.mood() {
+        Mood::Windup(_) => Some(Deed::Windup),
+        Mood::Strike(index) => Some(Deed::Attack(index)),
+        _ => None,
+    };
+    if deed.is_some() {
+        let lasts = brain.lasts();
+        *act = Act {
+            deed,
+            seconds: brain.share() * lasts,
+            lasts,
+        };
+    } else if matches!(act.deed, Some(Deed::Windup | Deed::Attack(_))) {
+        act.deed = None;
+    }
+}
+
+/// Puts an enemy into the forest. It grows with the level of the hero. A guard has a post and the number of its seed.
 pub fn appear(
     commands: &mut Commands,
     arena: &mut Arena,
     (kind, seed): (EnemyKind, u64),
-    trial: &'static Trial,
+    (trial, level): (&'static Trial, u32),
     feet: Vec3,
     look: Vec3,
     guards: Option<usize>,
@@ -77,7 +104,8 @@ pub fn appear(
     if guards.is_none() {
         brain.alarm(feet + look);
     }
-    let full = (species.life * trial.enemy_life).round();
+    let strength = trial.strength(level);
+    let full = (species.life * trial.enemy_life * strength).round();
     let mut body = Body::new(species.shape(), feet, 0.0);
     body.turn_to(look, std::f32::consts::PI);
     let foe = Foe {
@@ -86,6 +114,7 @@ pub fn appear(
         brain,
         plan: Plan::default(),
         trial,
+        strength,
         push: Vec3::ZERO,
         hurt: 0.0,
         blow: Vec3::ZERO,
@@ -127,17 +156,16 @@ fn think(
     mut sounds: MessageWriter<PlaySound>,
 ) {
     let arena = &mut *arena;
+    if realm.is_changed() {
+        arena.field.forget();
+    }
     arena.field.step();
     arena.turns.step();
     arena.others.clear();
     arena.others.extend(
         foes.iter()
             .filter(|(foe, ..)| !foe.is_down())
-            .map(|(foe, body, ..)| Neighbour {
-                id: foe.id,
-                feet: body.mover.feet,
-                radius: body.mover.shape.radius,
-            }),
+            .map(|(foe, body, ..)| Neighbour::new(foe.id, &body.mover)),
     );
     let prey = heroes
         .iter()
@@ -167,19 +195,8 @@ fn think(
         if foe.plan.notices {
             call = Some(body.mover.feet);
         }
-        let mut cries = foe.plan.notices;
-        match foe.plan.begins {
-            Some((Mood::Windup(_), lasts)) => {
-                act.begin(Deed::Windup, lasts);
-                cries = true;
-            }
-            Some((Mood::Strike(index), lasts)) => act.begin(Deed::Attack(index), lasts),
-            _ => {}
-        }
-        if conditions.stunned > 0.0 && matches!(act.deed, Some(Deed::Windup | Deed::Attack(_))) {
-            act.deed = None;
-        }
-        if cries {
+        show(&foe.brain, &mut act);
+        if foe.plan.notices || matches!(foe.plan.begins, Some((Mood::Windup(_), _))) {
             sounds.write(PlaySound {
                 sound: kinds::voice(foe.kind),
                 at: Some(body.mover.head()),
@@ -263,7 +280,7 @@ fn strike(
             strikes.write(Strike {
                 to: hero,
                 by: Some(entity),
-                damage: attack.damage,
+                damage: attack.damage * foe.strength,
                 harm: harm(attack.harm),
                 at: blow.at,
                 push: blow.push,
@@ -272,7 +289,7 @@ fn strike(
             slow(&mut conditions, attack.slow);
         }
         if let Some(throw) = foe.plan.throw.take() {
-            shots::leave(&mut commands, entity, kind, throw);
+            shots::leave(&mut commands, entity, (kind, foe.strength), throw);
         }
     }
 }
@@ -291,30 +308,35 @@ fn suffer(
     mut wounds: MessageReader<Wound>,
     mut defeats: MessageReader<Defeat>,
     heroes: Prey,
-    mut foes: Query<(&mut Foe, &Body, &mut Act, &Life)>,
+    mut foes: Query<(&mut Foe, &Body, &mut Act)>,
 ) {
     let prey = heroes.iter().next().map(|(_, body, _)| body.mover.feet);
     for wound in wounds.read() {
         let strike = &wound.strike;
-        let Ok((mut foe, body, mut act, life)) = foes.get_mut(strike.to) else {
+        let Ok((mut foe, body, mut act)) = foes.get_mut(strike.to) else {
             continue;
         };
         let species = species(foe.kind);
-        let away = prey.map_or(Vec3::ZERO, |prey| body.mover.feet - prey);
-        foe.hurt = 1.0;
-        foe.blow = strike
-            .push
-            .with_y(0.0)
-            .try_normalize()
-            .unwrap_or(away.with_y(0.0).normalize_or(Vec3::Z));
+        // A hook only pulls and a wave only pushes: that is no pain.
+        if wound.lost > 0.0 {
+            let away = prey.map_or(Vec3::ZERO, |prey| body.mover.feet - prey);
+            foe.hurt = 1.0;
+            foe.blow = strike
+                .push
+                .with_y(0.0)
+                .try_normalize()
+                .unwrap_or(away.with_y(0.0).normalize_or(Vec3::Z));
+        }
         foe.push += strike.push * species.weight;
         let at = body.mover.feet;
         if foe.is_down() {
             continue;
         }
-        if wound.lost >= species.poise * life.full {
+        if wound.lost >= species.poise * foe.strength {
             foe.brain.stagger(STAGGERS, &mut arena.turns);
             act.begin(Deed::Stagger, STAGGERS);
+        } else if wound.lost > 0.0 {
+            foe.brain.flinch();
         }
         if let Some(prey) = prey {
             foe.brain.alarm(prey);
@@ -322,7 +344,7 @@ fn suffer(
         }
     }
     for defeat in defeats.read() {
-        if let Ok((mut foe, _, mut act, _)) = foes.get_mut(defeat.who)
+        if let Ok((mut foe, _, mut act)) = foes.get_mut(defeat.who)
             && !foe.is_down()
         {
             foe.down = Some(0.0);

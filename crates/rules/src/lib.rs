@@ -25,6 +25,13 @@ pub struct Trial {
     pub calm: f32,
     /// Fewest and most enemies of an ambush.
     pub group: (u32, u32),
+    /// How many attack at the same time, and the shortest time between the beginnings of two attacks in seconds.
+    pub attackers: usize,
+    pub apart: f32,
+    /// How well enemies foresee where a hero who runs will be when their blow arrives: 0 not at all, 1 as well as their kind can.
+    pub foresight: f32,
+    /// What every level of the hero after the first adds to the life of enemies and to their blows, as a share.
+    pub growth: f32,
     /// Factors for the warning before a blow and for the pause after it.
     pub warning: f32,
     pub cooldown: f32,
@@ -60,6 +67,13 @@ struct Numbers {
     troll_di_fango: u32,
     seed: u32,
     fight: damage::Fight,
+}
+
+impl Trial {
+    /// Factor for the life of an enemy that attacks a hero of this level, and for its blows.
+    pub fn strength(&self, level: u32) -> f32 {
+        grown(1.0, self.growth, level)
+    }
 }
 
 static NUMBERS: LazyLock<Numbers> = LazyLock::new(|| {
@@ -151,6 +165,8 @@ mod tests {
             assert!(
                 easy.warning > hard.warning && easy.cooldown > hard.cooldown && easy.catch_radius > hard.catch_radius
             );
+            assert!(easy.attackers < hard.attackers && easy.apart > hard.apart);
+            assert!(easy.foresight < hard.foresight && easy.growth <= hard.growth);
         }
         assert_eq!(trial(Difficulty::Facile).fall_damage, 0.0, "falls never hurt on Facile");
         assert_eq!(
@@ -158,6 +174,28 @@ mod tests {
             1.0,
             "the numbers of the data files are those of Medio"
         );
+    }
+
+    #[test]
+    fn a_fight_takes_as_long_at_a_high_level_and_leaves_no_more_life() {
+        for difficulty in Difficulty::ALL {
+            let trial = trial(*difficulty);
+            assert_eq!(
+                trial.strength(1),
+                1.0,
+                "the numbers of the data files are those of level 1"
+            );
+            for level in 1..MAX_LEVEL {
+                let enemy = trial.strength(level);
+                assert!(trial.strength(level + 1) > enemy, "{difficulty:?}: enemies grow");
+                // The hero always grows at least as fast: whoever has learnt something feels it.
+                assert!(might(level) >= enemy - 1e-4, "{difficulty:?}: level {level}");
+                let life = full_life(HeroId::Ambra, level) / full_life(HeroId::Ambra, 1);
+                assert!(life >= enemy - 1e-4, "{difficulty:?}: level {level}");
+            }
+        }
+        let trial = trial(Difficulty::Medio);
+        assert!(might(15) < 1.1 * trial.strength(15), "but on Medio never much faster");
     }
 
     #[test]
@@ -191,16 +229,18 @@ mod tests {
     #[test]
     fn one_adventure_leads_to_a_level_in_the_middle() {
         let mut progress = Progress::new(HeroId::Iara, Difficulty::Facile, 1);
-        // Nine guards, three seeds, and an ambush every minute and a half for half an hour.
-        let foes = [
+        // A troll, two drones and two spiders guard the three seeds, and one or two enemies come every minute and a half for half an hour.
+        let [spider, drone, troll] = [
             EnemyKind::RagnoTessitore,
             EnemyKind::DroneSegatore,
             EnemyKind::TrollDiFango,
         ]
-        .map(worth)
-        .iter()
-        .sum::<u32>();
-        learn(&mut progress, 3 * foes + 3 * seed_worth() + 30 * foes / 3);
+        .map(worth);
+        let guards = troll + 2 * drone + 2 * spider;
+        learn(
+            &mut progress,
+            guards + 3 * seed_worth() + 30 * (spider + drone + troll) / 3,
+        );
         assert!((6..=10).contains(&progress.level), "level {}", progress.level);
     }
 }

@@ -4,9 +4,11 @@
 //! - `brain` decides for one enemy, step by step. It is the same for all kinds: they differ by their entry in the data.
 //! - `attack` holds one behaviour per form of attack: swipe, leap, dive, throw.
 //! - `field` knows where one can stand and finds the way around trunks; `way` follows it, on foot and in the air.
-//! - `turns` lets at most two attack at once.
+//! - `turns` lets only as many attack at once as the difficulty allows.
 //! - `director` reads `assets/data/encounters.ron`: when an ambush comes, who takes part, where it hides, who guards what.
 //! - `shot` moves what was thrown.
+//!
+//! `tests/balance.rs` lets a scripted player fight whole ambushes and says how many he wins: run it after every change of the data.
 //!
 //! **The next kind of enemy** is a value in `ts_core::EnemyKind`, an entry in each of the two data files and, if none of the forms
 //! suits it, one more `Form` with its function in `attack`. Its model and its movements are one file in `ts_enemies`.

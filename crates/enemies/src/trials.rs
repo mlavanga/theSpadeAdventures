@@ -4,8 +4,8 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::state::state::FreelyMutableState;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
-use ts_ai::encounters;
-use ts_collision::{Nearby, Solids};
+use ts_ai::{Mood, encounters};
+use ts_collision::{Capsule, Nearby, Solids};
 use ts_contracts::{
     Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Life, Realm,
     Respawn, Strike, course,
@@ -23,6 +23,8 @@ struct Heard {
     banners: Vec<&'static str>,
     vanished: usize,
     defeated: usize,
+    /// The hardest blow of an enemy.
+    hardest: f32,
 }
 
 fn game(difficulty: Difficulty) -> App {
@@ -35,10 +37,13 @@ fn game(difficulty: Difficulty) -> App {
             |mut heard: ResMut<Heard>,
              mut banners: MessageReader<Banner>,
              mut bursts: MessageReader<Burst>,
+             mut strikes: MessageReader<Strike>,
              mut defeats: MessageReader<Defeat>| {
                 heard.banners.extend(banners.read().map(|banner| banner.text));
                 heard.vanished += bursts.read().filter(|burst| burst.effect == Effect::Vanish).count();
                 heard.defeated += defeats.read().count();
+                let blows = strikes.read().filter(|strike| strike.by.is_some());
+                heard.hardest = blows.map(|strike| strike.damage).fold(heard.hardest, f32::max);
             },
         );
     crate::rules(&mut app);
@@ -290,6 +295,32 @@ fn a_whole_ambush_comes_from_out_of_sight() {
 }
 
 #[test]
+fn an_ambush_that_is_announced_also_attacks_a_hero_in_the_middle_of_a_platform() {
+    for (round, kinds) in [
+        vec![EnemyKind::RagnoTessitore],
+        vec![EnemyKind::RagnoTessitore; 3],
+        vec![EnemyKind::RagnoTessitore, EnemyKind::TrollDiFango],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut app = game(Difficulty::Facile);
+        let top = app.world().resource::<Realm>().solids.floors()[1].center;
+        let prey = hero(&mut app, top + Vec3::new(1.5, 0.05, 0.0), 1e5);
+        app.update();
+        let count = kinds.len();
+        crate::ambush::call(app.world_mut(), kinds);
+        seconds(&mut app, 35.0);
+        assert_eq!(app.world().resource::<Heard>().banners, ["avviso-imboscata"]);
+        let group = foes(&mut app);
+        let flying = group.iter().filter(|(kind, ..)| ts_ai::species(*kind).flies());
+        assert!(group.len() == count && flying.count() == 1, "round {round}: {group:?}");
+        let life = app.world().get::<Life>(prey).map(|life| life.now);
+        assert!(life.is_some_and(|life| life < 1e5), "round {round}: nobody hurts him");
+    }
+}
+
+#[test]
 fn an_ambush_for_which_there_is_no_room_any_more_is_not_announced() {
     let mut app = game(Difficulty::Medio);
     let at = ground(&app, 0.0, -10.0);
@@ -302,6 +333,12 @@ fn an_ambush_for_which_there_is_no_room_any_more_is_not_announced() {
     seconds(&mut app, 0.5);
     assert_eq!(foes(&mut app).len(), encounters().most);
     assert!(app.world().resource::<Heard>().banners.is_empty());
+}
+
+/// Whether the data say that so many guard this ancient seed.
+fn belongs(seed: usize, difficulty: Difficulty, guards: usize) -> bool {
+    let (fewest, most) = encounters().guards[seed].count(difficulty);
+    encounters().guards[seed].seed == seed && (fewest..=most).contains(&(guards as u32))
 }
 
 #[test]
@@ -328,7 +365,7 @@ fn guards_for_whom_there_was_no_room_come_later_and_unseen() {
         assert_eq!(seen(&mut app, prey, &mut known), []);
     }
     let guards = known.len() - others.len();
-    assert!((2..=3).contains(&guards), "{guards} guards");
+    assert!(belongs(2, Difficulty::Facile, guards), "{guards} guards");
 }
 
 #[test]
@@ -356,12 +393,16 @@ fn there_are_never_more_than_six_and_none_come_near_an_altar() {
 
 #[test]
 fn every_seed_has_its_guards_until_they_have_fallen_or_it_is_taken() {
-    for (seed, kind) in [
+    let kinds = [
         (0, EnemyKind::TrollDiFango),
         (1, EnemyKind::DroneSegatore),
         (2, EnemyKind::RagnoTessitore),
-    ] {
-        let mut app = game(Difficulty::Facile);
+    ];
+    for ((seed, kind), difficulty) in kinds
+        .into_iter()
+        .flat_map(|own| [Difficulty::Facile, Difficulty::Medio].map(|difficulty| (own, difficulty)))
+    {
+        let mut app = game(difficulty);
         let place = ground(&app, 0.0, -40.0);
         app.world_mut().resource_mut::<Realm>().places.seeds[seed] = place;
         let far = ground(&app, 0.0, 60.0);
@@ -376,7 +417,7 @@ fn every_seed_has_its_guards_until_they_have_fallen_or_it_is_taken() {
         assert!(foes(&mut app).is_empty());
         stand(&mut app, near);
         let guards = foes(&mut app);
-        assert!((2..=3).contains(&guards.len()), "{guards:?}");
+        assert!(belongs(seed, difficulty, guards.len()), "{difficulty:?}: {guards:?}");
         for (own, at, _) in &guards {
             assert!(
                 *own == kind && (at.with_y(0.0) - place.with_y(0.0)).length() < 15.0,
@@ -400,7 +441,7 @@ fn every_seed_has_its_guards_until_they_have_fallen_or_it_is_taken() {
         stand(&mut app, near);
         assert!(foes(&mut app).is_empty(), "the fallen guards are back");
 
-        let mut app = game(Difficulty::Facile);
+        let mut app = game(difficulty);
         app.world_mut().resource_mut::<Realm>().places.seeds[seed] = place;
         app.world_mut().resource_mut::<Game>().0.seeds_found |= 1 << seed;
         hero(&mut app, near, 1e5);
@@ -501,7 +542,8 @@ impl Rest {
 fn whoever_gets_up_or_continues_at_an_altar_has_peace_until_he_strikes_or_leaves_it() {
     for seed in 0..ALTARS.len() {
         for round in 0..9 {
-            let mut rest = Rest::new(seed, Difficulty::ALL[round % 3]);
+            let difficulty = Difficulty::ALL[round % 3];
+            let mut rest = Rest::new(seed, difficulty);
             for is_defeated in [false, true] {
                 let what = format!("seed {seed}, round {round}, after a defeat: {is_defeated}");
                 rest.begin(is_defeated, 2 * round as u64 + u64::from(is_defeated));
@@ -511,7 +553,7 @@ fn whoever_gets_up_or_continues_at_an_altar_has_peace_until_he_strikes_or_leaves
                 }
                 assert!(!rest.is_hurt(), "{what}: hurt while he runs around the altar");
                 let guards = rest.guards();
-                assert!((2..=3).contains(&guards.len()), "{what}: {guards:?}");
+                assert!(belongs(seed, difficulty, guards.len()), "{what}: {guards:?}");
                 for (_, at, is_alert) in &guards {
                     let apart = (at - rest.altar).with_y(0.0).length();
                     assert!(!is_alert, "{what}: the guard at {at} knows of him");
@@ -589,6 +631,87 @@ fn blows_push_and_stagger_and_the_defeated_dissolve_after_two_seconds() {
 }
 
 #[test]
+fn only_what_costs_life_hurts() {
+    for kind in EnemyKind::ALL {
+        let mut app = game(Difficulty::Medio);
+        let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 3.0, 26.0));
+        hero(&mut app, at, 1e5);
+        let foe = crate::summon(app.world_mut(), *kind, from, at - from);
+        seconds(&mut app, 0.2);
+        // It stands still while it is stunned, so only the blow moves it.
+        if let Some(mut conditions) = app.world_mut().get_mut::<Conditions>(foe) {
+            conditions.stunned = 3.0;
+        }
+        let hurt = |app: &App| app.world().get::<Foe>(foe).map_or(0.0, |foe| foe.hurt);
+        let place = |app: &App| app.world().get::<Body>(foe).map_or(Vec3::ZERO, |body| body.mover.feet);
+        // The hook of the crossbow pulls, the anaconda pushes: that alone shows no pain.
+        let before = place(&app);
+        blow(&mut app, foe, 0.0);
+        for _ in 0..12 {
+            app.update();
+            assert_eq!(hurt(&app), 0.0, "{kind:?} flashes although it loses nothing");
+        }
+        assert!(place(&app).x > before.x + 0.1, "{kind:?} was not pushed");
+        blow(&mut app, foe, 1.0);
+        app.update();
+        app.update();
+        assert!(hurt(&app) > 0.5, "{kind:?} feels nothing");
+    }
+}
+
+#[test]
+fn enemies_grow_with_the_hero() {
+    for kind in EnemyKind::ALL {
+        let [young, old] = [1, 9].map(|level| {
+            let mut app = game(Difficulty::Medio);
+            app.world_mut().resource_mut::<Game>().0.level = level;
+            let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 0.0, 21.0));
+            hero(&mut app, at, 1e9);
+            let foe = crate::summon(app.world_mut(), *kind, from, at - from);
+            let life = app.world().get::<Life>(foe).map_or(0.0, |life| life.full);
+            seconds(&mut app, 20.0);
+            (life, app.world().resource::<Heard>().hardest)
+        });
+        let strength = ts_rules::trial(Difficulty::Medio).strength(9);
+        assert!(strength > 1.3 && young.1 > 5.0, "{kind:?}: {young:?}");
+        assert!((old.0 / young.0 - strength).abs() < 0.01, "{kind:?}: {young:?} {old:?}");
+        assert!((old.1 / young.1 - strength).abs() < 0.01, "{kind:?}: {young:?} {old:?}");
+    }
+}
+
+#[test]
+fn enemies_see_what_has_changed_in_the_forest() {
+    let mut app = game(Difficulty::Medio);
+    let start = ground(&app, 0.0, 14.0);
+    hero(&mut app, start, 1e9);
+    let from = ground(&app, 12.0, 14.0);
+    crate::summon(app.world_mut(), EnemyKind::RagnoTessitore, from, Vec3::NEG_X);
+    let is_free = |app: &mut App, at: Vec3| {
+        app.world_mut()
+            .resource_scope(|world, mut arena: Mut<crate::foes::Arena>| {
+                arena.field.is_free(&world.resource::<Realm>().solids, at, 0.5)
+            })
+    };
+    let place = ground(&app, 6.0, 14.0);
+    seconds(&mut app, 0.5);
+    assert!(
+        is_free(&mut app, place),
+        "the course has changed, this test needs another place"
+    );
+    // Another game begins in another forest, where a trunk stands in this place.
+    let (mut realm, _) = course();
+    let trunk = Capsule::new(place - Vec3::Y * 2.0, place + Vec3::Y * 30.0, 1.0);
+    let solids = &realm.solids;
+    let capsules = solids.capsules().iter().copied().chain([trunk]).collect();
+    let (terrain, floors) = (solids.terrain().scale(), solids.floors().to_vec());
+    realm.solids = Solids::new(terrain.x, 161, |x, z| solids.ground(x, z), capsules, floors);
+    app.insert_resource(realm);
+    app.update();
+    app.update();
+    assert!(!is_free(&mut app, place), "the field still knows the old forest");
+}
+
+#[test]
 fn webs_slow_the_hero_and_stunned_enemies_hold_still() {
     let mut app = game(Difficulty::Medio);
     let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 9.0, 20.0));
@@ -610,6 +733,78 @@ fn webs_slow_the_hero_and_stunned_enemies_hold_still() {
     let before = app.world().get::<Body>(foe).map(|body| body.mover.feet);
     seconds(&mut app, 1.0);
     assert_eq!(app.world().get::<Body>(foe).map(|body| body.mover.feet), before);
+}
+
+/// The glove of Zeno shocks two or three times a second. An enemy stops for that moment, in the warning as in the strike, and then the
+/// blow comes. What others see of it says the same all the time.
+#[test]
+fn a_short_stun_holds_up_a_blow_and_a_long_one_prevents_it() {
+    const ROUNDS: u32 = 3;
+    for kind in EnemyKind::ALL {
+        for (in_strike, stun) in [(false, 0.15), (true, 0.06), (true, 0.18), (false, 0.5), (true, 0.5)] {
+            let mut landed = 0;
+            for round in 0..ROUNDS {
+                let mut app = game(Difficulty::Medio);
+                let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 4.0 + 0.5 * round as f32, 19.0));
+                let prey = hero(&mut app, at, 1e5);
+                let foe = crate::summon(app.world_mut(), *kind, from, at - from);
+                let mut steps = 0;
+                loop {
+                    app.update();
+                    steps += 1;
+                    assert!(steps < 60 * 30, "{kind:?} does not strike");
+                    match app.world().get::<Foe>(foe).map(|foe| foe.brain.mood()) {
+                        Some(Mood::Windup(_)) if !in_strike => break,
+                        Some(Mood::Strike(_)) if in_strike => break,
+                        _ => {}
+                    }
+                }
+                app.update();
+                if let Some(mut conditions) = app.world_mut().get_mut::<Conditions>(foe) {
+                    conditions.stunned = stun;
+                }
+                loop {
+                    app.update();
+                    let world = app.world();
+                    let (Some(foe), Some(act), Some(conditions)) = (
+                        world.get::<Foe>(foe),
+                        world.get::<Act>(foe),
+                        world.get::<Conditions>(foe),
+                    ) else {
+                        panic!("{kind:?} is gone");
+                    };
+                    let told = match foe.brain.mood() {
+                        Mood::Windup(_) => Some(Deed::Windup),
+                        Mood::Strike(index) => Some(Deed::Attack(index)),
+                        _ => None,
+                    };
+                    assert_eq!(act.deed, told, "{kind:?} after a stun of {stun} s");
+                    assert!(
+                        told.is_none() || (act.share() - foe.brain.share()).abs() < 1e-3,
+                        "{kind:?}: out of step"
+                    );
+                    // It droops only when it has lost its blow.
+                    assert_eq!(foe.is_dazed(conditions), told.is_none() && conditions.stunned > 0.0);
+                    if told.is_none() {
+                        break;
+                    }
+                }
+                let world = app.world_mut();
+                let is_thrown = world.query::<&Missile>().iter(world).next().is_some();
+                let is_hurt = world.get::<Life>(prey).is_some_and(|life| life.now < 1e5);
+                landed += u32::from(is_thrown || is_hurt);
+            }
+            let moment = if in_strike { "in the strike" } else { "in the warning" };
+            if stun < 0.3 {
+                assert!(
+                    landed + 1 >= ROUNDS,
+                    "{kind:?}: {landed} of {ROUNDS} blows after {stun} s {moment}"
+                );
+            } else {
+                assert_eq!(landed, 0, "{kind:?} strikes in spite of {stun} s {moment}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -729,154 +924,6 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
     assert_eq!(count(&mut app).1, 0, "the fallen are still drawn");
     seconds(&mut app, crate::shots::Trace::LASTS + 3.0);
     assert_eq!(count(&mut app), (0, 0), "mud and webs stay for ever");
-}
-
-/// The simple player of plan 5.6: goes to the nearest enemy, strikes as fast as twin blades do, and dodges some of the attacks. It
-/// has neither powers nor levels.
-#[derive(Resource)]
-struct Script {
-    rng: Rng,
-    /// How many of the attacks it dodges, from 0 to 1.
-    skill: f32,
-    /// Seconds until the next blow, and that are left of a dodge.
-    blow: f32,
-    dodge: f32,
-    aside: Vec3,
-    life: f32,
-    /// Those whose warning has been seen.
-    seen: Vec<Entity>,
-}
-
-fn play(
-    mut script: ResMut<Script>,
-    mut errand: ResMut<Errand>,
-    mut heroes: Query<(&Body, &Life, &mut Conditions), With<ts_contracts::Hero>>,
-    enemies: Query<(Entity, &Body, &Act), With<Enemy>>,
-    mut strikes: MessageWriter<Strike>,
-) {
-    let Ok((body, life, mut conditions)) = heroes.single_mut() else {
-        return;
-    };
-    let script = &mut *script;
-    if script.life - life.now >= 0.15 * life.full {
-        script.blow = script.blow.max(0.5);
-    }
-    script.life = life.now;
-    script.blow -= ts_collision::STEP_SECONDS;
-    script.dodge -= ts_collision::STEP_SECONDS;
-    let feet = body.mover.feet;
-    for (enemy, other, act) in &enemies {
-        let is_coming = act.deed == Some(Deed::Windup) && act.share() > 0.8;
-        if !is_coming {
-            script
-                .seen
-                .retain(|seen| *seen != enemy || act.deed == Some(Deed::Windup));
-        } else if !script.seen.contains(&enemy) && other.mover.feet.distance(feet) < 9.0 {
-            script.seen.push(enemy);
-            if script.rng.chance(script.skill) && script.dodge <= 0.0 {
-                script.dodge = 0.4;
-                let side = if script.rng.chance(0.5) { 1.0 } else { -1.0 };
-                script.aside = (feet - other.mover.feet)
-                    .with_y(0.0)
-                    .normalize_or(Vec3::X)
-                    .cross(Vec3::Y)
-                    * side;
-                conditions.untouchable = 0.3;
-            }
-        }
-    }
-    if script.dodge > 0.0 {
-        errand.go = script.aside * 9.0;
-        return;
-    }
-    let apart = |other: &Body| other.mover.feet.distance(feet);
-    let Some((enemy, other, _)) = enemies.iter().min_by(|a, b| apart(a.1).total_cmp(&apart(b.1))) else {
-        errand.go = Vec3::ZERO;
-        return;
-    };
-    let way = (other.mover.feet - feet).with_y(0.0);
-    let is_near = way.length() < 1.5 + other.mover.shape.radius;
-    errand.go = if is_near {
-        Vec3::ZERO
-    } else {
-        way.normalize_or_zero() * 5.5 * conditions.pace()
-    };
-    if is_near && script.blow <= 0.0 && conditions.stunned <= 0.0 {
-        script.blow = 0.37;
-        strikes.write(Strike {
-            to: enemy,
-            by: None,
-            damage: 7.2,
-            harm: Harm::Blade,
-            at: other.mover.center(),
-            push: way.normalize_or_zero() * 1.5,
-            stun: 0.0,
-        });
-    }
-}
-
-/// How often the simple player survives an ambush. Plan 5.6: at least 95 % on Facile, 70 to 90 % on Medio, 40 to 70 % on Difficile.
-/// Takes a while: `cargo test -p ts_enemies -- --ignored --nocapture balance`.
-#[test]
-#[ignore = "prints numbers for whoever changes the data"]
-fn balance_of_an_ambush() {
-    let fights = |difficulty: Difficulty, skill: f32| {
-        let trial = ts_rules::trial(difficulty);
-        let mut rng = Rng::new(21, "balance");
-        const FIGHTS: usize = 60;
-        let (mut won, mut left, mut lasted) = (0, 0.0, 0.0);
-        for fight in 0..FIGHTS {
-            let mut app = game(difficulty);
-            app.insert_resource(TimeUpdateStrategy::FixedTimesteps(4))
-                .insert_resource(Script {
-                    rng: Rng::new(fight as u64, "script"),
-                    skill,
-                    blow: 0.0,
-                    dodge: 0.0,
-                    aside: Vec3::X,
-                    life: 0.0,
-                    seen: Vec::new(),
-                })
-                .add_systems(FixedUpdate, play.in_set(ts_contracts::SimSet::Intent));
-            let at = ground(&app, 0.0, 14.0);
-            // The difficulty makes blows harder, which is the same as less life.
-            let life = 100.0 / trial.enemy_damage;
-            let prey = hero(&mut app, at, life);
-            let count = trial.group.0 + rng.below((trial.group.1 - trial.group.0 + 1) as usize) as u32;
-            for _ in 0..count {
-                let kind = EnemyKind::ALL[rng.below(EnemyKind::ALL.len())];
-                let from = at + rng.heading() * rng.range(12.0, 18.0);
-                let from = ground(&app, from.x, from.z);
-                crate::summon(app.world_mut(), kind, from, at - from);
-            }
-            let mut time = 0.0;
-            let now = loop {
-                app.update();
-                time += 4.0 / 60.0;
-                let now = app.world().get::<Life>(prey).map_or(0.0, |life| life.now);
-                let world = app.world_mut();
-                if now <= 0.0 || time > 120.0 || world.query::<&Enemy>().iter(world).next().is_none() {
-                    break now;
-                }
-            };
-            won += usize::from(now > 0.0);
-            left += now / life;
-            lasted += time;
-        }
-        let each = |sum: f32| sum / FIGHTS as f32;
-        println!(
-            "{difficulty:?}, dodges {:.0} %: wins {:.0} %, {:.0} % of the life is left, {:.0} s",
-            100.0 * skill,
-            100.0 * each(won as f32),
-            100.0 * each(left),
-            each(lasted)
-        );
-    };
-    std::thread::scope(|scope| {
-        for difficulty in Difficulty::ALL {
-            scope.spawn(|| [0.5, 0.75].map(|skill| fights(*difficulty, skill)));
-        }
-    });
 }
 
 /// How long a step takes with this many enemies around the hero. Only for looking at: `cargo test -- --ignored --nocapture cost`.

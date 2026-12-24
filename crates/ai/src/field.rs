@@ -78,6 +78,22 @@ impl Field {
         self.budget = 1;
     }
 
+    /// Forgets everything it has measured: the hero is in another forest.
+    pub fn forget(&mut self) {
+        self.pieces.clear();
+    }
+
+    /// Forgets what it has measured within `reach` metres of a place, where something was put up or taken away.
+    pub fn forget_around(&mut self, place: Vec3, reach: f32) {
+        // Whoever stands beside it feels it as well.
+        let around = Vec3::splat(reach + ROOM);
+        let ((left, near), (right, far)) = (index(place - around), index(place + around));
+        let is_there =
+            |cell: i32, low: i32, high: i32| (low.div_euclid(PIECE)..=high.div_euclid(PIECE)).contains(&cell);
+        self.pieces
+            .retain(|(column, row), _| !(is_there(*column, left, right) && is_there(*row, near, far)));
+    }
+
     /// Height of the ground and room at a place.
     fn cell(&mut self, solids: &Solids, x: i32, z: i32) -> Cell {
         let key = (x.div_euclid(PIECE), z.div_euclid(PIECE));
@@ -332,6 +348,25 @@ pub(crate) mod tests {
             );
             last = *corner;
         }
+    }
+
+    #[test]
+    fn it_forgets_a_place_or_everything() {
+        let (before, after) = (
+            plain(Vec::new()),
+            plain(vec![trunk(5.0, 0.0, 1.0), trunk(40.0, 0.0, 1.0)]),
+        );
+        let mut field = Field::default();
+        let (here, there) = (vec3(5.0, 0.0, 0.0), vec3(40.0, 0.0, 0.0));
+        let free = |field: &mut Field, solids: &Solids| [here, there].map(|at| field.is_free(solids, at, 0.5));
+        assert_eq!(free(&mut field, &before), [true, true]);
+        assert_eq!(free(&mut field, &after), [true, true], "it measures only once");
+        field.forget_around(here - Vec3::X * 24.0, 22.0);
+        assert_eq!(free(&mut field, &after), [false, true]);
+        field.forget();
+        assert_eq!(free(&mut field, &after), [false, false]);
+        field.forget();
+        assert_eq!(free(&mut field, &before), [true, true]);
     }
 
     #[test]

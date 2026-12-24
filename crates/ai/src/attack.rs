@@ -37,13 +37,6 @@ pub(crate) struct Mark {
     pub age: f32,
 }
 
-impl Mark {
-    /// Where the feet would be in some seconds if he went on like that. `lead` is how well the enemy foresees it.
-    fn ahead(&self, seconds: f32, lead: f32) -> Vec3 {
-        self.feet + self.velocity * ((self.age + seconds) * lead)
-    }
-}
-
 /// The one who strikes and the one who is to be hit.
 pub(crate) struct Actor<'a> {
     pub body: &'a Mover,
@@ -54,6 +47,15 @@ pub(crate) struct Actor<'a> {
     pub mark: Mark,
     /// Height above the soles from which it throws.
     pub hand: f32,
+    /// Share of the lead of an attack that the difficulty allows.
+    pub foresight: f32,
+}
+
+impl Actor<'_> {
+    /// Where it expects the feet of the hero in some seconds. `lead` is how well its kind foresees where he runs.
+    fn ahead(&self, seconds: f32, lead: f32) -> Vec3 {
+        self.mark.feet + self.mark.velocity * ((self.mark.age + seconds) * lead * self.foresight)
+    }
 }
 
 /// A strike that is under way.
@@ -93,8 +95,8 @@ impl Strike {
         self.seconds += STEP_SECONDS;
         let mut stroke = match attack.form {
             Form::Swipe { arc } => self.swipe(attack, arc, actor),
-            Form::Leap { rise } => self.leap(attack, rise, actor, is_first),
-            Form::Dive { speed } => self.dive(attack, speed, actor, is_first),
+            Form::Leap { rise, lead } => self.leap(attack, (rise, lead), actor, is_first),
+            Form::Dive { speed, lead } => self.dive(attack, (speed, lead), actor, is_first),
             Form::Throw { .. } => self.throw(attack, actor),
         };
         stroke.is_over |= self.seconds >= attack.lasts;
@@ -133,14 +135,14 @@ impl Strike {
     }
 
     /// One jump, which only gravity ends. It hits by touch.
-    fn leap(&mut self, attack: &Attack, rise: f32, actor: &Actor, is_first: bool) -> Stroke {
+    fn leap(&mut self, attack: &Attack, (rise, lead): (f32, f32), actor: &Actor, is_first: bool) -> Stroke {
         let mut stroke = Stroke::default();
         if is_first {
             let gravity = actor.body.shape.gravity;
             let apart = flat(actor.mark.feet - actor.body.feet).length();
             // The top of the arc is `rise` above the middle of the way when the jump is as long as it can be.
             let flight = libm::sqrtf(8.0 * rise * (apart / attack.reach.1).max(0.25) / gravity);
-            let way = actor.mark.ahead(flight, 0.7) - actor.body.feet;
+            let way = actor.ahead(flight, lead) - actor.body.feet;
             self.aim = flat(way) / flight + Vec3::Y * (way.y.clamp(-4.0, 2.5) / flight + 0.5 * gravity * flight);
             stroke.leap = Some(self.aim);
         } else {
@@ -157,12 +159,12 @@ impl Strike {
     }
 
     /// Straight through the hero and up again behind him.
-    fn dive(&mut self, attack: &Attack, speed: f32, actor: &Actor, is_first: bool) -> Stroke {
+    fn dive(&mut self, attack: &Attack, (speed, lead): (f32, f32), actor: &Actor, is_first: bool) -> Stroke {
         if is_first {
             let from = actor.body.center();
             let chest = Vec3::Y * CHEST;
             let flight = (actor.mark.feet + chest).distance(from) / speed;
-            self.aim = (actor.mark.ahead(flight, 0.7) + chest - from).normalize_or(actor.forward);
+            self.aim = (actor.ahead(flight, lead) + chest - from).normalize_or(actor.forward);
         }
         let share = self.seconds / attack.lasts;
         let climb = ((share - 0.55) / 0.45).clamp(0.0, 1.0);
@@ -201,7 +203,7 @@ impl Strike {
             let body = actor.body;
             let from = body.feet + Vec3::Y * actor.hand + actor.forward * (body.shape.radius * 0.6);
             let to = actor.mark.feet + Vec3::Y * CHEST;
-            let to = actor.mark.ahead(Shot::flight(from, to, speed), lead) + Vec3::Y * CHEST;
+            let to = actor.ahead(Shot::flight(from, to, speed), lead) + Vec3::Y * CHEST;
             let shot = Shot::at(from, to, speed, gravity, size);
             stroke.throw = Some(Throw {
                 attack: self.attack,

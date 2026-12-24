@@ -598,7 +598,7 @@ impl Motion for Drone {
             }
         }
         if let Some(down) = now.down {
-            (spin, rotors, arm, claws, rate, shake) = (0.0, 0.0, -0.6, 0.9, 5.0, 0.0);
+            (spin, rotors, arm, claws, rate, shake) = (0.0, 0.0, 1.35, 0.9, 5.0, 0.0);
             signs.glow = if down < 0.7 && noise::noise(vec3(now.age * 30.0, 0.0, 0.0)) > 0.0 {
                 1.5
             } else {
@@ -609,9 +609,9 @@ impl Motion for Drone {
             } else if !self.was_grounded {
                 signs.thud = Some((now.place.translation, 0.4));
             }
-            // It lies on its side with the nose in the mud.
-            (pitch, roll) = (-0.4, 0.75);
-            lift = if now.is_grounded { -0.3 } else { 0.0 };
+            // It lies on its side with the saw in the air.
+            (pitch, roll) = (-0.12, 0.5);
+            lift = if now.is_grounded { -0.13 } else { 0.0 };
         }
         self.was_grounded = now.is_grounded;
         ease(&mut self.pitch, pitch, rate, delta);
@@ -656,6 +656,7 @@ impl Motion for Drone {
         ease(&mut self.gaze, gaze, 9.0, delta);
         let look = Quat::from_rotation_y(self.gaze.x) * Quat::from_rotation_x(self.gaze.y);
         bones[EYE] = child(&hull, SOCKET, HEART, look);
+        signs.eyes = bones[EYE].translation;
         let arm = child(&hull, HINGE, HEART, Quat::from_rotation_x(self.arm));
         bones[ARM] = arm;
         bones[SAW] = child(&arm, AXLE, HINGE, Quat::from_rotation_x(-self.saw.0));

@@ -91,6 +91,60 @@ mod tests {
     use super::*;
     use crate::rig::Now;
 
+    /// Lowest point of the skin that belongs to each bone, in the space of the body.
+    fn lowest(model: &Model, bones: &[Transform]) -> Vec<f32> {
+        let mesh = &model.mesh;
+        let (
+            Some(VertexAttributeValues::Float32x3(places)),
+            Some(VertexAttributeValues::Uint16x4(holds)),
+            Some(VertexAttributeValues::Float32x4(shares)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX),
+            mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT),
+        )
+        else {
+            panic!("no skin");
+        };
+        let moves: Vec<Mat4> = bones
+            .iter()
+            .zip(&model.bind)
+            .map(|(bone, bind)| bone.to_matrix() * bind.to_matrix().inverse())
+            .collect();
+        let mut lowest = vec![f32::MAX; bones.len()];
+        for ((place, hold), share) in places.iter().zip(holds).zip(shares) {
+            let at: Vec3 = (0..4)
+                .map(|i| share[i] * moves[usize::from(hold[i])].transform_point3(Vec3::from(*place)))
+                .sum();
+            let bone = usize::from(hold[0]);
+            lowest[bone] = lowest[bone].min(at.y);
+        }
+        lowest
+    }
+
+    #[test]
+    fn whoever_is_defeated_lies_on_the_ground() {
+        let mut wrong = Vec::new();
+        for kind in EnemyKind::ALL {
+            let model = model(*kind);
+            let mut motion = motion(*kind);
+            let mut bones = model.bind.clone();
+            for frame in 0..200 {
+                let mut now = Now::calm(Transform::default(), frame as f32 / 60.0);
+                now.mood = Mood::Reel;
+                now.down = (frame >= 60).then(|| (frame - 60) as f32 / 60.0);
+                motion.pose(&now, &mut bones);
+            }
+            let lowest = lowest(&model, &bones);
+            println!("{kind:?}: {lowest:.2?}");
+            let least = lowest.iter().copied().fold(f32::MAX, f32::min);
+            if !(-0.12..0.03).contains(&least) {
+                wrong.push(format!("{kind:?}: the lowest point is at {least:.2} m"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
     #[test]
     fn every_kind_has_a_model_of_the_agreed_size() {
         for kind in EnemyKind::ALL {

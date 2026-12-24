@@ -29,6 +29,7 @@ const PELVIS: Vec3 = vec3(0.0, 1.02, 0.06);
 const WAIST: Vec3 = vec3(0.0, 1.22, 0.05);
 const RIBS: Vec3 = vec3(0.0, 1.55, 0.06);
 const NECK: Vec3 = vec3(0.0, 2.12, -0.20);
+const BROW: Vec3 = vec3(0.0, 2.31, -0.52);
 const CHIN: Vec3 = vec3(0.0, 2.17, -0.38);
 const UPPER_ARM: f32 = 0.64;
 const FOREARM: f32 = 0.64;
@@ -773,6 +774,21 @@ const REEL: Key = Key {
     low: 0.1,
     curl: 0.3,
 };
+const FLUNG: Key = Key {
+    hands: [vec3(1.35, 1.9, -0.25), vec3(-1.35, 1.75, -0.1)],
+    lean: 0.0,
+    ..REEL
+};
+/// On its back. What lies behind it here is the ground.
+const LIMP: Key = Key {
+    hands: [vec3(1.60, 1.55, BACK - 0.13), vec3(-1.30, 2.75, BACK - 0.13)],
+    lean: 0.0,
+    twist: 0.0,
+    low: 0.1,
+    curl: 0.55,
+};
+/// How far the back is behind the middle: so high lies the troll after its fall.
+const BACK: f32 = 0.44;
 const DAZED: Key = Key {
     hands: [vec3(0.72, 0.72, -0.5), vec3(-0.72, 0.72, -0.5)],
     lean: 0.45,
@@ -793,6 +809,8 @@ pub struct Troll {
     jaw: f32,
     mud: f32,
     ahead: f32,
+    /// How much of its strike was over in the picture before.
+    struck: f32,
 }
 
 impl Motion for Troll {
@@ -808,6 +826,9 @@ impl Motion for Troll {
         let is_slam = matches!(form, Some(Form::Swipe { arc }) if arc > 2.0);
         let (mut goal, mut rate) = (REST, 7.0);
         let (mut jaw, mut mud) = (0.06 + 0.04 * (now.age * 1.6).sin(), 0.0);
+        if !matches!(now.mood, Mood::Strike(_)) {
+            self.struck = 0.0;
+        }
         match now.mood {
             Mood::Windup(_) => {
                 (jaw, rate) = (0.55, 11.0);
@@ -831,10 +852,11 @@ impl Motion for Troll {
                     _ if is_slam => Key::along(&[(0.0, LIFT), (0.33, SLAM), (0.75, SLAM), (1.0, REST)], now.share),
                     _ => Key::along(&[(0.0, PULL), (0.35, HIT), (0.6, THROUGH), (1.0, REST)], now.share),
                 };
-                let before = now.share - delta / now.attack.map_or(1.0, |(_, attack)| attack.lasts);
-                if is_slam && now.share >= 0.33 && before < 0.33 {
+                // Once, however many pictures show this moment.
+                if is_slam && self.struck < 0.33 && now.share >= 0.33 {
                     signs.thud = Some((now.place * vec3(0.0, 0.0, -1.2), 0.8));
                 }
+                self.struck = now.share;
             }
             Mood::Recover => (goal, jaw, rate) = (REST.mix(DAZED, 0.5), 0.25, 5.0),
             Mood::Reel => (goal, jaw, rate) = (REEL, 0.45, 13.0),
@@ -854,10 +876,10 @@ impl Motion for Troll {
         } else {
             0.0
         };
+        let limp = step(0.7, 1.05, down);
         if now.down.is_some() {
-            goal = REEL;
-            goal.hands = [vec3(1.35, 1.9, -0.25), vec3(-1.35, 1.75, -0.1)];
-            goal.lean = 0.0;
+            // The arms fly up while it falls, and drop to the ground right after the body.
+            goal = if down < 0.7 { FLUNG } else { LIMP };
             (jaw, rate) = (0.5, 9.0);
             signs.glow = (1.0 - down).max(0.0);
             if down >= 0.85 && down - delta < 0.85 {
@@ -940,6 +962,8 @@ impl Motion for Troll {
                     up.atan2(vec2(way.x, way.z).length()).clamp(-0.6, 0.7),
                 )
             });
+        // It falls back and to the side when nobody holds it any longer.
+        let gaze = if down > 0.7 { vec2(0.45, 0.85) } else { gaze };
         ease(&mut self.gaze, gaze, 5.0, delta);
         let nod = if now.is_stunned {
             -0.5 + 0.2 * (now.age * 3.0).cos()
@@ -952,6 +976,7 @@ impl Motion for Troll {
                 .with_rotation(look)
                 .with_scale(vec3(1.0, 1.0, 1.0 / chest.scale.z));
         bones[HEAD] = head;
+        signs.eyes = head * (BROW - NECK);
         bones[JAW] = head * Transform::from_translation(CHIN - NECK).with_rotation(Quat::from_rotation_x(-self.jaw));
         for index in 0..2 {
             let s = sign(index);
@@ -959,7 +984,7 @@ impl Motion for Troll {
             // Arms swing against the legs.
             let swing = vec3(0.0, 0.05 * self.stride.abs(), 0.42 * s * self.stride) * (speed / 2.5).min(1.0);
             let hand = key.hands[index] + swing + vec3(sway, -0.4 * key.low, 0.0) + jerk;
-            let pole = chest.rotation * vec3(0.55 * s, -0.25, 1.0);
+            let pole = chest.rotation * vec3(0.55 * s, -0.25, 1.0 - 1.2 * limp);
             let front = chest.rotation * vec3(0.35 * -s, 0.35, -1.0);
             arm(bones, index, at, hand, pole, front, key.curl);
             let at = hips * (hip(s) - PELVIS);
@@ -968,12 +993,14 @@ impl Motion for Troll {
             } else {
                 0.5 * (self.feet[index].share * PI).sin()
             };
+            // The heels drop to the ground, one leg stays bent.
+            let sole = vec3(0.44 * s, 0.04 + 0.26 * index as f32, BACK - 0.16);
             leg(
                 bones,
                 index,
                 at,
-                soles[index],
-                Quat::from_rotation_y(-0.16 * s) * Quat::from_rotation_x(-tread),
+                soles[index].lerp(sole, limp),
+                Quat::from_rotation_y(-(0.16 + 0.5 * limp) * s) * Quat::from_rotation_x(-tread),
             );
         }
         bones[MUD] = Transform::from_translation(palm(bones)).with_scale(Vec3::splat(self.mud.max(0.001)));
@@ -982,7 +1009,7 @@ impl Motion for Troll {
             // Around the heels, and down until the back lies on the ground.
             let turn = Quat::from_rotation_x(fall * (FRAC_PI_2 - 0.06));
             let bounce = 0.06 * step(0.85, 0.95, down) * (1.0 - step(0.95, 1.15, down));
-            let shift = Transform::from_translation(vec3(0.0, 0.36 * fall + bounce, 0.25)).with_rotation(turn)
+            let shift = Transform::from_translation(vec3(0.0, (BACK - 0.25) * fall + bounce, 0.25)).with_rotation(turn)
                 * Transform::from_translation(vec3(0.0, 0.0, -0.25));
             for bone in bones.iter_mut() {
                 *bone = shift * *bone;
@@ -1018,6 +1045,42 @@ impl Troll {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slam_shakes_the_ground_once_also_when_a_shock_holds_it_up() {
+        let attacks = &ts_ai::species(ts_core::EnemyKind::TrollDiFango).attacks;
+        let slam = attacks
+            .iter()
+            .position(|attack| matches!(attack.form, Form::Swipe { arc } if arc > 2.0));
+        let index = slam.unwrap_or_else(|| panic!("no slam"));
+        for rate in [30.0, 60.0, 144.0] {
+            // The shock comes at every moment around the one in which the fists land.
+            for held in 28..40 {
+                let mut troll = Troll::default();
+                let mut bones = bind();
+                let (mut frame, mut left, mut thuds) = (0.0, 0.18, 0);
+                let mut share = 0.0;
+                while share < 1.0 {
+                    let now = Now {
+                        delta: 1.0 / rate,
+                        mood: Mood::Strike(index as u8),
+                        share,
+                        attack: Some((index as u8, &attacks[index])),
+                        ..Now::calm(Transform::default(), frame / rate)
+                    };
+                    let thud = troll.pose(&now, &mut bones).thud;
+                    thuds += u32::from(thud.is_some_and(|(_, force)| force > 0.7));
+                    frame += 1.0;
+                    if share * 100.0 >= held as f32 && left > 0.0 {
+                        left -= 1.0 / rate;
+                    } else {
+                        share += 1.0 / rate / attacks[index].lasts;
+                    }
+                }
+                assert_eq!(thuds, 1, "{rate} pictures per second, held up at {held} %");
+            }
+        }
+    }
 
     #[test]
     fn the_skin_has_no_holes() {

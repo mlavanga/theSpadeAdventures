@@ -1,6 +1,6 @@
 //! Pictures of every enemy: `cargo run -p ts_enemies --example enemies -- [part of a name ...]`.
 //!
-//! Without a name it takes all of them. They go to `artifacts/B/enemies`.
+//! Without a name it takes all of them. They go to `artifacts/B3/enemies`.
 
 use bevy::prelude::*;
 use ts_contracts::{Act, Deed, Harm, Loading};
@@ -11,7 +11,7 @@ use ts_enemies::EnemiesPlugin;
 #[path = "../src/stand_in.rs"]
 mod stand_in;
 
-const FOLDER: &str = "artifacts/B/enemies";
+const FOLDER: &str = "artifacts/B3/enemies";
 
 fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
@@ -32,6 +32,10 @@ fn main() {
         let name = format!("{}-film", kind.key());
         if is_wanted(&name) {
             film(*kind, &name);
+        }
+        let name = format!("{}-shock", kind.key());
+        if is_wanted(&name) {
+            shock(*kind, &name);
         }
     }
 }
@@ -105,6 +109,38 @@ fn film(kind: EnemyKind, name: &str) {
             .map_or(center, |body| body.mover.center());
         look(&mut stage, at + Vec3::new(4.2, 0.5, 1.6), at);
         picture(&mut stage, &format!("{name}-{shot:02}"));
+    }
+}
+
+/// A short shock in the middle of a strike, as the glove of Zeno gives it: about one picture every tenth of a second, as the world also
+/// goes on while a picture is taken.
+fn shock(kind: EnemyKind, name: &str) {
+    let Set { mut stage, center } = set(3.0);
+    let foe = ts_enemies::summon(stage.world(), kind, center + Vec3::Y * 0.3, Vec3::Z);
+    for _ in 0..60 * 20 {
+        play(&mut stage, 1.0 / 60.0);
+        if matches!(enemy(&mut stage), Some((_, Some(Deed::Attack(_)), _))) {
+            break;
+        }
+    }
+    for shot in 0..15 {
+        play(&mut stage, 1.0 / 30.0);
+        if shot == 1
+            && let Some(mut conditions) = stage.world().get_mut::<Conditions>(foe)
+        {
+            conditions.stunned = 0.18;
+        }
+        let at = stage
+            .world()
+            .get::<Body>(foe)
+            .map_or(center, |body| body.mover.center());
+        look(&mut stage, at + Vec3::new(4.2, 0.5, 1.6), at);
+        picture(&mut stage, &format!("{name}-{shot:02}"));
+        let left = stage.world().get::<Conditions>(foe).map_or(0.0, |now| now.stunned);
+        println!(
+            "{:?}, stunned for {left:.2} s more",
+            enemy(&mut stage).map(|(_, deed, share)| (deed, share))
+        );
     }
 }
 

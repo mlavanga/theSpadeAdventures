@@ -48,6 +48,8 @@ pub struct Signs {
     pub thud: Option<(Vec3, f32)>,
     /// Sparks fly here, in the world.
     pub spark: Option<Vec3>,
+    /// Between the eyes, in the space of the body: there the gleam of a warning shines.
+    pub eyes: Vec3,
 }
 
 /// The movements of one enemy.

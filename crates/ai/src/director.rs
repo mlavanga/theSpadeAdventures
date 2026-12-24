@@ -5,11 +5,12 @@ use std::sync::LazyLock;
 use glam::{Vec3, vec3};
 use serde::Deserialize;
 use ts_collision::{Nearby, Solids};
-use ts_core::{EnemyKind, Rng};
+use ts_core::{Difficulty, EnemyKind, Rng};
 use ts_rules::Trial;
 
 use crate::field::Field;
 use crate::flat;
+use crate::species::species;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +26,8 @@ pub struct Encounters {
     pub most: usize,
     /// Distance from the hero at which an ambush hides.
     pub hidden: (f32, f32),
+    /// When he is higher above the ground than this, at least one of an ambush flies.
+    pub high: f32,
     /// An ambush gives up at this distance after so many seconds.
     pub lost: (f32, f32),
     pub home_reach: f32,
@@ -56,10 +59,12 @@ pub struct Attacker {
 pub struct Guard {
     pub seed: usize,
     pub kind: EnemyKind,
-    /// Fewest and most.
-    pub count: (u32, u32),
     /// Distance from the seed.
     pub ring: (f32, f32),
+    /// Fewest and most on each difficulty.
+    facile: (u32, u32),
+    medio: (u32, u32),
+    difficile: (u32, u32),
 }
 
 static ENCOUNTERS: LazyLock<Encounters> = LazyLock::new(|| {
@@ -72,8 +77,18 @@ pub fn encounters() -> &'static Encounters {
 }
 
 impl Guard {
-    pub fn draw(&self, rng: &mut Rng) -> u32 {
-        self.count.0 + rng.below((self.count.1 - self.count.0 + 1) as usize) as u32
+    /// How many there are, at least and at most.
+    pub fn count(&self, difficulty: Difficulty) -> (u32, u32) {
+        match difficulty {
+            Difficulty::Facile => self.facile,
+            Difficulty::Medio => self.medio,
+            Difficulty::Difficile => self.difficile,
+        }
+    }
+
+    pub fn draw(&self, difficulty: Difficulty, rng: &mut Rng) -> u32 {
+        let (fewest, most) = self.count(difficulty);
+        fewest + rng.below((most - fewest + 1) as usize) as u32
     }
 }
 
@@ -175,6 +190,25 @@ impl Director {
         chosen
     }
 
+    /// Makes sure that an ambush gets to a hero who is `height` metres above the ground: at least one of it flies then. Ask right
+    /// before it comes out of hiding, because until then he goes on climbing.
+    pub fn reach(&mut self, group: &mut [EnemyKind], height: f32) {
+        let data = encounters();
+        let flies = |kind: &EnemyKind| species(*kind).flies();
+        if height <= data.high || group.iter().any(flies) {
+            return;
+        }
+        let mut sum = 0.0;
+        for attacker in data.ambushes.iter().filter(|attacker| flies(&attacker.kind)) {
+            sum += attacker.weight;
+            if self.rng.unit() * sum < attacker.weight
+                && let Some(last) = group.last_mut()
+            {
+                *last = attacker.kind;
+            }
+        }
+    }
+
     pub fn rng(&mut self) -> &mut Rng {
         &mut self.rng
     }
@@ -249,7 +283,6 @@ pub fn beside(
 mod tests {
     use std::collections::BTreeMap;
 
-    use ts_core::Difficulty;
     use ts_rules::trial;
 
     use super::*;
@@ -295,7 +328,23 @@ mod tests {
                 .find(|guard| guard.seed == seed)
                 .expect("every seed is guarded");
             assert_eq!(guard.kind, kind);
-            assert!(guard.count.0 >= 2 && guard.count.1 <= 3);
+            for difficulty in Difficulty::ALL {
+                let (fewest, most) = guard.count(*difficulty);
+                assert!(
+                    1 <= fewest && fewest <= most && most <= 3,
+                    "seed {seed} on {difficulty:?}: {fewest} to {most}"
+                );
+                // Nobody has more to do with at a seed than when he is ambushed.
+                assert!(
+                    most <= trial(*difficulty).group.1,
+                    "seed {seed} on {difficulty:?}: {most}"
+                );
+            }
+            // The first seed of most players: two trolls at once are too much for somebody who has just begun.
+            if kind == EnemyKind::TrollDiFango {
+                assert_eq!(guard.count(Difficulty::Facile), (1, 1));
+                assert_eq!(guard.count(Difficulty::Medio), (2, 2));
+            }
         }
     }
 
@@ -407,6 +456,33 @@ mod tests {
             );
             let most = counts.iter().max_by_key(|(_, count)| **count).map(|(kind, _)| *kind);
             assert_eq!(most, Some(own), "{counts:?}");
+        }
+    }
+
+    #[test]
+    fn at_least_one_of_every_ambush_gets_to_a_hero_high_up() {
+        let flies = |kind: &EnemyKind| species(*kind).flies();
+        let mut director = Director::new(4);
+        for difficulty in Difficulty::ALL {
+            let (mut ambushes, mut others) = (0, 0);
+            while ambushes < 300 {
+                let Some(group) = director.step(STEP, &moment(trial(*difficulty))) else {
+                    continue;
+                };
+                ambushes += 1;
+                let mut below = group.clone();
+                director.reach(&mut below, 2.0);
+                assert_eq!(below, group, "on the ground everybody gets to him");
+                let mut above = group.clone();
+                director.reach(&mut above, 10.0);
+                assert!(
+                    above.iter().any(flies) && above.len() == group.len(),
+                    "{group:?} became {above:?}"
+                );
+                others += above.iter().filter(|kind| !flies(kind)).count();
+            }
+            let has_companions = trial(*difficulty).group.1 > 1;
+            assert!(others > 0 || !has_companions, "{difficulty:?}: only those who fly come");
         }
     }
 

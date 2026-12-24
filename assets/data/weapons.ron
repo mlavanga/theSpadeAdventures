@@ -63,8 +63,8 @@
     guanto_voltaico: (
         matter: spark, grace: 0.45, lunge: 1.8,
         blows: [
-            (seconds: 0.36, damage: 6.0, push: (0.8, 0.0), stun: 0.06, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.5)),
-            (seconds: 0.44, damage: 7.5, push: (1.5, 0.0), stun: 0.1, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.5)),
+            (seconds: 0.36, damage: 7.2, push: (0.8, 0.0), stun: 0.06, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.5)),
+            (seconds: 0.44, damage: 9.0, push: (1.5, 0.0), stun: 0.1, form: chain(reach: 1.7, arc: 110.0, jump: 6.0, share: 0.5)),
         ],
     ),
     balestra_a_rampino: (

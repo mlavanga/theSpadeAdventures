@@ -143,7 +143,7 @@ fn guard(
             post.steps = 0;
             continue;
         }
-        let strength = *post.strength.get_or_insert_with(|| duty.draw(rng));
+        let strength = *post.strength.get_or_insert_with(|| duty.draw(game.0.difficulty, rng));
         if room == 0 || post.here + post.fallen >= strength {
             continue;
         }
@@ -172,7 +172,7 @@ fn guard(
             &mut commands,
             &mut arena,
             (duty.kind, game.0.seed),
-            trial(game.0.difficulty),
+            (trial(game.0.difficulty), game.0.level),
             place + rise(duty.kind),
             rng.heading(),
             Some(index),
@@ -235,6 +235,8 @@ fn ambush(
     if group.is_empty() {
         return;
     }
+    let height = feet.y - realm.solids.ground(feet.x, feet.z);
+    wild.director.reach(&mut group, height);
     let hiding = hiding(hero, cameras.iter().next());
     let widest = group
         .iter()
@@ -262,7 +264,7 @@ fn ambush(
             &mut commands,
             &mut arena,
             (kind, game.0.seed),
-            trial,
+            (trial, game.0.level),
             from,
             feet - from,
             None,

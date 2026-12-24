@@ -139,15 +139,16 @@ mod tests {
     }
 
     #[test]
-    fn the_difficulty_multiplies_as_the_plan_says() {
+    fn the_difficulty_multiplies() {
         let fall = Blow {
             origin: Origin::Fall,
             ..BLOW
         };
         let table = [
             (Difficulty::Facile, 0.75, 12.0, 0.0),
-            (Difficulty::Medio, 1.0, 20.0, 10.0),
-            (Difficulty::Difficile, 1.4, 30.0, 20.0),
+            (Difficulty::Medio, 1.15, 20.0, 10.0),
+            // Plan 5.6 began with 1.5 for the blows. The enemies of Medio have become so much stronger since then that this was too much.
+            (Difficulty::Difficile, 1.4, 26.0, 20.0),
         ];
         for (difficulty, life, by_enemy, by_fall) in table {
             assert_eq!(trial(difficulty).enemy_life, life);
