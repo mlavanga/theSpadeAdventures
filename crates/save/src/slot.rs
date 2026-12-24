@@ -39,6 +39,27 @@ pub enum Trouble {
     Lost(String),
 }
 
+impl Trouble {
+    /// The header with which the server tells the game about it, in one of two words. The cause is nobody else's business.
+    pub const HEADER: &str = "x-thespade-trouble";
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Restored(_) => "restored",
+            Self::Lost(_) => "lost",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<Self> {
+        let cause = || "told by the server".into();
+        match word {
+            "restored" => Some(Self::Restored(cause())),
+            "lost" => Some(Self::Lost(cause())),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Written {
     Stored {

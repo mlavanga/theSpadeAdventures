@@ -203,6 +203,11 @@ fn ambush(
     let Ok(hero) = heroes.single() else {
         return;
     };
+    if game.0.is_won {
+        // The heart of the forest burns again: the machines are silent, the mud retreats and the spiders go home.
+        wild.waits = None;
+        return;
+    }
     let feet = hero.mover.feet;
     let alive = || foes.iter().filter(|(foe, _)| !foe.is_down());
     let fights = |(foe, body): &(&Foe, &Body)| foe.brain.is_alert() && body.mover.feet.distance(feet) < FIGHT;

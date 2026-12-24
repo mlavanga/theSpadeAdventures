@@ -343,7 +343,14 @@ fn damaged_data_is_replaced_by_the_backup_copy() {
         fs::write(place.path(file), "x".repeat(3000)).unwrap();
         let answer = server.get("/api/save");
         assert_eq!((answer.status, answer.game()), (200, game(2)), "{backend}");
+        assert_eq!(answer.header("x-thespade-trouble"), Some("restored"), "{backend}");
         assert_eq!(server.save(&game(4), answer.revision()).status, 200, "{backend}");
+        let answer = server.get("/api/save");
+        assert_eq!(
+            (answer.game(), answer.header("x-thespade-trouble")),
+            (game(4), None),
+            "{backend}"
+        );
     }
 }
 

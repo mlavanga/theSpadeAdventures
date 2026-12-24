@@ -242,6 +242,19 @@ fn the_roaming_hero_is_ambushed_out_of_sight_by_as_many_as_the_difficulty_says()
     }
 }
 
+#[test]
+fn after_the_ending_the_forest_is_at_peace() {
+    let mut app = game(Difficulty::Difficile);
+    let start = ground(&app, 0.0, 8.0);
+    hero(&mut app, start, 1e5);
+    // One is just looking for a hiding place when the heart of the forest burns again.
+    crate::ambush::call(app.world_mut(), vec![EnemyKind::RagnoTessitore]);
+    app.world_mut().resource_mut::<Game>().0.is_won = true;
+    seconds(&mut app, 1.6 * ts_rules::trial(Difficulty::Difficile).calm + 45.0);
+    assert!(foes(&mut app).is_empty());
+    assert!(app.world().resource::<Heard>().banners.is_empty());
+}
+
 /// Those who are there now and whom the player sees, as far as they were not there before.
 fn seen(app: &mut App, prey: Entity, known: &mut Vec<Entity>) -> Vec<(EnemyKind, Vec3)> {
     let world = app.world_mut();

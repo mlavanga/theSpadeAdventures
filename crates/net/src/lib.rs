@@ -18,7 +18,7 @@ mod carrier;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use ts_contracts::{AppState, Game, Loading, Options, Overwrite, SaveNow, SavedGame, Saving};
+use ts_contracts::{AppState, Game, Loading, Options, Overwrite, SaveNow, SaveTrouble, SavedGame, Saving};
 use ts_core::Settings;
 
 use line::Line;
@@ -84,6 +84,7 @@ struct Talk<'w, 's> {
     state: Res<'w, State<AppState>>,
     game: Option<Res<'w, Game>>,
     saved: ResMut<'w, SavedGame>,
+    trouble: ResMut<'w, SaveTrouble>,
     saving: ResMut<'w, Saving>,
     options: ResMut<'w, Options>,
     loading: ResMut<'w, Loading>,
@@ -143,6 +144,7 @@ impl Talk<'_, '_> {
         {
             self.saved.0 = news;
         }
+        self.trouble.set_if_neq(desk.trouble());
         // The indicator tells of a success only after `Busy`, so one that comes late takes this way as well.
         let is_late = *self.saving == Saving::Failed && desk.saving() == Saving::Idle;
         let saving = if is_late { Saving::Busy } else { desk.saving() };

@@ -2,7 +2,7 @@
 //!
 //! | Request | Answer |
 //! |---|---|
-//! | `GET /api/save` | 200 with the game, or 204 if there is none. `ETag` in both cases |
+//! | `GET /api/save` | 200 with the game, or 204 if there is none. `ETag` in both cases, and [`Trouble::HEADER`] if data was damaged |
 //! | `PUT /api/save` with `If-Match` | 200, or 409 with the game that somebody else has stored meanwhile (empty if there is none any more) |
 //! | `DELETE /api/save`, `If-Match` if wanted | 200 or 409 |
 //! | `GET /api/settings`, `PUT /api/settings` | 200. As long as nothing is stored: what the configuration says |
@@ -125,13 +125,18 @@ fn tag(revision: u64) -> [(axum::http::HeaderName, String); 1] {
 
 fn answer(status: StatusCode, reading: &Reading) -> Response {
     let headers = tag(reading.revision);
-    match &reading.document {
+    let mut response = match &reading.document {
         Some(document) => {
             let kind = [(CONTENT_TYPE, "application/json")];
             (status, headers, kind, document.to_text()).into_response()
         }
         None => (status, headers).into_response(),
+    };
+    if let Some(trouble) = &reading.trouble {
+        let word = HeaderValue::from_static(trouble.word());
+        response.headers_mut().insert(Trouble::HEADER, word);
     }
+    response
 }
 
 /// The revision that the sender has seen last.

@@ -29,7 +29,7 @@ pub use body::{Act, Body, Deed, pick};
 pub use flow::{AppState, LONGEST_FRAME, Loading, Phase, ShowSet, SimSet};
 pub use player::{Dash, Energy, Figure, FrameInput, Hero, Intent, MainAction, Recharge, Target, Way};
 pub use realm::{Detail, ImageSize, Landmark, Places, Realm, Surface, Surroundings, Vine, Vines};
-pub use session::{Game, Keep, Options, Overwrite, Respawn, SaveNow, SavedGame, Saving, SeedFound};
+pub use session::{Game, Keep, Options, Overwrite, Respawn, SaveNow, SaveTrouble, SavedGame, Saving, SeedFound};
 pub use show::{Banner, Burst, Effect, MainCamera, PlaySound, SHADE_LAYER, Shake, Sound};
 #[cfg(not(target_arch = "wasm32"))]
 pub use {
@@ -55,6 +55,7 @@ impl Plugin for ContractsPlugin {
             .init_resource::<Target>()
             .init_resource::<Options>()
             .init_resource::<SavedGame>()
+            .init_resource::<SaveTrouble>()
             .init_resource::<Saving>()
             .add_message::<Banner>()
             .add_message::<Burst>()

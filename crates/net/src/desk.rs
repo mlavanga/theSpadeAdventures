@@ -6,8 +6,8 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use ts_contracts::Saving;
-use ts_save::{Document, Reading, Schema, Slot, Unreadable, Written};
+use ts_contracts::{SaveTrouble, Saving};
+use ts_save::{Document, Reading, Schema, Slot, Trouble, Unreadable, Written};
 
 /// Seconds between attempts: the first pause, which doubles each time, and the longest one.
 const PAUSES: (f32, f32) = (2.0, 30.0);
@@ -60,6 +60,8 @@ pub struct Desk<T: 'static> {
     /// The last attempt without an answer. It may lie in the slot.
     lost: Option<(Document, T)>,
     saving: Saving,
+    /// What was wrong with what lay in the slot.
+    trouble: SaveTrouble,
     /// Seconds until the next attempt, and how long the pause after that one will be.
     pause: f32,
     next_pause: f32,
@@ -93,6 +95,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             underway: None,
             lost: None,
             saving: Saving::Idle,
+            trouble: SaveTrouble::None,
             pause: 0.0,
             next_pause: PAUSES.0,
             is_closed: false,
@@ -111,6 +114,10 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         } else {
             self.saving
         }
+    }
+
+    pub fn trouble(&self) -> SaveTrouble {
+        self.trouble
     }
 
     /// Whether the first question has been answered, be it by nobody.
@@ -256,6 +263,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
                 self.seen = Some(revision);
                 self.recognise(attempt.map(|attempt| attempt.1));
                 self.lost = None;
+                self.trouble = SaveTrouble::None;
                 if self.waiting.is_none() {
                     self.saving = Saving::Idle;
                 }
@@ -286,6 +294,11 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         if let Some(trouble) = &reading.trouble {
             bevy::log::warn!("{}: {trouble:?}", self.slot.name());
         }
+        self.trouble = match &reading.trouble {
+            None => SaveTrouble::None,
+            Some(Trouble::Restored(_)) => SaveTrouble::Restored,
+            Some(Trouble::Lost(_)) => SaveTrouble::Lost,
+        };
         self.seen = Some(reading.revision);
         self.stored = None;
         self.is_stale = false;
@@ -302,13 +315,17 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             Some(Ok(theirs)) => self.stored = Some(theirs),
             Some(Err(cause @ Unreadable::TooNew { .. })) => {
                 bevy::log::warn!("{} stays untouched: {cause}", self.slot.name());
+                self.trouble = SaveTrouble::TooNew;
                 self.is_closed = true;
                 if self.waiting.is_some() {
                     self.saving = Saving::Failed;
                 }
                 return;
             }
-            Some(Err(cause)) => bevy::log::warn!("{} is of no use: {cause}", self.slot.name()),
+            Some(Err(cause)) => {
+                bevy::log::warn!("{} is of no use: {cause}", self.slot.name());
+                self.trouble = SaveTrouble::Lost;
+            }
             None => {}
         }
         if self.stored.is_none() {
@@ -686,7 +703,7 @@ mod tests {
         let mut desk = desk();
         desk.next();
         desk.answered(Answer::Read(newer));
-        assert_eq!(desk.news(), Some(None));
+        assert_eq!((desk.news(), desk.trouble()), (Some(None), SaveTrouble::TooNew));
         begin(&mut desk);
         desk.store(game(1));
         assert_eq!((desk.saving(), desk.next()), (Saving::Failed, None));
@@ -696,6 +713,38 @@ mod tests {
             "until this program ends it can be continued"
         );
         assert!(desk.is_quiet(), "a program that ends need not wait");
+    }
+
+    #[test]
+    fn the_menu_hears_what_happened_to_a_damaged_game_until_one_is_stored() {
+        let torn = || "torn".to_owned();
+        for (trouble, level, said) in [
+            (Some(Trouble::Restored(torn())), Some(4), SaveTrouble::Restored),
+            (Some(Trouble::Lost(torn())), None, SaveTrouble::Lost),
+            (None, Some(4), SaveTrouble::None),
+        ] {
+            let mut desk = desk();
+            desk.next();
+            desk.answered(Answer::Read(Reading {
+                trouble,
+                ..reading(level, 8)
+            }));
+            assert_eq!((desk.news(), desk.trouble()), (Some(level.map(game)), said));
+            begin(&mut desk);
+            desk.store(game(5));
+            assert_eq!(sent(&mut desk), Some((5, Some(8))));
+            desk.answered(stored(9));
+            assert_eq!(desk.trouble(), SaveTrouble::None);
+        }
+        // The document is whole, but nobody can read what it says.
+        let mut desk = desk();
+        desk.next();
+        desk.answered(Answer::Read(Reading {
+            document: Some(Document::new(1, "{}".into())),
+            revision: 2,
+            trouble: None,
+        }));
+        assert_eq!(desk.trouble(), SaveTrouble::Lost);
     }
 
     #[test]

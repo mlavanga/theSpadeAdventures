@@ -1,7 +1,7 @@
 //! The browser: the server that delivered the page keeps everything (`bins/thespade-server`, plan 6.7).
 
 use js_sys::{Object, Reflect};
-use ts_save::{Document, Reading, Written};
+use ts_save::{Document, Reading, Trouble, Written};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{AbortSignal, EventTarget, Headers, RequestCache, RequestInit, Response};
@@ -61,24 +61,26 @@ async fn ask(errand: &Errand) -> Result<Answer, JsValue> {
         .dyn_into()?;
     let revision = response.headers().get("etag")?;
     let revision = revision.and_then(|tag| tag.trim_start_matches("W/").trim_matches('"').parse().ok());
+    let trouble = response.headers().get(Trouble::HEADER)?;
+    let trouble = trouble.and_then(|word| Trouble::from_word(&word));
     let text = JsFuture::from(response.text()?).await?.as_string().unwrap_or_default();
     let status = response.status();
     let is_write = matches!(errand, Errand::Write { .. });
     match (is_write, status, revision) {
-        (false, 200 | 204, Some(revision)) => Ok(Answer::Read(reading(&text, revision)?)),
+        (false, 200 | 204, Some(revision)) => Ok(Answer::Read(reading(&text, revision, trouble)?)),
         (true, 200, Some(revision)) => Ok(Answer::Written(Written::Stored { revision })),
-        (true, 409, Some(revision)) => Ok(Answer::Written(Written::Stale(reading(&text, revision)?))),
+        (true, 409, Some(revision)) => Ok(Answer::Written(Written::Stale(reading(&text, revision, trouble)?))),
         _ => Err(format!("the server says {status} {text}").into()),
     }
 }
 
 /// An empty answer stands for an empty slot.
-fn reading(text: &str, revision: u64) -> Result<Reading, JsValue> {
+fn reading(text: &str, revision: u64, trouble: Option<Trouble>) -> Result<Reading, JsValue> {
     let document = (!text.is_empty()).then(|| Document::from_text(text)).transpose();
     Ok(Reading {
         document: document.map_err(|damage| damage.to_string())?,
         revision,
-        trouble: None,
+        trouble,
     })
 }
 

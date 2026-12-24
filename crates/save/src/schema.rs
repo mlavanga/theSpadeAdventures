@@ -18,10 +18,13 @@ const SETTINGS_STEPS: &[Step] = &[];
 pub const SAVE: Schema<Progress> = Schema::new(SAVE_STEPS, sound_progress);
 pub const SETTINGS: Schema<Settings> = Schema::new(SETTINGS_STEPS, sound_settings);
 
-/// Version 1 knew one place, where the hero went on and also got up after a defeat.
+/// Version 1 knew one place, where the hero went on and also got up after a defeat. At first it did not know either which places had been
+/// found and whether the game was won.
 fn altar_beside_place(game: &mut Map<String, Value>) {
     let place = game.get("place").cloned().unwrap_or_default();
     game.insert("altar".into(), place);
+    game.entry("places_found").or_insert(Value::Array(Vec::new()));
+    game.entry("is_won").or_insert(Value::Bool(false));
 }
 
 /// Reads and writes one kind of content.
@@ -144,6 +147,18 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(SETTINGS.read(&SETTINGS.write(&settings)), Ok(settings));
+    }
+
+    #[test]
+    fn the_very_first_games_can_still_be_continued() {
+        let content = r#"{"hero":"iara","weapon":1,"difficulty":"medio","seed":7,"level":3,"experience":20,"life":0.5,"energy":1.0,
+            "place":[1.0,2.0,3.0],"seeds_found":1,"enemies_defeated":9,"seconds_played":600.0}"#;
+        let game = SAVE.read(&Document::new(1, content.into())).unwrap();
+        assert_eq!(
+            (game.level, game.place, game.altar),
+            (3, game.altar, Some([1.0, 2.0, 3.0]))
+        );
+        assert!(game.places_found.is_empty() && !game.is_won);
     }
 
     #[test]

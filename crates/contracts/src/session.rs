@@ -20,6 +20,21 @@ pub struct Options(pub Settings);
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SavedGame(pub Option<Progress>);
 
+/// Why the player does not find the saved game that he expects. Written by `ts_net` together with [`SavedGame`], so that the menu can say
+/// it instead of having no *Continua*. It is over as soon as a game has been stored.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SaveTrouble {
+    /// Nothing is wrong, or there was nothing to read.
+    #[default]
+    None,
+    /// The last one was damaged. The one before has taken its place, and is the one in [`SavedGame`].
+    Restored,
+    /// It is damaged, and there is no older one. The next game that is saved takes its place.
+    Lost,
+    /// A newer version of the game has written it. It stays as it is, and this version cannot save anything.
+    TooNew,
+}
+
 /// How the last save went, for the indicator on the screen. Written by `ts_net`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Saving {
