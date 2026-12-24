@@ -22,7 +22,7 @@ pub fn build(args: &web::Args) -> Result<()> {
 }
 
 /// Puts everything into the folder that is not built.
-fn furnish(root: &Path, folder: &Path) -> Result<()> {
+pub fn furnish(root: &Path, folder: &Path) -> Result<()> {
     let page = root.join("web");
     if !page.join("index.html").exists() {
         bail!("{} has no index.html", page.display());

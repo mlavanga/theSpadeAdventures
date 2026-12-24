@@ -12,7 +12,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use wasm_bindgen_cli_support::Bindgen;
 
-use crate::{files, proc};
+use crate::{files, proc, site};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum Backend {
@@ -42,10 +42,13 @@ impl Care {
     }
 }
 
+/// The package of the game itself
+const GAME: &str = "thespade";
+
 #[derive(clap::Args)]
 pub struct Args {
     /// Package whose binary becomes the bundle
-    #[arg(short, long, default_value = "thespade")]
+    #[arg(short, long, default_value = GAME)]
     pub package: String,
     /// An example of the package instead of its binary
     #[arg(long)]
@@ -55,7 +58,7 @@ pub struct Args {
     /// Extra cargo features, comma separated
     #[arg(long, value_delimiter = ',')]
     pub features: Vec<String>,
-    /// Output folder; each backend gets its own subfolder
+    /// Output folder; each backend gets its own subfolder, and the game its page and its assets beside them
     #[arg(long, default_value = "dist/web")]
     pub out: PathBuf,
     /// As players get it: without names, packed for the network, and gone over by wasm-opt, which takes some minutes
@@ -70,7 +73,7 @@ impl Args {
     /// The game for WebGL2, which runs in every browser.
     pub fn game(out: PathBuf, features: Vec<String>, care: Care) -> Self {
         Self {
-            package: "thespade".into(),
+            package: GAME.into(),
             example: None,
             backend: Backend::Gl,
             features,
@@ -107,6 +110,10 @@ pub fn run(args: &Args) -> Result<()> {
     for backend in backends {
         let bytes = build(args, backend)?;
         println!("{backend}: {:.1} MiB of WebAssembly", bytes as f64 / (1024.0 * 1024.0));
+    }
+    if args.package == GAME && args.example.is_none() {
+        let root = proc::root();
+        site::furnish(&root, &root.join(&args.out))?;
     }
     Ok(())
 }
