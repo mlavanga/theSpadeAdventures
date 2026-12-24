@@ -815,8 +815,9 @@ impl Show {
             Flourish::Claws { at } => {
                 let what = What::Facing {
                     shape: Shape::Claws,
-                    from: Vec2::new(0.8, 1.15),
-                    to: Vec2::new(0.95, 1.3),
+                    // No larger than a spider: hero and enemy have to be seen through it.
+                    from: Vec2::new(0.48, 0.70),
+                    to: Vec2::new(0.62, 0.86),
                     turn: -0.5,
                     behind: 0.0,
                 };
@@ -825,8 +826,8 @@ impl Show {
                     at,
                     toward: Vec3::ZERO,
                     age: 0.0,
-                    lasts: 0.5,
-                    ink: GOLD.at(1.3),
+                    lasts: 0.34,
+                    ink: GOLD.at(0.62),
                     seed: 0.0,
                 });
             }

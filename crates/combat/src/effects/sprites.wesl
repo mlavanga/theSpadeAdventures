@@ -24,6 +24,8 @@ struct Varying {
     @location(1) @interpolate(flat) look: vec4<f32>,
     @location(2) @interpolate(flat) ink: vec4<f32>,
     @location(3) to_eye: vec3<f32>,
+    // Metres from the eye to the middle of the rectangle
+    @location(4) @interpolate(flat) away: f32,
 }
 
 @vertex
@@ -50,6 +52,7 @@ fn vertex(sprite: Sprite) -> Varying {
     out.look = vec4(sprite.place.w, sprite.right.w, sprite.up.w, size.y / max(size.x, 0.0001));
     out.ink = sprite.ink;
     out.to_eye = to_eye;
+    out.away = length(view.world_position - sprite.place.xyz);
     return out;
 }
 
@@ -500,9 +503,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let peak = max(max(light.r, light.g), max(light.b, 0.0001));
         light = mix(light * (1.0 - exp(-1.3 * peak)) / peak, vec3(1.0), 0.75 * smoothstep(1.6, 7.0, peak));
     }
-    // Nothing flashes right in front of the eye. The light of a blade is wide and comes near on its way around the hero.
+    // Nothing flashes right in front of the eye. The light of a blade is wide and comes near on its way around the hero: there it would
+    // lie over the bars and the buttons.
     let far = length(in.to_eye);
-    let seen = select(smoothstep(0.4, 1.6, far), smoothstep(1.5, 4.5, far), shape == 7);
+    let seen = select(smoothstep(0.4, 1.6, far), smoothstep(0.50 * in.away, 0.92 * in.away, far), shape == 7);
     let mask = max(painted.a, 0.0) * seen;
     return vec4(light * mask, clamp(in.ink.a * mask, 0.0, 1.0));
 }

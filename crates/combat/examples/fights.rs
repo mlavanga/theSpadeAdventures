@@ -123,7 +123,7 @@ fn scenes() -> Vec<Scene> {
         scene("lame", Ambra, 1, again, near, &[0.13, 0.45, 0.80], 4.5),
         scene("martello", Toro, 0, again, near, &[0.40, 0.46, 0.60], 4.5),
         scene("ascia", Toro, 1, again, near, &[0.25, 0.30], 4.5),
-        scene("falce", Iara, 1, again, near, &[0.21, 0.26], 4.5),
+        scene("falce", Iara, 1, again, near, &[0.21, 0.26, 1.44, 1.52], 4.5),
         scene(
             "guanto",
             Zeno,
