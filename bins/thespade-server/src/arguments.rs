@@ -14,6 +14,8 @@ pub struct Arguments {
     pub data: Option<PathBuf>,
     pub port: Option<u16>,
     pub open: bool,
+    /// Started with a double click: its window closes as soon as the program ends.
+    pub window: bool,
     /// Only a word about the program
     pub says: Option<Says>,
 }
@@ -29,8 +31,10 @@ impl Arguments {
     pub fn read(words: impl IntoIterator<Item = OsString>) -> Result<Self> {
         let mut words = words.into_iter().peekable();
         // A double click gives no arguments.
+        let is_double_click = words.peek().is_none();
         let mut arguments = Self {
-            open: words.peek().is_none(),
+            open: is_double_click,
+            window: is_double_click,
             ..Self::default()
         };
         while let Some(word) = words.next() {
@@ -55,6 +59,7 @@ impl Arguments {
                     arguments.port = Some(port.with_context(|| fill(&TEXTS.wrong_port, &[("value", &value)]))?);
                 }
                 "--open" => arguments.open = true,
+                "--window" => (arguments.open, arguments.window) = (true, true),
                 "--help" | "-h" => arguments.says = Some(Says::Help),
                 "--version" | "-V" => arguments.says = Some(Says::Version),
                 _ => bail!(fill(&TEXTS.unknown_option, &[("option", &option)])),
@@ -74,13 +79,13 @@ mod tests {
 
     #[test]
     fn a_double_click_opens_the_browser() {
-        assert_eq!(
-            read(&[]).unwrap(),
-            Arguments {
-                open: true,
-                ..Arguments::default()
-            }
-        );
+        let double_click = Arguments {
+            open: true,
+            window: true,
+            ..Arguments::default()
+        };
+        assert_eq!(read(&[]).unwrap(), double_click);
+        assert_eq!(read(&["--window"]).unwrap(), double_click);
         assert!(!read(&["--port", "81"]).unwrap().open);
         assert!(read(&["--port", "81", "--open"]).unwrap().open);
     }

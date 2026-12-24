@@ -20,10 +20,10 @@ Ci sono due modi. Il gioco è lo stesso.
 [linux]    Fai doppio clic su "Gioca nel browser": si apre la finestra del server, poi il browser.
 [linux]    Oppure apri un terminale in questa cartella e scrivi:
 [linux]       ./thespade-server
-[linux]    Non fare doppio clic su "thespade-server": partirebbe senza finestra.
 
    La finestra del server mostra l'indirizzo da aprire sugli altri computer. Lasciala aperta
-   mentre giocate: quando la chiudi, il server si ferma.
+   mentre giocate: quando la chiudi, il server si ferma. Se è già acceso, un altro doppio clic
+   apre soltanto il gioco nel browser.
    Vanno bene Chrome, Edge, Brave, Firefox e Safari 16.4, o versioni più recenti.
 
 I comandi, gli eroi e i superpoteri sono spiegati in "GUIDA.md", che si apre con qualsiasi

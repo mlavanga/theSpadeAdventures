@@ -3,6 +3,6 @@ Type=Application
 Name=Gioca nel browser
 Comment=Avvia il server di TheSpade Adventures e apre il gioco nel browser
 Icon=applications-games
-Exec=sh -c "cd \\"\\$(dirname \\"\\$(readlink -f \\"\\$1\\")\\")\\"; exec sh ./thespade-server.sh" sh %k
+Exec=sh -c "exec \\"\\$(dirname \\"\\$(readlink -f \\"\\$1\\")\\")/thespade-server\\" --window" sh %k
 Terminal=true
 Categories=Game;AdventureGame;

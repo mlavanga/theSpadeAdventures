@@ -543,6 +543,94 @@ fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
     assert!(said.contains("Non trovo il gioco") && said.contains("--web"), "{said}");
 }
 
+#[test]
+fn a_second_start_finds_the_server_that_runs() {
+    let place = Place::new();
+    let first = place.start("json");
+    let second = |port: &str| {
+        let output = place.command("json").args(["--port", port]).output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // Whatever port it was told: there is one saved game, so there is one server.
+    for port in ["0", "1"] {
+        let said = second(port);
+        let address = format!("Il server è già acceso: http://localhost:{}\n", first.port);
+        assert!(said.ends_with(&address), "{said}");
+    }
+    assert_eq!(first.get("/api/health").status, 200, "it goes on");
+    let elsewhere = Place::new();
+    let other = elsewhere.start("json");
+    assert_ne!(other.port, first.port, "another saved game has a server of its own");
+
+    // It is killed and leaves its address behind.
+    drop(first);
+    assert!(place.path("data/server.txt").is_file());
+    let next = place.start("json");
+    assert!(next.said.contains("Su questo computer"), "{}", next.said);
+    assert_eq!(next.get("/api/health").status, 200);
+}
+
+#[test]
+fn of_two_starts_at_once_one_serves() {
+    let place = Place::new();
+    for _ in 0..5 {
+        let mut servers = [(); 2].map(|()| {
+            let mut command = place.command("sqlite");
+            command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap()
+        });
+        let ports = servers.each_mut().map(|server| {
+            let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+            let port = lines.find_map(|line| Some(line.unwrap().split_once("http://localhost:")?.1.to_owned()));
+            std::thread::spawn(move || lines.for_each(drop));
+            port.unwrap()
+        });
+        assert_eq!(ports[0], ports[1]);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let running = servers.each_mut().map(|server| server.try_wait().unwrap().is_none());
+        for server in &mut servers {
+            let _ = server.kill();
+            let _ = server.wait();
+        }
+        assert_ne!(running[0], running[1], "exactly one goes on");
+    }
+}
+
+/// A file manager starts a program without a terminal.
+#[cfg(target_os = "linux")]
+#[test]
+fn nobody_gets_a_server_without_a_window() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let place = Place::new();
+    let note = place.path("notes");
+    let terminal = place.path("xdg-terminal-exec");
+    fs::write(&terminal, format!("#!/bin/sh\necho \"$@\" > '{}'\n", note.display())).unwrap();
+    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).unwrap();
+    let server = env!("CARGO_BIN_EXE_thespade-server");
+    let start = |words: &[&str]| {
+        let mut command = Command::new(server);
+        command.args(words).env("PATH", place.0.path()).stdin(Stdio::null());
+        command.output().unwrap()
+    };
+    assert!(start(&[]).status.success());
+    let begin = std::time::Instant::now();
+    while !fs::read_to_string(&note).is_ok_and(|text| text.ends_with('\n')) {
+        assert!(begin.elapsed().as_secs() < 10, "no terminal was opened");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(fs::read_to_string(&note).unwrap(), format!("{server} --window\n"));
+
+    // That terminal shows nothing either. It must not open one after the other.
+    let output = start(&["--window"]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("finestra di un terminale")
+    );
+}
+
 /// Ctrl+C in a terminal goes to the server and to everything that belongs to it. On some desktops `xdg-open` itself becomes the browser, as the
 /// stand-in does here.
 #[cfg(target_os = "linux")]

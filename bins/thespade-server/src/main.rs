@@ -7,6 +7,7 @@ mod api;
 mod arguments;
 mod config;
 mod network;
+mod single;
 mod site;
 mod texts;
 
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use axum::Router;
 use axum::response::IntoResponse;
 use axum::serve::ListenerExt;
@@ -40,11 +41,23 @@ async fn main() -> ExitCode {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
     let is_double_click = std::env::args_os().len() == 1;
-    let Err(error) = run().await else {
+    let arguments = Arguments::read(std::env::args_os().skip(1));
+    let closes = arguments.as_ref().is_ok_and(|arguments| arguments.window);
+    let result = match arguments {
+        // Linux gives no window to a program that is started with a double click: nobody would see the address, or could end the server.
+        Ok(arguments) if arguments.window && !is_seen() => match is_double_click {
+            true => network::open_window(),
+            // The window has been opened, and it is none in which one can read.
+            false => Err(anyhow!(TEXTS.no_window.clone())),
+        },
+        Ok(arguments) => run(arguments).await,
+        Err(error) => Err(error),
+    };
+    let Err(error) = result else {
         return ExitCode::SUCCESS;
     };
     eprintln!("{}\n{error}", TEXTS.failed);
-    if is_double_click && std::io::stdin().is_terminal() {
+    if closes && std::io::stdin().is_terminal() {
         // Otherwise the window closes before anybody has read this.
         eprintln!("{}", TEXTS.press_enter);
         let _ = std::io::stdin().read_line(&mut String::new());
@@ -52,8 +65,12 @@ async fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
-async fn run() -> Result<()> {
-    let arguments = Arguments::read(std::env::args_os().skip(1))?;
+/// Whether somebody can read what this program says. The other systems open a window of their own accord.
+fn is_seen() -> bool {
+    !cfg!(target_os = "linux") || std::io::stdout().is_terminal()
+}
+
+async fn run(arguments: Arguments) -> Result<()> {
     match arguments.says {
         Some(Says::Help) => {
             println!("{}", TEXTS.usage.trim());
@@ -79,6 +96,16 @@ async fn run() -> Result<()> {
         .data
         .unwrap_or_else(|| home.folder.join(&config.storage.folder));
     let data = std::path::absolute(&data).unwrap_or(data);
+    let turn = match single::start(&data).await {
+        single::Start::First(turn) => turn,
+        single::Start::Second(address) => {
+            println!("{}", fill(&TEXTS.runs_already, &[("address", &address)]));
+            if arguments.open && network::open_browser(&address).is_err() {
+                bail!(fill(&TEXTS.browser_not_opened, &[("address", &address)]));
+            }
+            return Ok(());
+        }
+    };
     let store = Store::new(config.storage.backend, &data);
     let app = router(&web, api::router(store, config.storage.backend, config.settings));
 
@@ -90,6 +117,7 @@ async fn run() -> Result<()> {
     } else {
         address(bind, port)
     };
+    turn.announce(&address);
     println!("\n{}\n", TEXTS.ready);
     println!("{}", fill(&TEXTS.this_computer, &[("address", &address)]));
     if bind.is_loopback() {

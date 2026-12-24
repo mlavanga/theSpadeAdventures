@@ -1,4 +1,4 @@
-//! Ports, addresses and the browser of this computer.
+//! Ports, addresses, the browser and the terminal of this computer.
 
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
@@ -116,6 +116,33 @@ pub fn open_browser(address: &str) -> std::io::Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
+}
+
+/// Runs this program once more, in the window of a terminal. Every desktop of Linux has a program of its own for that, and the first one stands
+/// for the one that the player has chosen.
+pub fn open_window() -> Result<()> {
+    const TERMINALS: [(&str, &[&str]); 9] = [
+        ("xdg-terminal-exec", &[]),
+        ("konsole", &["-e"]),
+        ("ptyxis", &["--"]),
+        ("gnome-terminal", &["--"]),
+        ("kgx", &["--"]),
+        ("xfce4-terminal", &["-x"]),
+        ("mate-terminal", &["-x"]),
+        ("x-terminal-emulator", &["-e"]),
+        ("xterm", &["-e"]),
+    ];
+    let program = std::env::current_exe()?;
+    for (terminal, before) in TERMINALS {
+        let mut command = Command::new(terminal);
+        command.args(before).arg(&program).arg("--window");
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        // Some of them end at once and others when their window closes. Nothing here depends on it.
+        if command.spawn().is_ok() {
+            return Ok(());
+        }
+    }
+    bail!(TEXTS.no_window.clone())
 }
 
 /// Returns when the player wants to end the program: Ctrl+C, a closed window or the end of the session.

@@ -21,6 +21,8 @@ pub struct Texts {
     pub config_not_made: String,
     pub unknown_entry: String,
     pub port_taken: String,
+    pub runs_already: String,
+    pub no_window: String,
     pub browser_not_opened: String,
     pub restored: String,
     pub lost: String,

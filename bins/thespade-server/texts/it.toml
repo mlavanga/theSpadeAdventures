@@ -13,6 +13,8 @@ config-made = "Ho creato il file di configurazione {file}"
 config-not-made = "Non riesco a creare il file di configurazione {file} ({cause}). Uso i valori predefiniti."
 unknown-entry = "La voce {entry} in {file} non esiste, forse è un errore di battitura. La ignoro."
 port-taken = "La porta {port} è occupata da un altro programma. Uso la porta {next}."
+runs-already = "Il server è già acceso: {address}"
+no-window = "Serve la finestra di un terminale, ma non ne trovo uno. Apri tu un terminale in questa cartella e scrivi ./thespade-server"
 browser-not-opened = "Non riesco ad aprire il browser. Aprilo tu e scrivi l'indirizzo {address}"
 restored = "I dati in {slot} erano danneggiati: ho ripreso la copia di riserva. Dettaglio tecnico: {cause}"
 lost = "I dati in {slot} sono danneggiati e non c'è una copia di riserva. Dettaglio tecnico: {cause}"
@@ -39,6 +41,7 @@ Uso: thespade-server [opzioni]
   --data CARTELLA   cartella della partita salvata (altrimenti quella della configurazione)
   --port PORTA      porta (altrimenti quella della configurazione; 0: una qualsiasi porta libera)
   --open            apre il gioco nel browser
+  --window          come un doppio clic: apre il browser e, se qualcosa va storto, aspetta prima di chiudere la finestra
   --help            mostra questo aiuto
   --version         mostra la versione
 
