@@ -7,6 +7,28 @@ bring three ancient seeds back to the heart of the forest. The game speaks Itali
 **Just want to play?** Take the folder `TheSpade-<system>` that `cargo xtask dist` makes (see [Packages](#packages-for-players)), and read
 `LEGGIMI.txt` in it. Nothing has to be installed. How to play is in [GUIDA.md](GUIDA.md) (Italian).
 
+## Quick start: build it on your computer
+
+1. Install [Git](https://git-scm.com), [Rust through rustup](https://rustup.rs), and the few things that [the table below](#what-to-install) names for
+   your system. Have 15 GB of disk space to spare.
+2. Get the project (without an SSH key: `git clone https://github.com/mlavanga/theSpadeAdventures.git`):
+
+   ```
+   git clone git@github.com:mlavanga/theSpadeAdventures.git
+   cd theSpadeAdventures
+   ```
+
+3. Start it with one of these commands. They are the same on Windows, macOS and Linux:
+
+| You want | Command | What happens |
+|---|---|---|
+| **A desktop app** | `cargo xtask desktop` | Builds the game and opens it in a window of its own. This is the fastest way to play on this computer |
+| **The game in the browser**, on this computer and on every other one at home | `cargo xtask play` | Builds the game and its server, then opens `http://localhost:8080`. The terminal also shows the address for the other computers, for example `http://192.168.1.20:8080`: type it into their browser. The server runs until you press Ctrl+C |
+| **A folder to copy to other computers**, with the app and the server in it | `cargo xtask dist` | Makes `dist/TheSpade-<system>`. Whoever gets it has to install nothing and needs neither Rust nor this project |
+
+The first build compiles the whole engine and takes from ten minutes to more than half an hour. After that only what has changed is built again.
+If something does not go as described, see [the first start, step by step](#the-first-start-step-by-step).
+
 ## What to install
 
 Rust is enough, through [rustup](https://rustup.rs): the right version and the target for the browser install themselves the first time you
@@ -140,7 +162,8 @@ fails if they ask for more.
 | `cargo xtask e2e --browser all` | A script plays the game in Chrome, Brave and Firefox with real keys and clicks. With `--desktop` it plays the desktop program, with `--lan` as another device in the network, with `--browser webkit` in the engine of Safari, with `--size 1920x1080 --density 2` on a screen of 4K at 200 %. `cargo xtask e2e -- --help` lists everything. |
 | `cargo xtask bench` | Measures how fast the game loads and runs, against the limits of the plan. With `--desktop` the desktop program. The result only counts on a quiet computer on mains power. On Linux it also shows how long the processor and the graphics card work for one picture. That can be compared on a busy computer as well, if the clock beside it was about the same: a hot laptop lowers it. |
 
-`.github/workflows/ci.yml` runs the quick checks and makes the packages on Windows, macOS and Linux.
+`.github/workflows/ci.yml` runs the quick checks and makes the packages on Windows, macOS and Linux. It starts only by hand, on GitHub under
+*Actions*, *CI*, *Run workflow*, because it uses up the free minutes of the account.
 
 ### What has been tried on which system
 
@@ -157,7 +180,7 @@ The script moves the pointer by itself. No hand has tried the trackpad yet: `nod
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDA.md` says where to change that.
 
 Edge has not been tried either; it is built on the same engine as Chrome. The game needs a keyboard and a mouse or trackpad, so phones and tablets
-cannot play it.
+cannot play it yet. An app for Android with controls on the screen is being built.
 
 ## Where things are
 

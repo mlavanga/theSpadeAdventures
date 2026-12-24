@@ -1,10 +1,11 @@
 # The quality gates and the package for players on Windows, macOS and Linux. All work is done by `cargo xtask`, so whatever happens here
 # can be repeated on any computer with the same commands.
+#
+# Starts only by hand (Actions, CI, "Run workflow"): in a private repository every run uses up the free minutes of the account, and Windows and
+# macOS cost several times as much as Linux. To check every change without being asked, add `push:` and `pull_request:` below.
 name: CI
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
