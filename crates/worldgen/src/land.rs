@@ -162,6 +162,27 @@ impl Land {
         outside(&self.data, place)
     }
 
+    /// A place as measured along the ground instead of from above, in metres. A picture that is laid out by it is not stretched on the
+    /// steep ridge.
+    pub fn unrolled(&self, place: Vec2) -> Vec2 {
+        const PIECES: usize = 8;
+        let (height, width) = self.data.ridge;
+        let beyond = self.outside(place);
+        if beyond <= 0.0 {
+            return place;
+        }
+        // The slope of `smooth` in the middle of each piece of the way up.
+        let way = beyond.min(width);
+        let pieces = (0..PIECES).map(|piece| {
+            let share = way * (piece as f32 + 0.5) / (PIECES as f32 * width);
+            let slope = height / width * 6.0 * share * (1.0 - share);
+            libm::sqrtf(1.0 + slope * slope)
+        });
+        let longer = pieces.sum::<f32>() / PIECES as f32 - 1.0;
+        let outwards = past(&self.data, place).max(Vec2::ZERO) * place.signum();
+        place + outwards.normalize_or_zero() * (way * longer)
+    }
+
     /// How much each place and the ridge shape the look here, from 0 to 1. The rest is wild forest.
     fn shares(&self, at: Vec2) -> impl Iterator<Item = (&Look, f32)> {
         let wobble = 4.0 * noise(self.data.seed ^ 7, at.x / 9.0, at.y / 9.0);
@@ -214,9 +235,16 @@ impl Land {
     }
 }
 
+/// Radius of the corners of the area.
+const CORNER: f32 = 30.0;
+
+/// How far a place lies beyond the middles of the round corners, in both directions.
+fn past(data: &WorldData, at: Vec2) -> Vec2 {
+    at.abs() - (0.5 * data.side - CORNER)
+}
+
 fn outside(data: &WorldData, at: Vec2) -> f32 {
-    const CORNER: f32 = 30.0;
-    let beyond = at.abs() - (0.5 * data.side - CORNER);
+    let beyond = past(data, at);
     let crest = beyond.max(Vec2::ZERO).length() + beyond.max_element().min(0.0) - CORNER;
     crest + data.ridge.1 + 4.0 * noise(data.seed ^ 3, at.x / 23.0, at.y / 23.0)
 }
@@ -349,6 +377,25 @@ mod tests {
                 "only {climbed} m of the ridge are too steep towards {heading}"
             );
         }
+    }
+
+    #[test]
+    fn a_picture_of_the_ground_keeps_its_size_on_the_steep_ridge() {
+        let land = Land::new(WorldData::of_the_game());
+        let mut rng = Rng::new(2, "test");
+        let (mut least, mut most) = (f32::MAX, 0.0f32);
+        for _ in 0..300 {
+            let heading = rng.heading();
+            let places = (0..400).map(|step| vec2(heading.x, heading.z) * (0.5 * step as f32));
+            let places = places.take_while(|at| at.abs().max_element() < 0.5 * land.side() - 1.0);
+            let places: Vec<Vec2> = places.collect();
+            for pair in places.windows(2) {
+                let ground = land.on(pair[0]).distance(land.on(pair[1]));
+                let stretched = ground / land.unrolled(pair[0]).distance(land.unrolled(pair[1]));
+                (least, most) = (least.min(stretched), most.max(stretched));
+            }
+        }
+        assert!(least > 0.6 && most < 1.6, "between {least} and {most} times its size");
     }
 
     #[test]

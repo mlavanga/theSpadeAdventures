@@ -274,7 +274,7 @@ impl Pen<'_> {
         let step = CELL / quads as f32;
         let corner = self.center - 0.5 * CELL;
         let first = geometry.positions.len() as u32;
-        let uv = |at: Vec2| at / 3.5;
+        let uv = |at: Vec2| land.unrolled(at) / 3.5;
         for row in start..=end {
             for column in 0..=quads {
                 let at = corner + vec2(column as f32, row as f32) * step;
