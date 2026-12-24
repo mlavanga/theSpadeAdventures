@@ -14,6 +14,7 @@ use ts_contracts::KeyHeard;
 use ts_core::Control;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
+use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     AddEventListenerOptions, Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent, PointerEvent,
@@ -22,13 +23,39 @@ use web_sys::{
 
 use super::keys::{self, ESC, Keys};
 use super::mapper::Mapper;
-use super::raw::{PointerButton, RawEvent, RawInput};
+use super::raw::{PointerButton, RawEvent, RawInput, Touch};
 use super::sorter::{Owner, Sorter, Stroke};
 use super::wheel::WheelUnit;
 
 /// In full screen Escape belongs to the browser and ends it. Some browsers report the key as well: within this many
 /// milliseconds it must not close the pause menu that the end of full screen has just opened.
 const ESCAPE_ENDS_FULLSCREEN: f64 = 500.0;
+
+/// Covers a page that is held upright, as `web/index.html` decides.
+const UPRIGHT: &str = "#upright";
+
+// What `web_sys` offers only with features that would compile the engine again, or only in whole pixels, which are coarse for a finger.
+#[wasm_bindgen]
+extern "C" {
+    type MediaQuery;
+    #[wasm_bindgen(js_name = matchMedia)]
+    fn match_media(query: &str) -> MediaQuery;
+    #[wasm_bindgen(method, getter)]
+    fn matches(this: &MediaQuery) -> bool;
+
+    type Place;
+    #[wasm_bindgen(method, getter, js_name = clientX)]
+    fn x(this: &Place) -> f64;
+    #[wasm_bindgen(method, getter, js_name = clientY)]
+    fn y(this: &Place) -> f64;
+
+    type FingerEvent;
+    #[wasm_bindgen(method, getter)]
+    fn touches(this: &FingerEvent) -> FingerList;
+    type FingerList;
+    #[wasm_bindgen(method, getter)]
+    fn length(this: &FingerList) -> u32;
+}
 
 thread_local! {
     /// What happened since the last frame. A hidden page gets no frames, so events wait here until it is visible again.
@@ -42,9 +69,12 @@ thread_local! {
     static FULLSCREEN_LEFT_AT: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
     /// The player ends full screen with the key of the game, which is no reason for a pause.
     static LEAVES_FULLSCREEN: Cell<bool> = const { Cell::new(false) };
+    /// The browser has counted the fingers on the screen, and there is none.
+    static IS_UNTOUCHED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn read(mut mapper: ResMut<Mapper>) {
+    lift_all();
     EVENTS.with_borrow_mut(|events| events.drain(..).for_each(|event| mapper.handle(event)));
     HEARD.with_borrow_mut(|heard| heard.drain(..).for_each(|key| mapper.hear(key)));
 }
@@ -143,12 +173,36 @@ pub fn listen(canvas: &str) -> Result<(), JsValue> {
         }
     })?;
 
-    for name in ["pointerdown", "pointermove", "pointerup"] {
-        let element = canvas.clone();
-        on(&canvas, name, move |event: PointerEvent| pointer(&element, &event))?;
+    for (name, does) in [
+        ("pointerdown", Touch::Down),
+        ("pointermove", Touch::Moved),
+        ("pointerup", Touch::Up),
+        ("pointercancel", Touch::Lost),
+    ] {
+        let (page, element) = (document.clone(), canvas.clone());
+        on(&canvas, name, move |event: PointerEvent| {
+            match &*event.pointer_type() {
+                // A pen plays like a finger. A trackpad is a mouse.
+                "touch" | "pen" => finger(&page, &element, does, &event),
+                _ if does == Touch::Lost => send(&event, RawInput::PointerLost),
+                _ => pointer(&element, &event),
+            }
+        })?;
     }
-    on(&canvas, "pointercancel", |event: Event| {
-        send(&event, RawInput::PointerLost);
+    // Otherwise a long press selects something or opens a magnifier, and a swipe from the edge goes back to the page before. What the
+    // finger does still arrives as a pointer.
+    on(&canvas, "touchstart", |event: Event| event.prevent_default())?;
+    for name in ["touchend", "touchcancel"] {
+        on(&window, name, |event: Event| {
+            IS_UNTOUCHED.set(event.unchecked_ref::<FingerEvent>().touches().length() == 0);
+        })?;
+    }
+    // Whoever turns his phone upright sees nothing of the game any more, so it waits for him.
+    let notice = document.query_selector(UPRIGHT)?;
+    on(&window, "resize", move |event: Event| {
+        if notice.as_ref().is_some_and(|notice| notice.client_width() > 0) {
+            send(&event, RawInput::FocusLost);
+        }
     })?;
     on(&window, "contextmenu", |event: Event| event.prevent_default())?;
     // On the whole page, because a wheel event that nobody stops does harm: a pinch enlarges the page. A swipe to the
@@ -211,7 +265,37 @@ fn take_focus(page: &Document, canvas: &Element) -> bool {
     is_there
 }
 
-/// Presses, releases and movement in one: while a button is down, the browser reports a change of another button as a
+/// A browser that forgets to say that a finger has lifted would leave the hero running for ever. So it is believed when it says that
+/// there is none left. Some may do so before they report the last one: this waits for the next finger or the next frame.
+fn lift_all() {
+    if IS_UNTOUCHED.take() {
+        let (at, input) = (0.0, RawInput::FingersLost);
+        EVENTS.with_borrow_mut(|events| events.push(RawEvent { at, input }));
+    }
+}
+
+fn finger(page: &Document, canvas: &Element, does: Touch, event: &PointerEvent) {
+    match does {
+        Touch::Down => {
+            lift_all();
+            take_focus(page, canvas);
+            // Browsers do this by themselves, if not for every pen
+            let _ = canvas.set_pointer_capture(event.pointer_id());
+        }
+        // A pen that only hovers
+        Touch::Moved if event.buttons() == 0 && event.pointer_type() == "pen" => return,
+        _ => {}
+    }
+    let place: &Place = event.unchecked_ref();
+    let input = RawInput::Finger {
+        id: event.pointer_id() as u64,
+        does,
+        position: Vec2::new(place.x() as f32, place.y() as f32),
+    };
+    send(event, input);
+}
+
+/// Presses, releases and movement of a mouse in one: while a button is down, the browser reports a change of another button as a
 /// movement.
 fn pointer(canvas: &Element, event: &PointerEvent) {
     // The canvas fills the page, so this is also the position on the canvas
@@ -255,6 +339,11 @@ pub fn is_mac() -> bool {
     };
     let is_mac = |name: Result<String, JsValue>| name.is_ok_and(|name| name.contains("Mac"));
     is_mac(navigator.platform()) || is_mac(navigator.user_agent())
+}
+
+/// Whether the player will most likely play with his fingers. What he uses first settles it.
+pub fn is_for_fingers() -> bool {
+    match_media("(pointer: coarse)").matches()
 }
 
 /// Size of the area in which pointer positions are counted.

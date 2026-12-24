@@ -1,4 +1,4 @@
-//! `ts_input` (engine): from keys, wheel and pointer to [`FrameInput`] (camera, pause, pages) and [`Intent`] (the hero).
+//! `ts_input` (engine): from keys, wheel, pointer and fingers to [`FrameInput`] (camera, pause, pages) and [`Intent`] (the hero).
 //!
 //! ```text
 //! dom (browser)    ┐              ┌ FrameInput, every frame
@@ -10,6 +10,10 @@
 //! [`mapper::Mapper`], which knows neither the browser nor a window. The next thing to do with a key is a `ts_core::Control` and its
 //! line in [`keys::Command`], the next action one variant of [`presses::Action`]; a gamepad becomes a third source.
 //!
+//! What a finger does depends on what is below it ([`fingers::Hand`]). A part of the interface with a [`Pad`] does what the key of its
+//! control does. [`Means`] says whether the player has used keys and mouse last or his fingers, and [`Fingers`] what these hold, for the
+//! display.
+//!
 //! The player can give every control another key. While [`Listening`] is set, the next key does nothing but say its name
 //! ([`KeyHeard`]): neither the game nor the menus nor the browser act on it.
 
@@ -18,12 +22,13 @@ use bevy::input::InputSystems;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
-use ts_contracts::{FrameInput, Intent, KeyHeard, Listening, MainCamera, Options, Phase};
+use ts_contracts::{Fingers, FrameInput, Intent, KeyHeard, Listening, MainCamera, Means, Options, Pad, Phase};
 
 #[cfg(target_arch = "wasm32")]
 mod dom;
 #[cfg(not(target_arch = "wasm32"))]
 mod engine;
+mod fingers;
 mod keys;
 mod mapper;
 mod pointer;
@@ -33,6 +38,7 @@ mod raw;
 mod sorter;
 mod wheel;
 
+use fingers::Under;
 use keys::Keys;
 use mapper::{Mapper, Tuning};
 use presses::Action;
@@ -48,13 +54,24 @@ struct EventsRead;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(target_arch = "wasm32")]
-        let is_mac = dom::is_mac();
+        let (is_mac, is_for_fingers) = (dom::is_mac(), dom::is_for_fingers());
         #[cfg(not(target_arch = "wasm32"))]
-        let is_mac = engine::IS_MAC;
-        app.insert_resource(Mapper::new(Tuning::read(), is_mac))
+        let (is_mac, is_for_fingers) = (engine::IS_MAC, engine::IS_FOR_FINGERS);
+        let mut mapper = Mapper::new(Tuning::read(), is_mac);
+        if is_for_fingers {
+            // The first page already says "Tocca" and nothing of keys.
+            mapper.means = Means::Touch;
+        }
+        app.insert_resource(mapper.means)
+            .insert_resource(mapper)
             // What the events of this frame mean depends on the state in which the player caused them.
             .add_systems(PreUpdate, take_control.before(EventsRead))
-            .add_systems(PreUpdate, (look_for_interface, publish_frame).chain().after(EventsRead))
+            .add_systems(
+                PreUpdate,
+                (look_for_interface, (publish_frame, tell_display))
+                    .chain()
+                    .after(EventsRead),
+            )
             .add_systems(FixedFirst, publish_step)
             .add_systems(Last, learn_keys);
         #[cfg(target_arch = "wasm32")]
@@ -98,26 +115,64 @@ fn take_control(mut mapper: ResMut<Mapper>, phase: Option<Res<State<Phase>>>) {
 /// What can be pressed: a button of the engine, or anything else that listens to the pointer by itself.
 type Pressable = Or<(With<Button>, With<Hovered>, With<ObservedBy>)>;
 
-/// What happens on a button of the interface does not concern the hero. Everything else there is only shown: whoever clicks on a
-/// text or on a bar means the forest behind it. So no part of the interface has to be told to let the pointer through.
+/// A part of the interface, and where it is.
+type Shown = (
+    &'static ComputedNode,
+    &'static UiGlobalTransform,
+    &'static InheritedVisibility,
+);
+
+/// What happens on a button of the interface does not concern the hero, except on a [`Pad`]. Everything else there is only shown:
+/// whoever clicks on a text or on a bar means the forest behind it. So no part of the interface has to be told to let the pointer through.
 ///
 /// The engine only knows what is below the pointer at the end of a frame, and by then it may have moved on from its last click.
 /// So this looks at the buttons themselves.
 fn look_for_interface(
     mut mapper: ResMut<Mapper>,
     windows: Query<&Window>,
-    buttons: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), Pressable>,
+    buttons: Query<Shown, (Pressable, Without<Pad>)>,
+    pads: Query<(&Pad, Shown)>,
 ) {
-    let window = windows.iter().next();
+    let area = area(&windows);
     // The interface counts in pixels of the screen.
-    let scale = window.zip(area(&windows)).map_or(Vec2::ONE, |(window, area)| {
+    let scale = windows.iter().next().zip(area).map_or(Vec2::ONE, |(window, area)| {
         window.physical_size().as_vec2() / area.max(Vec2::ONE)
     });
+    let is_on_button = |position: Vec2| {
+        let mut buttons = buttons
+            .iter()
+            .filter(|(node, _, is_visible)| is_visible.get() && !node.is_empty());
+        buttons.any(|(node, place, _)| node.contains_point(*place, position * scale))
+    };
+    // The nearest one, and how far it is
+    let find_pad = |position: Vec2| {
+        let shown = pads
+            .iter()
+            .filter(|(_, (node, _, is_visible))| is_visible.get() && !node.is_empty());
+        let measured = shown.map(|(pad, (node, place, _))| (pad.0, distance(node, place, position * scale) / scale.x));
+        measured.min_by(|(_, one), (_, other)| one.total_cmp(other))
+    };
     mapper.leave_to_interface(|position| {
-        buttons.iter().any(|(node, place, is_visible)| {
-            is_visible.get() && !node.is_empty() && node.contains_point(*place, position * scale)
-        })
+        find_pad(position).is_some_and(|(_, distance)| distance < 0.0) || is_on_button(position)
     });
+    let beside = mapper.tuning.pointer.touch.beside;
+    mapper.obey_fingers(area.unwrap_or_default(), |position| match find_pad(position) {
+        Some((control, distance)) if distance < 0.0 => Under::Pad(control),
+        _ if is_on_button(position) => Under::Interface,
+        Some((control, distance)) if distance <= beside => Under::Pad(control),
+        _ => Under::World,
+    });
+}
+
+/// How far a place is from the edge of a part of the interface, in pixels of the screen, and less than nothing inside of it. Its corners
+/// may be round, all in the same way.
+fn distance(node: &ComputedNode, place: &UiGlobalTransform, position: Vec2) -> f32 {
+    let Some(from_screen) = place.try_inverse() else {
+        return f32::INFINITY;
+    };
+    let radius = node.border_radius.top_left.min_element();
+    let corner = from_screen.transform_point2(position).abs() - 0.5 * node.size + radius;
+    corner.max(Vec2::ZERO).length() + corner.max_element().min(0.0) - radius
 }
 
 /// Size of the area in which pointer positions are counted.
@@ -131,6 +186,21 @@ fn area(_windows: &Query<&Window>) -> Option<Vec2> {
 fn publish_frame(mut mapper: ResMut<Mapper>, mut frame: ResMut<FrameInput>, mut heard: MessageWriter<KeyHeard>) {
     *frame = mapper.take_frame();
     heard.write_batch(mapper.heard.drain(..));
+}
+
+/// Whoever looks for changes finds one only if there is one.
+fn tell_display(mapper: Res<Mapper>, windows: Query<&Window>, mut means: ResMut<Means>, mut fingers: ResMut<Fingers>) {
+    means.set_if_neq(mapper.means);
+    let scale = windows.iter().next().zip(area(&windows));
+    let scale = scale.map_or(Vec2::ONE, |(window, area)| window.size() / area.max(Vec2::ONE));
+    let stick = mapper.hand.stick().map(|places| places.map(|place| place * scale));
+    if fingers.stick != stick {
+        fingers.stick = stick;
+    }
+    if !mapper.hand.pads().eq(fingers.pads.iter().copied()) {
+        fingers.pads.clear();
+        fingers.pads.extend(mapper.hand.pads());
+    }
 }
 
 fn publish_step(

@@ -1,23 +1,27 @@
 //! `ts_camera` (engine): the eye of the player. It creates the [`MainCamera`] and moves it, nothing else does.
 //!
 //! [`rig`] follows the hero, [`crowd`] knows how to look over the enemies around him, [`scenes`] holds the views of the title and of the
-//! choice of a hero. The next view, for example of a boss or a place, is one more function in [`scenes`] and one more line in [`look`].
+//! choice of a hero, [`talk`] the one of a conversation. The next view, for example of a boss or a place, is one more function there and one
+//! more line in [`look`].
 //! All numbers are in `assets/data/camera.ron`.
 
 use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
 use serde::Deserialize;
 use ts_contracts::{
-    AppState, Body, Enemy, FrameInput, Hero, Loading, MainCamera, Options, Phase, Realm, Shake, ShowSet, Vines, Way,
+    AppState, Body, Enemy, FrameInput, Hero, Loading, MainCamera, Options, Person, Phase, Realm, Shake, ShowSet, Talk,
+    Vines, Way,
 };
 
 mod crowd;
 mod rig;
 mod scenes;
+mod talk;
 
 use crowd::{Crowd, Foe};
 use rig::{Follow, Rig, Seen, Swing};
 use scenes::Scenes;
+use talk::{TalkTuning, over_the_shoulder};
 
 /// Registers everything this crate contributes to the game.
 #[derive(Debug, Default, Clone, Copy)]
@@ -60,6 +64,7 @@ struct Tuning {
     follow: Follow,
     crowd: Crowd,
     swing: Swing,
+    talk: TalkTuning,
     shake: Shaking,
     flight: scenes::FlightTuning,
     stand: scenes::StandTuning,
@@ -152,20 +157,23 @@ struct Rush(f32);
 type ShownHero = (Entity, &'static Transform, &'static Body, &'static Way);
 /// Whoever is defeated is no `Enemy` any longer: it lies on the ground and hides nobody.
 type IsEnemy = (With<Enemy>, Without<Hero>, Without<MainCamera>);
+type IsPerson = (Without<Hero>, Without<MainCamera>);
 
 fn look(
     time: Res<Time>,
     state: Res<State<AppState>>,
     phase: Option<Res<State<Phase>>>,
-    (scenes, beams): (Res<Scenes>, Res<Beams>),
+    (scenes, beams, talk): (Res<Scenes>, Res<Beams>, Res<Talk>),
     realm: Res<Realm>,
     tuning: Res<Tuning>,
     input: Res<FrameInput>,
     mut rush: ResMut<Rush>,
     heroes: Query<ShownHero, (With<Hero>, Without<MainCamera>)>,
     enemies: Query<(&Transform, &Body), IsEnemy>,
+    people: Query<(Entity, &Person, &Transform), IsPerson>,
     mut cameras: Query<&mut Transform, With<MainCamera>>,
     mut rig: Local<Option<(Entity, Rig)>>,
+    mut heard: Local<Option<(Entity, Transform)>>,
     mut flown: Local<f32>,
 ) {
     let seconds = time.delta_secs();
@@ -187,7 +195,9 @@ fn look(
                 is_on_ground: body.mover.ground.is_some(),
                 way: *way,
                 // Somebody who has nothing left to do sees the forest around the hero.
-                is_over: phase.is_some_and(|phase| matches!(phase.get(), Phase::Fallen | Phase::Won)),
+                is_over: phase
+                    .as_ref()
+                    .is_some_and(|phase| matches!(phase.get(), Phase::Fallen | Phase::Won)),
             };
             let (known, rig) = rig.get_or_insert_with(|| (entity, Rig::behind(&realm.solids, &seen, &tuning.follow)));
             // A new hero, or one that has been put somewhere else
@@ -209,7 +219,21 @@ fn look(
             } = &*tuning;
             let place = rig.step(&realm.solids, &seen, &input, seconds, follow, swing, crowd);
             rush.0 = rig.rush;
-            place
+            // Behind his back it would not see who talks to him. It cuts there and back, as films do: a way around the two could lead through a
+            // trunk.
+            let speech = talk
+                .0
+                .as_ref()
+                .filter(|_| phase.is_some_and(|phase| *phase.get() == Phase::Talking));
+            let speaker = speech.and_then(|speech| people.iter().find(|(_, person, _)| person.id == speech.who));
+            *heard = speaker.map(|(person, _, stands)| {
+                heard.filter(|(known, _)| *known == person).unwrap_or_else(|| {
+                    let (hero, person_at) = (seen.soles, stands.translation);
+                    let view = over_the_shoulder(&realm.solids, hero, person_at, place.translation, &tuning.talk);
+                    (person, view)
+                })
+            });
+            heard.map_or(place, |(_, view)| view)
         }
     };
     if *state.get() != AppState::InGame {

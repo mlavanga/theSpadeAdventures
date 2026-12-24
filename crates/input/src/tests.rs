@@ -10,10 +10,12 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::WindowEvent;
 use ts_contracts::{AppState, ContractsPlugin, Panel, SimSet};
+use ts_core::Control;
 
 use super::*;
 
 mod chosen;
+mod touch;
 
 /// What the fixed steps have seen, and the frames.
 #[derive(Resource, Default)]

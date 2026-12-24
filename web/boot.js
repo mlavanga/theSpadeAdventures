@@ -213,6 +213,42 @@ export function wakeSound(window) {
   }
 }
 
+/** Leaving full screen and turning away from the page that are less than this apart (ms) belong together. */
+const TOGETHER = 1000
+
+/**
+ * The bars of a browser take a third of a phone's height. So a tap on a touch screen asks for the whole screen, laid on its side: that also
+ * turns the picture for everybody whose phone may not do it by itself. An iPhone offers neither, and the game goes on without it.
+ *
+ * Whoever leaves full screen has a reason and is not asked again. But a phone also leaves it when the player looks at something else for a
+ * moment. Then the next tap brings it back.
+ */
+export function fillScreen(window) {
+  const { document, performance, screen } = window
+  if (!document.fullscreenEnabled) return
+  let isWanted = true
+  let leftAt = -Infinity
+  let turnedAt = -Infinity
+  // Browsers allow it only while they handle the end of a touch. The beginning does not count.
+  window.addEventListener('touchend', () => {
+    if (!isWanted || document.fullscreenElement) return
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' })?.catch(() => {})
+  }, { capture: true, passive: true })
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) {
+      isWanted = true
+      screen.orientation?.lock?.('landscape')?.catch(() => {})
+    } else {
+      leftAt = performance.now()
+      isWanted = document.hidden || leftAt - turnedAt < TOGETHER
+    }
+  })
+  document.addEventListener('visibilitychange', () => {
+    turnedAt = performance.now()
+    isWanted ||= turnedAt - leftAt < TOGETHER
+  })
+}
+
 async function boot(window) {
   const { document, location, performance } = window
   const element = id => document.getElementById(id)
@@ -296,6 +332,7 @@ async function boot(window) {
   window.addEventListener('error', event => notice(event.error))
   window.addEventListener('unhandledrejection', event => notice(event.reason))
   wakeSound(window)
+  fillScreen(window)
 
   try {
     record.probe = await probeBrowser(window, config)

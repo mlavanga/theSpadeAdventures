@@ -5,6 +5,7 @@
 use bevy::prelude::Vec2;
 use serde::Deserialize;
 
+use super::fingers::TouchTuning;
 use super::raw::PointerButton;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -26,6 +27,7 @@ pub struct PointerTuning {
     /// a longer press: where a tap may begin a drag, the system waits for the fingers to come back.
     pub click_time: f64,
     pub radians_per_pixel: f32,
+    pub touch: TouchTuning,
 }
 
 /// A press that is going to be a drag of the camera or a dodge.

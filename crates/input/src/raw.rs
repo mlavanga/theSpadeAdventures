@@ -42,6 +42,14 @@ pub enum RawInput {
     /// The system took the pointer away: a drag ends here and is no click.
     #[cfg_attr(not(any(target_arch = "wasm32", test)), expect(dead_code))]
     PointerLost,
+    /// A finger on a touch screen, or a pen, which does the same. `id` tells it from the others as long as it is there.
+    Finger {
+        id: u64,
+        does: Touch,
+        position: Vec2,
+    },
+    /// No finger is on the screen any more, also if nobody has said that it lifted.
+    FingersLost,
     /// `delta` grows when the page would scroll down, as in the DOM.
     Wheel {
         delta: f32,
@@ -52,6 +60,15 @@ pub enum RawInput {
     /// The browser ended full screen, without the key of the game for it.
     #[cfg_attr(not(any(target_arch = "wasm32", test)), expect(dead_code))]
     FullscreenLeft,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Touch {
+    Down,
+    Moved,
+    Up,
+    /// The system has taken it away, for example for a gesture of its own.
+    Lost,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -3,6 +3,7 @@
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::MouseScrollUnit;
+use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
 use bevy::window::{WindowEvent, WindowMode};
 use ts_contracts::KeyHeard;
@@ -10,10 +11,13 @@ use ts_core::Control;
 
 use super::keys;
 use super::mapper::Mapper;
-use super::raw::{PointerButton, RawEvent, RawInput};
+use super::raw::{PointerButton, RawEvent, RawInput, Touch};
 use super::wheel::WheelUnit;
 
 pub const IS_MAC: bool = cfg!(target_os = "macos");
+
+/// Whether the player will most likely play with his fingers. What he uses first settles it.
+pub const IS_FOR_FINGERS: bool = cfg!(target_os = "android");
 
 /// While the page of the keys asks for a key, the next one only says its name. This runs before the engine reads the keys, from which the
 /// menus learn of them: until that key has gone up, nobody else hears of it, however long it is held and in whatever frame it goes up.
@@ -40,14 +44,34 @@ pub fn take_answers(
     }
 }
 
+/// The engine does not say when something happened, only in which frame somebody reads of it. If a frame takes very long, for example on a phone
+/// that has much to load, a short tap must still be one: from one frame to the next the clock of this source goes on by no more than so many
+/// milliseconds.
+const LONGEST_FRAME: f64 = 50.0;
+
+#[derive(Default)]
+pub struct Clock {
+    now: f64,
+    read: f64,
+}
+
+impl Clock {
+    fn tick(&mut self, now: f64) -> f64 {
+        self.read += (now - self.now).min(LONGEST_FRAME);
+        self.now = now;
+        self.read
+    }
+}
+
 pub fn read(
     mut messages: MessageReader<WindowEvent>,
     windows: Query<&Window>,
     keys: Res<ButtonInput<KeyCode>>,
     mut mapper: ResMut<Mapper>,
     mut cursor: Local<Vec2>,
+    mut clock: Local<Clock>,
 ) {
-    let at = super::now();
+    let at = clock.tick(super::now());
     for message in messages.read() {
         let input = match message {
             WindowEvent::KeyboardInput(event) => match event.state {
@@ -80,6 +104,16 @@ pub fn read(
                     ButtonState::Released => RawInput::PointerUp { button, position },
                 }
             }
+            WindowEvent::TouchInput(event) => RawInput::Finger {
+                id: event.id,
+                does: match event.phase {
+                    TouchPhase::Started => Touch::Down,
+                    TouchPhase::Moved => Touch::Moved,
+                    TouchPhase::Ended => Touch::Up,
+                    TouchPhase::Canceled => Touch::Lost,
+                },
+                position: event.position,
+            },
             WindowEvent::MouseWheel(event) => {
                 let (unit, scale) = match event.unit {
                     // Window systems count the clicks of the wheel.

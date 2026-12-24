@@ -5,6 +5,21 @@
         // A press of the right button that stays within this many pixels and milliseconds is a dodge, any other turns the camera.
         click_travel: 6.0, click_time: 400.0,
         radians_per_pixel: 0.005,
+        // Fingers on a phone or a tablet. Logical pixels, 160 to an inch on every screen, and milliseconds.
+        touch: (
+            // A finger that goes down this far beside a button still means it.
+            beside: 8.0,
+            // The stick belongs to this share of the width, from the left, and leaves this share of the height free above it. It comes
+            // out when the thumb has moved by `stick_out`. The hero runs at full speed when the thumb is `stick_reach` away from its
+            // middle, and stands below the share `stick_dead` of that.
+            stick_zone: (0.45, 0.25), stick_out: 8.0, stick_reach: 52.0, stick_dead: 0.12,
+            // Whatever lifts after a shorter way and in less time was a tap. Any other finger turns the view.
+            tap_travel: 12.0, tap_time: 300.0,
+            radians_per_pixel: 0.0055,
+            // A mouse that is seen so near to where a finger has just been, and so soon after it, was moved there by the browser or by the
+            // system, and nobody has a hand on it.
+            ghost: (40.0, 1000.0),
+        ),
     ),
     // One click of a mouse wheel in the units that browsers and window systems use, and what it does. zoom_per_notch is a logarithm.
     wheel: (
@@ -70,6 +85,9 @@
         // speeds, and both take `open` seconds.
         ahead: (0.22, 1.6), fast: (5.0, 11.0), open: 0.3,
     ),
+    // A conversation, over the shoulder of the hero: so far behind him, beside him and above his soles it stands. It looks at the `face` of
+    // whoever talks, which is `above` the middle of the picture by so many degrees, because the page covers the lower part.
+    talk: (behind: 1.7, beside: 1.35, height: 1.7, face: 1.55, above: 11.0, radius: 0.25),
     // Largest turn in degrees, shakes per second, and how fast it fades.
     shake: (turn: 2.6, rate: 9.0, fade: 1.5),
     // The title: a round flight about the start.
