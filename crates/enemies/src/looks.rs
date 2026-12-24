@@ -4,41 +4,52 @@
 use std::collections::BTreeMap;
 
 use bevy::camera::visibility::DynamicSkinnedMeshBounds;
+use bevy::ecs::system::RunSystemOnce;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
+use bevy::tasks::futures::check_ready;
 use ts_ai::{Mood, species};
 use ts_contracts::{
     AppState, Body, Burst, Conditions, Effect, Harm, Hero, Loading, MainCamera, Phase, PlaySound, Realm, Shake, ShowSet,
 };
 use ts_core::EnemyKind;
 
+use crate::body::{self, Baked, Coming, Refused};
 use crate::foes::{self, DISSOLVES, Foe, LIES};
-use crate::rig::{Motion, Now};
-use crate::shape::Shape;
+use crate::gleam;
+use crate::kinds::{self, BODIES, Ready};
+use crate::rig::{Model, Motion, Now};
 use crate::shots::{Missile, Trace};
 use crate::skin::{Finish, Painting};
-use crate::{gleam, kinds};
 
 /// Name of this part on the loading screen.
 const PART: &str = "enemies";
 /// Frames in which the specimens are shown, and frames after which nobody waits for a camera any longer.
 const SHOWN: u32 = 8;
 const PATIENCE: u32 = 600;
+/// Seconds without a new body after which the game begins without those that are still missing. They come as soon as they are there.
+const QUIET: f32 = 60.0;
 
 /// Models and materials of all kinds.
 #[derive(Resource, Default)]
 struct Looks {
+    /// The families that still need a painted surface, by their eldest kind, and the surfaces that are ready.
+    bare: Vec<EnemyKind>,
+    coats: BTreeMap<EnemyKind, StandardMaterial>,
     kinds: BTreeMap<EnemyKind, Dress>,
+    /// The bodies that are still on their way.
+    files: Vec<(EnemyKind, Coming)>,
     /// The light of a warning, the same for all.
     gleam: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
     finish: Option<Finish>,
-    /// The surface that is being painted, and the material of the kind whose model comes next.
+    /// The surface that is being painted.
     painting: Option<Painting>,
-    material: Option<StandardMaterial>,
 }
 
 struct Dress {
+    /// How one more of them moves.
+    motion: NewMotion,
     mesh: Handle<Mesh>,
     bind: Vec<Transform>,
     inverse: Handle<SkinnedMeshInverseBindposes>,
@@ -46,6 +57,8 @@ struct Dress {
     eyes: LinearRgba,
     thrown: Option<Ammunition>,
 }
+
+type NewMotion = Box<dyn Fn() -> Box<dyn Motion> + Send + Sync>;
 
 /// What a kind throws.
 struct Ammunition {
@@ -60,6 +73,8 @@ struct Ammunition {
 /// The model of an enemy.
 #[derive(Component)]
 struct Rig {
+    /// Whose body it wears.
+    wears: EnemyKind,
     motion: Box<dyn Motion>,
     joints: Vec<Entity>,
     pose: Vec<Transform>,
@@ -86,8 +101,27 @@ pub fn build(app: &mut App) {
         loading.report(PART, 0.0);
     }
     let is_moving = in_state(AppState::InGame).and_then(not(in_state(Phase::Paused)));
-    app.init_resource::<Looks>()
-        .add_systems(Update, prepare.run_if(in_state(AppState::Loading)))
+    let files = app.world().resource::<AssetServer>();
+    let files = BODIES.map(|kind| (kind, body::fetch(files, kind))).into();
+    let mut bare = BODIES.map(EnemyKind::elder).to_vec();
+    bare.sort();
+    bare.dedup();
+    let looks = Looks {
+        bare,
+        files,
+        ..default()
+    };
+    app.insert_resource(looks)
+        .insert_resource(Ready(Vec::new()))
+        .add_systems(
+            Update,
+            (
+                unpack.run_if(|looks: Res<Looks>| !looks.files.is_empty()),
+                prepare.run_if(in_state(AppState::Loading)),
+            )
+                .chain()
+                .before(dress),
+        )
         .add_systems(OnExit(AppState::Loading), put_away)
         // For tests and examples that go straight into the game.
         .add_systems(OnEnter(AppState::InGame), finish)
@@ -109,64 +143,32 @@ struct Stores<'w> {
 }
 
 impl Looks {
-    /// Makes the next piece that is missing: a strip of a surface, a material or a model. Returns the share that is done.
-    fn next(&mut self, stores: &mut Stores) -> f32 {
+    /// Paints the next strip of a surface that is missing. Returns the share that is done.
+    fn paint(&mut self, stores: &mut Stores) -> f32 {
         if self.gleam.is_none() {
             let (mesh, material) = (gleam::mesh(), gleam::material());
             self.gleam = Some((stores.meshes.add(mesh), stores.materials.add(material)));
         }
-        let done = self.kinds.len() as f32;
-        let all = kinds::BODIES.len() as f32;
-        if let Some(kind) = kinds::BODIES.iter().find(|kind| !self.kinds.contains_key(kind)) {
-            let Some(material) = self.material.take() else {
-                let painting = self.painting.get_or_insert_with(|| Painting::new(kinds::grain(*kind)));
-                let painted = painting.go_on();
-                if painted >= 1.0 {
-                    let finish = self.finish.get_or_insert_with(|| Finish::new(&mut stores.images));
-                    self.material = Some(finish.material(&mut stores.images, painting));
-                    self.painting = None;
-                }
-                return (done + 0.9 * painted) / all;
-            };
-            let model = kinds::model(*kind);
-            let inverse: Vec<Mat4> = model.bind.iter().map(|bone| bone.to_matrix().inverse()).collect();
-            // Bones move the points far away from where the mesh was made.
-            let mesh = model.mesh.with_generated_skinned_mesh_bounds();
-            let mesh = mesh.unwrap_or_else(|error| panic!("the model of {kind:?}: {error}"));
-            let thrown = kinds::thrown(*kind).map(|thrown| {
-                let mut store = |shape: Shape, material: StandardMaterial| {
-                    (
-                        stores.meshes.add(shape.into_stiff_mesh(0.4)),
-                        stores.materials.add(material),
-                    )
-                };
-                let (mesh, coat) = store(thrown.shape, thrown.material.unwrap_or_else(|| material.clone()));
-                let splash = thrown.splash.map(|(shape, material)| store(shape, material));
-                Ammunition {
-                    splash: splash.unwrap_or_else(|| (mesh.clone(), coat.clone())),
-                    mesh,
-                    material: coat,
-                    size: thrown.size,
-                    trace: thrown.trace,
-                }
-            });
-            self.kinds.insert(
-                *kind,
-                Dress {
-                    mesh: stores.meshes.add(mesh),
-                    bind: model.bind,
-                    inverse: stores.inverses.add(SkinnedMeshInverseBindposes::from(inverse)),
-                    material,
-                    eyes: kinds::eyes(*kind),
-                    thrown,
-                },
-            );
+        let mut painted = 0.0;
+        if let Some(elder) = self.bare.first() {
+            let painting = self.painting.get_or_insert_with(|| Painting::new(kinds::grain(*elder)));
+            painted = painting.go_on();
+            if painted >= 1.0 {
+                let finish = self.finish.get_or_insert_with(|| Finish::new(&mut stores.images));
+                self.coats.insert(*elder, finish.material(&mut stores.images, painting));
+                self.bare.remove(0);
+                self.painting = None;
+                painted = 0.0;
+            }
         }
-        self.kinds.len() as f32 / all
+        (self.coats.len() as f32 + painted) / (self.coats.len() + self.bare.len()) as f32
     }
 
-    fn dress(&self, kind: EnemyKind) -> Option<&Dress> {
-        self.kinds.get(&kinds::body_of(kind))
+    /// What somebody of this kind wears, and whose it is: its own body, or that of its elder.
+    fn wears(&self, kind: EnemyKind) -> Option<(EnemyKind, &Dress)> {
+        [kind, kind.elder()]
+            .into_iter()
+            .find_map(|whose| Some((whose, self.kinds.get(&whose)?)))
     }
 
     fn gleam(&self) -> Option<impl Bundle> {
@@ -175,11 +177,55 @@ impl Looks {
     }
 
     fn thrown(&self, kind: EnemyKind) -> Option<&Ammunition> {
-        self.dress(kind)?.thrown.as_ref()
+        self.wears(kind)?.1.thrown.as_ref()
     }
 }
 
 impl Dress {
+    /// Takes a body out of its file. `coat` is the surface of the family.
+    fn new(
+        kind: EnemyKind,
+        body: Baked,
+        motion: NewMotion,
+        coat: &StandardMaterial,
+        stores: &mut Stores,
+    ) -> Result<Self, Refused> {
+        if motion().bones() != body.bind.len() {
+            return Err(Refused("the body does not have the bones that its movements need"));
+        }
+        let inverse: Vec<Mat4> = body.bind.iter().map(|bone| bone.to_matrix().inverse()).collect();
+        let looks = kinds::thrown(kind);
+        let mut color = |material: Option<StandardMaterial>| {
+            let material = material.unwrap_or_else(|| coat.clone());
+            stores.materials.add(material)
+        };
+        let thrown = body.missile.map(|missile| {
+            let (mesh, material) = (stores.meshes.add(missile), color(looks.material));
+            Ammunition {
+                splash: (
+                    body.splash
+                        .map_or_else(|| mesh.clone(), |splash| stores.meshes.add(splash)),
+                    looks
+                        .splash
+                        .map_or_else(|| material.clone(), |splash| color(Some(splash))),
+                ),
+                mesh,
+                material,
+                size: looks.size,
+                trace: looks.trace,
+            }
+        });
+        Ok(Self {
+            motion,
+            mesh: stores.meshes.add(body.mesh),
+            bind: body.bind,
+            inverse: stores.inverses.add(SkinnedMeshInverseBindposes::from(inverse)),
+            material: coat.clone(),
+            eyes: kinds::eyes(kind),
+            thrown,
+        })
+    }
+
     /// Hangs mesh and bones on an entity.
     fn put_on(&self, commands: &mut Commands, on: Entity, material: Handle<StandardMaterial>) -> Vec<Entity> {
         let joints: Vec<Entity> = self
@@ -217,20 +263,86 @@ impl Dress {
     }
 }
 
-/// While loading: one thing per frame, then one specimen of each in front of the camera for some frames.
+/// Dresses the kinds whose body has come, one per frame. From then on they are sent. Whoever has none stays away.
+fn unpack(mut looks: ResMut<Looks>, mut ready: ResMut<Ready>, mut stores: Stores) {
+    let looks = &mut *looks;
+    let arrived = looks.files.iter_mut().enumerate().find_map(|(index, (kind, file))| {
+        // The surface of its family comes first.
+        let coat = looks.coats.get(&kind.elder())?;
+        Some((index, coat, check_ready(file)?))
+    });
+    let Some((index, coat, body)) = arrived else {
+        return;
+    };
+    let (kind, _) = looks.files.swap_remove(index);
+    let motion = Box::new(move || kinds::motion(kind));
+    match body.and_then(|body| Ok(Dress::new(kind, body, motion, coat, &mut stores)?)) {
+        Ok(dress) => {
+            looks.kinds.insert(kind, dress);
+            ready.0.push(kind);
+        }
+        Err(why) => error!("no {kind:?} in this game, {}: {why}", kinds::file(kind)),
+    }
+}
+
+/// For whoever makes a body: from now on `kind` wears it in this program and moves like this, exactly as the game would show it from its file. The
+/// crate need not know the code yet, so an example can take it in by `#[path]`.
+pub fn try_on(
+    world: &mut World,
+    kind: EnemyKind,
+    model: &Model,
+    motion: impl Fn() -> Box<dyn Motion> + Send + Sync + 'static,
+) -> Result<(), Refused> {
+    let body = Baked::read(&body::write(model)?)?;
+    let motion: NewMotion = Box::new(motion);
+    world
+        .run_system_once_with(put_on, (kind, body, motion))
+        .unwrap_or(Err(Refused("this program does not show any enemies")))
+}
+
+fn put_on(
+    In((kind, body, motion)): In<(EnemyKind, Baked, NewMotion)>,
+    mut looks: ResMut<Looks>,
+    mut ready: ResMut<Ready>,
+    mut stores: Stores,
+) -> Result<(), Refused> {
+    while looks.paint(&mut stores) < 1.0 {}
+    let coat = looks
+        .coats
+        .get(&kind.elder())
+        .ok_or(Refused("its family has no surface"))?;
+    let dress = Dress::new(kind, body, motion, coat, &mut stores)?;
+    looks.files.retain(|(other, _)| *other != kind);
+    looks.kinds.insert(kind, dress);
+    if !ready.0.contains(&kind) {
+        ready.0.push(kind);
+    }
+    Ok(())
+}
+
+/// While loading: one strip of a surface per frame, then one specimen of each kind in front of the camera for some frames.
 fn prepare(
     mut commands: Commands,
+    time: Res<Time>,
     mut looks: ResMut<Looks>,
     mut stores: Stores,
     mut loading: ResMut<Loading>,
     cameras: Query<&Transform, With<MainCamera>>,
     specimens: Query<(), With<Specimen>>,
+    mut quiet: Local<(usize, f32)>,
     mut frames: Local<u32>,
     mut shown: Local<u32>,
 ) {
-    let share = looks.next(&mut stores);
-    if share < 1.0 {
-        loading.report(PART, 0.9 * share);
+    let share = looks.paint(&mut stores);
+    let missing = looks.files.len();
+    *quiet = if quiet.0 == missing {
+        (missing, quiet.1 + time.delta_secs())
+    } else {
+        (missing, 0.0)
+    };
+    if share < 1.0 || (missing > 0 && quiet.1 < QUIET && specimens.is_empty()) {
+        let here = 1.0 - missing as f32 / BODIES.len() as f32;
+        loading.report(PART, 0.8 * share + 0.1 * here);
         return;
     }
     *frames += 1;
@@ -246,32 +358,33 @@ fn prepare(
         loading.report(PART, if *frames > PATIENCE { 1.0 } else { 0.9 });
         return;
     };
+    // Side by side, so near to each other that a narrow window shows all of them as well.
     let ahead = camera.translation + camera.forward() * 7.0 - camera.up() * 1.2;
-    let place = |x: f32, commands: &mut Commands| {
-        let at = Transform::from_translation(ahead + camera.right() * x).with_rotation(camera.rotation);
+    let mut places = (0..).map(|i| camera.right() * (0.5 * (i % 7) as f32 - 1.5));
+    let mut place = |commands: &mut Commands| {
+        let at = ahead + places.next().unwrap_or_default();
+        let at = Transform::from_translation(at).with_rotation(camera.rotation);
         commands.spawn((Specimen, at, Visibility::default())).id()
     };
-    for (i, dress) in looks.kinds.values().enumerate() {
-        for (row, material) in [dress.material(1.0, 0.0), dress.dissolving(0.4)]
-            .into_iter()
-            .enumerate()
-        {
-            let on = place(2.4 * i as f32 - 3.0 + row as f32, &mut commands);
+    for dress in looks.kinds.values() {
+        for material in [dress.material(1.0, 0.0), dress.dissolving(0.4)] {
+            let on = place(&mut commands);
             let material = stores.materials.add(material);
             dress.put_on(&mut commands, on, material);
         }
-    }
-    let ammunition = looks.kinds.values().filter_map(|dress| dress.thrown.as_ref());
-    let flying = ammunition.clone().map(|thrown| (&thrown.mesh, &thrown.material));
-    let lying = ammunition.map(|thrown| (&thrown.splash.0, &thrown.splash.1));
-    for (i, (mesh, material)) in flying.chain(lying).enumerate() {
-        let on = place(3.5 + i as f32, &mut commands);
-        commands
-            .entity(on)
-            .insert((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster));
+        for (mesh, material) in dress
+            .thrown
+            .iter()
+            .flat_map(|thrown| [(&thrown.mesh, &thrown.material), (&thrown.splash.0, &thrown.splash.1)])
+        {
+            let on = place(&mut commands);
+            commands
+                .entity(on)
+                .insert((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster));
+        }
     }
     if let Some(gleam) = looks.gleam() {
-        let on = place(3.0, &mut commands);
+        let on = place(&mut commands);
         commands.entity(on).insert(gleam);
     }
 }
@@ -283,20 +396,20 @@ fn put_away(mut commands: Commands, specimens: Query<Entity, With<Specimen>>) {
 }
 
 fn finish(mut looks: ResMut<Looks>, mut stores: Stores) {
-    while looks.next(&mut stores) < 1.0 {}
+    while looks.paint(&mut stores) < 1.0 {}
 }
 
-/// Dresses everything that has just appeared.
+/// Dresses everything that has just appeared, or whose body has just come.
 fn dress(
     mut commands: Commands,
     looks: Res<Looks>,
     mut stores: Stores,
-    foes: Query<(Entity, &Foe), Added<Foe>>,
-    missiles: Query<(Entity, &Missile), Added<Missile>>,
-    traces: Query<(Entity, &Trace), Added<Trace>>,
+    foes: Query<(Entity, &Foe), Without<Rig>>,
+    missiles: Query<(Entity, &Missile), Without<Mesh3d>>,
+    traces: Query<(Entity, &Trace), Without<Mesh3d>>,
 ) {
     for (entity, foe) in &foes {
-        let Some(dress) = looks.dress(foe.kind) else {
+        let Some((wears, dress)) = looks.wears(foe.kind) else {
             continue;
         };
         let material = stores.materials.add(dress.material(1.0, 0.0));
@@ -304,7 +417,8 @@ fn dress(
         let gleam = looks.gleam();
         let gleam = gleam.map(|gleam| commands.spawn((Gleam, gleam, Visibility::Hidden, ChildOf(entity))).id());
         commands.entity(entity).insert(Rig {
-            motion: kinds::motion(foe.kind),
+            wears,
+            motion: (dress.motion)(),
             joints,
             pose: dress.bind.clone(),
             material,
@@ -415,7 +529,7 @@ fn animate(
             });
         }
 
-        let Some(dress) = looks.dress(foe.kind) else {
+        let Some(dress) = looks.kinds.get(&rig.wears) else {
             continue;
         };
         let gone = foe.down.map_or(0.0, |down| ((down - LIES) / DISSOLVES).clamp(0.0, 1.0));

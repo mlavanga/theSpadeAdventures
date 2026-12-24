@@ -5,12 +5,12 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::prelude::*;
 use ts_ai::{Form, Mood};
 use ts_core::Rng;
-
-use crate::clay::{Clay, Spot};
-use crate::noise::{self, layers, step};
-use crate::rig::{Foot, Model, Motion, Now, Signs, bend, bone, ease};
-use crate::shape::{Hold, Look, Point, Ring, Shape};
-use crate::skin::Grain;
+use ts_enemies::clay::{Clay, Spot};
+use ts_enemies::maths::{self, about_x, about_y, about_z};
+use ts_enemies::noise::{self, layers, step};
+use ts_enemies::rig::{Foot, Model, Motion, Now, Signs, bend, bone, ease};
+use ts_enemies::shape::{Hold, Look, Point, Ring, Shape};
+use ts_enemies::skin::Grain;
 
 const HIPS: usize = 0;
 const BELLY: usize = 1;
@@ -67,7 +67,7 @@ fn arm(bones: &mut [Transform], index: usize, shoulder: Vec3, wrist: Vec3, pole:
     let hand = bone(wrist, wrist + (wrist - elbow), front);
     bones[first + 2] = hand;
     // Fingers begin at the knuckles.
-    bones[first + 3] = hand * Transform::from_xyz(0.0, 0.17, 0.0).with_rotation(Quat::from_rotation_x(curl));
+    bones[first + 3] = hand * Transform::from_xyz(0.0, 0.17, 0.0).with_rotation(about_x(curl));
 }
 
 fn leg(bones: &mut [Transform], index: usize, hip: Vec3, sole: Vec3, turn: Quat) {
@@ -116,7 +116,7 @@ fn skin(at: Vec3) -> f32 {
 
 fn clay(bones: &[Transform]) -> Clay {
     let mut clay = Clay::new(0.10, skin);
-    let q = Quat::from_rotation_x;
+    let q = about_x;
     // Trunk: a heavy belly under a broad, hunched back.
     clay.egg(HIPS, vec3(0.0, 1.03, 0.08), vec3(0.42, 0.25, 0.32), Quat::IDENTITY)
         .egg(BELLY, vec3(0.0, 1.30, -0.09), vec3(0.47, 0.37, 0.43), Quat::IDENTITY)
@@ -129,7 +129,7 @@ fn clay(bones: &[Transform]) -> Clay {
             CHEST,
             vec3(0.24 * s, 1.80, -0.24),
             vec3(0.25, 0.19, 0.13),
-            Quat::from_rotation_z(0.25 * s),
+            about_z(0.25 * s),
         )
         .melting(0.05);
         clay.muscle(
@@ -157,7 +157,7 @@ fn clay(bones: &[Transform]) -> Clay {
         let at = vec3(
             0.0,
             1.25 + 0.95 * share,
-            0.40 + 0.09 * (share * PI).sin() - 0.10 * share * share,
+            0.40 + 0.09 * maths::sin(share * PI) - 0.10 * share * share,
         );
         let owner = if share < 0.25 { BELLY } else { CHEST };
         clay.egg(owner, at, vec3(0.075, 0.06, 0.06), Quat::IDENTITY)
@@ -315,7 +315,7 @@ fn clay(bones: &[Transform]) -> Clay {
             HEAD,
             vec3(0.27 * s, 2.36, -0.22),
             vec3(0.115, 0.06, 0.036),
-            Quat::from_rotation_z(0.35 * s) * Quat::from_rotation_y(0.5 * s),
+            about_z(0.35 * s) * about_y(0.5 * s),
         )
         .melting(0.025);
         // Eye sockets and the corners of the mouth.
@@ -406,8 +406,11 @@ pub fn model() -> Model {
     let mut shape = flesh(&clay);
     details(&mut shape, &clay, &bind);
     Model {
-        mesh: shape.into_mesh(1.15),
+        shape,
+        grain: 1.15,
         bind,
+        missile: Some(mud()),
+        splash: Some(splash()),
     }
 }
 
@@ -491,12 +494,12 @@ fn details(shape: &mut Shape, clay: &Clay, bind: &[Transform]) {
         let mut rings: Vec<Ring> = Vec::new();
         for i in 0..=22 {
             let turn = (from + (to - from) * i as f32 / 22.0) * 2.0 * PI + height * 4.0;
-            let y = height + 0.05 * (turn * 2.0 + height).sin();
-            let out = vec3(turn.cos(), 0.0, turn.sin());
+            let y = height + 0.05 * maths::sin(turn * 2.0 + height);
+            let out = vec3(maths::cos(turn), 0.0, maths::sin(turn));
             let (at, normal) = clay.surface(vec3(0.0, y, 0.0) + out * 0.9, -out);
             rings.push(Ring {
                 at: at + normal * 0.026,
-                radius: 0.026 + 0.008 * (turn * 3.0).sin(),
+                radius: 0.026 + 0.008 * maths::sin(turn * 3.0),
                 hold: Hold::between(HIPS, BELLY, step(1.0, 1.25, y)),
             });
         }
@@ -581,7 +584,7 @@ fn lump(cell: f32) -> Shape {
 }
 
 /// What it throws: the lump with roots in it, and drops around it.
-pub fn mud() -> Shape {
+fn mud() -> Shape {
     let mut rng = Rng::new(6, "mud");
     let mut shape = lump(0.17);
     let root = Look::new([96, 72, 46], 1.0, 0.0);
@@ -612,7 +615,7 @@ pub fn mud() -> Shape {
 }
 
 /// What is left of it where it lands: a flat heap that has run in all directions.
-pub fn splash() -> Shape {
+fn splash() -> Shape {
     let mut rng = Rng::new(7, "splash");
     let mut shape = Shape::default();
     let mut drop = |at: Vec3, radius: f32| {
@@ -837,6 +840,10 @@ pub struct Troll {
 }
 
 impl Motion for Troll {
+    fn bones(&self) -> usize {
+        BONES
+    }
+
     fn pose(&mut self, now: &Now, bones: &mut [Transform]) -> Signs {
         let delta = now.delta;
         let velocity = now.own_velocity();

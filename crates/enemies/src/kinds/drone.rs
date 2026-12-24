@@ -5,11 +5,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 use ts_ai::{Form, Mood};
 use ts_core::Rng;
-
-use crate::noise::{self, layers, step};
-use crate::rig::{Model, Motion, Now, Signs, ease};
-use crate::shape::{Hold, Look, Point, Ring, Shape};
-use crate::skin::Grain;
+use ts_enemies::maths::{self, about_x, about_y, about_z};
+use ts_enemies::noise::{self, layers, step};
+use ts_enemies::rig::{Model, Motion, Now, Signs, ease};
+use ts_enemies::shape::{Hold, Look, Point, Ring, Shape};
+use ts_enemies::skin::Grain;
 
 const HULL: usize = 0;
 const EYE: usize = 1;
@@ -102,7 +102,7 @@ pub fn model() -> Model {
         worn(iron(), 0.1),
     );
     for sign in [1.0, -1.0] {
-        let cheek = at(vec3(0.165 * sign, 0.65, -0.30)).with_rotation(Quat::from_rotation_y(0.32 * sign));
+        let cheek = at(vec3(0.165 * sign, 0.65, -0.30)).with_rotation(about_y(0.32 * sign));
         shape.slab(cheek, vec3(0.045, 0.10, 0.14), 0.02, vec2(0.7, 0.6), hull, painted);
         // Side boxes with cooling ribs.
         shape.slab(
@@ -118,7 +118,7 @@ pub fn model() -> Model {
             shape.slab(rib, vec3(0.012, 0.065, 0.008), 0.003, one, hull, worn(steel(), 0.08));
         }
         // Exhausts, black inside.
-        let pipe = at(vec3(0.10 * sign, 0.70, 0.34)).with_rotation(Quat::from_rotation_x(1.05));
+        let pipe = at(vec3(0.10 * sign, 0.70, 0.34)).with_rotation(about_x(1.05));
         let outline = [
             (0.0, 0.045),
             (0.05, 0.05),
@@ -164,7 +164,7 @@ pub fn model() -> Model {
             );
         }
         shape.lathe(
-            at(root - Vec3::X * 0.03).with_rotation(Quat::from_rotation_z(-FRAC_PI_2)),
+            at(root - Vec3::X * 0.03).with_rotation(about_z(-FRAC_PI_2)),
             &[vec2(0.0, 0.0), vec2(0.0, 0.045), vec2(0.06, 0.045), vec2(0.06, 0.0)],
             10,
             hold,
@@ -185,7 +185,7 @@ pub fn model() -> Model {
     }
     // Vents and handles on the hood, bolts along the seams.
     for i in 0..4 {
-        let vent = at(vec3(0.0, 0.832, 0.02 + 0.055 * i as f32)).with_rotation(Quat::from_rotation_x(0.5));
+        let vent = at(vec3(0.0, 0.832, 0.02 + 0.055 * i as f32)).with_rotation(about_x(0.5));
         shape.slab(vent, vec3(0.10, 0.004, 0.022), 0.002, one, hull, worn(iron(), 0.1));
     }
     for i in 0..7 {
@@ -203,7 +203,7 @@ pub fn model() -> Model {
     }
 
     // The eye in its socket.
-    let ahead = at(SOCKET).with_rotation(Quat::from_rotation_x(-FRAC_PI_2));
+    let ahead = at(SOCKET).with_rotation(about_x(-FRAC_PI_2));
     let ring = [
         (-0.10, 0.105),
         (0.02, 0.112),
@@ -233,7 +233,7 @@ pub fn model() -> Model {
     });
     // A visor above it gives the machine an angry look.
     for sign in [1.0, -1.0] {
-        let brow = at(SOCKET + vec3(0.065 * sign, 0.105, -0.045)).with_rotation(Quat::from_rotation_z(0.38 * sign));
+        let brow = at(SOCKET + vec3(0.065 * sign, 0.105, -0.045)).with_rotation(about_z(0.38 * sign));
         shape.slab(
             brow,
             vec3(0.085, 0.014, 0.075),
@@ -275,10 +275,11 @@ pub fn model() -> Model {
             (-0.055, 0.205),
         ];
         shape.lathe(at(center), &duct.map(|(along, far)| vec2(along, far)), 22, hull, |p| {
-            let turn = (p.x - center.x).atan2(p.z - center.z);
+            let turn = maths::atan2(p.x - center.x, p.z - center.z);
             let yellow = Look::new([188, 130, 28], 0.55, 0.05);
             let black = Look::new([26, 25, 24], 0.6, 0.05);
-            let stripes = (turn / TAU * 8.0).rem_euclid(1.0);
+            // Eight stripes, and a little more: with exactly eight a border runs through two points, and the last digit decides their colour.
+            let stripes = (turn / TAU * 8.04).rem_euclid(1.0);
             let look = if index < 2 && stripes < 0.5 { black } else { yellow };
             worn(look, 0.16)(p)
         });
@@ -291,12 +292,12 @@ pub fn model() -> Model {
             worn(iron(), 0.1),
         );
         for i in 0..3 {
-            let strut = Quat::from_rotation_y(i as f32 * TAU / 3.0 + 0.5);
+            let strut = about_y(i as f32 * TAU / 3.0 + 0.5);
             let bar = Transform::from_translation(center + strut * vec3(0.12, -0.045, 0.0)).with_rotation(strut);
             shape.slab(bar, vec3(0.095, 0.006, 0.009), 0.002, one, hull, worn(iron(), 0.1));
-            let blade = Quat::from_rotation_y(i as f32 * TAU / 3.0);
+            let blade = about_y(i as f32 * TAU / 3.0);
             let wing = Transform::from_translation(center + blade * vec3(0.115, 0.012, 0.0))
-                .with_rotation(blade * Quat::from_rotation_x(0.35));
+                .with_rotation(blade * about_x(0.35));
             shape.slab(
                 wing,
                 vec3(0.08, 0.003, 0.026),
@@ -336,7 +337,7 @@ pub fn model() -> Model {
             if share > 0.5 { steel() } else { worn(iron(), 0.1)(p) }
         },
     );
-    let cross = Quat::from_rotation_z(-FRAC_PI_2);
+    let cross = about_z(-FRAC_PI_2);
     let axis = |half: f32, far: f32| [vec2(-half, 0.0), vec2(-half, far), vec2(half, far), vec2(half, 0.0)];
     shape.lathe(
         at(HINGE).with_rotation(cross),
@@ -368,14 +369,14 @@ pub fn model() -> Model {
         worn(steel(), 0.0),
     );
     // The guard above the blade.
-    let rim = |turn: f32, far: f32, x: f32| AXLE + vec3(x, turn.sin() * far, turn.cos() * far);
+    let rim = |turn: f32, far: f32, x: f32| AXLE + vec3(x, maths::sin(turn) * far, maths::cos(turn) * far);
     const PARTS: usize = 9;
     for i in 0..PARTS {
         let turn = |i: usize| 0.35 + i as f32 / PARTS as f32 * 1.75;
         let (from, to) = (turn(i), turn(i + 1));
         let middle = 0.5 * (from + to);
-        let place = Transform::from_translation(rim(middle, BLADE + 0.035, 0.0))
-            .with_rotation(Quat::from_rotation_x(FRAC_PI_2 - middle));
+        let place =
+            Transform::from_translation(rim(middle, BLADE + 0.035, 0.0)).with_rotation(about_x(FRAC_PI_2 - middle));
         shape.slab(place, vec3(0.036, 0.008, 0.04), 0.003, one, arm, painted);
     }
     // A hose from the hull to the motor.
@@ -431,8 +432,11 @@ pub fn model() -> Model {
         bind[CLAWS[i]] = at(claw(sign));
     }
     Model {
-        mesh: shape.into_mesh(1.7),
+        shape,
+        grain: 1.7,
         bind,
+        missile: None,
+        splash: None,
     }
 }
 
@@ -440,7 +444,7 @@ pub fn model() -> Model {
 fn saw(shape: &mut Shape) {
     const TEETH: usize = 22;
     let hold = Hold::by(SAW);
-    let place = |turn: f32, far: f32, x: f32| AXLE + vec3(x, turn.sin() * far, turn.cos() * far);
+    let place = |turn: f32, far: f32, x: f32| AXLE + vec3(x, maths::sin(turn) * far, maths::cos(turn) * far);
     let mut rng = Rng::new(2, "saw");
     for x in [0.006_f32, -0.006] {
         let normal = Vec3::X * x.signum();
@@ -483,7 +487,7 @@ fn saw(shape: &mut Shape) {
         }
     }
     // Red paint on the hub.
-    let cross = Quat::from_rotation_z(-FRAC_PI_2);
+    let cross = about_z(-FRAC_PI_2);
     let outline = [
         vec2(-0.016, 0.0),
         vec2(-0.016, 0.07),
@@ -557,6 +561,10 @@ pub struct Drone {
 }
 
 impl Motion for Drone {
+    fn bones(&self) -> usize {
+        BONES
+    }
+
     fn pose(&mut self, now: &Now, bones: &mut [Transform]) -> Signs {
         let delta = now.delta;
         let velocity = now.own_velocity();

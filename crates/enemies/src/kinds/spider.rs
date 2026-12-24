@@ -3,12 +3,12 @@
 use bevy::prelude::*;
 use ts_ai::{Form, Mood};
 use ts_core::Rng;
-
-use crate::clay::{Clay, Spot};
-use crate::noise::{self, layers, step};
-use crate::rig::{Foot, Model, Motion, Now, Signs, bend, bone, ease};
-use crate::shape::{Hold, Look, Point, Ring, Shape};
-use crate::skin::Grain;
+use ts_enemies::clay::{Clay, Spot};
+use ts_enemies::maths::{self, about_x};
+use ts_enemies::noise::{self, layers, step};
+use ts_enemies::rig::{Foot, Model, Motion, Now, Signs, bend, bone, ease};
+use ts_enemies::shape::{Hold, Look, Point, Ring, Shape};
+use ts_enemies::skin::Grain;
 
 const BODY: usize = 0;
 const ABDOMEN: usize = 1;
@@ -43,7 +43,11 @@ fn hip(leg: usize) -> Vec3 {
 
 fn stance(leg: usize) -> Vec3 {
     let (angle, far) = STANCE[leg / 2];
-    vec3(side(leg) * angle.sin() * far, 0.0, -angle.cos() * far - 0.12)
+    vec3(
+        side(leg) * maths::sin(angle) * far,
+        0.0,
+        -maths::cos(angle) * far - 0.12,
+    )
 }
 
 /// The joints of a leg from hip to toe.
@@ -99,17 +103,12 @@ fn clay() -> Clay {
     let mut clay = Clay::new(0.07, |at| 0.012 * layers(at * 8.0, 2));
     // The front half: a flat shield with a raised head.
     clay.egg(BODY, vec3(0.0, 0.61, -0.28), vec3(0.27, 0.15, 0.33), Quat::IDENTITY)
-        .egg(
-            BODY,
-            vec3(0.0, 0.69, -0.47),
-            vec3(0.17, 0.14, 0.19),
-            Quat::from_rotation_x(0.25),
-        );
+        .egg(BODY, vec3(0.0, 0.69, -0.47), vec3(0.17, 0.14, 0.19), about_x(0.25));
     for sign in [1.0, -1.0] {
         // Ridges that run together in the middle of the shield.
         for i in 0..3 {
             let turn = 1.1 + 0.6 * i as f32;
-            let out = vec3(sign * turn.sin() * 0.24, 0.66, -0.26 - turn.cos() * 0.26);
+            let out = vec3(sign * maths::sin(turn) * 0.24, 0.66, -0.26 - maths::cos(turn) * 0.26);
             clay.limb(BODY, vec3(0.0, 0.735, -0.22), out, 0.028, 0.05).melting(0.05);
         }
         clay.egg(
@@ -130,18 +129,8 @@ fn clay() -> Clay {
     // The heavy abdomen.
     clay.limb(ABDOMEN, WAIST, vec3(0.0, 0.72, 0.16), 0.07, 0.12)
         .melting(0.05)
-        .egg(
-            ABDOMEN,
-            vec3(0.0, 0.78, 0.56),
-            vec3(0.37, 0.33, 0.50),
-            Quat::from_rotation_x(0.12),
-        )
-        .egg(
-            ABDOMEN,
-            vec3(0.0, 0.93, 0.40),
-            vec3(0.27, 0.22, 0.30),
-            Quat::from_rotation_x(0.3),
-        )
+        .egg(ABDOMEN, vec3(0.0, 0.78, 0.56), vec3(0.37, 0.33, 0.50), about_x(0.12))
+        .egg(ABDOMEN, vec3(0.0, 0.93, 0.40), vec3(0.27, 0.22, 0.30), about_x(0.3))
         .melting(0.16);
     for sign in [1.0, -1.0] {
         clay.egg(
@@ -197,7 +186,7 @@ fn paint(spot: &Spot) -> Look {
     if spot.bone == ABDOMEN {
         let along = at.z - 0.56;
         // Chevrons beside a dark line in the middle, fading towards the belly.
-        let wave = (26.0 * (along + 0.75 * at.x.abs()) + 2.0 * patches).sin();
+        let wave = maths::sin(26.0 * (along + 0.75 * at.x.abs()) + 2.0 * patches);
         let top = step(0.72, 0.98, at.y);
         look = look.mix(pale, 0.75 * top * step(0.35, 0.8, wave) * step(0.03, 0.07, at.x.abs()));
         look = look.mix(rust, 0.55 * step(0.1, 0.5, noise::noise(at * 7.0)) * (1.0 - top));
@@ -307,8 +296,11 @@ pub fn model() -> Model {
         fuzz(&mut shape, &mut rng, first, 74, 0.075);
     }
     Model {
-        mesh: shape.into_mesh(2.2),
+        shape,
+        grain: 2.2,
         bind: bind(),
+        missile: Some(web()),
+        splash: None,
     }
 }
 
@@ -455,7 +447,7 @@ fn hair(shape: &mut Shape, rng: &mut Rng, root: &Point, lean: Vec3, length: f32,
 }
 
 /// A torn net of threads, 1 m in radius.
-pub fn web() -> Shape {
+fn web() -> Shape {
     const SPOKES: usize = 11;
     let mut shape = Shape::default();
     let look = Look::new([204, 210, 196], 0.6, 0.0);
@@ -463,9 +455,9 @@ pub fn web() -> Shape {
         let turn = i as f32 / SPOKES as f32 * std::f32::consts::TAU + 0.25 * layers(Vec3::splat(i as f32 * 1.7), 1);
         let far = far * (0.85 + 0.35 * layers(vec3(i as f32, 0.0, 9.0), 1));
         vec3(
-            turn.cos() * far,
+            maths::cos(turn) * far,
             0.18 * far * far * layers(vec3(i as f32 * 0.9, far, 3.0), 2),
-            turn.sin() * far,
+            maths::sin(turn) * far,
         )
     };
     let mut thread = |from: Vec3, to: Vec3, wide: f32| {
@@ -534,6 +526,10 @@ pub struct Spider {
 }
 
 impl Motion for Spider {
+    fn bones(&self) -> usize {
+        BONES
+    }
+
     fn pose(&mut self, now: &Now, bones: &mut [Transform]) -> Signs {
         let delta = now.delta;
         let velocity = now.own_velocity();

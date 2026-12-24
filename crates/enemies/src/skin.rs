@@ -1,6 +1,6 @@
 //! Materials and textures of the enemies, all painted in code.
 //!
-//! Every kind has one grain: a repeating picture with the fine colour, a normal map with the fine relief, and in its alpha
+//! Every family has one grain: a repeating picture with the fine colour, a normal map with the fine relief, and in its alpha
 //! channel the pattern in which the defeated dissolve. Roughness, metal and glow come from the points of the mesh (`shape::Look`)
 //! through one small shared texture.
 
@@ -27,17 +27,28 @@ pub fn finish(look: &Look) -> Vec2 {
     vec2(across, look.metal)
 }
 
+/// The look with this colour and this second texture coordinate: the way back from [`finish`].
+pub fn look(tint: Vec3, finish: Vec2) -> Look {
+    let is_glowing = finish.x > 0.5;
+    Look {
+        tint,
+        rough: if is_glowing { 1.0 } else { 2.0 * finish.x },
+        metal: finish.y,
+        glow: if is_glowing { 2.0 * finish.x - 1.0 } else { 0.0 },
+    }
+}
+
 /// Colour, as in a painting program from 0 to 1, and height, over places from 0 to 1.
 pub type Paint = Box<dyn Fn(Vec2) -> (Vec3, f32) + Send + Sync>;
 
-/// The fine surface of a kind. The colour multiplies the tint of the points, so it is bright and nearly grey.
+/// The fine surface of a family. The colour multiplies the tint of the points, so it is bright and nearly grey.
 pub struct Grain {
     pub paint: Paint,
     /// Steepness of the relief.
     pub relief: f32,
 }
 
-/// The textures that all kinds share.
+/// The textures that all of them share.
 #[derive(Clone)]
 pub struct Finish {
     surface: Handle<Image>,
@@ -71,7 +82,7 @@ impl Finish {
         }
     }
 
-    /// The material of a kind whose surface has been painted.
+    /// The material of a family whose surface has been painted.
     pub fn material(&self, images: &mut Assets<Image>, painting: &Painting) -> StandardMaterial {
         let (colors, relief) = painting.textures();
         let mut add = |texels, format| images.add(image(SIZE, texels, format, ImageAddressMode::Repeat));
@@ -91,7 +102,7 @@ impl Finish {
     }
 }
 
-/// The surface of a kind while it is being painted. That takes a while, so it is done in strips, one per frame.
+/// The surface of a family while it is being painted. That takes a while, so it is done in strips, one per frame.
 pub struct Painting {
     grain: Grain,
     /// Colour and height of the texels that are ready, row by row.
@@ -208,5 +219,17 @@ mod tests {
         let dull = finish(&Look::new([255; 3], 1.0, 0.0));
         let bright = finish(&Look::glowing([255; 3], 1.0));
         assert!(dull.x < 0.5 - 1.0 / STEPS as f32 && bright.x == 1.0);
+    }
+
+    #[test]
+    fn a_finish_is_read_back_as_it_was_written() {
+        for look in [
+            Look::new([200, 100, 50], 0.62, 0.8),
+            Look::new([9, 9, 9], 0.0, 0.0),
+            Look::glowing([255, 120, 0], 0.03),
+            Look::glowing([255, 120, 0], 1.0),
+        ] {
+            assert!(finish(&super::look(look.tint, finish(&look))).abs_diff_eq(finish(&look), 1e-6));
+        }
     }
 }

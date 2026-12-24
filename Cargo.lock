@@ -6741,6 +6741,7 @@ name = "ts_enemies"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "libm",
  "ts_ai",
  "ts_collision",
  "ts_contracts",

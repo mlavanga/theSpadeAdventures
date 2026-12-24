@@ -5,6 +5,7 @@
 
 use bevy::prelude::*;
 
+use crate::maths;
 use crate::shape::{Hold, Look, Point, Shape};
 
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +108,7 @@ impl Clay {
                 melt(distance, own, piece.melt)
             };
         }
-        distance - self.rough.map_or(0.0, |rough| rough(at))
+        maths::rounded(distance - self.rough.map_or(0.0, |rough| rough(at)))
     }
 
     fn slope(&self, chosen: &[u16], at: Vec3, eps: f32) -> Vec3 {

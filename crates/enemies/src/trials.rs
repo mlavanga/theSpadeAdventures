@@ -1,5 +1,14 @@
 //! Whole fights on the practice course, without a window.
 
+use std::path::Path;
+use std::time::Duration;
+
+use bevy::asset::AssetPlugin;
+use bevy::asset::io::memory::{Dir, MemoryAssetReader};
+use bevy::asset::io::{
+    AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceId, PathStream, Reader, VecReader,
+};
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::state::state::FreelyMutableState;
@@ -8,13 +17,15 @@ use ts_ai::{Mood, encounters};
 use ts_collision::{Capsule, Nearby, Solids};
 use ts_contracts::{
     Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Hunted, Life,
-    Realm, Respawn, Strike, course,
+    Loading, MainCamera, Realm, Respawn, Strike, course,
 };
 use ts_contracts::{Burst, Phase};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
 
 use crate::foes::Foe;
-use crate::kinds::BODIES;
+use crate::kinds::{self, BODIES, Ready};
+use crate::rig::{Model, Motion, Now, Signs};
+use crate::shape::{Hold, Look, Shape};
 use crate::shots::Missile;
 use crate::stand_in::{self, Errand};
 
@@ -896,14 +907,17 @@ fn the_rules_and_the_animation_agree_when_a_blow_lands() {
     assert_eq!(ts_ai::LANDS, Act::LANDS);
 }
 
-#[test]
-fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
-    use bevy::asset::AssetPlugin;
-    use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
-    use ts_contracts::{Loading, MainCamera};
-
+/// The loading screen, with a camera but without a window. `files` is the folder with everything that the game loads.
+fn loading(files: AssetSourceBuilder) -> App {
     let mut app = App::new();
-    app.add_plugins((TimePlugin, StatesPlugin, AssetPlugin::default(), ContractsPlugin))
+    app.register_asset_source(AssetSourceId::Default, files)
+        .add_plugins((
+            TaskPoolPlugin::default(),
+            TimePlugin,
+            StatesPlugin,
+            AssetPlugin::default(),
+            ContractsPlugin,
+        ))
         .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
         .init_asset::<Mesh>()
         .init_asset::<Image>()
@@ -918,25 +932,46 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
     app.finish();
     app.cleanup();
     app.world_mut().spawn((MainCamera, Transform::from_xyz(0.0, 3.0, 0.0)));
-    let count = |app: &mut App| {
-        let world = app.world_mut();
-        (
-            world.query::<&Mesh3d>().iter(world).count(),
-            world.query::<&SkinnedMesh>().iter(world).count(),
-        )
-    };
+    app
+}
+
+/// Goes on until the loading screen has nothing to wait for. Returns after how many frames.
+fn load(app: &mut App) -> u32 {
     let mut frames = 0;
     while !app.world().resource::<Loading>().is_done() {
         app.update();
+        // The files are read beside the game.
+        std::thread::sleep(Duration::from_micros(500));
         frames += 1;
-        assert!(frames < 100, "loading never ends");
+        assert!(frames < 10_000, "loading never ends");
     }
+    frames
+}
+
+const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+
+/// How many things are drawn, and how many of them are bodies.
+fn drawn(app: &mut App) -> (usize, usize) {
+    let world = app.world_mut();
+    (
+        world.query::<&Mesh3d>().iter(world).count(),
+        world.query::<&SkinnedMesh>().iter(world).count(),
+    )
+}
+
+#[test]
+fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
+    let mut app = loading(AssetSourceBuilder::platform_default(ASSETS, None));
+    assert!(app.world().resource::<Ready>().0.is_empty(), "nobody has a body yet");
+    load(&mut app);
     // One specimen as it lives and one as it dissolves, and what they throw.
     let kinds = BODIES.len();
-    assert_eq!(count(&mut app).1, 2 * kinds);
+    assert_eq!(drawn(&mut app).1, 2 * kinds);
+    let ready = &app.world().resource::<Ready>().0;
+    assert!(ready.len() == kinds && BODIES.iter().all(|kind| ready.contains(kind)));
     app.update();
     app.update();
-    assert_eq!(count(&mut app), (0, 0), "specimens are left");
+    assert_eq!(drawn(&mut app), (0, 0), "specimens are left");
 
     switch(&mut app, AppState::InGame);
     let at = ground(&app, 0.0, 14.0);
@@ -946,7 +981,7 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
         crate::summon(app.world_mut(), *kind, from, at - from);
     }
     seconds(&mut app, 8.0);
-    assert_eq!(count(&mut app).1, kinds);
+    assert_eq!(drawn(&mut app).1, kinds);
     let all: Vec<Entity> = {
         let world = app.world_mut();
         world.query_filtered::<Entity, With<Foe>>().iter(world).collect()
@@ -955,9 +990,196 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
         blow(&mut app, foe, 1e4);
     }
     seconds(&mut app, 4.0);
-    assert_eq!(count(&mut app).1, 0, "the fallen are still drawn");
+    assert_eq!(drawn(&mut app).1, 0, "the fallen are still drawn");
     seconds(&mut app, crate::shots::Trace::LASTS + 3.0);
-    assert_eq!(count(&mut app), (0, 0), "mud and webs stay for ever");
+    assert_eq!(drawn(&mut app), (0, 0), "mud and webs stay for ever");
+}
+
+/// The folder of the game with these files instead of the real ones. `None`: the file is missing.
+fn folder(other: Vec<(EnemyKind, Option<Vec<u8>>)>) -> AssetSourceBuilder {
+    let root = Dir::default();
+    for kind in &BODIES {
+        let file = kinds::file(*kind);
+        let real = || std::fs::read(format!("{ASSETS}/{file}")).ok();
+        let bytes = other.iter().find(|(whose, _)| whose == kind);
+        if let Some(bytes) = bytes.map_or_else(real, |(_, bytes)| bytes.clone()) {
+            root.insert_asset(Path::new(&file), bytes);
+        }
+    }
+    let reader = MemoryAssetReader { root };
+    AssetSourceBuilder::new(move || Box::new(reader.clone()))
+}
+
+#[test]
+fn whose_file_is_damaged_or_missing_stays_away() {
+    let real = |kind| std::fs::read(format!("{ASSETS}/{}", kinds::file(kind))).expect("bake it first");
+    let mut damaged = real(EnemyKind::DroneSegatore);
+    let middle = damaged.len() / 2;
+    damaged[middle] ^= 4;
+    for (what, kind, bytes) in [
+        ("damaged", EnemyKind::DroneSegatore, Some(damaged)),
+        ("missing", EnemyKind::TrollDiFango, None),
+        // A sound file, but of somebody who moves other bones.
+        (
+            "exchanged",
+            EnemyKind::RagnoTessitore,
+            Some(real(EnemyKind::TrollDiFango)),
+        ),
+    ] {
+        let mut app = loading(folder(vec![(kind, bytes)]));
+        let frames = load(&mut app);
+        assert!(
+            frames < 3_600,
+            "{what}: the player waits for something that never comes"
+        );
+        let ready = &app.world().resource::<Ready>().0;
+        assert!(
+            ready.len() == BODIES.len() - 1 && !ready.contains(&kind),
+            "{what}: {ready:?}"
+        );
+        assert_eq!(drawn(&mut app).1, 2 * (BODIES.len() - 1), "{what}");
+        // The game goes on, even with one of them in it.
+        switch(&mut app, AppState::InGame);
+        let at = ground(&app, 0.0, 14.0);
+        let from = ground(&app, 0.0, 24.0);
+        crate::summon(app.world_mut(), kind, from, at - from);
+        seconds(&mut app, 0.5);
+        assert_eq!(drawn(&mut app).1, 0, "{what}");
+    }
+}
+
+/// A server that takes every question and answers none.
+struct Silent;
+
+impl AssetReader for Silent {
+    async fn read<'a>(&'a self, _: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+        std::future::pending::<Result<VecReader, AssetReaderError>>().await
+    }
+
+    async fn read_meta<'a>(&'a self, path: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+        Err::<VecReader, _>(AssetReaderError::NotFound(path.to_owned()))
+    }
+
+    async fn read_directory<'a>(&'a self, path: &'a Path) -> Result<Box<PathStream>, AssetReaderError> {
+        Err(AssetReaderError::NotFound(path.to_owned()))
+    }
+
+    async fn is_directory<'a>(&'a self, _: &'a Path) -> Result<bool, AssetReaderError> {
+        Ok(false)
+    }
+}
+
+#[test]
+fn nobody_waits_for_ever_for_a_silent_server() {
+    let mut app = loading(AssetSourceBuilder::new(|| Box::new(Silent)));
+    let seconds = load(&mut app) as f32 / 60.0;
+    assert!((55.0..75.0).contains(&seconds), "the title comes after {seconds} s");
+    assert!(app.world().resource::<Ready>().0.is_empty());
+}
+
+#[test]
+fn whoever_gets_his_body_in_the_middle_of_the_game_is_dressed_then() {
+    let kind = EnemyKind::TrollDiFango;
+    let mut app = loading(AssetSourceBuilder::platform_default(ASSETS, None));
+    // Straight into the game, before anything can have been read.
+    switch(&mut app, AppState::InGame);
+    let at = ground(&app, 0.0, 14.0);
+    hero(&mut app, at, 1e9);
+    let from = ground(&app, 0.0, 24.0);
+    crate::summon(app.world_mut(), kind, from, at - from);
+    for _ in 0..10_000 {
+        app.update();
+        std::thread::sleep(Duration::from_micros(500));
+        if app.world().resource::<Ready>().0.len() == BODIES.len() {
+            break;
+        }
+    }
+    app.update();
+    assert_eq!(drawn(&mut app).1, 1);
+}
+
+/// As the maker of the next body sees it in his own example.
+#[test]
+fn a_body_that_the_crate_does_not_know_yet_can_be_tried_on() {
+    struct Still;
+    impl Motion for Still {
+        fn bones(&self) -> usize {
+            2
+        }
+
+        fn pose(&mut self, _: &Now, _: &mut [Transform]) -> Signs {
+            Signs::default()
+        }
+    }
+    let kind = EnemyKind::GiaguaroDOmbra;
+    let mut shape = Shape::default();
+    shape.ball(Vec3::Y, 0.5, 6, Hold::between(0, 1, 0.5), |_| {
+        Look::new([40; 3], 0.8, 0.0)
+    });
+    let mut model = Model {
+        shape,
+        grain: 1.0,
+        bind: vec![Transform::IDENTITY; 2],
+        missile: None,
+        splash: None,
+    };
+    let mut app = loading(folder(Vec::new()));
+    switch(&mut app, AppState::InGame);
+    let at = ground(&app, 0.0, 14.0);
+    let from = ground(&app, 0.0, 24.0);
+    crate::try_on(app.world_mut(), kind, &model, || Box::new(Still)).expect("a body");
+    crate::summon(app.world_mut(), kind, from, at - from);
+    app.update();
+    let world = app.world_mut();
+    let bones: Vec<usize> = world
+        .query::<&SkinnedMesh>()
+        .iter(world)
+        .map(|skin| skin.joints.len())
+        .collect();
+    assert_eq!(bones, [2]);
+    model.bind.pop();
+    let refused = crate::try_on(app.world_mut(), kind, &model, || Box::new(Still));
+    assert!(refused.is_err(), "a point hangs on a bone that is not there");
+}
+
+/// Nobody sees an enemy without a body, so it must not hurt anybody either.
+#[test]
+fn whoever_has_no_body_is_not_sent() {
+    let ready = EnemyKind::RagnoTessitore;
+    let start = || {
+        let mut app = game(Difficulty::Medio);
+        app.world_mut().resource_mut::<Ready>().0 = vec![ready];
+        app
+    };
+    // Neither to an ancient seed, until the body is there,
+    for duty in &encounters().guards {
+        let mut app = start();
+        let place = ground(&app, 0.0, -40.0);
+        app.world_mut().resource_mut::<Realm>().places.seeds[duty.seed] = place;
+        let near = ground(&app, 0.0, -5.0);
+        hero(&mut app, near, 1e5);
+        seconds(&mut app, 5.0);
+        let guards = foes(&mut app);
+        assert_eq!(guards.is_empty(), duty.kind != ready, "{:?}: {guards:?}", duty.kind);
+        app.world_mut().resource_mut::<Ready>().0.push(duty.kind);
+        seconds(&mut app, 5.0);
+        assert!(!foes(&mut app).is_empty(), "{:?} never comes", duty.kind);
+    }
+    // nor in an ambush. On a platform at least one would have to fly, and nobody who flies is there.
+    for (group, wait) in [(vec![ready], 0.5), (vec![EnemyKind::DroneSegatore, ready], 35.0)] {
+        let is_alone = group.len() == 1;
+        let mut app = start();
+        let top = app.world().resource::<Realm>().solids.floors()[1].center;
+        hero(&mut app, top + Vec3::new(1.5, 0.05, 0.0), 1e5);
+        app.update();
+        crate::ambush::call(app.world_mut(), group);
+        seconds(&mut app, wait);
+        let group = foes(&mut app);
+        assert!(group.iter().all(|(kind, ..)| *kind == ready), "{group:?}");
+        assert_eq!(group.is_empty(), is_alone);
+        // An ambush of nobody is not announced.
+        assert_eq!(app.world().resource::<Heard>().banners.is_empty(), is_alone);
+    }
 }
 
 /// How long a step takes with this many enemies around the hero. Only for looking at: `cargo test -- --ignored --nocapture cost`.

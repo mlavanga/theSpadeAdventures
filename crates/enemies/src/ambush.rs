@@ -10,7 +10,7 @@ use ts_core::{EnemyKind, Family, Rng};
 use ts_rules::trial;
 
 use crate::foes::{Arena, Foe, appear};
-use crate::kinds;
+use crate::kinds::Ready;
 
 /// Enemies that know of the hero within this distance count as a fight, in metres.
 const FIGHT: f32 = 40.0;
@@ -124,6 +124,7 @@ fn guard(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
     mut wild: ResMut<Wild>,
+    ready: Res<Ready>,
     realm: Res<Realm>,
     game: Res<Game>,
     heroes: Query<&Body, (With<Hero>, Without<Foe>)>,
@@ -142,7 +143,7 @@ fn guard(
     for (index, (duty, post)) in data.guards.iter().zip(posts).enumerate() {
         let seed = realm.places.seeds[duty.seed];
         let apart = hero.mover.feet.distance(seed);
-        if apart > data.arrive || game.0.has_seed(duty.seed as u8) {
+        if apart > data.arrive || game.0.has_seed(duty.seed as u8) || !ready.0.contains(&duty.kind) {
             post.steps = 0;
             continue;
         }
@@ -205,6 +206,7 @@ fn ambush(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
     mut wild: ResMut<Wild>,
+    ready: Res<Ready>,
     realm: Res<Realm>,
     game: Res<Game>,
     heroes: Query<&Body, (With<Hero>, Without<Foe>)>,
@@ -231,7 +233,7 @@ fn ambush(
         level: game.0.level,
         altars: &realm.places.altars,
         homes: homes(&realm.places.landmarks),
-        ready: &kinds::BODIES,
+        ready: &ready.0,
         wanted: None,
         enemies: alive().count(),
         is_fighting: alive().any(|foe| fights(&foe)),
@@ -253,11 +255,12 @@ fn ambush(
     }
     // Guards may have come in the meantime.
     group.truncate(encounters().most.saturating_sub(moment.enemies));
+    let height = feet.y - realm.solids.ground(feet.x, feet.z);
+    wild.director.reach(&mut group, height);
+    group.retain(|kind| ready.0.contains(kind));
     if group.is_empty() {
         return;
     }
-    let height = feet.y - realm.solids.ground(feet.x, feet.z);
-    wild.director.reach(&mut group, height);
     let hiding = hiding(hero, cameras.iter().next());
     let widest = group
         .iter()
@@ -311,7 +314,7 @@ pub fn call(world: &mut World, group: Vec<EnemyKind>) {
         level: 1,
         altars: &[],
         homes: [None; 3],
-        ready: &kinds::BODIES,
+        ready: &[],
         wanted: None,
         enemies: 0,
         is_fighting: false,

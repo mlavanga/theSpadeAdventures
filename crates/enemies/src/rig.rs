@@ -7,11 +7,20 @@ use bevy::prelude::*;
 use ts_ai::{Attack, Mood};
 use ts_collision::Solids;
 
-/// The model of one kind of enemy, with its origin at the soles, looking along −Z.
+use crate::shape::Shape;
+
+/// The model of one kind of enemy as its code makes it, with its origin at the soles, looking along −Z. It becomes a file, and the game reads
+/// that (`body`).
 pub struct Model {
-    pub mesh: Mesh,
+    pub shape: Shape,
+    /// How often the painted surface repeats per metre.
+    pub grain: f32,
     /// Every bone in the pose of the model.
     pub bind: Vec<Transform>,
+    /// What it throws, 1 m in radius, if it throws anything.
+    pub missile: Option<Shape>,
+    /// What stays of that on the ground if it does not look like what flies, also 1 m in radius. A tenth of its height is seen.
+    pub splash: Option<Shape>,
 }
 
 /// What a movement needs to know in this frame.
@@ -54,6 +63,9 @@ pub struct Signs {
 
 /// The movements of one enemy.
 pub trait Motion: Send + Sync {
+    /// How many bones it moves. A body with another number is refused.
+    fn bones(&self) -> usize;
+
     /// Writes the pose of this frame, one place for every bone of the model.
     fn pose(&mut self, now: &Now, bones: &mut [Transform]) -> Signs;
 }

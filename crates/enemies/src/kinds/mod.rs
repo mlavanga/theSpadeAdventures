@@ -1,4 +1,5 @@
-//! The models and movements of all kinds, one file each. The next kind is one more file and one more line in each function.
+//! The bodies and movements of all kinds, one file each. The next kind is one more file, one more line in each function and in [`BODIES`], and
+//! one more `assets/enemies/<key>.body`, which `--example bake` writes.
 
 mod drone;
 mod spider;
@@ -8,74 +9,78 @@ use bevy::prelude::*;
 use ts_core::EnemyKind;
 
 use crate::rig::{Model, Motion};
-use crate::shape::Shape;
 use crate::skin::Grain;
 
-/// Something that flies through the air and stays on the ground for a while.
+/// How something looks that flies through the air and stays on the ground for a while. Its shapes are in the file of the body.
 pub struct Thrown {
-    /// 1 m in radius.
-    pub shape: Shape,
     /// That of the body if there is none.
     pub material: Option<StandardMaterial>,
     /// Size in the air as a factor of the radius that hits.
     pub size: f32,
-    /// What stays on the ground if it does not look like what flies, also 1 m in radius. A tenth of its height is seen.
-    pub splash: Option<(Shape, StandardMaterial)>,
+    /// What stays on the ground, if it does not look like what flies.
+    pub splash: Option<StandardMaterial>,
     /// Radius of what stays, in metres.
     pub trace: f32,
 }
 
-/// The kinds that have a model of their own. Nobody else is sent to the player.
+/// The kinds that have a body of their own. The others would wear that of their elder, but nobody sends them.
 pub const BODIES: [EnemyKind; 3] = [
     EnemyKind::RagnoTessitore,
     EnemyKind::DroneSegatore,
     EnemyKind::TrollDiFango,
 ];
 
-/// Whose model it wears: its own, or as long as it has none that of its family.
-pub fn body_of(kind: EnemyKind) -> EnemyKind {
-    if BODIES.contains(&kind) { kind } else { kind.elder() }
-}
+/// The kinds whose body is there. Nobody else is sent to the player.
+#[derive(Resource)]
+pub struct Ready(pub Vec<EnemyKind>);
 
-pub fn model(kind: EnemyKind) -> Model {
-    match body_of(kind) {
-        EnemyKind::DroneSegatore => drone::model(),
-        EnemyKind::TrollDiFango => troll::model(),
-        _ => spider::model(),
+impl Default for Ready {
+    /// Rules without pictures need no files.
+    fn default() -> Self {
+        Self(BODIES.to_vec())
     }
 }
 
+/// The file of a body, in the folder with everything that the game loads.
+pub fn file(kind: EnemyKind) -> String {
+    format!("enemies/{}.body", kind.key())
+}
+
+/// The body as the code makes it, if this kind has one of its own. The game never asks for it but reads the file, and so the browser does not
+/// have to load the code: only `--example bake` and the tests call this.
+pub fn model(kind: EnemyKind) -> Option<Model> {
+    match kind {
+        EnemyKind::RagnoTessitore => Some(spider::model()),
+        EnemyKind::DroneSegatore => Some(drone::model()),
+        EnemyKind::TrollDiFango => Some(troll::model()),
+        _ => None,
+    }
+}
+
+/// The movements of a kind, or of its elder as long as it has none of its own. The same holds for what follows.
 pub fn motion(kind: EnemyKind) -> Box<dyn Motion> {
-    match body_of(kind) {
+    match kind {
+        EnemyKind::RagnoTessitore => Box::new(spider::Spider::default()),
         EnemyKind::DroneSegatore => Box::new(drone::Drone::default()),
         EnemyKind::TrollDiFango => Box::new(troll::Troll::default()),
-        _ => Box::new(spider::Spider::default()),
-    }
-}
-
-/// The surface of a kind.
-pub fn grain(kind: EnemyKind) -> Grain {
-    match body_of(kind) {
-        EnemyKind::DroneSegatore => drone::grain(),
-        EnemyKind::TrollDiFango => troll::grain(),
-        _ => spider::grain(),
+        _ => motion(kind.elder()),
     }
 }
 
 /// How its eyes shine.
 pub fn eyes(kind: EnemyKind) -> LinearRgba {
-    match body_of(kind) {
+    match kind {
+        EnemyKind::RagnoTessitore => LinearRgba::rgb(3.2, 0.75, 0.06),
         EnemyKind::DroneSegatore => LinearRgba::rgb(7.0, 0.35, 0.05),
         EnemyKind::TrollDiFango => LinearRgba::rgb(3.6, 1.7, 0.12),
-        _ => LinearRgba::rgb(3.2, 0.75, 0.06),
+        _ => eyes(kind.elder()),
     }
 }
 
-/// What it throws, if it throws anything.
-pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
-    match body_of(kind) {
-        EnemyKind::RagnoTessitore => Some(Thrown {
-            shape: spider::web(),
+/// How the things look that it throws. Whether it throws anything stands in its file.
+pub fn thrown(kind: EnemyKind) -> Thrown {
+    match kind {
+        EnemyKind::RagnoTessitore => Thrown {
             material: Some(StandardMaterial {
                 perceptual_roughness: 0.6,
                 // Threads catch the light even in the shade.
@@ -87,60 +92,64 @@ pub fn thrown(kind: EnemyKind) -> Option<Thrown> {
             size: 1.5,
             splash: None,
             trace: 0.9,
-        }),
-        EnemyKind::TrollDiFango => Some(Thrown {
-            shape: troll::mud(),
+        },
+        EnemyKind::TrollDiFango => Thrown {
             material: None,
             size: 1.0,
-            splash: Some((
-                troll::splash(),
-                StandardMaterial {
-                    // It lies flat under the open sky and must not mirror it.
-                    perceptual_roughness: 0.95,
-                    reflectance: 0.2,
-                    ..default()
-                },
-            )),
+            splash: Some(StandardMaterial {
+                // It lies flat under the open sky and must not mirror it.
+                perceptual_roughness: 0.95,
+                reflectance: 0.2,
+                // Like the web: so both share a pipeline, which is there when the first lump falls.
+                cull_mode: None,
+                ..default()
+            }),
             trace: 0.75,
-        }),
-        _ => None,
+        },
+        _ => Thrown {
+            material: None,
+            size: 1.0,
+            splash: None,
+            trace: 1.0,
+        },
+    }
+}
+
+/// The painted surface of a whole family, named by its eldest kind.
+pub fn grain(elder: EnemyKind) -> Grain {
+    match elder {
+        EnemyKind::DroneSegatore => drone::grain(),
+        EnemyKind::TrollDiFango => troll::grain(),
+        _ => spider::grain(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bevy::mesh::VertexAttributeValues;
-    use ts_ai::{Mood, species};
+    use ts_ai::{Form, Mood, species};
 
     use super::*;
     use crate::rig::Now;
+    use crate::shape::Hold;
+
+    fn body(kind: EnemyKind) -> Model {
+        model(kind).unwrap_or_else(|| panic!("{kind:?} has no body of its own"))
+    }
 
     /// Lowest point of the skin that belongs to each bone, in the space of the body.
     fn lowest(model: &Model, bones: &[Transform]) -> Vec<f32> {
-        let mesh = &model.mesh;
-        let (
-            Some(VertexAttributeValues::Float32x3(places)),
-            Some(VertexAttributeValues::Uint16x4(holds)),
-            Some(VertexAttributeValues::Float32x4(shares)),
-        ) = (
-            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
-            mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX),
-            mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT),
-        )
-        else {
-            panic!("no skin");
-        };
         let moves: Vec<Mat4> = bones
             .iter()
             .zip(&model.bind)
             .map(|(bone, bind)| bone.to_matrix() * bind.to_matrix().inverse())
             .collect();
         let mut lowest = vec![f32::MAX; bones.len()];
-        for ((place, hold), share) in places.iter().zip(holds).zip(shares) {
+        for point in &model.shape.points {
+            let Hold { bones, shares } = point.hold;
             let at: Vec3 = (0..4)
-                .map(|i| share[i] * moves[usize::from(hold[i])].transform_point3(Vec3::from(*place)))
+                .map(|i| shares[i] * moves[usize::from(bones[i])].transform_point3(point.at))
                 .sum();
-            let bone = usize::from(hold[0]);
+            let bone = usize::from(bones[0]);
             lowest[bone] = lowest[bone].min(at.y);
         }
         lowest
@@ -150,7 +159,7 @@ mod tests {
     fn whoever_is_defeated_lies_on_the_ground() {
         let mut wrong = Vec::new();
         for kind in &BODIES {
-            let model = model(*kind);
+            let model = body(*kind);
             let mut motion = motion(*kind);
             let mut bones = model.bind.clone();
             for frame in 0..200 {
@@ -172,36 +181,28 @@ mod tests {
     #[test]
     fn every_kind_has_a_model_of_the_agreed_size() {
         for kind in &BODIES {
-            let model = model(*kind);
-            let triangles = model.mesh.indices().map_or(0, |indices| indices.len() / 3);
-            println!(
-                "{kind:?}: {triangles} triangles, {} points",
-                model.mesh.count_vertices()
-            );
+            let Model { shape, bind, .. } = body(*kind);
+            let triangles = shape.triangles.len();
+            println!("{kind:?}: {triangles} triangles, {} points", shape.points.len());
             assert!(
                 (3_000..=8_000).contains(&triangles),
                 "{kind:?} has {triangles} triangles"
             );
             // Every point is held by bones that exist, and wholly.
-            let (Some(VertexAttributeValues::Uint16x4(bones)), Some(VertexAttributeValues::Float32x4(shares))) = (
-                model.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX),
-                model.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT),
-            ) else {
-                panic!("{kind:?} has no bones");
-            };
-            assert!(
-                bones.iter().flatten().all(|bone| usize::from(*bone) < model.bind.len()),
-                "{kind:?}"
-            );
-            assert!(
-                shares
-                    .iter()
-                    .all(|shares| (shares.iter().sum::<f32>() - 1.0).abs() < 1e-3),
-                "{kind:?}"
-            );
-            for bone in &model.bind {
-                assert!(bone.is_finite(), "{kind:?}");
+            for Hold { bones, shares } in shape.points.iter().map(|point| point.hold) {
+                assert!(bones.iter().all(|bone| usize::from(*bone) < bind.len()), "{kind:?}");
+                assert!((shares.iter().sum::<f32>() - 1.0).abs() < 1e-3, "{kind:?}");
             }
+            assert!(bind.iter().all(Transform::is_finite), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_throws_has_something_to_throw() {
+        for kind in &BODIES {
+            let attacks = &species(*kind).attacks;
+            let throws = attacks.iter().any(|attack| matches!(attack.form, Form::Throw { .. }));
+            assert_eq!(body(*kind).missile.is_some(), throws, "{kind:?}");
         }
     }
 
@@ -209,7 +210,7 @@ mod tests {
     fn no_movement_tears_a_body_apart() {
         for kind in &BODIES {
             let species = species(*kind);
-            let bind = model(*kind).bind;
+            let bind = body(*kind).bind;
             let calm = [Mood::Guard, Mood::Chase, Mood::Recover, Mood::Retreat, Mood::Reel].map(|mood| (mood, None));
             let attacks = species.attacks.iter().enumerate().flat_map(|(i, attack)| {
                 let i = i as u8;
@@ -249,23 +250,31 @@ mod tests {
         }
     }
 
-    /// How long the loading screen has to wait. Only for looking at: `cargo test -- --ignored --nocapture cost`.
+    /// What the loading screen waits for, with the file and without it. Only for looking at: `cargo test -- --ignored --nocapture cost`.
     #[test]
     #[ignore = "prints a time, proves nothing"]
     fn cost_of_making_the_models() {
         for kind in &BODIES {
-            let start = std::time::Instant::now();
-            let model = model(*kind);
-            let made = start.elapsed().as_secs_f32();
-            let _ = model.mesh.with_generated_skinned_mesh_bounds();
-            let bounds = start.elapsed().as_secs_f32();
+            let path = format!("{}/../../assets/{}", env!("CARGO_MANIFEST_DIR"), file(*kind));
+            let clock = std::time::Instant::now();
+            let mut last = 0.0;
+            let mut lap = || {
+                let now = clock.elapsed().as_secs_f32() * 1e3;
+                now - std::mem::replace(&mut last, now)
+            };
+            let bytes = std::fs::read(&path).expect("bake it first");
+            let body = crate::body::Baked::read(&bytes).expect("a sound file");
+            let read = lap();
+            let model = super::tests::body(*kind);
+            let made = lap();
             let mut painting = crate::skin::Painting::new(grain(*kind));
             while painting.go_on() < 1.0 {}
-            let done = start.elapsed().as_secs_f32();
             println!(
-                "{kind:?}: model {made:.2} s, bounds {:.2} s, textures {:.2} s",
-                bounds - made,
-                done - bounds
+                "{kind:?}: {} bytes, {} bones, {} points; file {read:.1} ms, code {made:.0} ms, surface {:.0} ms",
+                bytes.len(),
+                body.bind.len(),
+                model.shape.points.len(),
+                lap()
             );
         }
     }

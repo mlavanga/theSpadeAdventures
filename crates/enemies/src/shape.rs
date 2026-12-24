@@ -9,6 +9,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 
+use crate::maths;
+
 /// What a surface looks like.
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
@@ -57,9 +59,16 @@ impl Look {
 }
 
 /// Linear colour of an sRGB one.
-pub fn color([r, g, b]: [u8; 3]) -> Vec3 {
-    let linear = Color::srgb_u8(r, g, b).to_linear();
-    vec3(linear.red, linear.green, linear.blue)
+pub fn color(tint: [u8; 3]) -> Vec3 {
+    let linear = |part: u8| {
+        let part = f32::from(part) / 255.0;
+        if part <= 0.04045 {
+            part / 12.92
+        } else {
+            maths::pow((part + 0.055) / 1.055, 2.4)
+        }
+    };
+    Vec3::from(tint.map(linear))
 }
 
 /// Up to four bones and how much each of them moves a point.
@@ -123,9 +132,9 @@ impl Shape {
     }
 
     pub fn quad(&mut self, [a, b, c, d]: [u32; 4]) {
-        // The shorter diagonal bends less.
+        // The shorter diagonal bends less. In round and in square parts both are equally long, and there the last digit must not decide.
         let at = |i: u32| self.points[i as usize].at;
-        if at(a).distance_squared(at(c)) <= at(b).distance_squared(at(d)) {
+        if at(a).distance_squared(at(c)) <= 1.001 * at(b).distance_squared(at(d)) {
             self.triangle([a, b, c]);
             self.triangle([a, c, d]);
         } else {
@@ -151,7 +160,7 @@ impl Shape {
             row.clear();
             for side in 0..sides {
                 let turn = side as f32 / sides as f32 * TAU;
-                let out = across * turn.cos() + other * turn.sin();
+                let out = across * maths::cos(turn) + other * maths::sin(turn);
                 let at = ring.at + out * ring.radius;
                 row.push(self.point(Point {
                     at,
@@ -189,7 +198,7 @@ impl Shape {
                 let share = i as f32 / (count - 1) as f32;
                 Ring {
                     at: from.lerp(to, share) + bend * (4.0 * share * (1.0 - share)),
-                    radius: radius * (1.0 - share).powf(0.8).max(0.04),
+                    radius: radius * maths::pow(1.0 - share, 0.8).max(0.04),
                     hold,
                 }
             })
@@ -208,7 +217,7 @@ impl Shape {
                 (0..sides)
                     .map(|side| {
                         let turn = side as f32 / sides as f32 * TAU;
-                        let out = vec3(turn.cos(), 0.0, turn.sin());
+                        let out = vec3(maths::cos(turn), 0.0, maths::sin(turn));
                         let at = place * (out * distance.y + Vec3::Y * distance.x);
                         self.point(Point {
                             at,
@@ -235,7 +244,11 @@ impl Shape {
                 (0..sides)
                     .map(|side| {
                         let turn = side as f32 / sides as f32 * TAU;
-                        let out = vec3(tilt.sin() * turn.cos(), tilt.cos(), tilt.sin() * turn.sin());
+                        let out = vec3(
+                            maths::sin(tilt) * maths::cos(turn),
+                            maths::cos(tilt),
+                            maths::sin(tilt) * maths::sin(turn),
+                        );
                         self.point(Point {
                             at: center + out * radius,
                             normal: out,
@@ -335,72 +348,87 @@ impl Shape {
             .extend(other.triangles.iter().map(|corners| corners.map(|i| first + i)));
     }
 
-    /// A mesh without bones.
-    pub fn into_stiff_mesh(self, grain: f32) -> Mesh {
-        let mut mesh = self.into_mesh(grain);
-        mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
-        mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT);
-        mesh
-    }
-
-    /// The mesh with everything that the material needs. `grain` is how often the texture repeats per metre. It is laid on from
-    /// three sides, so no part needs a layout of its own.
-    pub fn into_mesh(self, grain: f32) -> Mesh {
-        let mut seen = vec![[u32::MAX; 3]; self.points.len()];
-        let count = self.points.len() * 5 / 4;
-        let (mut positions, mut normals, mut colors) = (
-            Vec::with_capacity(count),
-            Vec::with_capacity(count),
-            Vec::with_capacity(count),
-        );
-        let (mut uvs, mut finishes, mut tangents) = (
-            Vec::with_capacity(count),
-            Vec::with_capacity(count),
-            Vec::with_capacity(count),
-        );
-        let (mut bones, mut shares) = (Vec::with_capacity(count), Vec::with_capacity(count));
-        let mut indices = Vec::with_capacity(self.triangles.len() * 3);
+    /// The triangles by the side from which the painted surface is laid on them: along X, Y or Z, whichever they face the most. So no part needs
+    /// a layout of its own.
+    pub fn sides(&self) -> Sides {
+        let mut sides = Sides::default();
         for corners in &self.triangles {
             let normal: Vec3 = corners.iter().map(|i| self.points[*i as usize].normal).sum();
-            let axis = normal.abs().max_position();
-            for corner in corners {
-                let known = &mut seen[*corner as usize][axis];
-                if *known == u32::MAX {
-                    *known = positions.len() as u32;
-                    let point = &self.points[*corner as usize];
-                    // Right and up in the picture.
-                    let (right, up) = [(Vec3::Z, Vec3::Y), (Vec3::X, Vec3::Z), (Vec3::X, Vec3::Y)][axis];
-                    let normal = point.normal.normalize_or(Vec3::Y);
-                    let tangent = (right - normal * right.dot(normal)).normalize_or(up);
-                    let hand = if normal.cross(tangent).dot(up) >= 0.0 {
-                        1.0
-                    } else {
-                        -1.0
-                    };
-                    let look = &point.look;
-                    positions.push(point.at.to_array());
-                    normals.push(normal.to_array());
-                    uvs.push([point.at.dot(right) * grain, -point.at.dot(up) * grain]);
-                    finishes.push(crate::skin::finish(look).to_array());
-                    tangents.push(tangent.extend(hand).to_array());
-                    colors.push([look.tint.x, look.tint.y, look.tint.z, 1.0]);
-                    bones.push(point.hold.bones);
-                    shares.push(point.hold.shares);
-                }
-                indices.push(*known as u16);
-            }
+            let facing = normal.abs();
+            // The end of a square spike faces all three equally, and the last digit must not decide: the first one that is about as good as the
+            // best gets it. No triangle of the bodies lies near this limit.
+            let enough = 0.993 * facing.max_element();
+            let side = (0..3).find(|side| facing[*side] > enough);
+            sides[side.unwrap_or(0)].push(*corners);
         }
-        assert!(positions.len() < usize::from(u16::MAX), "too many points for one enemy");
-        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, finishes);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(bones));
-        mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, shares);
-        mesh.insert_indices(Indices::U16(indices));
-        mesh
+        sides
     }
+}
+
+/// Triangles that the surface is laid on along X, along Y and along Z.
+pub type Sides = [Vec<[u32; 3]>; 3];
+
+/// The mesh with everything that the material needs. `grain` is how often the surface repeats per metre. A point between two sides becomes two
+/// corners. `None` if there are more of them than one enemy may have.
+pub fn mesh(points: &[Point], sides: &Sides, grain: f32) -> Option<Mesh> {
+    let count = points.len() * 5 / 4;
+    let (mut positions, mut normals, mut colors) = (
+        Vec::with_capacity(count),
+        Vec::with_capacity(count),
+        Vec::with_capacity(count),
+    );
+    let (mut uvs, mut finishes, mut tangents) = (
+        Vec::with_capacity(count),
+        Vec::with_capacity(count),
+        Vec::with_capacity(count),
+    );
+    let (mut bones, mut shares) = (Vec::with_capacity(count), Vec::with_capacity(count));
+    let mut indices = Vec::with_capacity(3 * sides.iter().map(Vec::len).sum::<usize>());
+    // Right and up in the picture.
+    let layouts = [(Vec3::Z, Vec3::Y), (Vec3::X, Vec3::Z), (Vec3::X, Vec3::Y)];
+    for (triangles, (right, up)) in sides.iter().zip(layouts) {
+        let mut seen = vec![u16::MAX; points.len()];
+        for corner in triangles.iter().flatten() {
+            let known = &mut seen[*corner as usize];
+            if *known == u16::MAX {
+                *known = u16::try_from(positions.len()).ok().filter(|index| *index < u16::MAX)?;
+                let point = &points[*corner as usize];
+                let normal = point.normal.normalize_or(Vec3::Y);
+                let level = right - normal * right.dot(normal);
+                let tangent = if level.length_squared() > 1e-6 {
+                    level.normalize()
+                } else {
+                    up
+                };
+                // Around 0 the last digit must not decide.
+                let hand = if normal.cross(tangent).dot(up) > -1e-3 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let look = &point.look;
+                positions.push(point.at.to_array());
+                normals.push(normal.to_array());
+                uvs.push([point.at.dot(right) * grain, -point.at.dot(up) * grain]);
+                finishes.push(crate::skin::finish(look).to_array());
+                tangents.push(tangent.extend(hand).to_array());
+                colors.push([look.tint.x, look.tint.y, look.tint.z, 1.0]);
+                bones.push(point.hold.bones);
+                shares.push(point.hold.shares);
+            }
+            indices.push(*known);
+        }
+    }
+    // Only the graphics chip needs it. The engine keeps the bounds.
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, finishes);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(bones));
+    mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, shares);
+    mesh.insert_indices(Indices::U16(indices));
+    Some(mesh)
 }

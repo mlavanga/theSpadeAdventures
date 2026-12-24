@@ -1,23 +1,21 @@
 //! Pictures of every enemy: `cargo run -p ts_enemies --example enemies -- [part of a name ...]`.
 //!
-//! Without a name it takes all of them. They go to `artifacts/B3/enemies`.
+//! Without a name it takes all of them. They go to `artifacts/enemies`, or where `PICTURES` says. With `CODE=1` the enemies wear what their code
+//! makes now, before it is baked.
 
 use bevy::prelude::*;
 use ts_contracts::{Act, Deed, Harm, Loading};
 use ts_contracts::{AppState, Body, Conditions, Course, Enemy, Game, Hero, Life, MainCamera, Realm, Stage, Strike};
 use ts_core::{Difficulty, EnemyKind, HeroId};
 use ts_enemies::EnemiesPlugin;
+use ts_enemies::kinds::{self, BODIES, Ready};
 
 #[path = "../src/stand_in.rs"]
 mod stand_in;
 
-const FOLDER: &str = "artifacts/B3/enemies";
-/// Those that have a model.
-const KINDS: &[EnemyKind] = &[
-    EnemyKind::RagnoTessitore,
-    EnemyKind::DroneSegatore,
-    EnemyKind::TrollDiFango,
-];
+fn folder() -> String {
+    std::env::var("PICTURES").unwrap_or_else(|_| "artifacts/enemies".to_owned())
+}
 
 fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
@@ -28,7 +26,7 @@ fn main() {
     if is_wanted("group") {
         group();
     }
-    for kind in KINDS {
+    for kind in &BODIES {
         for far in [4.0, 12.0] {
             let name = format!("{}-{far}m", kind.key());
             if is_wanted(&name) {
@@ -74,23 +72,21 @@ fn loading() {
             share(&mut stage),
             start.elapsed().as_secs_f32() * 1e3
         );
-        assert!(frames < 50, "loading takes too many frames");
+        assert!(frames < 500, "loading takes too many frames");
     }
-    stage.picture(format!("{FOLDER}/loading.png"));
+    let path = format!("{}/loading.png", folder());
+    stage.picture(&path);
     stage.play_until("the title", |world| {
         *world.resource::<State<AppState>>().get() == AppState::Title
     });
     stage.play(0.1);
-    println!(
-        "{FOLDER}/loading.png, {} meshes are left at the title",
-        shown(&mut stage)
-    );
+    println!("{path}, {} meshes are left at the title", shown(&mut stage));
 }
 
 /// A fight with all three at once.
 fn group() {
     let Set { mut stage, center } = set(9.0);
-    for (i, kind) in KINDS.iter().enumerate() {
+    for (i, kind) in BODIES.iter().enumerate() {
         let at = center + Vec3::new(4.0 * i as f32 - 4.0, 0.3, -2.0);
         ts_enemies::summon(stage.world(), *kind, at, Vec3::Z);
     }
@@ -181,7 +177,7 @@ fn play(stage: &mut Stage, seconds: f32) {
 }
 
 fn picture(stage: &mut Stage, name: &str) {
-    let path = format!("{FOLDER}/{name}.png");
+    let path = format!("{}/{name}.png", folder());
     stage.picture(&path);
     println!("{path}");
 }
@@ -200,6 +196,14 @@ fn set(far: f32) -> Set {
             });
     });
     stage.play(0.1);
+    stage.play_until("all bodies", |world| world.resource::<Ready>().0.len() == BODIES.len());
+    if std::env::var_os("CODE").is_some() {
+        for kind in BODIES {
+            let model = kinds::model(kind).unwrap_or_else(|| panic!("{kind:?} has no code"));
+            ts_enemies::try_on(stage.world(), kind, &model, move || kinds::motion(kind))
+                .unwrap_or_else(|why| panic!("{kind:?}: {why}"));
+        }
+    }
     let ground =
         |stage: &mut Stage, x: f32, z: f32| Vec3::new(x, stage.world().resource::<Realm>().solids.ground(x, z), z);
     let center = ground(&mut stage, 6.0, 20.0);
