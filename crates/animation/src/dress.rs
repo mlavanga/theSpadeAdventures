@@ -1,0 +1,565 @@
+//! Puts the model of the hero below every [`Figure`] and moves its joints.
+
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::prelude::*;
+use bevy::world_serialization::WorldInstanceReady;
+use ts_contracts::{Act, Body, Figure, Harm, Hero, Phase, Target, Vines, Way, Wound};
+use ts_core::HeroId;
+
+use crate::Wardrobe;
+use crate::clips::{Clip, Clips};
+use crate::looks::looks;
+use crate::motion::{Footing, Motion, Now, Rope, recorded};
+use crate::pose::{COUNT, JOINTS, Pose, Rig, Side};
+
+/// The files look along +Z, the game along −Z.
+const TURNED: Quat = Quat::from_xyzw(0.0, 1.0, 0.0, 0.0);
+
+/// The model of a figure, on the entity with the [`Figure`].
+#[derive(Component)]
+pub(crate) struct Doll {
+    hero: HeroId,
+    model: Entity,
+    /// Missing until the file is loaded and its entities exist.
+    parts: Option<Box<Parts>>,
+}
+
+impl Doll {
+    pub(crate) fn is_ready(&self) -> bool {
+        self.parts.is_some()
+    }
+}
+
+/// Shows a recorded clip at one moment instead of what the body does. For pictures that help to choose the numbers in
+/// `assets/data/looks.ron`.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Still(pub Clip, pub f32);
+
+#[derive(Component)]
+pub(crate) struct Model;
+
+/// Every entity that the clips, the weapons or the cloth move.
+#[derive(Component)]
+pub(crate) struct Joint;
+
+struct Parts {
+    rig: Rig,
+    motion: Motion,
+    joints: [Entity; COUNT],
+    weapons: Vec<Part>,
+    string: Option<(Entity, Vec3)>,
+    arrow: Option<Entity>,
+    /// Front and back cloth: its pieces from above with their turns at rest, seen from outside.
+    tails: [Vec<(Entity, Quat)>; 2],
+}
+
+/// Weapon of one hand.
+struct Part {
+    slot: u8,
+    side: Side,
+    entity: Entity,
+    /// Its place in the hand and on the body.
+    grip: Entity,
+    wear: Entity,
+    is_in_hand: Option<bool>,
+}
+
+/// Gives every new figure its model, and another one when the hero changes.
+pub(crate) fn dress(
+    mut commands: Commands,
+    wardrobe: Res<Wardrobe>,
+    figures: Query<(Entity, &Figure, Option<&Doll>), Changed<Figure>>,
+) {
+    for (entity, figure, doll) in &figures {
+        if doll.is_some_and(|doll| doll.hero == figure.hero) {
+            continue;
+        }
+        if let Some(doll) = doll {
+            commands.entity(doll.model).despawn();
+        }
+        let look = looks().of(figure.hero);
+        let model = commands
+            .spawn((
+                Model,
+                WorldAssetRoot(wardrobe.scene(figure.hero)),
+                Transform::from_rotation(TURNED).with_scale(Vec3::splat(look.size)),
+                // Nobody sees it before it has a pose.
+                Visibility::Hidden,
+                ChildOf(entity),
+            ))
+            .observe(assemble)
+            .id();
+        commands.entity(entity).insert(Doll {
+            hero: figure.hero,
+            model,
+            parts: None,
+        });
+    }
+}
+
+/// Finds the joints of a model as soon as its entities exist.
+fn assemble(
+    ready: On<WorldInstanceReady>,
+    mut commands: Commands,
+    children: Query<&Children>,
+    parents: Query<&ChildOf>,
+    names: Query<(&Name, &Transform)>,
+    meshes: Query<(), With<Mesh3d>>,
+    mut dolls: Query<&mut Doll>,
+) {
+    let model = ready.entity;
+    let Some(mut doll) = parents
+        .get(model)
+        .ok()
+        .and_then(|parent| dolls.get_mut(parent.parent()).ok())
+    else {
+        return;
+    };
+    let entities: Vec<Entity> = children.iter_descendants(model).collect();
+    for entity in &entities {
+        if meshes.contains(*entity) {
+            // It is always in front of the camera, and its shadow is seen even when it is not.
+            commands.entity(*entity).insert(NoFrustumCulling);
+        }
+    }
+    let find = |wanted: &str| {
+        let found = entities
+            .iter()
+            .find(|entity| names.get(**entity).is_ok_and(|(name, _)| name.as_str() == wanted));
+        found.copied()
+    };
+    let parts = Parts::new(
+        find,
+        |entity| names.get(entity).map(|(_, place)| *place).unwrap_or_default(),
+        |entity| {
+            parents
+                .get(entity)
+                .map(ChildOf::parent)
+                .ok()
+                .filter(|above| *above != model)
+        },
+    );
+    match parts {
+        Ok(parts) => {
+            for entity in parts.moved() {
+                commands.entity(entity).insert(Joint);
+            }
+            doll.parts = Some(Box::new(parts));
+        }
+        Err(missing) => error!("the model of {:?} has no joint {missing}", doll.hero),
+    }
+}
+
+impl Parts {
+    /// `find` gives the entity with a name, `place` its place and `above` its parent within the model.
+    fn new(
+        find: impl Fn(&str) -> Option<Entity>,
+        place: impl Fn(Entity) -> Transform,
+        above: impl Fn(Entity) -> Option<Entity>,
+    ) -> Result<Self, String> {
+        let need = |name: &str| find(name).ok_or_else(|| name.to_owned());
+        let mut joints = [Entity::PLACEHOLDER; COUNT];
+        for (joint, name) in joints.iter_mut().zip(JOINTS) {
+            *joint = need(name)?;
+        }
+        let places = joints.map(&place);
+        let mut parents = [0; COUNT];
+        for (index, parent) in parents.iter_mut().enumerate().skip(1) {
+            let found =
+                above(joints[index]).and_then(|parent| joints[..index].iter().position(|joint| *joint == parent));
+            *parent = found.ok_or_else(|| format!("above {}", JOINTS[index]))?;
+        }
+        let mut base = Transform::IDENTITY;
+        let mut at = above(joints[0]);
+        while let Some(entity) = at {
+            base = place(entity) * base;
+            at = above(entity);
+        }
+        let grips = Side::BOTH.map(|side| find(if side == Side::Left { "grip_l" } else { "grip_r" }));
+        let rest = Pose {
+            hips: places[0].translation,
+            turns: places.map(|place| place.rotation),
+        };
+        let rig = Rig::new(
+            Isometry3d::new(base.translation, base.rotation),
+            parents,
+            places.map(|place| place.translation),
+            rest,
+            grips.map(|grip| {
+                let place = grip.map(&place).unwrap_or(Transform::from_xyz(0.0, 0.09, 0.0));
+                Isometry3d::new(place.translation, place.rotation)
+            }),
+        );
+        let mut weapons = Vec::new();
+        for slot in 0..2 {
+            for (side, letter) in [(Side::Left, 'l'), (Side::Right, 'r')] {
+                if let Some(entity) = find(&format!("weapon_{slot}_{letter}")) {
+                    weapons.push(Part {
+                        slot,
+                        side,
+                        entity,
+                        grip: need(&format!("grip_{letter}"))?,
+                        wear: need(&format!("wear_{slot}_{letter}"))?,
+                        is_in_hand: None,
+                    });
+                }
+            }
+            if !weapons.iter().any(|part| part.slot == slot) {
+                return Err(format!("weapon_{slot}"));
+            }
+        }
+        let tails = ["front", "back"].map(|name| {
+            let mut above = rig.at_rest(0);
+            let pieces = (0..3).map_while(|i| find(&format!("tail_{name}_{i}"))).map(|entity| {
+                above *= place(entity).rotation;
+                (entity, above)
+            });
+            pieces.collect()
+        });
+        Ok(Self {
+            motion: Motion::new(&rig),
+            rig,
+            joints,
+            weapons,
+            string: find("string").map(|entity| (entity, place(entity).translation)),
+            arrow: find("arrow"),
+            tails,
+        })
+    }
+
+    fn moved(&self) -> impl Iterator<Item = Entity> {
+        let tails = self.tails.iter().flatten().map(|(entity, _)| *entity);
+        let weapons = self.weapons.iter().map(|part| part.entity);
+        let string = self.string.map(|(entity, _)| entity);
+        self.joints
+            .into_iter()
+            .chain(tails)
+            .chain(weapons)
+            .chain(string)
+            .chain(self.arrow)
+    }
+}
+
+/// Poses every figure for this frame.
+pub(crate) fn animate(
+    mut commands: Commands,
+    time: Res<Time>,
+    phase: Option<Res<State<Phase>>>,
+    wardrobe: Res<Wardrobe>,
+    clips: Res<Assets<Clips>>,
+    vines: Res<Vines>,
+    target: Res<Target>,
+    others: Query<&Body, Without<Figure>>,
+    mut wounds: MessageReader<Wound>,
+    mut figures: Query<
+        (
+            &Figure,
+            &Transform,
+            Option<(&Body, &Act)>,
+            Option<&Way>,
+            Has<Hero>,
+            Option<&Still>,
+            &mut Doll,
+        ),
+        Without<Joint>,
+    >,
+    mut models: Query<(&mut Transform, &mut Visibility), (With<Model>, Without<Joint>, Without<Figure>)>,
+    mut joints: Query<&mut Transform, With<Joint>>,
+) {
+    let phase = phase.map(|phase| *phase.get());
+    let dt = if phase == Some(Phase::Paused) {
+        0.0
+    } else {
+        time.delta_secs().min(0.1)
+    };
+    for Wound { strike, lost, .. } in wounds.read() {
+        let is_blow = *lost > 0.0 && !matches!(strike.harm, Harm::Venom | Harm::Fall);
+        if is_blow
+            && let Ok((_, at, .., mut doll)) = figures.get_mut(strike.to)
+            && let Some(parts) = doll.parts.as_deref_mut()
+        {
+            let way = if strike.push.with_y(0.0).length() > 0.1 {
+                strike.push
+            } else {
+                at.translation - strike.at
+            };
+            parts.motion.hurt(TURNED.inverse() * at.rotation.inverse() * way);
+        }
+    }
+    for (figure, at, body, way, is_hero, still, mut doll) in &mut figures {
+        let doll = &mut *doll;
+        let look = looks().of(doll.hero);
+        let (Some(parts), Some(clips)) = (doll.parts.as_deref_mut(), clips.get(wardrobe.clips(doll.hero))) else {
+            continue;
+        };
+        // The frame of the model: turned, sized, with its soles on the ground.
+        let turn = TURNED.inverse() * at.rotation.inverse();
+        let inside = |place: Vec3| turn * (place - at.translation) / look.size - Vec3::Y * look.soles;
+        let rope = |index: usize| {
+            vines.0.get(index).map(|vine| {
+                let end = vine.shown();
+                Rope {
+                    end: inside(end),
+                    up: turn * (vine.anchor - end).normalize_or(Vec3::Y),
+                }
+            })
+        };
+        let is_running = matches!(phase, None | Some(Phase::Running));
+        let speed = body.map_or(
+            Vec3::ZERO,
+            |(body, _)| if is_running { body.mover.velocity } else { Vec3::ZERO },
+        );
+        let footing = match (body, way.copied().unwrap_or_default()) {
+            (None, _) => Footing::Ease,
+            (Some(_), Way::Vine(index)) => rope(index).map_or(Footing::Air, Footing::Swing),
+            (Some(_), Way::Climb(index, speed)) => {
+                rope(index).map_or(Footing::Air, |rope| Footing::Climb(rope, speed / look.size))
+            }
+            (Some(_), Way::Dash) => Footing::Dash,
+            (Some((body, _)), Way::Free) if body.mover.ground.is_some() => Footing::Ground,
+            _ => Footing::Air,
+        };
+        let aim = target
+            .0
+            .filter(|_| is_hero)
+            .and_then(|enemy| others.get(enemy).ok())
+            .map_or(0.0, |enemy| {
+                let way = enemy.mover.center() - at.translation - Vec3::Y * 1.35 * look.size;
+                way.y.atan2(way.with_y(0.0).length()).clamp(-0.9, 0.9)
+            });
+        let hands = at.translation + Vec3::Y * 1.9 * look.size;
+        let ahead = (footing == Footing::Air).then(|| {
+            let near = vines
+                .0
+                .iter()
+                .enumerate()
+                .map(|(index, vine)| (index, vine.shown() - hands));
+            let near = near.filter(|(_, way)| way.dot(speed) > 0.0 && way.length() < 4.0);
+            near.min_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()))
+                .and_then(|(index, _)| rope(index))
+        });
+        let held = figure.held & 1;
+        let is_full = Side::BOTH.map(|side| parts.weapons.iter().any(|part| part.slot == held && part.side == side));
+        let now = Now {
+            dt,
+            footing,
+            velocity: turn * speed / look.size,
+            act: body.map_or(Act::default(), |(_, act)| *act),
+            weapon: doll.hero.weapons()[usize::from(held)],
+            powers: doll.hero.powers(),
+            is_full,
+            aim,
+            ahead: ahead.flatten(),
+            floor: body
+                .and_then(|(body, _)| body.mover.ground)
+                .map_or(Vec3::Y, |ground| turn * ground.normal),
+            string: parts.string.map_or(Vec3::ZERO, |(_, rest)| rest),
+        };
+        parts.motion.advance(&parts.rig, clips, &now);
+        if let Some(Still(clip, seconds)) = still {
+            parts.motion.shown = recorded(clips, *clip, *seconds);
+        }
+
+        let shown = &parts.motion.shown;
+        if let Ok((mut model, mut visibility)) = models.get_mut(doll.model) {
+            model.rotation = TURNED * shown.turn;
+            model.translation = TURNED * shown.place * look.size + Vec3::Y * look.soles * look.size;
+            visibility.set_if_neq(Visibility::Inherited);
+        }
+        for (joint, turn) in parts.joints.iter().zip(&shown.pose.turns) {
+            if let Ok(mut place) = joints.get_mut(*joint) {
+                place.rotation = *turn;
+            }
+        }
+        if let Ok(mut hips) = joints.get_mut(parts.joints[0]) {
+            hips.translation = shown.pose.hips;
+        }
+        // Both hands are needed on a vine.
+        let is_hanging = matches!(footing, Footing::Swing(_) | Footing::Climb(..));
+        for part in &mut parts.weapons {
+            let is_in_hand = part.slot == held && !is_hanging;
+            if part.is_in_hand != Some(is_in_hand) {
+                part.is_in_hand = Some(is_in_hand);
+                commands
+                    .entity(part.entity)
+                    .insert(ChildOf(if is_in_hand { part.grip } else { part.wear }));
+            }
+        }
+        parts.move_string(shown_grips(&parts.rig, &parts.motion), &mut joints);
+        parts.move_tails(&mut joints);
+    }
+}
+
+fn shown_grips(rig: &Rig, motion: &Motion) -> [Isometry3d; 2] {
+    Side::BOTH.map(|side| rig.grip_of(&motion.shown.pose, side))
+}
+
+impl Parts {
+    /// The string of the bow follows the right hand, and the arrow lies on it.
+    fn move_string(&self, [left, right]: [Isometry3d; 2], joints: &mut Query<&mut Transform, With<Joint>>) {
+        let Some((string, rest)) = self.string else {
+            return;
+        };
+        let hand = left.rotation.inverse() * Vec3::from(right.translation - left.translation);
+        let pulled = rest.lerp(hand, self.motion.drawn);
+        if let Ok(mut place) = joints.get_mut(string) {
+            place.translation = pulled;
+        }
+        if let Some(Ok(mut place)) = self.arrow.map(|arrow| joints.get_mut(arrow)) {
+            place.translation = pulled - rest;
+            place.scale = Vec3::splat(if self.motion.has_arrow { 1.0 } else { 0.0 });
+        }
+    }
+
+    fn move_tails(&self, joints: &mut Query<&mut Transform, With<Joint>>) {
+        for (pieces, leans) in self.tails.iter().zip(&self.motion.tails) {
+            let mut above = self.rig.turn_of(&self.motion.shown.pose, 0);
+            // Cloth follows the hips around, but it does not tip over with them.
+            let facing = above * self.rig.at_rest(0).inverse() * Vec3::Z;
+            let around = Quat::from_rotation_y(facing.x.atan2(facing.z));
+            for ((entity, rest), lean) in pieces.iter().zip(leans) {
+                let turn = around * Quat::from_rotation_x(-lean) * *rest;
+                if let Ok(mut place) = joints.get_mut(*entity) {
+                    place.rotation = above.inverse() * turn;
+                }
+                above = turn;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::platform::collections::HashSet;
+    use serde_json::Value;
+
+    use super::*;
+    use crate::load::{clips_file, model_file};
+    use crate::looks::Style;
+
+    fn read(file: &str) -> Vec<u8> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/");
+        std::fs::read(format!("{path}{file}")).unwrap_or_else(|error| panic!("{file}: {error}"))
+    }
+
+    /// The description at the beginning of a binary glTF file.
+    fn description(bytes: &[u8]) -> Value {
+        assert_eq!(&bytes[..4], b"glTF");
+        let size = u32::from_le_bytes(bytes[12..16].try_into().expect("four bytes")) as usize;
+        serde_json::from_slice(&bytes[20..20 + size]).expect("the description is JSON")
+    }
+
+    fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
+        value[name].as_array().map(Vec::as_slice).unwrap_or_default()
+    }
+
+    fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
+        let numbers: Vec<f32> = value
+            .as_array()?
+            .iter()
+            .filter_map(|number| Some(number.as_f64()? as f32))
+            .collect();
+        numbers.try_into().ok()
+    }
+
+    #[test]
+    fn every_hero_has_the_joints_and_weapons_that_the_code_names() {
+        let mut together = 0;
+        for hero in HeroId::ALL {
+            let bytes = read(&model_file(*hero));
+            together += bytes.len();
+            let file = description(&bytes);
+            let nodes = list(&file, "nodes");
+            let names: Vec<&str> = nodes
+                .iter()
+                .map(|node| node["name"].as_str().unwrap_or_default())
+                .collect();
+            assert_eq!(
+                names.iter().collect::<HashSet<_>>().len(),
+                names.len(),
+                "{hero:?} has a name twice"
+            );
+            let children = |node: &Value| {
+                list(node, "children")
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .collect::<Vec<_>>()
+            };
+            let parts = Parts::new(
+                |wanted| names.iter().position(|name| *name == wanted).map(entity_at),
+                |entity| {
+                    let node = &nodes[entity.index_u32() as usize];
+                    Transform {
+                        translation: numbers(&node["translation"]).map_or(Vec3::ZERO, Vec3::from_array),
+                        rotation: numbers(&node["rotation"]).map_or(Quat::IDENTITY, Quat::from_array),
+                        ..default()
+                    }
+                },
+                |entity| {
+                    let index = u64::from(entity.index_u32());
+                    nodes
+                        .iter()
+                        .position(|node| children(node).contains(&index))
+                        .map(entity_at)
+                },
+            );
+            let parts = parts.unwrap_or_else(|missing| panic!("{hero:?} has no joint {missing}"));
+            for (slot, weapon) in hero.weapons().into_iter().enumerate() {
+                let style = looks().handling(weapon).style;
+                let has = |side| {
+                    parts
+                        .weapons
+                        .iter()
+                        .any(|part| usize::from(part.slot) == slot && part.side == side)
+                };
+                // The left hand holds a bow, because the right one draws it.
+                assert!(
+                    has(if style == Style::Bow { Side::Left } else { Side::Right }),
+                    "{weapon:?} is in no hand"
+                );
+                assert!(
+                    style != Style::Bow || parts.string.is_some() && parts.arrow.is_some(),
+                    "{weapon:?} has no string"
+                );
+            }
+
+            assert!(list(&file, "materials").len() <= 3, "{hero:?} has too many materials");
+            let accessors = list(&file, "accessors");
+            let triangles: u64 = list(&file, "meshes")
+                .iter()
+                .flat_map(|mesh| list(mesh, "primitives"))
+                .map(|part| {
+                    accessors[part["indices"].as_u64().expect("indices") as usize]["count"]
+                        .as_u64()
+                        .expect("a count")
+                        / 3
+                })
+                .sum();
+            assert!(
+                (10_000..=20_000).contains(&triangles),
+                "{hero:?} has {triangles} triangles"
+            );
+        }
+        assert!(together <= 12_000_000, "the heroes have {together} bytes");
+    }
+
+    fn entity_at(index: usize) -> Entity {
+        Entity::from_raw_u32(index as u32).expect("a small number")
+    }
+
+    #[test]
+    fn both_bodies_have_every_clip_that_the_code_names() {
+        for look in looks().heroes.values() {
+            let clips =
+                Clips::read(&read(&clips_file(&look.body))).unwrap_or_else(|error| panic!("{}: {error}", look.body));
+            for clip in Clip::ALL {
+                assert!(clips.seconds(*clip) > 0.05, "{clip:?} is too short");
+            }
+            // A clip that goes round ends as it begins.
+            for step in &looks().steps {
+                let (first, last) = (clips.at(step.clip, 0.0), clips.at(step.clip, 99.0));
+                assert!(first.hips.distance(last.hips) < 0.03, "{:?} jumps", step.clip);
+            }
+        }
+    }
+}

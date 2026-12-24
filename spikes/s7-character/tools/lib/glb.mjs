@@ -1,7 +1,8 @@
 import { accessorBytes } from './gltf.mjs'
 
 const FLOAT = 5126
-const SIZES = { SCALAR: 1, VEC3: 3, VEC4: 4 }
+const SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }
+const KINDS = new Map([[Int8Array, 5120], [Uint8Array, 5121], [Int16Array, 5122], [Uint16Array, 5123], [Float32Array, FLOAT]])
 
 /** Collects the data of a new glTF and packs everything into one GLB. Equal data is stored once. */
 export function glbWriter() {
@@ -36,6 +37,20 @@ export function glbWriter() {
       const floats = Float32Array.from(values)
       const description = { componentType: FLOAT, count: floats.length / SIZES[type], type, ...bounds?.(floats) }
       return addAccessor(Buffer.from(floats.buffer), description)
+    },
+    /** Stores a typed array as it is and returns the index of the accessor. */
+    addNumbers(values, type, { target, normalized, hasBounds } = {}) {
+      const size = SIZES[type]
+      const limits = pick => Array.from({ length: size }, (_, axis) => {
+        let limit = values[axis]
+        for (let i = axis; i < values.length; i += size) limit = pick(limit, values[i])
+        return limit
+      })
+      const description = {
+        componentType: KINDS.get(values.constructor), normalized, count: values.length / size, type,
+        ...hasBounds && { min: limits(Math.min), max: limits(Math.max) },
+      }
+      return addAccessor(Buffer.from(values.buffer, values.byteOffset, values.byteLength), description, target)
     },
     /** Copies an accessor of another file bit by bit. */
     copy(gltf, index, target) {

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { productsOf } from '../lib/characters.mjs'
 import { compareRigs, describeGltf, loadGltf, readAccessor } from '../lib/gltf.mjs'
 import { prepareBody, prepareClips } from '../lib/prepare.mjs'
 import { pose } from './rigs.mjs'
@@ -43,6 +44,21 @@ test('the originals and the code still give the pinned files', { skip }, () => {
   const body = load(prepared.body.source)
   assert.equal(sha256(prepareBody(body, prepared.body.pieces.map(load))), prepared.body.sha256)
   assert.equal(sha256(prepareClips(load(prepared.clips.source), body)), prepared.clips.sha256)
+})
+
+test('the heroes suit the engine, WebGL2 and the budgets of the plan', () => {
+  const folder = join(FOLDER, '../../characters')
+  for (const { file } of prepared.heroes) {
+    const hero = loadGltf(join(folder, file))
+    const { skins, triangles, textures, problems } = describeGltf(hero)
+    assert.deepEqual(problems, [], file)
+    assert.ok(skins.length === 1 && skins[0].joints <= 256, file)
+    assert.ok(triangles <= 20_000, `${file}: ${triangles} triangles`)
+    assert.ok(hero.json.materials.length <= 3, `${file}: ${hero.json.materials.length} materials`)
+    for (const { name, width, height } of textures) assert.ok(Math.max(width, height) <= 1024, `${file}: ${name} ${width} x ${height}`)
+  }
+  const bytes = productsOf(prepared).reduce((sum, { file }) => sum + statSync(join(folder, file)).size, 0)
+  assert.ok(bytes <= 12e6, `${bytes}`)
 })
 
 test('both files together are small enough', { skip }, () => {

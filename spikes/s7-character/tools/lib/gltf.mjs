@@ -28,8 +28,10 @@ const COMPONENTS = {
 }
 
 /** @returns {{json: object, buffers: (Buffer | null)[], folder: string}} a buffer that only an extension can fill is null */
-export function loadGltf(file) {
-  const bytes = readFileSync(file)
+export const loadGltf = file => parseGltf(readFileSync(file), file)
+
+/** The same with bytes that are not on the disk yet. `file` gives the name for messages and the folder for addresses. */
+export function parseGltf(bytes, file) {
   const folder = dirname(file)
   const isGlb = bytes.length >= 12 && bytes.readUInt32LE(0) === GLB_MAGIC
   let { json, binary } = isGlb ? splitGlb(bytes, file) : { json: bytes }

@@ -1,6 +1,6 @@
 [package]
 name = "ts_animation"
-description = "animation state machine, blending, hand IK, vine rope"
+description = "models of the heroes, blending, hands on vines and weapons"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,10 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ron.workspace = true
+thiserror.workspace = true
 ts_contracts.workspace = true
 ts_collision.workspace = true
 ts_core.workspace = true
-ts_traversal.workspace = true

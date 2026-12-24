@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { productsOf } from '../lib/characters.mjs'
 
 const ROOT = join(import.meta.dirname, '../../../..')
 const { archives, prepared } = JSON.parse(readFileSync(join(import.meta.dirname, '../characters.json')))
@@ -29,6 +30,7 @@ test('assets/LICENSES.md has a row for every archive and every character file', 
     for (const { file, sha256: own } of files) assertRow(`assets/vendor/characters/${file}`, own, /^CC0 1\.0/)
   }
   for (const { file, sha256 } of [prepared.body, prepared.clips]) assertRow(`assets/vendor/characters/${file}`, sha256, /^CC0 1\.0/)
+  for (const { file, sha256 } of productsOf(prepared)) assertRow(`assets/characters/${file}`, sha256, /^CC0 1\.0/)
 })
 
 test('every font has a row and the licence text beside it', () => {

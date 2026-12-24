@@ -1,6 +1,6 @@
 [package]
 name = "spike-s7-character"
-description = "S7 rigged CC0 character with animation clips on WebGL2"
+description = "S7 the four heroes on WebGL2"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,12 +15,12 @@ webgpu = ["bevy/webgpu"]
 
 [dependencies]
 bevy.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+ts_animation.workspace = true
+ts_collision.workspace = true
+ts_contracts.workspace = true
+ts_core.workspace = true
 ts_unify.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook.workspace = true
-js-sys.workspace = true
-wasm-bindgen.workspace = true
 web-sys.workspace = true
