@@ -31,8 +31,14 @@ pub struct Rise {
 #[derive(Component)]
 pub struct Later(f32);
 
+/// Until everything that can be chosen is there, the page takes neither keys nor clicks (`items::Sight`).
 pub fn later(seconds: f32) -> impl Bundle {
-    (Later(seconds), Visibility::Hidden)
+    let visibility = if seconds > 0.0 {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    (Later(seconds), visibility)
 }
 
 /// Colours in the middle and at the edge. A page that is only drawn again does not rise again.

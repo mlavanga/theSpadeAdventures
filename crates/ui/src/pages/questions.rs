@@ -1,12 +1,22 @@
 //! Pages that need an answer, and the two ends of a game.
+//!
+//! Most of them come by themselves while the player strikes with Enter and dodges with the space bar. So the words come first and the answers
+//! only when there was time to read.
 
 use bevy::prelude::*;
+use ts_core::Progress;
 use ts_i18n::{Key, fill, key, names, text};
 
 use super::motion::{later, rise};
 use super::{Facts, Parent, button, column, full, heading, hints, line, plate, row, shade, summary};
 use crate::flow::Action;
 use crate::look::{DANGER, GOLD, IVORY, MIST, Symbol, rim, strong, symbol, words};
+
+/// Seconds until the words appear, and until the answers do.
+const FALLEN: [f32; 2] = [0.9, 1.9];
+const WON: [f32; 2] = [0.8, 2.8];
+/// Seconds to read what another device has done.
+const CONFLICT: f32 = 1.5;
 
 fn middle(gap: f32) -> Node {
     Node {
@@ -32,58 +42,95 @@ fn paragraph(parent: &mut Parent, words_of: impl Into<String>, size: f32, width:
     ));
 }
 
-/// A question with the game that is at stake.
-fn question(sheet: &mut Parent, title: Key, about: Key, game: Key, facts: &Facts, answers: [(Key, Action); 2]) {
-    shade(sheet, 0.88);
-    sheet.spawn((middle(0.0), Pickable::IGNORE)).with_children(|middle| {
-        middle
-            .spawn(plate(Node {
-                width: px(760),
-                padding: UiRect::axes(px(44), px(30)),
-                align_items: AlignItems::Center,
-                ..column(16.0)
-            }))
-            .with_children(|plate| {
-                plate.spawn((strong(text(title), 28.0, GOLD), TextLayout::justify(Justify::Center)));
-                paragraph(plate, text(about), 19.0, 640.0);
-                if let Some(progress) = &facts.saved.0 {
-                    summary(plate, game, progress);
-                }
-                plate
-                    .spawn((
-                        Node {
-                            margin: UiRect::top(px(8)),
-                            ..row(20.0)
-                        },
-                        Pickable::IGNORE,
-                    ))
-                    .with_children(|answers_row| {
-                        for (index, (label, action)) in answers.into_iter().enumerate() {
-                            button(answers_row, index, label, action);
-                        }
-                    });
-            });
-    });
+/// What Enter does, as soon as it does it.
+fn hints_later(sheet: &mut Parent, seconds: f32, back: Option<Key>) {
+    sheet
+        .spawn((full(), later(seconds), Pickable::IGNORE))
+        .with_children(|sheet| hints(sheet, Some(key!("aiuto-conferma")), back));
+}
+
+/// A question about a game that may be lost.
+struct Question {
+    title: Key,
+    about: Key,
+    /// What this game is called here
+    name: Key,
+    game: Option<Progress>,
+    /// The first one is lit, so it has to be the one that loses nothing.
+    answers: [(Key, Action); 2],
+    back: Option<Key>,
+    /// Seconds to read before the answers appear
+    pause: f32,
+}
+
+impl Question {
+    fn ask(self, sheet: &mut Parent) {
+        shade(sheet, 0.88);
+        sheet.spawn((middle(0.0), Pickable::IGNORE)).with_children(|middle| {
+            middle
+                .spawn(plate(Node {
+                    width: px(760),
+                    padding: UiRect::axes(px(44), px(30)),
+                    align_items: AlignItems::Center,
+                    ..column(16.0)
+                }))
+                .with_children(|plate| {
+                    plate.spawn((
+                        strong(text(self.title), 28.0, GOLD),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                    paragraph(plate, text(self.about), 19.0, 640.0);
+                    if let Some(game) = &self.game {
+                        summary(plate, self.name, game);
+                    }
+                    let answers = Node {
+                        margin: UiRect::top(px(8)),
+                        ..row(20.0)
+                    };
+                    plate
+                        .spawn((answers, later(self.pause), Pickable::IGNORE))
+                        .with_children(|answers| {
+                            for (index, (label, action)) in self.answers.into_iter().enumerate() {
+                                button(answers, index, label, action);
+                            }
+                        });
+                });
+        });
+        hints_later(sheet, self.pause, self.back);
+    }
 }
 
 pub fn replace(sheet: &mut Parent, facts: &Facts) {
-    let answers = [
-        (key!("domanda-nuova-no"), Action::Back),
-        (key!("domanda-nuova-si"), Action::Replace),
-    ];
-    let (title, about) = (key!("domanda-nuova"), key!("domanda-nuova-testo"));
-    question(sheet, title, about, key!("partita-titolo"), facts, answers);
-    hints(sheet, Some(key!("aiuto-conferma")), Some(key!("aiuto-indietro")));
+    let question = Question {
+        title: key!("domanda-nuova"),
+        about: key!("domanda-nuova-testo"),
+        name: key!("partita-titolo"),
+        game: facts.to_continue(),
+        answers: [
+            (key!("domanda-nuova-no"), Action::Back),
+            (key!("domanda-nuova-si"), Action::Replace),
+        ],
+        back: Some(key!("aiuto-indietro")),
+        // The player has opened it and is in no hurry.
+        pause: 0.0,
+    };
+    question.ask(sheet);
 }
 
 pub fn conflict(sheet: &mut Parent, facts: &Facts) {
-    let answers = [
-        (key!("conflitto-si"), Action::Overwrite),
-        (key!("conflitto-no"), Action::Yield),
-    ];
-    let (title, about) = (key!("conflitto"), key!("conflitto-testo"));
-    question(sheet, title, about, key!("conflitto-altra"), facts, answers);
-    hints(sheet, Some(key!("aiuto-conferma")), None);
+    let question = Question {
+        title: key!("conflitto"),
+        about: key!("conflitto-testo"),
+        name: key!("conflitto-altra"),
+        game: facts.saved.0.clone(),
+        answers: [
+            (key!("conflitto-no"), Action::Yield),
+            (key!("conflitto-si"), Action::Overwrite),
+        ],
+        back: None,
+        pause: CONFLICT,
+    };
+    question.ask(sheet);
 }
 
 pub fn fallen(sheet: &mut Parent, facts: &Facts) {
@@ -95,7 +142,7 @@ pub fn fallen(sheet: &mut Parent, facts: &Facts) {
     // First the hero is seen falling.
     rise(sheet, center, edge, 1.4);
     sheet
-        .spawn((middle(14.0), later(0.9), Pickable::IGNORE))
+        .spawn((middle(14.0), later(FALLEN[0]), Pickable::IGNORE))
         .with_children(|middle| {
             middle.spawn((
                 strong(fill(key!("caduta-titolo"), &[("eroe", hero.into())]), 68.0, DANGER),
@@ -110,7 +157,9 @@ pub fn fallen(sheet: &mut Parent, facts: &Facts) {
                 },
                 Pickable::IGNORE,
             ));
-            button(middle, 0, key!("caduta-avanti"), Action::Rise);
+            middle
+                .spawn((row(0.0), later(FALLEN[1]), Pickable::IGNORE))
+                .with_children(|answer| button(answer, 0, key!("caduta-avanti"), Action::Rise));
         });
 }
 
@@ -121,7 +170,7 @@ pub fn won(sheet: &mut Parent, facts: &Facts) {
     );
     rise(sheet, center, edge, 1.6);
     sheet
-        .spawn((middle(12.0), later(0.8), Pickable::IGNORE))
+        .spawn((middle(12.0), later(WON[0]), Pickable::IGNORE))
         .with_children(|middle| {
             middle.spawn(symbol(Symbol::Seed, 84.0, GOLD));
             heading(middle, key!("fine-titolo"));
@@ -153,10 +202,12 @@ pub fn won(sheet: &mut Parent, facts: &Facts) {
                         }
                     });
             }
-            middle.spawn((row(20.0), Pickable::IGNORE)).with_children(|answers| {
-                button(answers, 0, key!("pausa-menu"), Action::Leave);
-                button(answers, 1, key!("fine-resta"), Action::Resume);
-            });
+            middle
+                .spawn((row(20.0), later(WON[1]), Pickable::IGNORE))
+                .with_children(|answers| {
+                    button(answers, 0, key!("pausa-menu"), Action::Leave);
+                    button(answers, 1, key!("fine-resta"), Action::Resume);
+                });
         });
-    hints(sheet, Some(key!("aiuto-conferma")), None);
+    hints_later(sheet, WON[1], None);
 }

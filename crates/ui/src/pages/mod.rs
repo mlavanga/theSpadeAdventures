@@ -11,12 +11,13 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_contracts::{Game, Options, Phase, SavedGame};
-use ts_core::{Progress, SEEDS};
+use ts_core::{Difficulty, Progress, SEEDS};
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::flow::{Action, Candidate, Page, Pages};
 use crate::items::{Item, Press, Shine, hand};
 use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
+use crate::options::{Wish, difficulty};
 use crate::screen::FullScreen;
 
 pub use lists::effect;
@@ -29,6 +30,7 @@ type Parent<'w> = ChildSpawnerCommands<'w>;
 #[derive(SystemParam)]
 pub struct Facts<'w, 's> {
     saved: Res<'w, SavedGame>,
+    wish: Res<'w, Wish>,
     game: Option<Res<'w, Game>>,
     phase: Option<Res<'w, State<Phase>>>,
     options: Res<'w, Options>,
@@ -43,11 +45,22 @@ impl Facts<'_, '_> {
         self.game.as_ref().map(|game| &game.0)
     }
 
+    /// The game that *Continua* brings.
+    fn to_continue(&self) -> Option<Progress> {
+        self.wish.granted(&self.saved)
+    }
+
+    fn difficulty(&self) -> Difficulty {
+        difficulty(self.running(), self.to_continue().as_ref(), &self.options.0)
+    }
+
     /// Whether something else than the player has changed what the page shows.
     fn differ(&self, page: Option<Page>, is_full: &mut bool) -> bool {
         match page {
             Some(Page::Menu | Page::Replace | Page::Conflict) => self.saved.is_changed(),
-            Some(Page::Options) => std::mem::replace(is_full, self.full_screen.is_on()) != *is_full,
+            Some(Page::Options) => {
+                std::mem::replace(is_full, self.full_screen.is_on()) != *is_full || self.saved.is_changed()
+            }
             _ => false,
         }
     }

@@ -93,20 +93,24 @@ impl Player {
         }
     }
 
+    /// Moves one key.
+    fn key(&mut self, key_code: KeyCode, state: ButtonState) {
+        self.0.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key: Key::Unidentified(NativeKey::Unidentified),
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        self.0.update();
+    }
+
     /// Presses one key after the other and gives every page time to appear.
     fn press(&mut self, keys: &[KeyCode]) {
         for key_code in keys {
-            for state in [ButtonState::Pressed, ButtonState::Released] {
-                self.0.world_mut().write_message(KeyboardInput {
-                    key_code: *key_code,
-                    logical_key: Key::Unidentified(NativeKey::Unidentified),
-                    state,
-                    text: None,
-                    repeat: false,
-                    window: Entity::PLACEHOLDER,
-                });
-                self.0.update();
-            }
+            self.key(*key_code, ButtonState::Pressed);
+            self.key(*key_code, ButtonState::Released);
             self.wait(1.0);
         }
     }
@@ -146,6 +150,12 @@ impl Player {
     }
 
     fn click_here(&mut self) {
+        self.tap();
+        self.wait(1.0);
+    }
+
+    /// A click where the pointer is.
+    fn tap(&mut self) {
         let world = self.0.world_mut();
         let window = world
             .query_filtered::<Entity, With<PrimaryWindow>>()
@@ -161,7 +171,6 @@ impl Player {
                 }));
             self.0.update();
         }
-        self.wait(1.0);
     }
 
     fn get<R: Resource>(&self) -> &R {
@@ -184,10 +193,21 @@ impl Player {
         &self.get::<Game>().0
     }
 
-    /// What happens in the game, decided by others.
+    /// What happens in the game, decided by others, with time to read the page that comes.
     fn turn(&mut self, phase: Phase) {
         self.0.world_mut().resource_mut::<NextState<Phase>>().set(phase);
-        self.wait(1.2);
+        self.wait(3.0);
+    }
+
+    /// Seconds until the text can be seen.
+    fn time_until(&mut self, words: &str) -> f32 {
+        for frame in 0..600 {
+            if self.find(words).is_some() {
+                return frame as f32 / 60.0;
+            }
+            self.0.update();
+        }
+        panic!("it never appears: {words}");
     }
 
     /// As `ts_input` does it in the game, where Esc is not for the menus.
@@ -305,11 +325,16 @@ fn options_change_with_arrows_and_pointer() {
     player.interrupt();
     player.click("Opzioni");
     assert_eq!(player.page(), Some(flow::Page::Options));
-    player.press(&[ArrowRight]);
-    // The running game was on medium, the options on easy.
-    assert_eq!(player.game().difficulty, Difficulty::Medio);
-    player.press(&[ArrowRight]);
-    assert_eq!(player.game().difficulty, Difficulty::Difficile);
+    // The running game is on medium, although the last choice for a new game was easy.
+    for (key, difficulty) in [
+        (ArrowRight, Difficulty::Difficile),
+        (ArrowLeft, Difficulty::Medio),
+        (ArrowLeft, Difficulty::Facile),
+    ] {
+        player.press(&[key]);
+        assert_eq!(player.game().difficulty, difficulty);
+        assert_eq!(player.get::<Options>().0.difficulty, difficulty);
+    }
     player.press(&[ArrowDown, ArrowDown, ArrowDown, ArrowLeft, ArrowLeft]);
     assert!((player.get::<Options>().0.volume - 0.6).abs() < 1e-3);
     player.click("Priorità");
@@ -359,7 +384,7 @@ fn a_conflict_is_asked_once_and_with_the_game_at_rest() {
     player.press(&[Enter, Enter]);
     let conflict = |player: &mut Player| {
         *player.0.world_mut().resource_mut::<Saving>() = Saving::Conflict;
-        player.wait(0.5);
+        player.wait(2.0);
         assert_eq!(
             (player.page(), player.phase()),
             (Some(flow::Page::Conflict), Phase::Paused)
@@ -368,13 +393,14 @@ fn a_conflict_is_asked_once_and_with_the_game_at_rest() {
     conflict(&mut player);
     player.press(&[Escape]);
     assert_eq!(player.page(), Some(flow::Page::Conflict), "it needs an answer");
-    player.press(&[Enter]);
+    player.press(&[ArrowRight, Enter]);
     assert_eq!(player.get::<Asked>().overwrites, 1);
     assert_eq!(player.page(), Some(flow::Page::Pause));
     *player.0.world_mut().resource_mut::<Saving>() = Saving::Idle;
     player.press(&[Escape]);
     conflict(&mut player);
-    player.press(&[ArrowRight, Enter]);
+    // No is the first answer: whoever is not sure replaces nothing.
+    player.press(&[Enter]);
     assert_eq!(player.state(), AppState::MainMenu);
     assert_eq!(
         *player.get::<Asked>(),
@@ -466,4 +492,212 @@ fn everything_fits_on_every_screen() {
             .set(AppState::Title);
         player.wait(0.5);
     }
+}
+
+/// Something other than the player opens a page in the middle of the game, where Enter is the key to strike with. The next stroke comes a fifth
+/// of a second later, before anybody can have read a word.
+fn strike_on(player: &mut Player) {
+    player.wait(0.2);
+    player.press(&[Enter]);
+}
+
+#[test]
+fn the_enter_of_a_fight_does_not_skip_the_defeat() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    player
+        .0
+        .world_mut()
+        .resource_mut::<NextState<Phase>>()
+        .set(Phase::Fallen);
+    strike_on(&mut player);
+    assert_eq!(
+        (player.get::<Asked>().respawns, player.phase()),
+        (0, Phase::Fallen),
+        "\"Sei caduta\" was never on the screen"
+    );
+}
+
+#[test]
+fn an_impatient_enter_does_not_skip_the_ending() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    player.0.world_mut().resource_mut::<NextState<Phase>>().set(Phase::Won);
+    strike_on(&mut player);
+    assert_eq!(player.state(), AppState::InGame, "the epilogue was never on the screen");
+}
+
+#[test]
+fn the_enter_of_a_fight_does_not_answer_a_conflict() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    *player.0.world_mut().resource_mut::<Saving>() = Saving::Conflict;
+    strike_on(&mut player);
+    assert_eq!(
+        player.page(),
+        Some(flow::Page::Conflict),
+        "nobody has read the question"
+    );
+    assert_eq!(
+        player.get::<Asked>().overwrites,
+        0,
+        "the game of the other device is lost"
+    );
+}
+
+/// The page shows the difficulty of the running game, so an arrow has to go on from there and not from the one in the settings.
+#[test]
+fn the_difficulty_changes_from_the_one_that_is_shown() {
+    let mut game = saved();
+    game.difficulty = Difficulty::Difficile;
+    let mut player = Player::new(Some(game));
+    player.press(&[Enter, Enter]);
+    player.interrupt();
+    player.click("Opzioni");
+    assert!(player.find("Difficile").is_some());
+    player.press(&[ArrowRight]);
+    assert_eq!(player.game().difficulty, Difficulty::Difficile, "nothing is harder");
+    player.press(&[ArrowLeft]);
+    assert_eq!(player.game().difficulty, Difficulty::Medio, "one step easier");
+}
+
+/// The pointer often lies where a card appears, because "Nuova partita" was there a moment ago.
+#[test]
+fn a_click_chooses_the_hero_under_a_pointer_that_has_not_moved() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.click("Nuova partita");
+    assert_eq!(player.page(), Some(flow::Page::Heroes));
+    let here = player.find("Toro").unwrap();
+    player.click_here();
+    assert_eq!(player.page(), Some(flow::Page::Trial), "the card has been clicked");
+    player.press(&[Enter]);
+    assert_eq!(
+        player.game().hero,
+        HeroId::Toro,
+        "its card at {here} was under the pointer"
+    );
+}
+
+/// The second click of a double click, or an impatient Enter, meets the next page while the curtain still hides it.
+#[test]
+fn nothing_is_chosen_in_the_dark() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    let place = player.find("Nuova partita").unwrap();
+    for seconds in [0.1, 0.2, 0.3, 0.4] {
+        for is_click in [true, false] {
+            player.point(place);
+            player.tap();
+            player.wait(seconds);
+            if is_click {
+                player.tap();
+            } else {
+                player.key(Enter, ButtonState::Pressed);
+                player.key(Enter, ButtonState::Released);
+            }
+            player.wait(1.0);
+            assert_eq!(
+                player.page(),
+                Some(flow::Page::Heroes),
+                "nobody has seen the heroes {seconds} s after the first click"
+            );
+            player.press(&[Escape]);
+            assert_eq!(player.page(), Some(flow::Page::Menu));
+        }
+    }
+}
+
+/// A page that comes by itself lets the player read first. Its answers come later, together with the hint that Enter confirms them.
+#[test]
+fn words_come_first_and_the_answers_with_their_hint_later() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    let ends = [
+        (Phase::Fallen, "Sei caduta", "Continua dall'ultimo altare"),
+        (Phase::Won, "Il Cuore della Foresta arde di nuovo", "Torna al menu"),
+    ];
+    for (phase, words, answer) in ends {
+        player.0.world_mut().resource_mut::<NextState<Phase>>().set(phase);
+        player.time_until(words);
+        assert_eq!(player.find("Conferma"), None, "{phase:?} has nothing to confirm yet");
+        assert!(player.time_until(answer) > 0.7, "nobody has read \"{words}\"");
+        assert_eq!(player.find("Conferma").is_some(), phase == Phase::Won);
+        player.turn(Phase::Running);
+    }
+    *player.0.world_mut().resource_mut::<Saving>() = Saving::Conflict;
+    player.time_until("Un altro dispositivo ha salvato una partita");
+    assert_eq!(player.find("Conferma"), None, "the question has no answers yet");
+    assert!(player.time_until("No, torna al menu") > 0.7);
+    assert!(player.find("Conferma").is_some());
+}
+
+/// The arrows and the letters beside them move the hero as well. Whoever still runs when the question comes does not touch its answers.
+#[test]
+fn a_key_that_is_held_since_the_game_lights_no_other_answer() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    player.key(KeyCode::KeyW, ButtonState::Pressed);
+    player.wait(0.5);
+    *player.0.world_mut().resource_mut::<Saving>() = Saving::Conflict;
+    for _ in 0..180 {
+        player.wait(1.0 / 60.0);
+        assert_eq!(player.get::<Pages>().lit(), 0);
+    }
+    player.key(KeyCode::KeyW, ButtonState::Released);
+    player.press(&[ArrowRight]);
+    assert_eq!(player.get::<Pages>().lit(), 1, "from now on the keys are for the page");
+}
+
+/// An arrow that goes down on a page repeats, also where every step draws the page again.
+#[test]
+fn a_held_arrow_goes_on_through_a_scale() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.click("Opzioni");
+    player.press(&[ArrowDown, ArrowDown, ArrowDown]);
+    let volume = player.get::<Options>().0.volume;
+    player.key(ArrowLeft, ButtonState::Pressed);
+    player.wait(0.2);
+    let after_one = player.get::<Options>().0.volume;
+    assert!((volume - after_one - 0.1).abs() < 0.01, "a short press is one step");
+    player.wait(1.3);
+    player.key(ArrowLeft, ButtonState::Released);
+    assert!(player.get::<Options>().0.volume < volume - 0.35);
+}
+
+/// For the player there is one difficulty: what is chosen in the main menu also counts for the saved game.
+#[test]
+fn the_difficulty_of_the_main_menu_counts_for_the_saved_game() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter]);
+    assert!(player.find("Difficoltà: Medio").is_some());
+    player.click("Opzioni");
+    assert!(
+        player.find("Medio").is_some(),
+        "the page shows the one of the saved game"
+    );
+    player.press(&[ArrowRight, Escape]);
+    assert!(
+        player.find("Difficoltà: Difficile").is_some(),
+        "the menu shows what comes"
+    );
+    player.click("Continua");
+    let expected = Progress {
+        difficulty: Difficulty::Difficile,
+        ..saved()
+    };
+    assert_eq!(*player.game(), expected);
+}
+
+/// Without a saved game it is the first suggestion for the new one.
+#[test]
+fn the_difficulty_of_the_main_menu_is_suggested_for_a_new_game() {
+    let mut player = Player::new(None);
+    player.press(&[Enter]);
+    player.click("Opzioni");
+    player.press(&[ArrowRight, Escape]);
+    player.click("Nuova partita");
+    player.press(&[Enter, Enter]);
+    assert_eq!(player.game().difficulty, Difficulty::Medio);
 }

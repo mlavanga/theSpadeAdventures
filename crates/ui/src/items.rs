@@ -1,14 +1,16 @@
 //! What can be chosen on a page: which item is lit, and how keys and pointer reach it. There is one row of items per page. The arrows go
-//! through it, the pointer lights what it touches, Enter or a click chooses.
+//! through it, the pointer lights what it touches, Enter or a click chooses. Nothing can be chosen before it can be seen ([`Sight`]).
 
+use bevy::ecs::system::SystemParam;
 use bevy::picking::cursor::{CursorIconPlugin, EntityCursor};
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 use ts_contracts::{PlaySound, Sound};
 
-use crate::curtain::Curtain;
+use crate::curtain::{Cloth, Curtain};
 use crate::flow::{Action, Chosen, Page, Pages};
+use crate::loading::Cover;
 use crate::look::{approach, blend};
 use crate::options::Change;
 
@@ -48,6 +50,26 @@ impl Shine {
 #[derive(Resource, Debug, Default)]
 pub struct Glow(Vec<f32>);
 
+/// Whether the player sees the page on top and all of its items. Until then keys and clicks are not meant for this page but for what was
+/// there before: the fight, or the last menu.
+#[derive(SystemParam)]
+pub struct Sight<'w, 's> {
+    curtain: Res<'w, Curtain>,
+    /// What lies above the pages when the picture gets dark, and while the game loads
+    plates: Query<'w, 's, &'static BackgroundColor, Or<(With<Cloth>, With<Cover>)>>,
+    items: Query<'w, 's, &'static InheritedVisibility, With<Item>>,
+}
+
+impl Sight<'_, '_> {
+    fn is_clear(&self) -> bool {
+        !self.curtain.is_closing()
+            && self.plates.iter().all(|plate| plate.0.alpha() < DIM)
+            && self.items.iter().all(|item| item.get())
+    }
+}
+
+/// Share of the light that may be missing on a page that can be read.
+const DIM: f32 = 0.3;
 /// Seconds until an item is lit.
 const LIGHTS_UP: f32 = 0.11;
 /// Seconds until a held key repeats, and from then on between two repetitions.
@@ -85,14 +107,16 @@ const WAYS: [(Way, [KeyCode; 2]); 4] = [
 pub fn use_keys(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
-    curtain: Res<Curtain>,
+    sight: Sight,
     items: Query<&Item>,
     mut pages: ResMut<Pages>,
-    mut held: Local<f32>,
+    mut held: Local<Option<f32>>,
     mut chosen: MessageWriter<Chosen>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
-    let Some(page) = pages.top().filter(|_| !curtain.is_closing()) else {
+    let Some(page) = pages.top().filter(|_| sight.is_clear()) else {
+        // An arrow that is down now belongs to the hero, however long it is held.
+        *held = None;
         return;
     };
     let lit = pages.lit();
@@ -135,20 +159,22 @@ pub fn use_keys(
     }
 }
 
-/// The direction of an arrow that has just gone down or is held long enough.
-fn pushed(keys: &ButtonInput<KeyCode>, delta: f32, held: &mut f32) -> Option<Way> {
+/// The direction of an arrow that has just gone down or is held long enough. `held` are the seconds since it moved the light last, if it
+/// went down on a page.
+fn pushed(keys: &ButtonInput<KeyCode>, delta: f32, held: &mut Option<f32>) -> Option<Way> {
     let find =
         |is_down: &dyn Fn([KeyCode; 2]) -> bool| WAYS.iter().find(|(_, keys)| is_down(*keys)).map(|(way, _)| *way);
     if let Some(way) = find(&|pair| keys.any_just_pressed(pair)) {
-        *held = REPEAT - HOLD;
+        *held = Some(REPEAT - HOLD);
         return Some(way);
     }
     let way = find(&|pair| keys.any_pressed(pair))?;
-    *held += delta;
-    if *held < REPEAT {
+    let seconds = held.as_mut()?;
+    *seconds += delta;
+    if *seconds < REPEAT {
         return None;
     }
-    *held = 0.0;
+    *seconds = 0.0;
     Some(way)
 }
 
@@ -174,11 +200,11 @@ fn choose_what_is_clicked(
     mut click: On<PointerClick>,
     items: Query<&Item>,
     presses: Query<&Press>,
-    curtain: Res<Curtain>,
+    sight: Sight,
     mut pages: ResMut<Pages>,
     mut chosen: MessageWriter<Chosen>,
 ) {
-    if click.button != PointerButton::Primary || curtain.is_closing() {
+    if click.button != PointerButton::Primary || !sight.is_clear() {
         return;
     }
     if let Ok(item) = items.get(click.entity) {

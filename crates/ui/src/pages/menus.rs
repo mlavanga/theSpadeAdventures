@@ -76,7 +76,7 @@ fn beside() -> Node {
 
 pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
     side_shade(sheet);
-    let is_saved = facts.saved.0.is_some();
+    let saved = facts.to_continue();
     let mut choices = vec![
         (key!("menu-nuova"), Action::New),
         (key!("menu-opzioni"), Action::Open(Page::Options)),
@@ -84,7 +84,7 @@ pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         (key!("menu-comandi"), Action::Open(Page::Controls)),
         (key!("menu-riconoscimenti"), Action::Open(Page::Credits)),
     ];
-    if is_saved {
+    if saved.is_some() {
         choices.insert(0, (key!("menu-continua"), Action::Continue));
     }
     // A page in the browser is closed by the browser.
@@ -116,7 +116,7 @@ pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
             entry(list, index, label, action);
         }
     });
-    if let Some(progress) = &facts.saved.0 {
+    if let Some(progress) = &saved {
         sheet.spawn((beside(), Pickable::IGNORE)).with_children(|place| {
             summary(place, key!("partita-titolo"), progress);
         });

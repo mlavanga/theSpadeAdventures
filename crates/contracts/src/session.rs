@@ -13,9 +13,10 @@ pub struct Game(pub Progress);
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Options(pub Settings);
 
-/// What *Continua* would load. Written by `ts_net`: read at the start, replaced after every successful save. While
-/// [`Saving::Failed`] it holds the state that could not be stored. It can change while the menu is open, because `ts_net` reads
-/// it again when the player comes back to the page.
+/// What *Continua* would load. Written by `ts_net`: read at the start, and from every [`Keep`] on the state that is to be
+/// stored, whether it is still on its way, stored, or could not be stored ([`Saving::Failed`]). Only during a
+/// [`Saving::Conflict`] it is the game of the other device. It can change while the menu is open, because `ts_net` reads it
+/// again when the player comes back to the page.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SavedGame(pub Option<Progress>);
 

@@ -166,7 +166,6 @@ pub fn show_banners(
     mut notes: ResMut<Notes>,
     mut brush: Brush,
     mut gradients: Query<&mut BackgroundGradient>,
-    mut is_fresh: Local<bool>,
 ) {
     for banner in banners.read() {
         let (Some(key), Some(game)) = (Key::find(banner.text), &game) else {
@@ -190,16 +189,13 @@ pub fn show_banners(
     let delta = time.delta_secs();
     if notes.left <= 0.0 && notes.share <= 0.0 {
         let Some(note) = notes.waiting.pop_front() else {
-            // After loading the specimen is still there.
-            if !std::mem::replace(&mut *is_fresh, true) {
-                brush.show(board.plate, false);
-            }
+            // The specimen of the loading screen may still be there, or the note that the player saw when leaving the last game.
+            brush.show(board.plate, false);
             return;
         };
         notes.left = STAYS + PER_LETTER * note.text.chars().count() as f32;
         brush.write(board.above, note.above.map(text).unwrap_or_default());
         brush.write(board.text, note.text);
-        *is_fresh = true;
     }
     let goal = if notes.left > 0.0 { 1.0 } else { 0.0 };
     // It stays shorter if others are waiting.

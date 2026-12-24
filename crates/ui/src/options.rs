@@ -1,15 +1,15 @@
 //! The options: what can be set, and how a choice changes the settings.
 
 use bevy::prelude::*;
-use ts_contracts::{Game, Options};
-use ts_core::{Difficulty, Quality, Settings};
+use ts_contracts::{Game, Options, Phase, SavedGame};
+use ts_core::{Difficulty, Progress, Quality, Settings};
 
 use crate::flow::{Action, Chosen, Pages};
 use crate::screen::FullScreen;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
-    /// Of the running game too
+    /// Also of the running game, or of the saved one: see [`difficulty`]
     Difficulty,
     Quality,
     /// Speed or sharpness
@@ -42,6 +42,29 @@ pub enum Change {
 
 /// Steps of a scale, from nothing to everything.
 pub const STEPS: u8 = 10;
+
+/// The difficulty that the player has chosen in the main menu for the saved game, which gets it with *Continua*.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Wish(pub Option<Difficulty>);
+
+impl Wish {
+    /// The game that *Continua* brings.
+    pub fn granted(self, saved: &SavedGame) -> Option<Progress> {
+        let mut game = saved.0.clone()?;
+        game.difficulty = self.0.unwrap_or(game.difficulty);
+        Some(game)
+    }
+}
+
+/// For the player there is one difficulty: of the running game, otherwise of the one that *Continua* brings, otherwise of the next new one.
+/// Every page shows this one, and every step begins there.
+pub fn difficulty(running: Option<&Progress>, saved: Option<&Progress>, settings: &Settings) -> Difficulty {
+    running.or(saved).map_or(settings.difficulty, |game| game.difficulty)
+}
+
+pub fn build(app: &mut App) {
+    app.init_resource::<Wish>();
+}
 
 /// Another value out of a list. The list does not go round, unless the player asks for the next one.
 fn other<T: Copy + PartialEq>(list: &[T], now: T, change: Change) -> T {
@@ -88,8 +111,10 @@ pub fn changed(settings: &Settings, choice: Choice, change: Change) -> Settings 
 pub fn apply(
     mut chosen: MessageReader<Chosen>,
     mut options: ResMut<Options>,
-    phase: Option<Res<State<ts_contracts::Phase>>>,
+    phase: Option<Res<State<Phase>>>,
     mut game: Option<ResMut<Game>>,
+    saved: Res<SavedGame>,
+    mut wish: ResMut<Wish>,
     mut full_screen: FullScreen,
     mut pages: ResMut<Pages>,
 ) {
@@ -103,16 +128,21 @@ pub fn apply(
             full_screen.set(other(&[false, true], now, change));
             continue;
         }
+        let mut settings = options.0.clone();
+        if choice == Choice::Difficulty {
+            let running = game.as_ref().filter(|_| phase.is_some()).map(|game| &game.0);
+            settings.difficulty = difficulty(running, wish.granted(&saved).as_ref(), &settings);
+        }
+        settings = changed(&settings, choice, change);
+        if choice == Choice::Difficulty {
+            match &mut game {
+                Some(game) if phase.is_some() => game.0.difficulty = settings.difficulty,
+                _ => wish.0 = saved.0.as_ref().map(|_| settings.difficulty),
+            }
+        }
         // Only a real change is stored.
-        let settings = changed(&options.0, choice, change);
         if options.0 != settings {
             options.0 = settings;
-        }
-        if choice == Choice::Difficulty
-            && phase.is_some()
-            && let Some(game) = &mut game
-        {
-            game.0.difficulty = options.0.difficulty;
         }
     }
 }
@@ -143,6 +173,23 @@ mod tests {
         assert_eq!((settings.volume, steps(settings.volume)), (0.9, 9));
         assert_eq!(changed(&settings, Choice::Volume, Change::To(3)).volume, 0.3);
         assert_eq!(changed(&settings, Choice::Volume, Change::To(0)).volume, 0.0);
+    }
+
+    #[test]
+    fn there_is_one_difficulty_and_the_running_game_decides_it() {
+        let game = |difficulty| Progress::new(ts_core::HeroId::Zeno, difficulty, 1);
+        let saved = SavedGame(Some(game(Difficulty::Medio)));
+        let shown = |running: Option<&Progress>, wish: Wish, saved: &SavedGame| {
+            difficulty(running, wish.granted(saved).as_ref(), &Settings::default())
+        };
+        let (none, easier) = (Wish(None), Wish(Some(Difficulty::Facile)));
+        let running = game(Difficulty::Difficile);
+        assert_eq!(shown(Some(&running), easier, &saved), Difficulty::Difficile);
+        assert_eq!(shown(None, none, &saved), Difficulty::Medio);
+        assert_eq!(shown(None, easier, &saved), Difficulty::Facile);
+        assert_eq!(shown(None, none, &SavedGame(None)), Settings::default().difficulty);
+        // The wish changes nothing else in the saved game.
+        assert_eq!(easier.granted(&saved), Some(game(Difficulty::Facile)));
     }
 
     #[test]

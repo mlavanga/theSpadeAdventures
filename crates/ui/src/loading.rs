@@ -83,7 +83,7 @@ fn cover(mut commands: Commands) {
         full.clone(),
         BackgroundColor(NIGHT),
         GlobalZIndex(100),
-        // While it fades, the title already listens.
+        // The title listens as soon as it shines through (`items::Sight`).
         Pickable::IGNORE,
         children![(
             Inside,

@@ -150,10 +150,11 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
     test.press(MainAction::Rekindle);
     // Impatient players press it again.
     test.press(MainAction::Rekindle);
-    assert_eq!(test.heard().keeps, keeps + 1);
     assert_eq!(test.phase(), Phase::Running, "first the heart burns");
+    assert_eq!(test.heard().keeps, keeps, "whoever leaves now has not seen the end");
     test.play(TALE.ending.seconds);
     assert_eq!(test.phase(), Phase::Won);
+    assert_eq!(test.heard().keeps, keeps + 1);
     assert_eq!(
         test.heard()
             .sounds
@@ -260,4 +261,25 @@ fn it_is_ready_soon() {
         app.update();
     }
     assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::Title);
+}
+
+#[test]
+fn whoever_leaves_while_the_heart_catches_fire_sees_the_ending_later() {
+    let mut progress = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
+    progress.seeds_found = 0b111;
+    progress.place = Some([0.0; 3]);
+    progress.seconds_played = 300.0;
+    let mut test = Test::new(progress);
+    let heart = test.places().heart;
+    test.stand(heart);
+    test.press(MainAction::Rekindle);
+    assert!(!test.game().is_won, "this is what gets saved");
+    // To the menu before the light has reached the branches, and on with the saved game.
+    for state in [AppState::MainMenu, AppState::InGame] {
+        test.0.world_mut().resource_mut::<NextState<AppState>>().set(state);
+        test.play(0.5);
+    }
+    test.press(MainAction::Rekindle);
+    test.play(TALE.ending.seconds + 1.0);
+    assert_eq!(test.phase(), Phase::Won, "nobody ever reads the epilogue");
 }

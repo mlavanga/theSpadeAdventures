@@ -33,6 +33,7 @@ impl Plugin for UiPlugin {
         loading::build(app);
         curtain::build(app);
         items::build(app);
+        options::build(app);
         flow::build(app);
         app.add_systems(
             Update,

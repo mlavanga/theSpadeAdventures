@@ -216,7 +216,7 @@ fn rest_at_altars(
 fn rekindle(
     time: Res<Time>,
     intent: Res<Intent>,
-    action: Res<MainAction>,
+    mut action: ResMut<MainAction>,
     realm: Option<Res<Realm>>,
     mut course: ResMut<Course>,
     mut next: ResMut<NextState<Phase>>,
@@ -229,6 +229,8 @@ fn rekindle(
     if let Some(seconds) = &mut course.ending {
         let before = *seconds;
         *seconds += time.delta_secs();
+        // The seeds are planted: nobody offers that again.
+        action.set_if_neq(MainAction::Attack);
         // Light rises around the trunk, faster and faster.
         let beats = |seconds: f32| (seconds * seconds) as u32;
         if beats(before) != beats(*seconds) {
@@ -243,6 +245,9 @@ fn rekindle(
         }
         if *seconds >= TALE.ending.seconds {
             course.ending = None;
+            // Not earlier: whoever leaves before plants the seeds again and does not miss the end.
+            reward.game.0.is_won = true;
+            keep.write(Keep);
             next.set(Phase::Won);
         }
     } else if intent.main
@@ -251,12 +256,10 @@ fn rekindle(
         && !reward.game.0.is_won
     {
         course.ending = Some(0.0);
-        reward.game.0.is_won = true;
         // Nobody disturbs the end.
         for (_, mut conditions) in &mut reward.heroes {
             conditions.untouchable = conditions.untouchable.max(TALE.ending.seconds + 1.0);
         }
-        keep.write(Keep);
         reward.banners.write(Banner {
             text: TALE.ending.text.name(),
         });

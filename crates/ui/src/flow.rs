@@ -7,7 +7,7 @@ use ts_contracts::{AppState, FrameInput, Game, Keep, Options, Overwrite, Phase, 
 use ts_core::{Difficulty, HeroId, Progress};
 
 use crate::curtain::{Behind, Curtain};
-use crate::options::{Change, Choice};
+use crate::options::{Change, Choice, Wish};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -150,7 +150,8 @@ pub fn pause(input: Res<FrameInput>, phase: Option<Res<State<Phase>>>, mut next:
     }
 }
 
-/// Another device has saved a game: the player has to decide, once per conflict and with the game at rest.
+/// Another device has saved a game: the player has to decide, once per conflict and with the game at rest. The first answer replaces
+/// nothing.
 pub fn ask_about_conflict(
     saving: Res<Saving>,
     phase: Option<Res<State<Phase>>>,
@@ -193,8 +194,9 @@ pub struct Reach<'w> {
     phase: Option<Res<'w, State<Phase>>>,
     next_state: ResMut<'w, NextState<AppState>>,
     next_phase: ResMut<'w, NextState<Phase>>,
-    candidate: Res<'w, Candidate>,
+    candidate: ResMut<'w, Candidate>,
     saved: Res<'w, SavedGame>,
+    wish: ResMut<'w, Wish>,
     options: ResMut<'w, Options>,
     keep: MessageWriter<'w, Keep>,
     overwrite: MessageWriter<'w, Overwrite>,
@@ -221,19 +223,22 @@ impl Reach<'_> {
             Action::Open(page) => self.pages.open(page, 0),
             Action::Back => self.go_back(),
             Action::Continue => {
-                if let Some(progress) = self.saved.0.clone() {
+                if let Some(progress) = self.wish.granted(&self.saved) {
+                    self.wish.0 = None;
                     commands.insert_resource(Game(progress));
                     self.curtain.close(Behind::Screen(AppState::InGame));
                 }
             }
             Action::New if self.saved.0.is_some() => self.pages.open(Page::Replace, 0),
             Action::New | Action::Replace => self.curtain.close(Behind::Screen(AppState::CharacterSelect)),
-            Action::Choose(_) => {
+            Action::Choose(hero) => {
+                self.candidate.0 = hero;
                 let last = self.options.0.difficulty;
                 let lit = Difficulty::ALL.iter().position(|difficulty| *difficulty == last);
                 self.pages.open(Page::Trial, lit.unwrap_or(0));
             }
             Action::Begin(difficulty) => {
+                self.wish.0 = None;
                 if self.options.0.difficulty != difficulty {
                     self.options.0.difficulty = difficulty;
                 }

@@ -56,10 +56,7 @@ fn describe(choice: Choice, settings: &Settings, is_full: bool) -> (Key, Key, Va
 pub fn options(sheet: &mut Parent, slide: Slide, facts: &Facts) {
     shade(sheet, 0.90);
     let mut settings = facts.options.0.clone();
-    // The running game follows its own difficulty.
-    if let Some(game) = facts.running() {
-        settings.difficulty = game.difficulty;
-    }
+    settings.difficulty = facts.difficulty();
     let is_full = facts.full_screen.is_on();
     let place = Node {
         position_type: PositionType::Absolute,

@@ -5,8 +5,7 @@ use bevy::image::ImagePlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_contracts::{
-    Banner, ContractsPlugin, Enemy, Energy, Game, Hero, Life, MainAction, MainCamera, Recharge, Saving, Target,
-    course,
+    Banner, ContractsPlugin, Enemy, Energy, Game, Hero, Life, MainAction, MainCamera, Recharge, Saving, Target, course,
 };
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
 
@@ -186,4 +185,23 @@ fn the_compass_leads_to_the_seeds_then_to_the_heart_and_then_nowhere() {
             "{seeds:b}, {is_won}"
         );
     }
+}
+
+#[test]
+fn a_note_of_the_last_game_is_gone_in_the_next_one() {
+    let mut test = Test::new();
+    let altar = "L'Altare ti cura e custodisce la tua partita.";
+    test.0.world_mut().write_message(Banner { text: "avviso-altare" });
+    test.play(1.0);
+    assert!(test.shows(altar));
+    // The player rests at an altar, leaves right away and goes on later.
+    test.go(Phase::Paused);
+    test.go(AppState::MainMenu);
+    test.go(AppState::InGame);
+    assert!(!test.shows(altar), "a game begins with an empty screen");
+    test.play(20.0);
+    assert!(!test.shows(altar), "it stays in the middle of the screen");
+    test.0.world_mut().write_message(Banner { text: "avviso-altare" });
+    test.play(1.0);
+    assert!(test.shows(altar), "a new one appears");
 }

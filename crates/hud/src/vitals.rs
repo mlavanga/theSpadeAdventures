@@ -205,7 +205,11 @@ pub fn redden(
         goal = 0.46 + 0.14 * (time.elapsed_secs() * 4.0).sin();
     }
     *strength = approach(*strength, goal, time.delta_secs(), FADES);
-    for wound in wounds.read().filter(|wound| wound.strike.to == hero) {
+    // Who is only pushed is not hurt.
+    for wound in wounds
+        .read()
+        .filter(|wound| wound.strike.to == hero && wound.lost > 0.0)
+    {
         // A scratch is a hint, a heavy blow is a scare.
         *strength = strength.max((0.45 + 2.0 * wound.lost / life.full).min(0.92));
     }

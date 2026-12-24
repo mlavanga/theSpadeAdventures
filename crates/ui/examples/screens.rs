@@ -87,14 +87,20 @@ fn main() {
         (Phase::Won, "22-won"),
     ] {
         go(&mut stage, phase);
-        stage.play(2.0);
-        picture(&mut stage, &folder, name);
+        appear(&mut stage, &folder, name);
     }
     go(&mut stage, Phase::Running);
     stage.play(0.2);
     *stage.world().resource_mut::<Saving>() = Saving::Conflict;
-    stage.play(0.6);
-    picture(&mut stage, &folder, "23-conflict");
+    appear(&mut stage, &folder, "23-conflict");
+}
+
+/// A page that comes by itself: first its words, then its answers.
+fn appear(stage: &mut Stage, folder: &str, name: &str) {
+    stage.play(1.3);
+    picture(stage, folder, &format!("{name}-words"));
+    stage.play(2.2);
+    picture(stage, folder, name);
 }
 
 /// A camera that stands where the one of the game does while the player chooses.
