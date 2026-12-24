@@ -22,7 +22,14 @@ pub fn assets() -> String {
     #[cfg(not(debug_assertions))]
     let project = None;
     let here = std::env::current_dir().ok().map(|folder| folder.join("assets"));
-    let found = [beside, here, project]
+    // An app of macOS keeps everything but its program there.
+    let resources = if cfg!(target_os = "macos") {
+        let contents = program.as_deref().and_then(Path::parent).and_then(Path::parent);
+        contents.map(|folder| folder.join("Resources").join("assets"))
+    } else {
+        None
+    };
+    let found = [beside, resources, here, project]
         .into_iter()
         .flatten()
         .find(|folder| folder.is_dir());
