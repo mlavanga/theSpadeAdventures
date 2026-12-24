@@ -30,6 +30,12 @@ Owns: `xtask`, `e2e`, `.github`, `README.md`, `web`, `config`, `bins/thespade-se
    Started on Linux without arguments and without a terminal, it does not keep running where nobody sees it. Run `cargo xtask play` once from a
    folder without a website (`--web <new folder> --no-browser --port <free>`): the last repair could not finish that check.
 
+8. **Played as another device plays it**: `cargo xtask e2e --lan` opens the page under the address of this laptop in the home network, plain
+   http, where the browser has no secure origin (no `AudioWorklet`, no `navigator.gpu`, no `crypto`). `localhost` hides such mistakes. Play in
+   Chrome from the title to the saved game that way, with sound running (state `running` of the audio context), and once with a second page
+   open under `localhost` that stores a newer game: the question about the other device has to appear.
+
 Accepted when: `cargo test -p xtask`, `cargo test -p ts_save`, then `cargo test -p ts_net -p thespade-server` pass; clippy without warnings;
 `cargo xtask platforms` passes; `cargo xtask e2e --browser chrome` and the gallery ran to their end and their pictures are in
-`artifacts/B3/platforms/`; the bench ran once in Chrome and once on the desktop (say how busy the laptop was).
+`artifacts/B3/platforms/`; the bench ran once in Chrome and once on the desktop (say how busy the laptop was); the run with `--lan` and the run in WebKit ended with the
+saved game loaded again.
