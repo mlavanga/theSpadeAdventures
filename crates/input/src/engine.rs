@@ -1,16 +1,44 @@
 //! Source for the native game: the window messages of the engine, in the order in which they happened.
 
 use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::MouseScrollUnit;
 use bevy::prelude::*;
 use bevy::window::{WindowEvent, WindowMode};
+use ts_contracts::KeyHeard;
+use ts_core::Control;
 
-use super::keys::{self, Command};
+use super::keys;
 use super::mapper::Mapper;
 use super::raw::{PointerButton, RawEvent, RawInput};
 use super::wheel::WheelUnit;
 
 pub const IS_MAC: bool = cfg!(target_os = "macos");
+
+/// While the page of the keys asks for a key, the next one only says its name. This runs before the engine reads the keys, from which the
+/// menus learn of them: until that key has gone up, nobody else hears of it, however long it is held and in whatever frame it goes up.
+pub fn take_answers(
+    mut messages: MessageMutator<KeyboardInput>,
+    mut mapper: ResMut<Mapper>,
+    // Keys that were pressed as an answer, until they go up
+    mut asked: Local<Vec<KeyCode>>,
+) {
+    for event in messages.read() {
+        let key = event.key_code;
+        if !event.repeat {
+            // It goes up, or it goes down again, and nobody has said that it went up in between.
+            asked.retain(|asked| *asked != key);
+            if event.state == ButtonState::Pressed && mapper.keys.is_listening {
+                mapper.hear(heard(event));
+                asked.push(key);
+            }
+        }
+        if asked.contains(&key) {
+            // No event can be taken out of the queue. But a key that is not down can go up without any effect.
+            event.state = ButtonState::Released;
+        }
+    }
+}
 
 pub fn read(
     mut messages: MessageReader<WindowEvent>,
@@ -23,6 +51,8 @@ pub fn read(
     for message in messages.read() {
         let input = match message {
             WindowEvent::KeyboardInput(event) => match event.state {
+                // An answer: `take_answers` has heard it.
+                ButtonState::Pressed if mapper.keys.is_listening => continue,
                 ButtonState::Pressed => RawInput::KeyDown {
                     key: event.key_code,
                     repeat: event.repeat,
@@ -79,10 +109,19 @@ pub fn read(
     }
 }
 
+fn heard(event: &KeyboardInput) -> KeyHeard {
+    let code = format!("{:?}", event.key_code);
+    match &event.logical_key {
+        Key::Character(sign) => keys::heard(&code, sign),
+        Key::Dead(Some(accent)) => keys::heard(&code, &accent.to_string()),
+        _ => keys::heard(&code, ""),
+    }
+}
+
 /// Works in every state of the game.
-pub fn toggle_fullscreen(keys: Res<ButtonInput<KeyCode>>, mut windows: Query<&mut Window>) {
+pub fn toggle_fullscreen(keys: Res<ButtonInput<KeyCode>>, mapper: Res<Mapper>, mut windows: Query<&mut Window>) {
     let mut pressed = keys.get_just_pressed();
-    if pressed.any(|key| keys::command(*key) == Some(Command::Fullscreen)) {
+    if pressed.any(|key| mapper.keys.control_of(*key) == Some(Control::Schermo)) {
         for mut window in &mut windows {
             window.mode = match window.mode {
                 WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),

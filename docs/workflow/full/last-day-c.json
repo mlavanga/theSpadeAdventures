@@ -3,8 +3,8 @@
  "buildOnly": true,
  "recheck": false,
  "maxFixRounds": 1,
- "maxParallel": 2,
- "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds fingers and pages; other runs work in the other crates at the same moment, about ten people in all.",
+ "maxParallel": 1,
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the fingers; other runs work in the other crates at the same moment, about ten people in all. **Your run has a build folder of its own, `.target-2`**, so that you do not stand in line behind the others: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;`. It is a copy of `target`, with the engine compiled already; this is the one exception to rule 3 of CLAUDE.md, and everything else there holds for this folder too (never clean it, no other features, `-p` only, pure and engine crates apart). Programs lie in `.target-2/debug` accordingly. The lock for the real screen stays `target/browser.lock`. A bundle for the browser (`cargo xtask build-web`) still uses `target`: leave the variable away there.",
  "plan": [
   {
    "id": "T1",
@@ -22,40 +22,6 @@
     "Pure tests: two thumbs and a third finger at once; a finger that slides off its button; a tap against a short drag; pinch; stick that follows; lost fingers; a mouse movement that a browser invents after a touch changes nothing",
     "In Chrome with an emulated phone real touch events run the hero, turn, zoom, tap, press two pads at once (log in artifacts/full/T1); with mouse and keys everything is as before",
     "cargo clippy and cargo test for ts_input pass, clippy for wasm32 (profile web) passes, node --test bins/thespade-server/page-tests/*.test.mjs passes"
-   ]
-  },
-  {
-   "id": "T3",
-   "dependsOn": [],
-   "title": "The pages on a phone and a tablet",
-   "brief": "Item T3 of docs/design/touch-and-android.md (section 3). Every page, from the title to the map, the sheet and the talk, has to be read and used with a finger on a phone, and looks as before with keys and a large screen. T2 changes crates/ui/src/look at the same moment (new symbols): leave that folder alone. The example `screens` of this crate makes the pictures; give it the three sizes with their densities. Look at every picture as somebody who holds the phone.",
-   "owns": [
-    "crates/ui",
-    "assets/i18n/it/ui.ftl"
-   ],
-   "acceptance": [
-    "Pictures of every page at 740 x 360, 915 x 412 (density 2.6), 1280 x 800 (density 2) with fingers and at 1280 x 720 with keys in artifacts/full/T3: nothing cut off, nothing on top of something else",
-    "A test measures every page on the three screens: everything to press at least 44 x 44 logical pixels, every line of text at least 12 high, everything reachable by scrolling",
-    "Without a window: a finger scrolls the options and does not press what it began on; a slider follows; the map moves with one finger and grows with two; a tap on a place travels there; Esc closes the page on top",
-    "cargo clippy and cargo test for ts_ui pass, clippy for wasm32 (profile web) passes"
-   ]
-  },
-  {
-   "id": "K4",
-   "title": "Options with sections, page of the keys, page of the superpowers, large texts",
-   "owns": [
-    "crates/ui",
-    "assets/i18n/it/ui.ftl",
-    "assets/i18n/it/gioco.ftl"
-   ],
-   "dependsOn": [
-    "T3"
-   ],
-   "brief": "Item K4 of docs/design/movement-and-shipping.md (sections 5, 7 and 11) and the page Superpoteri of item E14 in docs/design/enemies.md (section 6): both superpowers of every hero with their three ranks and what each brings. `Listening`, `KeyHeard` (K3) and all settings exist; the camera and the sound already obey calm view and the three volumes (E14, E15). T3 has just made all pages fit for phones: every new page follows the same rules and has the same tests; the page that changes keys is hidden while `Means` is `Touch`. `Resume` is left out.",
-   "acceptance": [
-    "One key is changed with the keys alone and one with the pointer alone; a key that is taken swaps; sections, calm view, large texts, three volumes work",
-    "No page leaves 1280 x 720 or 915 x 412 with large texts; words for a damaged and for a newer saved game",
-    "Pictures of every new page at both sizes in artifacts/full/K4; cargo clippy and cargo test for ts_ui, then for ts_i18n pass"
    ]
   }
  ]

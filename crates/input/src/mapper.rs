@@ -2,9 +2,9 @@
 
 use bevy::prelude::{KeyCode, Resource, Vec2};
 use serde::Deserialize;
-use ts_contracts::FrameInput;
+use ts_contracts::{FrameInput, KeyHeard, Panel};
 
-use super::keys::{self, Command};
+use super::keys::{Command, Keys, is_settled_by};
 use super::pointer::{Gesture, Pointer, PointerTuning};
 use super::presses::{Action, Presses, StepInput};
 use super::raw::{PointerButton, RawEvent, RawInput};
@@ -27,6 +27,10 @@ impl Tuning {
 pub struct Mapper {
     tuning: Tuning,
     is_mac: bool,
+    /// What the keys mean. A key that is down when this changes means the new thing.
+    pub keys: Keys,
+    /// Answers for the page that asks for a key
+    pub heard: Vec<KeyHeard>,
     /// Keys that are down and mean something to the hero
     down: Vec<KeyCode>,
     presses: Presses,
@@ -46,6 +50,8 @@ pub struct Mapper {
     zoom: f32,
     orbit: Vec2,
     toggle_pause: bool,
+    /// The page whose key was pressed
+    panel: Option<Panel>,
     is_interrupted: bool,
 }
 
@@ -54,6 +60,8 @@ impl Mapper {
         Self {
             tuning,
             is_mac,
+            keys: Keys::default(),
+            heard: Vec::new(),
             down: Vec::with_capacity(16),
             presses: Presses::default(),
             pointer: Pointer::default(),
@@ -67,6 +75,7 @@ impl Mapper {
             zoom: 0.0,
             orbit: Vec2::ZERO,
             toggle_pause: false,
+            panel: None,
             is_interrupted: false,
         }
     }
@@ -138,8 +147,15 @@ impl Mapper {
         self.is_swapped = false;
     }
 
+    /// A key that was pressed for the page that asks for one, and for nobody else. Whoever hits two at once has chosen the first.
+    pub fn hear(&mut self, key: KeyHeard) {
+        if !self.heard.last().is_some_and(is_settled_by) {
+            self.heard.push(key);
+        }
+    }
+
     fn key_down(&mut self, key: KeyCode) {
-        let Some(command) = keys::command(key) else { return };
+        let Some(command) = self.keys.command(key) else { return };
         // In a menu only a key that makes the hero run is remembered. The others mean something else there.
         if !self.is_active && !matches!(command, Command::Go(_)) {
             return;
@@ -149,8 +165,10 @@ impl Mapper {
         }
         match command {
             Command::Act(action) => self.presses.push(action),
-            Command::Pause => self.toggle_pause ^= true,
-            Command::Go(_) | Command::Fullscreen | Command::Nothing => {}
+            // Of the pause and the pages only one can come up: the one that was asked for last.
+            Command::Pause => (self.toggle_pause, self.panel) = (!self.toggle_pause, None),
+            Command::Open(panel) => (self.toggle_pause, self.panel) = (false, Some(panel)),
+            Command::Go(_) | Command::Fullscreen => {}
         }
     }
 
@@ -182,7 +200,7 @@ impl Mapper {
         self.new_clicks.clear();
         self.release_pointer();
         self.down
-            .retain(|key| matches!(keys::command(*key), Some(Command::Go(_))));
+            .retain(|key| matches!(self.keys.command(*key), Some(Command::Go(_))));
         (self.zoom, self.orbit) = (0.0, Vec2::ZERO);
     }
 
@@ -205,10 +223,10 @@ impl Mapper {
             orbit: self.orbit,
             toggle_pause: self.toggle_pause && !self.is_interrupted,
             is_interrupted: self.is_interrupted,
-            ..FrameInput::default()
+            panel: self.panel.filter(|_| !self.is_interrupted),
         };
         (self.zoom, self.orbit) = (0.0, Vec2::ZERO);
-        (self.toggle_pause, self.is_interrupted) = (false, false);
+        (self.toggle_pause, self.panel, self.is_interrupted) = (false, None, false);
         frame
     }
 
@@ -237,7 +255,7 @@ impl Mapper {
             pointer: self.position.filter(|_| self.is_held || !self.is_over_interface),
             ..StepInput::default()
         };
-        for command in self.down.iter().filter_map(|key| keys::command(*key)) {
+        for command in self.down.iter().filter_map(|key| self.keys.command(*key)) {
             match command {
                 Command::Go(way) => step.go += way,
                 Command::Act(Action::Main) => step.is_main_held = true,
@@ -252,6 +270,8 @@ impl Mapper {
 
 #[cfg(test)]
 mod tests {
+    use ts_core::{Bound, Control, Settings};
+
     use super::super::wheel::WheelUnit;
     use super::*;
 
@@ -298,7 +318,8 @@ mod tests {
     }
 
     fn is_quiet(frame: FrameInput) -> bool {
-        frame.zoom == 1.0 && frame.orbit == Vec2::ZERO && !frame.toggle_pause && !frame.is_interrupted
+        let is_still = frame.zoom == 1.0 && frame.orbit == Vec2::ZERO;
+        is_still && !frame.toggle_pause && !frame.is_interrupted && frame.panel.is_none()
     }
 
     #[test]
@@ -313,7 +334,13 @@ mod tests {
 
     #[test]
     fn auto_repeat_is_ignored() {
-        for key in [KeyCode::Tab, KeyCode::Digit1, KeyCode::KeyP] {
+        for key in [
+            KeyCode::Tab,
+            KeyCode::Digit1,
+            KeyCode::KeyP,
+            KeyCode::KeyH,
+            KeyCode::KeyM,
+        ] {
             let mut mapper = mapper();
             feed(&mut mapper, 0.0, &[down(key)]);
             mapper.take_step();
@@ -352,18 +379,19 @@ mod tests {
     /// Presses, releases, repeats and steps in any order: every press arrives once.
     #[test]
     fn no_press_is_lost_or_doubled_in_any_order_of_events_and_steps() {
-        const KEYS: [(KeyCode, Action); 5] = [
+        const KEYS: [(KeyCode, Action); 6] = [
             (KeyCode::Enter, Action::Main),
             (KeyCode::Tab, Action::Power1),
             (KeyCode::ShiftLeft, Action::Power2),
             (KeyCode::KeyE, Action::Power2),
             (KeyCode::Digit2, Action::Weapon2),
+            (KeyCode::KeyH, Action::Heal),
         ];
         let mut mapper = mapper();
-        let (mut sent, mut received) = ([0; 6], [0; 6]);
+        let (mut sent, mut received) = ([0; Action::ALL.len()], [0; Action::ALL.len()]);
         let mut is_down = [false; KEYS.len()];
         let mut seed = 20_261_223_u32;
-        let count = |mapper: &mut Mapper, received: &mut [u32; 6]| {
+        let count = |mapper: &mut Mapper, received: &mut [u32; Action::ALL.len()]| {
             mapper
                 .take_step()
                 .pressed
@@ -551,6 +579,9 @@ mod tests {
         let click = button_down(PointerButton::Primary, Vec2::ZERO);
         let menu = [
             down(KeyCode::Tab),
+            down(KeyCode::KeyH),
+            down(KeyCode::KeyM),
+            down(KeyCode::KeyC),
             wheel,
             click,
             down(KeyCode::KeyP),
@@ -562,6 +593,7 @@ mod tests {
         // The Enter that continues the game is still down and repeats. W went down in the menu as well.
         feed(&mut mapper, 20.0, &[down(KeyCode::KeyW), down(KeyCode::Enter)]);
         mapper.set_active(true);
+        assert!(is_quiet(mapper.take_frame()), "no page opens late");
         feed(&mut mapper, 30.0, &[repeat(KeyCode::Enter)]);
         let step = mapper.take_step();
         assert_eq!(
@@ -577,6 +609,23 @@ mod tests {
         assert_eq!(pressed(&mut mapper), [Action::Main]);
     }
 
+    /// W is held on the page of the keys while it becomes the key for something else.
+    #[test]
+    fn a_key_that_is_held_means_what_it_means_by_now() {
+        let mut mapper = mapper();
+        feed(&mut mapper, 0.0, &[down(KeyCode::KeyW)]);
+        assert_eq!(mapper.take_step().go, Vec2::Y);
+        mapper.set_active(false);
+        let mut settings = Settings::default();
+        let (code, label) = ("KeyI".into(), "I".into());
+        settings.bind(Control::Avanti, Bound { code, label });
+        mapper.keys = Keys::new(&settings, false);
+        mapper.set_active(true);
+        assert_eq!(mapper.take_step(), StepInput::default());
+        feed(&mut mapper, 10.0, &[up(KeyCode::KeyW), down(KeyCode::KeyI)]);
+        assert_eq!(mapper.take_step().go, Vec2::Y);
+    }
+
     #[test]
     fn pause_acts_on_the_frame_and_an_interruption_wins() {
         let mut mapper = mapper();
@@ -589,5 +638,34 @@ mod tests {
         feed(&mut mapper, 0.0, &[down(KeyCode::Escape), RawInput::FullscreenLeft]);
         let frame = mapper.take_frame();
         assert!(frame.is_interrupted && !frame.toggle_pause);
+    }
+
+    /// Whoever hits a key twice while the page hangs wants to see the map all the same. One frame never asks for two pages.
+    #[test]
+    fn a_key_for_a_page_reaches_one_frame() {
+        let press = |key| [down(key), up(key)];
+        for (key, panel) in [(KeyCode::KeyM, Panel::Map), (KeyCode::KeyC, Panel::Sheet)] {
+            for times in [1, 2] {
+                let mut mapper = mapper();
+                (0..times).for_each(|_| feed(&mut mapper, 0.0, &press(key)));
+                assert_eq!(mapper.take_frame().panel, Some(panel));
+                assert!(is_quiet(mapper.take_frame()), "once");
+                assert_eq!(mapper.take_step(), StepInput::default(), "nothing for the hero");
+            }
+        }
+        let mut mapper = mapper();
+        feed(&mut mapper, 0.0, &press(KeyCode::KeyM));
+        feed(&mut mapper, 0.0, &press(KeyCode::KeyC));
+        assert_eq!(mapper.take_frame().panel, Some(Panel::Sheet), "the last one counts");
+        for (other, is_pause) in [(down(KeyCode::Escape), true), (RawInput::FocusLost, false)] {
+            feed(&mut mapper, 0.0, &press(KeyCode::KeyM));
+            feed(&mut mapper, 0.0, &[other]);
+            let frame = mapper.take_frame();
+            assert_eq!(
+                (frame.panel, frame.toggle_pause, frame.is_interrupted),
+                (None, is_pause, !is_pause)
+            );
+            assert!(is_quiet(mapper.take_frame()), "and the map does not come later");
+        }
     }
 }

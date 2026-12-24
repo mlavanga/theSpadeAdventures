@@ -1,7 +1,7 @@
 # Architecture
 
-How the game is built, where everything is, and where the next thing goes. The base game (plan §0) is the first floor of the full game:
-milestones M2 to M7 add to these crates, they do not replace them. Decisions with their measurements are in `docs/adr/`.
+How the game is built, where everything is, and where the next thing goes. Decisions with their measurements are in `docs/adr/`, the design of the
+full game in `docs/design/`.
 
 ## 1. Three layers
 
@@ -19,27 +19,29 @@ assets/data/*.ron      every number that somebody may want to tune; assets/i18n/
 replaced without touching the others.
 
 **Pure:** `ts_core` who is who, progress, settings, random numbers · `ts_collision` solids and the controller of every body · `ts_rules`
-difficulty, levels · `ts_arsenal` weapons and powers as data · `ts_traversal` vines and leaps · `ts_nav` ways on foot · `ts_ai` what
-enemies see, decide and when they come · `ts_worldgen` the plan of the forest · `ts_routes` platforms, vines, ladders · `ts_flora`
-everything that grows, as solids and as meshes · `ts_quality` steps of quality, light · `ts_save` the saved game · `ts_i18n` texts.
+difficulty, levels · `ts_arsenal` weapons and powers with their ranks as data · `ts_traversal` vines and leaps · `ts_nav` ways on foot, near by and across
+the whole map · `ts_ai` what enemies see, decide and when they come · `ts_quests` quests and what the people of the village say · `ts_worldgen` the
+plan of the forest · `ts_routes` platforms, vines, ladders · `ts_flora` everything that grows, as solids and as meshes · `ts_quality` steps of quality,
+light · `ts_save` the saved game · `ts_i18n` texts.
 
 **Engine:** `ts_contracts` what two parts have to agree on · `ts_app` window, page, failure, test hooks · `ts_input` · `ts_player` ·
 `ts_camera` · `ts_animation` · `ts_combat` · `ts_powers` · `ts_enemies` · `ts_world` · `ts_materials` · `ts_render` · `ts_audio` ·
 `ts_ui` · `ts_hud` · `ts_story` · `ts_net`.
 
-**Programs:** `bins/thespade` the game, for the desktop and for the browser · `bins/thespade-server` pages, saved game and settings for
-browsers · `xtask` building, checking, packing.
+**Programs:** `bins/thespade` the game, for the desktop and for the browser · `bins/thespade-android` the same parts as an app ·
+`bins/thespade-server` pages, saved game and settings for browsers · `xtask` building, checking, packing.
 
 ## 2. One frame
 
 ```text
-every frame          ts_input reads keys, wheel, pointer ──▶ FrameInput (camera, pause), Intent (hero)
+every frame          ts_input reads keys, wheel, pointer, fingers ──▶ FrameInput (camera, pause), Intent (hero)
 60 times a second    Intent ▶ Movement ▶ Attack ▶ Damage ▶ Outcome                      SimSet, fixed steps
 every frame          bodies between two steps ▶ camera ▶ effects ▶ interface           ShowSet
 ```
 
 - Rules run in fixed steps, so a slow computer plays the same game with fewer pictures. Everything random comes from seeded streams.
-- States: `Loading → Title → MainMenu → CharacterSelect → InGame`, and during the game `Phase`: `Running ⇄ Paused`, `Fallen`, `Won`.
+- Keys and fingers are two ways to the same `Intent`: `Means` says which one the player uses now, a button on the display carries `Pad(Control)`.
+- States: `Loading → Title → MainMenu → CharacterSelect → InGame`, and during the game `Phase`: `Running ⇄ Paused`, `Talking`, `Fallen`, `Won`.
   Whatever a part spawns for a state carries `DespawnOnExit`.
 - Parts talk through the resources, components and messages of `ts_contracts`. Each says in its comment who writes it. Everybody else only
   reads it. This is the first file to read before working on any engine crate.
@@ -80,11 +82,13 @@ forest with its shadows, up to 60 more for everybody in it, and 3 ms of rules pe
 |---|---|
 | Hero | `ts_core::HeroId`; clothes in `spikes/s7-character/tools/lib/heroes/`, model by `fetch.mjs`; `looks.ron`, `gioco.ftl` |
 | Weapon | `ts_core::WeaponId`, `weapons.ron`; new way to strike: `ts_arsenal::Form` and `ts_combat/attack.rs` |
-| Power | `ts_core::PowerId`, `powers.ron`; new behaviour: `ts_arsenal::Spell` and `ts_powers/spells.rs`; picture: `Effect` in `ts_combat` |
+| Power | `ts_core::PowerId`, `powers.ron`; next rank: one more entry in the list of every power there, and its key in `rank_texts`; new behaviour: `ts_arsenal::Spell` and `ts_powers/spells.rs`; picture: `Effect` in `ts_combat` |
 | Enemy, also a boss | `ts_core::EnemyKind`, `enemies.ron`, `encounters.ron`, one file in `ts_enemies/kinds/`; new attack: `ts_ai::Form` |
 | Place, zone, water, larger forest | `places`, `zones`, `streams`, `floods`, `pieces` in `world.ron`, looks and habits in `flora.ron`; new things: `ts_worldgen::Kind` and `ts_flora/props.rs`. Whoever changes the map raises `ts_core::MAP` (a test says so) |
 | Way to move | a module in `ts_traversal`, a `Mode` in `ts_player` |
-| Quest, line, seed, altar | `story.ron`, `story.ftl`, `ts_contracts::Places` |
+| Quest, person, what somebody says | `quests.ron`, `people.ron`, `dialoghi.ftl`; a new kind of task: `ts_quests::What` |
+| Line of the story, seed, altar | `story.ron`, `story.ftl`, `ts_contracts::Places` |
+| Key | `ts_core::Control` with its first key; the button for fingers: `Pad` in `ts_hud` |
 | Screen, option | `ts_ui::flow::Page`, `options::Choice` |
 | Thing on the display | a module in `ts_hud` |
 | Sound, music | `audio.ron`; everything is synthesised in `ts_audio` |

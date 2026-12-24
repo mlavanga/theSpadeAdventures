@@ -2,7 +2,7 @@
 //!
 //! The canvas needs `Window::prevent_default_event_handling = false`. Otherwise the engine blocks every shortcut of the
 //! browser, F5 and Ctrl+R included; here only the keys of the game are blocked. The engine still sees all events, so its
-//! own interface keeps working.
+//! own interface keeps working. Only while a key is chosen it hears of none ([`super::sorter`]).
 
 use std::cell::{Cell, RefCell};
 
@@ -10,6 +10,8 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use ts_contracts::KeyHeard;
+use ts_core::Control;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
@@ -18,9 +20,10 @@ use web_sys::{
     WheelEvent,
 };
 
-use super::keys::{self, Command};
+use super::keys::{self, ESC, Keys};
 use super::mapper::Mapper;
 use super::raw::{PointerButton, RawEvent, RawInput};
+use super::sorter::{Owner, Sorter, Stroke};
 use super::wheel::WheelUnit;
 
 /// In full screen Escape belongs to the browser and ends it. Some browsers report the key as well: within this many
@@ -32,6 +35,10 @@ thread_local! {
     static EVENTS: RefCell<Vec<RawEvent>> = const { RefCell::new(Vec::new()) };
     /// Keys that the engine has not heard, because something else on the page had the focus
     static MISSED: RefCell<Vec<KeyCode>> = const { RefCell::new(Vec::new()) };
+    /// Keys that were pressed for the page that asks for one
+    static HEARD: RefCell<Vec<KeyHeard>> = const { RefCell::new(Vec::new()) };
+    /// Who gets which key, for the time between two frames
+    static SORTER: RefCell<Sorter> = RefCell::new(Sorter::default());
     static FULLSCREEN_LEFT_AT: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
     /// The player ends full screen with the key of the game, which is no reason for a pause.
     static LEAVES_FULLSCREEN: Cell<bool> = const { Cell::new(false) };
@@ -39,6 +46,12 @@ thread_local! {
 
 pub fn read(mut mapper: ResMut<Mapper>) {
     EVENTS.with_borrow_mut(|events| events.drain(..).for_each(|event| mapper.handle(event)));
+    HEARD.with_borrow_mut(|heard| heard.drain(..).for_each(|key| mapper.hear(key)));
+}
+
+/// From now on the keys mean this.
+pub fn learn(keys: Keys) {
+    SORTER.with_borrow_mut(|sorter| sorter.keys = keys);
 }
 
 /// Tells the engine, whose keys the menus read, what it has not heard.
@@ -77,31 +90,52 @@ pub fn listen(canvas: &str) -> Result<(), JsValue> {
     // Keys are heard on the window, so they arrive wherever the focus is on the page
     let (page, element) = (document.clone(), canvas.clone());
     on(&window, "keydown", move |event: KeyboardEvent| {
-        let taken = keys::taken_from_browser(&event.code(), event.ctrl_key(), event.meta_key());
-        let Some(key) = taken else { return };
-        event.prevent_default();
-        if key == KeyCode::Escape && event.time_stamp() - FULLSCREEN_LEFT_AT.get() < ESCAPE_ENDS_FULLSCREEN {
-            event.stop_propagation();
-            return;
-        }
-        let repeat = event.repeat();
-        if !repeat && keys::command(key) == Some(Command::Fullscreen) {
-            // Right here, because Safari allows it only while it handles the key
-            toggle_fullscreen(&page);
-        }
-        if page.active_element().as_ref() != Some(&element) {
-            if let Some(canvas) = element.dyn_ref::<HtmlElement>() {
-                let _ = canvas.focus();
+        let code = event.code();
+        let is_repeated = event.repeat();
+        let ended_fullscreen = code == ESC && event.time_stamp() - FULLSCREEN_LEFT_AT.get() < ESCAPE_ENDS_FULLSCREEN;
+        let owner = SORTER.with_borrow_mut(|sorter| {
+            if ended_fullscreen {
+                sorter.silence(&code);
+                return Owner::Nobody;
             }
-            MISSED.with_borrow_mut(|missed| missed.push(key));
+            sorter.key_down(Stroke {
+                code: &code,
+                is_repeated,
+                ctrl: event.ctrl_key(),
+                meta: event.meta_key(),
+            })
+        });
+        if owner.is_kept_from_browser() {
+            event.prevent_default();
         }
-        send(&event, RawInput::KeyDown { key, repeat });
+        if owner.is_kept_from_engine() {
+            event.stop_propagation();
+        }
+        match owner {
+            Owner::Game(key) => {
+                if !is_repeated && is_fullscreen_key(key) {
+                    // Right here, because Safari allows it only while it handles the key
+                    toggle_fullscreen(&page);
+                }
+                if !take_focus(&page, &element) {
+                    MISSED.with_borrow_mut(|missed| missed.push(key));
+                }
+                let repeat = is_repeated;
+                send(&event, RawInput::KeyDown { key, repeat });
+            }
+            Owner::Listener => {
+                take_focus(&page, &element);
+                HEARD.with_borrow_mut(|heard| heard.push(keys::heard(&code, &event.key())));
+            }
+            Owner::Browser | Owner::BrowserAlone | Owner::Nobody => {}
+        }
     })?;
-    // Whatever modifiers are down by now: a release that gets lost leaves the key held
     on(&window, "keyup", |event: KeyboardEvent| {
         let code = event.code();
-        if let Some(key) = keys::from_dom_code(&code) {
+        if SORTER.with_borrow_mut(|sorter| sorter.key_up(&code)) {
             event.prevent_default();
+        }
+        if let Some(key) = keys::from_dom_code(&code) {
             send(&event, RawInput::KeyUp { key });
         } else if code.starts_with("Meta") {
             // On a Mac nobody reports the keys that go up while Cmd is down
@@ -156,8 +190,25 @@ pub fn listen(canvas: &str) -> Result<(), JsValue> {
         if page.fullscreen_element().is_none() && !LEAVES_FULLSCREEN.take() {
             FULLSCREEN_LEFT_AT.set(event.time_stamp());
             send(&event, RawInput::FullscreenLeft);
+            if SORTER.with_borrow(|sorter| sorter.keys.is_listening) {
+                // The same Escape says that the player has changed his mind about the key.
+                HEARD.with_borrow_mut(|heard| heard.push(keys::heard(ESC, "")));
+            }
         }
     })
+}
+
+fn is_fullscreen_key(key: KeyCode) -> bool {
+    SORTER.with_borrow(|sorter| sorter.keys.control_of(key) == Some(Control::Schermo))
+}
+
+/// Brings the focus back to the canvas, where the engine hears the keys. Says whether it was there.
+fn take_focus(page: &Document, canvas: &Element) -> bool {
+    let is_there = page.active_element().as_ref() == Some(canvas);
+    if !is_there && let Some(canvas) = canvas.dyn_ref::<HtmlElement>() {
+        let _ = canvas.focus();
+    }
+    is_there
 }
 
 /// Presses, releases and movement in one: while a button is down, the browser reports a change of another button as a

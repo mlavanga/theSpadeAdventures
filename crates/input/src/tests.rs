@@ -9,22 +9,33 @@ use bevy::picking::events::PointerClick;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::WindowEvent;
-use ts_contracts::{AppState, ContractsPlugin, SimSet};
+use ts_contracts::{AppState, ContractsPlugin, Panel, SimSet};
 
 use super::*;
 
-/// What the fixed steps have seen.
+mod chosen;
+
+/// What the fixed steps have seen, and the frames.
 #[derive(Resource, Default)]
 struct Seen {
     enter: u32,
+    heal: u32,
     steps: u32,
     just_pressed: u32,
+    map: u32,
+    sheet: u32,
 }
 
 fn look(intent: Res<Intent>, keys: Res<ButtonInput<KeyCode>>, mut seen: ResMut<Seen>) {
     seen.enter += u32::from(intent.main);
+    seen.heal += u32::from(intent.heal);
     seen.just_pressed += u32::from(keys.just_pressed(KeyCode::Enter));
     seen.steps += 1;
+}
+
+fn look_for_pages(frame: Res<FrameInput>, mut seen: ResMut<Seen>) {
+    seen.map += u32::from(frame.panel == Some(Panel::Map));
+    seen.sheet += u32::from(frame.panel == Some(Panel::Sheet));
 }
 
 fn game(frame: Duration) -> App {
@@ -39,7 +50,8 @@ fn game(frame: Duration) -> App {
     .add_message::<WindowEvent>()
     .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
     .init_resource::<Seen>()
-    .add_systems(FixedUpdate, look.in_set(SimSet::Movement));
+    .add_systems(FixedUpdate, look.in_set(SimSet::Movement))
+    .add_systems(Update, look_for_pages);
     app.finish();
     app.cleanup();
     app.update();
@@ -47,12 +59,25 @@ fn game(frame: Duration) -> App {
 }
 
 fn enter(app: &mut App, state: ButtonState) {
+    key(app, KeyCode::Enter, state);
+}
+
+fn key(app: &mut App, key_code: KeyCode, state: ButtonState) {
+    let logical_key = match key_code {
+        KeyCode::Enter => Key::Enter,
+        // The game knows keys only by their place.
+        _ => Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+    };
+    send(app, key_code, logical_key, state, false);
+}
+
+fn send(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState, repeat: bool) {
     let event = KeyboardInput {
-        key_code: KeyCode::Enter,
-        logical_key: Key::Enter,
+        key_code,
+        logical_key,
         state,
         text: None,
-        repeat: false,
+        repeat,
         window: Entity::PLACEHOLDER,
     };
     app.world_mut().write_message(event.clone());
@@ -71,14 +96,25 @@ fn a_press_acts_exactly_once_with_no_step_one_or_three_steps_in_a_frame() {
         let mut app = game(Duration::from_millis(milliseconds));
         go_to(&mut app, AppState::InGame);
         for _ in 0..PRESSES {
-            enter(&mut app, ButtonState::Pressed);
-            enter(&mut app, ButtonState::Released);
-            for _ in 0..7 {
+            for code in [KeyCode::Enter, KeyCode::KeyH, KeyCode::KeyM, KeyCode::KeyC] {
+                key(&mut app, code, ButtonState::Pressed);
+                key(&mut app, code, ButtonState::Released);
+                // Two pages in one frame are one.
+                if code == KeyCode::KeyM {
+                    app.update();
+                }
+            }
+            for _ in 0..6 {
                 app.update();
             }
         }
         let seen = app.world().resource::<Seen>();
-        assert_eq!(seen.enter, PRESSES, "{milliseconds} ms per frame, {} steps", seen.steps);
+        assert_eq!(
+            [seen.enter, seen.heal, seen.map, seen.sheet],
+            [PRESSES; 4],
+            "{milliseconds} ms per frame, {} steps",
+            seen.steps
+        );
         // The reason for all this: what the engine itself offers misses presses or sees them twice.
         match milliseconds {
             4 => assert!(seen.just_pressed < PRESSES),
@@ -115,6 +151,41 @@ fn the_enter_of_a_menu_never_acts_in_the_game() {
         app.update();
     }
     assert_eq!(app.world().resource::<Seen>().enter, 1);
+}
+
+/// On the title, in a menu, in the pause, while somebody talks and after the end, H, M and C do nothing at all, neither now nor later.
+#[test]
+fn the_keys_for_linfa_and_pages_only_count_while_the_game_runs() {
+    let mut app = game(Duration::from_millis(16));
+    let press = |app: &mut App| {
+        for code in [KeyCode::KeyH, KeyCode::KeyM, KeyCode::KeyC] {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                key(app, code, state);
+            }
+            (0..3).for_each(|_| app.update());
+        }
+        let seen = app.world().resource::<Seen>();
+        [seen.heal, seen.map, seen.sheet]
+    };
+    let states = [AppState::Title, AppState::MainMenu, AppState::CharacterSelect];
+    for state in states {
+        go_to(&mut app, state);
+        assert_eq!(press(&mut app), [0; 3], "{state:?}");
+    }
+    go_to(&mut app, AppState::InGame);
+    (0..5).for_each(|_| app.update());
+    assert_eq!(press(&mut app), [1; 3], "exactly once, and nothing from before");
+    for phase in [Phase::Paused, Phase::Talking, Phase::Fallen, Phase::Won] {
+        go_to(&mut app, phase);
+        assert_eq!(press(&mut app), [1; 3], "{phase:?}");
+    }
+    // Held down while the game goes on: nor does that count.
+    key(&mut app, KeyCode::KeyM, ButtonState::Pressed);
+    app.update();
+    go_to(&mut app, Phase::Running);
+    (0..5).for_each(|_| app.update());
+    key(&mut app, KeyCode::KeyM, ButtonState::Released);
+    assert_eq!(press(&mut app), [2; 3]);
 }
 
 #[test]

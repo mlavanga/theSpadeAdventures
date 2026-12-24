@@ -1,11 +1,13 @@
 //! Says what `ts_input` makes of real keys, wheels and pointers: `cargo run -p ts_input --example events`.
 //!
-//! The window shows a ground and a button. The log gets one line for everything that would reach the hero ("step") or the camera
-//! and the menus ("frame"); in the browser it is the console of the page.
+//! The window shows a ground and a button. The log gets one line for everything that would reach the hero ("step"), the camera and the
+//! pages ("frame") or the menus ("menu"); in the browser it is the console of the page. Each click on the button and each press of the key
+//! Home (Inizio) asks for the key of the next control.
 
 use bevy::prelude::*;
-use bevy::ui_widgets::Button;
-use ts_contracts::{AppState, CANVAS, ContractsPlugin, FrameInput, Intent, MainCamera};
+use bevy::ui_widgets::{Activate, Button};
+use ts_contracts::{AppState, CANVAS, ContractsPlugin, FrameInput, Intent, KeyHeard, Listening, MainCamera, Options};
+use ts_core::{Bound, Control};
 use ts_input::InputPlugin;
 
 fn main() {
@@ -25,7 +27,8 @@ fn main() {
         .add_plugins((ContractsPlugin, InputPlugin))
         .add_systems(Startup, begin)
         .add_systems(FixedUpdate, say_step)
-        .add_systems(Update, (play, say_frame))
+        .init_resource::<Turn>()
+        .add_systems(Update, (play, say_frame, settle, ask_by_key).chain())
         .run();
 }
 
@@ -43,18 +46,52 @@ fn begin(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
             ..default()
         })),
     ));
-    commands.spawn((
-        Button,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(20),
-            top: px(20),
-            width: px(200),
-            height: px(60),
-            ..default()
-        },
-        BackgroundColor(Color::srgb(0.9, 0.7, 0.3)),
-    ));
+    commands
+        .spawn((
+            Button,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(20),
+                top: px(20),
+                width: px(200),
+                height: px(60),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.9, 0.7, 0.3)),
+        ))
+        .observe(ask);
+}
+
+/// Counts the questions.
+#[derive(Resource, Default)]
+struct Turn(usize);
+
+fn ask(_: On<Activate>, mut listening: ResMut<Listening>, mut turn: ResMut<Turn>) {
+    let control = Control::ALL[turn.0 % Control::ALL.len()];
+    turn.0 += 1;
+    info!("which key for {control:?}?");
+    listening.0 = Some(control);
+}
+
+fn ask_by_key(keys: Res<ButtonInput<KeyCode>>, buttons: Query<Entity, With<Button>>, mut commands: Commands) {
+    if keys.just_pressed(KeyCode::Home) {
+        buttons.iter().for_each(|entity| commands.trigger(Activate { entity }));
+    }
+}
+
+/// What the page of the keys makes of the answer.
+fn settle(mut heard: MessageReader<KeyHeard>, mut listening: ResMut<Listening>, mut options: ResMut<Options>) {
+    for key in heard.read() {
+        info!("heard: {} {:?}, free {}", key.code, key.label, key.is_free);
+        let Some(control) = listening.0 else { continue };
+        if key.is_free {
+            let (code, label) = (key.code.clone(), key.label.clone());
+            options.0.bind(control, Bound { code, label });
+        }
+        if key.is_free || key.code == "Escape" {
+            listening.0 = None;
+        }
+    }
 }
 
 /// The input only counts while the game runs.
@@ -92,13 +129,22 @@ fn say_step(intent: Res<Intent>, mut before: Local<Intent>) {
     if let Some(weapon) = intent.weapon {
         info!("step: weapon {weapon}");
     }
+    if intent.heal {
+        info!("step: heal");
+    }
+    if intent.travel {
+        info!("step: travel");
+    }
     if intent.go.distance(before.go) > 0.01 {
         info!("step: go {:.1} {:.1}", intent.go.x, intent.go.z);
     }
     *before = *intent;
 }
 
-fn say_frame(frame: Res<FrameInput>) {
+fn say_frame(frame: Res<FrameInput>, keys: Res<ButtonInput<KeyCode>>) {
+    for key in keys.get_just_pressed() {
+        info!("menu: {key:?}");
+    }
     if (frame.zoom - 1.0).abs() > 1e-4 {
         info!("frame: zoom {:.3}", frame.zoom);
     }
@@ -110,5 +156,8 @@ fn say_frame(frame: Res<FrameInput>) {
     }
     if frame.is_interrupted {
         info!("frame: interrupted");
+    }
+    if let Some(panel) = frame.panel {
+        info!("frame: {panel:?}");
     }
 }

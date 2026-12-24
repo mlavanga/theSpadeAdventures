@@ -65,6 +65,9 @@ const LENS = {
     'fluid, clear and satisfying from the first minute: is it always obvious what to do, does every press answer at once, does anything frustrate or look broken?',
   'platforms': 'Plan section 0.3 and gate G11: is every line of the platform table proven as far as it says, by runs in Chrome, Brave and Firefox, by the packages for Linux and Windows and by the check for macOS? ' +
     'Read the code for anything that would fail on Windows, macOS, Safari, another graphics chip or another screen.',
+  'phone-and-tablet': 'You hold a phone or a tablet in both hands and have no keyboard (docs/design/touch-and-android.md, docs/PHONE.md). Judge from the pictures and logs of the trial by touch, in the ' +
+    'browser and as an app, and from the code: is every button within reach of the thumbs, large enough and explained; can every page be read and left; does the game come back after a call, the home key or a ' +
+    'locked screen; is anything still named by a key; will the hour with the owner\'s phone work at the first attempt?',
   'performance': 'Compare the bench reports with the budgets in plan section 6.9. A missed budget on this laptop is at least major. Look for hitches, memory growth and bundle size.',
   'visual-realism': 'Open the screenshots and score them with the rubric in plan section 7.2. Cite file names for every score.',
   'italian-language': 'Every player-facing string must be correct, natural Italian with proper accents and a consistent glossary (plan 5.13). Look for overflowing, hardcoded or English text.',

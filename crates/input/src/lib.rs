@@ -1,4 +1,4 @@
-//! `ts_input` (engine): from keys, wheel and pointer to [`FrameInput`] (camera, pause) and [`Intent`] (the hero).
+//! `ts_input` (engine): from keys, wheel and pointer to [`FrameInput`] (camera, pause, pages) and [`Intent`] (the hero).
 //!
 //! ```text
 //! dom (browser)    ┐              ┌ FrameInput, every frame
@@ -7,15 +7,18 @@
 //! ```
 //!
 //! A source does nothing but translate events of its platform into [`raw::RawEvent`]. What they mean is decided once, in
-//! [`mapper::Mapper`], which knows neither the browser nor a window. The next key is one line in the table of [`keys`], the next
-//! action one variant of [`presses::Action`]; a gamepad becomes a third source.
+//! [`mapper::Mapper`], which knows neither the browser nor a window. The next thing to do with a key is a `ts_core::Control` and its
+//! line in [`keys::Command`], the next action one variant of [`presses::Action`]; a gamepad becomes a third source.
+//!
+//! The player can give every control another key. While [`Listening`] is set, the next key does nothing but say its name
+//! ([`KeyHeard`]): neither the game nor the menus nor the browser act on it.
 
 use bevy::ecs::observer::ObservedBy;
 use bevy::input::InputSystems;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
-use ts_contracts::{FrameInput, Intent, MainCamera, Phase};
+use ts_contracts::{FrameInput, Intent, KeyHeard, Listening, MainCamera, Options, Phase};
 
 #[cfg(target_arch = "wasm32")]
 mod dom;
@@ -26,8 +29,11 @@ mod mapper;
 mod pointer;
 mod presses;
 mod raw;
+#[cfg(any(target_arch = "wasm32", test))]
+mod sorter;
 mod wheel;
 
+use keys::Keys;
 use mapper::{Mapper, Tuning};
 use presses::Action;
 
@@ -49,7 +55,8 @@ impl Plugin for InputPlugin {
             // What the events of this frame mean depends on the state in which the player caused them.
             .add_systems(PreUpdate, take_control.before(EventsRead))
             .add_systems(PreUpdate, (look_for_interface, publish_frame).chain().after(EventsRead))
-            .add_systems(FixedFirst, publish_step);
+            .add_systems(FixedFirst, publish_step)
+            .add_systems(Last, learn_keys);
         #[cfg(target_arch = "wasm32")]
         {
             if let Err(error) = dom::listen(ts_contracts::CANVAS) {
@@ -63,8 +70,23 @@ impl Plugin for InputPlugin {
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(
             PreUpdate,
-            (engine::read.in_set(EventsRead), engine::toggle_fullscreen).after(InputSystems),
+            (
+                engine::take_answers.before(InputSystems),
+                (engine::read.in_set(EventsRead), engine::toggle_fullscreen)
+                    .chain()
+                    .after(InputSystems),
+            ),
         );
+    }
+}
+
+/// What the next key means is settled at the end of a frame, because the browser does not wait for the next one: it wants to know at
+/// once whether the page keeps a key for itself.
+fn learn_keys(options: Res<Options>, listening: Res<Listening>, mut mapper: ResMut<Mapper>) {
+    if options.is_changed() || listening.is_changed() {
+        mapper.keys = Keys::new(&options.0, listening.0.is_some());
+        #[cfg(target_arch = "wasm32")]
+        dom::learn(mapper.keys);
     }
 }
 
@@ -106,8 +128,9 @@ fn area(_windows: &Query<&Window>) -> Option<Vec2> {
     return engine::area(_windows);
 }
 
-fn publish_frame(mut mapper: ResMut<Mapper>, mut frame: ResMut<FrameInput>) {
+fn publish_frame(mut mapper: ResMut<Mapper>, mut frame: ResMut<FrameInput>, mut heard: MessageWriter<KeyHeard>) {
     *frame = mapper.take_frame();
+    heard.write_batch(mapper.heard.drain(..));
 }
 
 fn publish_step(
@@ -151,8 +174,8 @@ fn publish_step(
             (_, true) => Some(1),
             _ => None,
         },
-        // Their keys come with the quests.
-        ..Intent::default()
+        heal: has(Action::Heal),
+        travel: has(Action::Travel),
     };
 }
 

@@ -1,0 +1,46 @@
+{
+ "milestone": "LAST-DAY-E",
+ "buildOnly": true,
+ "recheck": false,
+ "maxFixRounds": 1,
+ "maxParallel": 2,
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the trial by touch and the whole way; other runs work in the other crates at the same moment, about ten people in all.",
+ "plan": [
+  {
+   "id": "T4",
+   "dependsOn": [],
+   "title": "The trial by touch: in the browser, in the emulator, on the phone",
+   "brief": "Item T4 of docs/design/touch-and-android.md (section 5). Everything that it tests exists: fingers (T1), display (T2), pages (T3), the app (N1, with its socket for scripts: artifacts/full/android/NOTES.md). Write a driver that plays with fingers: it turns what the player script wants (e2e/play/player.mjs) into touches: the stick for running, a tap on a far place, a drag for the view, a pad for every control, a tap on buttons and rows. In Chrome the touches go through CDP (Input.dispatchTouchEvent, several fingers at once) with the sizes and densities of a phone and a tablet; in the app through the socket. Then let the same steps be played by touch alone, on both. What does not work with fingers is the result that counts: repair it where it is small and belongs to nobody else at this moment, or say exactly what is wrong. Q1 changes the steps of the script at the same moment: your part stays in files of its own. For the hour with the owner's phone, which will not come twice: one command (`node e2e/touch/phone.mjs`) that finds the phone, installs the app, plays by itself for ten minutes, takes pictures, writes down pictures per second (longest and 95 %), memory, temperature, model, size of the screen, graphics chip and the log, tries the levels of quality, and leaves the phone as it was apart from the app; it must cope with a screen that is locked, a refused connection and another size of screen. Try it on the emulator from start to end. docs/PHONE.md says in plain English what the owner does and what happens in which minute: 20 minutes at noon, 40 in the afternoon.",
+   "owns": [
+    "e2e/touch",
+    "e2e/play/touch.mjs",
+    "one line each in e2e/play.mjs and e2e/play/drivers.mjs",
+    "docs/PHONE.md"
+   ],
+   "acceptance": [
+    "In Chrome at 915 x 412 and 1280 x 800 and at 740 x 360 the script plays by touch alone: new game, run, climb, four vines in a row, a fight with both superpowers, dodge, second weapon, flask, map, sheet, options, pause, save, Continua; pictures and log in artifacts/full/T4, looked at",
+    "In the emulator the same with the APK, and home key, back key, end of the process and Continua",
+    "`node e2e/touch/phone.mjs` runs from start to end on the emulator in at most 15 minutes and writes one readable report with all numbers",
+    "npm --prefix e2e test passes"
+   ]
+  },
+  {
+   "id": "Q1",
+   "dependsOn": [],
+   "title": "The whole way: script, tests of the whole program, guide",
+   "brief": "Items A11 (docs/design/adventure.md, sections 4 and 12) and K12 (docs/design/movement-and-shipping.md, section 11) in one: the playing script goes the way of a new player through the finished game. New steps: `villaggio` after `hero` (talk to Mirta, the first lesson, one quest of a guardian), `mappa` and `scheda`, `viaggio` (a journey by the map), `tasti` (one key changed and changed back), `signore` (the fight against one lord, with a state that a test hook sets), `ripresa` (the graphics context is taken away with WEBGL_lose_context; at most 20 s later he stands within 8 m of the same place). The old steps still pass on the new map; `travel` in e2e/play/player.mjs may need up to 40 legs there. Build the page with test hooks once (cargo xtask build-web --features testhooks --out artifacts/full/Q1/web) and play it in Chrome on the invisible screen. The tests in bins/thespade/tests cover the new map, its ladders and the village. GUIDA.md tells about village, quests, Linfa, map, sheet, ranks of the superpowers (at level 5 and 10), new enemies, lords, journeys, keys that can be changed, comfort, and how to play with fingers and as an app; look at the pictures of the pages while you write. Read all Italian texts of the game aloud once (assets/i18n/it) and correct what no Italian would say.",
+   "owns": [
+    "the folder bins/thespade/tests",
+    "e2e/play except touch.mjs",
+    "e2e/play.mjs",
+    "e2e/speed.mjs",
+    "GUIDA.md",
+    "assets/i18n/it"
+   ],
+   "acceptance": [
+    "The script passes in Chrome from the title to the saved game and Continua with all steps, one run to the ending; pictures and log in artifacts/full/Q1",
+    "cargo test -p thespade passes; the guide agrees with the game (tests of xtask and ts_ui)"
+   ]
+  }
+ ]
+}

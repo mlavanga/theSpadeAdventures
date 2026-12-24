@@ -17,8 +17,10 @@ one hour. So the rounds of `docs/workflow/full/round-*.json` are given up: whate
 | Ground | Everything that several parts need (`docs/design/README.md` §2) | done 24 December, 15:05 |
 | Round 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | nearly done |
 | `last-day-a.json` | W3, W5, W6, F2, **W7 the new map**, K2 journeys · M4, M3, **M5 water** · A8, T2, E14 the display, also for fingers | started 24 December, 19:28 |
-| `last-day-b.json` | **N1 the app for Android**, T1 fingers, T3 and K4 pages · A9 **people**, A12 · E17, E5, E6, E7, E9, **E10 the three lords**, E16 fair fights · E15 voices · K6 | starts when round 1 is done |
-| `last-day-c.json` | T4 the trial by touch, in Chrome and in the emulator · A11 the whole way, the guide | after both |
+| `last-day-b.json` | **N1 the app for Android** · E15 voices, music of the lords, three volumes | started 24 December, 19:35 |
+| `last-day-c.json`, `last-day-f.json` | T1 fingers · T3 and K4 pages | when K3 and A7 of round 1 are done |
+| `last-day-d.json` | A9 **people**, A12 · E17, E5, E6, E7, E9, **E10 the three lords**, E16 fair fights · K6 | when A4, E2 and E4 of round 1 are done |
+| `last-day-e.json` | T4 the trial by touch, in Chrome and in the emulator, and everything for the hour with the phone · Q1 the whole way, the guide | after the others |
 | End | Judges and repairs (morning of the 25th) · the owner's phone (20 minutes at noon, 40 at about 17:00) · packages, final report | |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta

@@ -15,10 +15,14 @@ game that is fluid and nice to play, and for one that runs on many computers. Ju
 - **The game stays playable.** After every item it starts, plays and saves, and old games load. What is only half there stays switched off.
 - **Time.** The game has to be finished on 25 December in the evening. Upper limits: 75 minutes to build, 15 to review, 30 to repair. At the limit hand over what works and
   say what is missing. Begin with what a player notices most. No experiment, measurement or test that cannot change a decision.
-- **Building is the bottleneck.** Six people share eight threads and one build folder. `cargo clippy -p` and `cargo test -p` for your own crates only,
-  pure and engine crates never in one command. Nobody builds the page or the whole program (10 minutes for everybody) unless his item says so: the
-  integrator plays the joined game in the browser after every round. If a crate of somebody else does not compile for a moment, wait a minute
-  and try again; do not repair it. Some crates build on others (`worldgen`, `routes`, `flora`, `ai`), so save only what compiles: add first, remove last.
+- **Building.** About ten people share eight threads. `cargo clippy -p` and `cargo test -p` for your own crates only, pure and engine crates never
+  in one command. Nobody builds the page or the whole program (10 minutes for everybody) unless his item says so: the integrator plays the joined game in
+  the browser. If a crate of somebody else does not compile for a moment, wait a minute and try again; do not repair it. Some crates build on others
+  (`worldgen`, `routes`, `flora`, `ai`), so save only what compiles: add first, remove last.
+- **Two build folders.** `.target-2` is a copy of `target` with the engine compiled already. If cargo says "Blocking waiting for file lock on build directory",
+  do not stand in line: stop it and give the same command to the other folder, `. ~/.cargo/env; CARGO_TARGET_DIR=$PWD/.target-2 cargo test -p ts_x -j 3`. This is the
+  one exception to rule 3 of `CLAUDE.md`; all other rules hold there too (never clean, no other features, no other folder of your own). Bundles for
+  the browser (`cargo xtask build-web`) and checks for wasm32 stay in `target`.
 - **Pictures.** Most crates have an example that makes pictures of their part, and `cargo run -p thespade --example view -- <folder> [hero]` shows
   the whole game without a window. For a browser or the desktop program use `tools/invisible.sh <command>`. Look at your pictures yourself, in full
   size, beside those from before your change. Keep only pictures that prove something, in `artifacts/full/<item>/`.
@@ -44,8 +48,8 @@ Everything in `docs/design/README.md` §2 exists. Where the code differs from a 
 | Part | State |
 |---|---|
 | Nine new enemies (E18) | Done: names, families, `elder()`, worth, all numbers of `enemies.md` §3 and §4 in `enemies.ron`, who comes from which level on in `encounters.ron`. They are not sent before they have a body: `Moment.ready` is `kinds::BODIES` in `crates/enemies` |
-| New forms of attack | The data (`Charge`, `Erupt`, `Beam`, `Rooted`, `exposes`, `phase`, `comes`, `stalks`, `armour`, `leash`, `phases`) are read. A strike of the three new forms ends at once until E2 fills it in. `Plan.{opens, roars, fades}`, `Mood::{Rise, Roar}` and `Brain::mark()` exist and nobody uses them yet; `Scene.{gaze, life}` are filled in |
-| Tests with whole fights | They run over a list of the three old kinds (`TRIED`, `KINDS`, `BODIES`). Whoever makes a new kind work adds it there |
+| New forms of attack | Charge, eruption, ray, openings (`exposes`), `armour` and `Rooted` work in `ts_ai` since E2. Still open there: `phase`, `comes`, `stalks`, `leash`, `phases` (E9). In `crates/enemies` nothing of it is drawn or felt before E17 |
+| Tests with whole fights | They run over a list: `TRIED` in crates/ai has the nine kinds without the lords, `KINDS` and `BODIES` the three old ones. Whoever makes a new kind work adds it there |
 | A body or a voice of its own | One more entry in `kinds::BODIES` and its arms in `kinds/mod.rs`; entries `<key>`, `<key>-voce`, `<key>-cade` in `audio.ron`. Until then both come from the elder |
 | Saved game | Version 3 is final, with its sample. Nobody changes `crates/save` before K9 |
 | Coats of the surfaces | `assets/data/surfaces.ron` and `crates/materials/src/coat.rs` |
@@ -67,7 +71,10 @@ Requests of builders and reviewers to those who come after them. Read the lines 
 | T3 | The module `village` in crates/ui/src/tests.rs and the last lines of pages/character.rs stand in for `ts_quests`: use the real one. After the ending `scheda-senza-doni` is no longer true, because nobody offers quests then |
 | A12 | Fill `arenas` in quests.ron in the order of the bits of the lords, then the quest `signori` with its scenes and texts. The tests check that there are enough arenas and that Mirta has a scene for every task |
 | E14, K4 | `ts_arsenal::power(id)` is rank I. `power_at(id, level)` gives the numbers of now, `rank_at` the number of dots, `ranks` the next rank and its level. For Pioggia, Corteccia and Sciame the present sentences hold no number that changes with the rank: the page needs one that does |
-| E16 | crates/ai/tests/balance.rs casts rank I at every level: use `power_at(id, level)` |
+| E17 | In crates/enemies/src/foes.rs, after `Brain::step`: raise `conditions.exposed` to at least `plan.opens`; keep `conditions.guarded` up while `brain.is_guarded()` and the enemy is not exposed, and let no stun through then. When `plan.blow` meets a hero with `conditions.untouchable > 0.0`, call `foe.brain.dodged()`: the brain cannot know it, and without it only a roll out of the way opens an enemy, not a roll through the blow. The signs: ring and end of the ray from `Brain::mark()`, which stands still from 80 % of the warning on; the ray starts at feet + (species.eyes + 0.15) upwards + 0.6 * radius forwards and burns from 35 % of the strike to its end |
+| E9 | `choose` does not look at `phase` yet, so the lords would use their later attacks from the start. The charge of the Colosso can carry it 21 m, its leash is 24 m |
+| E10 | See E9: try the charge of the Colosso in an arena of its size |
+| E16 | crates/ai/tests/balance.rs casts rank I at every level: use `power_at(id, level)`. A hero who keeps running sideways is never hit by a ray (`Beam` has no `lead`), and the charge of the Trivella misses him on Facile and Medio (artifacts/full/E2/after/runners.txt). The Trivella waits at 4.5 m, just where its charge begins, so it charges 0.5 times a fight against near fighters. The scripted player does not aim at enemies who stand open yet |
 | M3 | The uniform `Light` has 14 rows; `sharp.y`, `.z` and `.w` are free for the wind. A row of its own would be the 15th, and the test of the rows in light.rs has to follow |
 | M5 | Nobody writes the wetness of the ground yet: the alpha of the vertex colour is 255 * (1 - wet), straight, because the shader bends the curve itself. `ground()` in crates/flora/src/draw.rs knows `wet` already; then blend less towards (0.30, 0.22, 0.15) there, because the shader darkens wet ground itself. Only shores: with everything wet the ground costs up to 1 ms more. At depth 0 the water has to look like ground with alpha 0. Never read one picture through two samplers (naga refuses it for WebGL2; a test guards ts_materials). The mud pools (`Kind::Pool`) can take `mirrored_forest` |
 | All | A native example with `WGPU_SETTINGS_PRIO=webgl2` stops with "12 uniform buffers, limit 11" as soon as a material of the engine stands in it that is not ours: this is old and says nothing about your part |

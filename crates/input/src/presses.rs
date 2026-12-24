@@ -16,16 +16,20 @@ pub enum Action {
     Dodge,
     Weapon1,
     Weapon2,
+    Heal,
+    Travel,
 }
 
 impl Action {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Main,
         Self::Power1,
         Self::Power2,
         Self::Dodge,
         Self::Weapon1,
         Self::Weapon2,
+        Self::Heal,
+        Self::Travel,
     ];
 }
 
