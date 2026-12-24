@@ -220,12 +220,28 @@ fn check_ways(forest: &Forest) {
     }
 }
 
+/// Fails if a web hangs where the camera looks at the hero, or where he runs.
+fn check_webs(forest: &Forest) {
+    /// Height of the eye of the camera above the ground, and a hand more.
+    const EYE: f32 = 3.3;
+    for [middle, wide, tall] in forest.cells.iter().flat_map(|cell| &cell.webs) {
+        for step in -4..=4 {
+            let at = *middle + *wide * (0.25 * step as f32);
+            let free = at.y - tall.y - forest.land.height(at.x, at.z);
+            assert!(free > EYE, "only {free} m below the web at {at}");
+        }
+    }
+}
+
 #[test]
 fn the_forest_of_the_game_keeps_its_rules() {
     let forest = Forest::grow(WorldData::of_the_game());
     check_swings(&forest);
     check_spots(&forest);
     check_ways(&forest);
+    check_webs(&forest);
+    let webs: usize = forest.cells.iter().map(|cell| cell.webs.len()).sum();
+    assert!(webs > 12, "only {webs} webs");
 }
 
 /// Where the seeds are planted, nobody may stand in the wood of the great tree, whatever forest grows around it.

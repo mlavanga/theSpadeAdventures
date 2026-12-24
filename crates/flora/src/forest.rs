@@ -156,7 +156,7 @@ impl Forest {
             for _ in 0..(rate + rng.unit()) as usize {
                 let mut thing = Thing::new(*kind, self.land.data.sizes[kind], &mut rng);
                 if *kind == Kind::Web {
-                    self.hang_web(index, &mut rng);
+                    self.hang_web(index, &thing, &mut rng);
                     continue;
                 }
                 let (radius, passage) = if thing.is_solid() {
@@ -194,34 +194,42 @@ impl Forest {
         }
     }
 
-    /// Spans a web between two trunks that stand close to each other.
-    fn hang_web(&mut self, index: usize, rng: &mut ts_core::Rng) {
+    /// Spans a web between two trunks that stand close to each other. Its lower edge is above the eye of the camera: nobody runs through
+    /// a web, and none hides the hero.
+    fn hang_web(&mut self, index: usize, web: &Thing, rng: &mut ts_core::Rng) {
         let grid = self.land.grid;
-        let trees = |cell: usize| self.cells[cell].trees.iter().map(|tree| (tree.foot, tree.radius));
-        let own: Vec<(Vec3, f32)> = trees(index).collect();
+        let own = &self.cells[index].trees;
         if own.is_empty() {
             return;
         }
-        let (from, radius) = own[rng.below(own.len())];
-        let around = grid.around(grid.cell(index), 1).flat_map(trees);
-        let mut near: Vec<(Vec3, f32)> = around
-            .filter(|(foot, _)| (3.5..11.0).contains(&foot.distance(from)))
+        let from = &own[rng.below(own.len())];
+        let around = grid.around(grid.cell(index), 1);
+        let mut near: Vec<&Tree> = around
+            .flat_map(|cell| &self.cells[cell].trees)
+            .filter(|tree| (3.5..11.0).contains(&tree.foot.distance(from.foot)))
             .collect();
-        near.sort_by(|a, b| a.0.distance(from).total_cmp(&b.0.distance(from)));
-        near.truncate(3);
+        near.sort_by(|a, b| a.foot.distance(from.foot).total_cmp(&b.foot.distance(from.foot)));
+        near.truncate(4);
         if near.is_empty() {
             return;
         }
-        let (to, other) = near[rng.below(near.len())];
-        let way = (to - from).with_y(0.0);
-        let (start, end) = (from + way.normalize() * radius, to - way.normalize() * other);
-        let tall = rng.range(1.3, 2.3);
-        let middle = start.midpoint(end) + Vec3::Y * (tall + rng.range(0.6, 4.5));
-        let wide = 0.5 * (end - start).with_y(0.0);
+        // One of them, or else the next one that has room for it.
+        let first = rng.below(near.len());
+        near.rotate_left(first);
+        let found = near.iter().find_map(|to| self.web_between(from, to, web));
+        self.cells[index].webs.extend(found);
+    }
+
+    fn web_between(&self, from: &Tree, to: &Tree, web: &Thing) -> Option<[Vec3; 3]> {
+        let tall = web.size;
+        let height = 0.5 * (from.foot.y + to.foot.y) + web.length + tall;
+        let way = (to.foot - from.foot).with_y(0.0).normalize();
+        // Between the bark of both, where they are still thick enough.
+        let reaches = |tree: &Tree| height + tall < tree.foot.y + 0.85 * tree.height;
+        let (start, end) = (from.bark(height - from.foot.y, way), to.bark(height - to.foot.y, -way));
+        let (middle, wide) = (start.midpoint(end), 0.5 * (end - start).with_y(0.0));
         let is_clear = (-4..=4).all(|i| self.routes.clearance(middle + wide * (0.25 * i as f32)) > tall + 0.8);
-        if is_clear {
-            self.cells[index].webs.push([middle, wide, Vec3::Y * tall]);
-        }
+        (is_clear && reaches(from) && reaches(to)).then_some([middle, wide, Vec3::Y * tall])
     }
 
     /// Everything that nobody passes through, except platforms and the ground.

@@ -205,8 +205,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         return vec4(in.color.rgb * (round * round), 0.0);
     }
     if in.kind == FOOT {
-        let round = saturate(1.0 - dot(in.place.xy, in.place.xy));
-        return vec4(vec3(0.0), in.color.a * round * round);
+        // Wide and faint, and dark right below the feet, where no light gets in.
+        let away = dot(in.place.xy, in.place.xy);
+        let wide = saturate(1.0 - away);
+        let core = saturate(1.0 - 3.2 * away);
+        return vec4(vec3(0.0), min(in.color.a * (0.6 * wide * wide + 0.9 * core * core), 1.0));
     }
     let edge = 1.0 - in.place.x * in.place.x;
     let is_leaf = step(abs(in.place.y), edge) * in.color.a;

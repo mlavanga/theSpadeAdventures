@@ -210,6 +210,30 @@ impl Geometry {
         }
     }
 
+    /// A round face like a disc, whose picture runs around its middle: `look` says the place in the texture and the colour at a share of
+    /// the radius and at a share of the way around.
+    pub fn rings(
+        &mut self,
+        center: Vec3,
+        normal: Vec3,
+        radius: f32,
+        sides: usize,
+        look: impl Fn(f32, f32) -> (Vec2, Tint),
+    ) {
+        const SHARES: [f32; 5] = [1.0, 0.95, 0.94, 0.3, 0.0];
+        let (points, sides) = circle(sides);
+        let (side, other) = across(normal);
+        let first = self.positions.len() as u32;
+        for share in SHARES {
+            for (k, point) in points[..=sides].iter().enumerate() {
+                let (uv, color) = look(share, k as f32 / sides as f32);
+                let offset = side * point.x + other * point.y;
+                self.vertex(center + offset * (radius * share), normal, uv, color);
+            }
+        }
+        self.weave(first, sides as u32 + 1, SHARES.len() as u32);
+    }
+
     /// Another vertex like an earlier one, moved by `offset`.
     pub fn repeat(&mut self, index: usize, offset: Vec3) -> u32 {
         let position = Vec3::from(self.positions[index]) + offset;

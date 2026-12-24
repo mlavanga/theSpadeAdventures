@@ -104,7 +104,7 @@
         leaves: (gloss: 0.12, sway: 0.045),
         grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, stem: 0.6, glow: (0.023, 0.050, 0.008)),
         planks: (repeat: 0.5, moss: 0.10, gloss: 0.14, relief: 0.026, again: 0.37, variety: 0.30),
-        stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35),
+        stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35, stem: 0.6),
         mud: (repeat: 1.4, gloss: 1.0, relief: 0.030, again: 0.31, variety: 0.35),
         metal: (repeat: 0.7, moss: 0.12, gloss: 0.45, relief: 0.012, again: 2.7, variety: 0.35),
     ),

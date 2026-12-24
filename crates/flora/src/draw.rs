@@ -94,7 +94,7 @@ impl Parts {
 /// Steps in which a cell is drawn. What takes long is split, so that a frame never has to wait for much.
 pub const STEPS: usize = WOOD + OTHERS + GROUND + GROWTH + CANOPY;
 /// The trunks, and shares of the branches.
-const WOOD: usize = 8;
+pub(crate) const WOOD: usize = 8;
 /// Vines, things, what somebody has built, and what grows on the trees.
 const OTHERS: usize = 4;
 const GROUND: usize = 7;

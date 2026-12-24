@@ -64,8 +64,26 @@ fn log(parts: &mut Parts, far: usize, ends: [Vec3; 2], radius: f32, color: impl 
     parts
         .at(Layer::Wood)
         .tube(&straight(from, to, radius), sides, around, color);
-    parts.at(cut_layer(far)).disc(from, -axis, radius, sides, cut);
-    parts.at(cut_layer(far)).disc(to, axis, radius, sides, cut);
+    cut_face(parts, far, from, -axis, radius, sides, cut);
+    cut_face(parts, far, to, axis, radius, sides, cut);
+}
+
+/// A cut face shows the rings of the years: the boards of the picture run in circles around its middle. Far away it is a plain disc.
+fn cut_face(parts: &mut Parts, far: usize, center: Vec3, normal: Vec3, radius: f32, sides: usize, color: Tint) {
+    let geometry = parts.at(cut_layer(far));
+    if far >= 2 {
+        geometry.disc(center, normal, radius, sides, color);
+        return;
+    }
+    let shift = center.x.fract().abs();
+    geometry.rings(center, normal, radius, sides, |share, around| {
+        let across = shift + 10.0 * share / PLANKS.0 as f32;
+        // Bark around it, and the oldest wood is the darkest.
+        let tone = if share > 0.99 { 0.45 } else { 0.8 + 0.2 * share };
+        let [red, green, blue, open] = color;
+        let dim = |part: u8| (f32::from(part) * tone) as u8;
+        (vec2(around, across) / PLANKS.2, [dim(red), dim(green), dim(blue), open])
+    });
 }
 
 fn draw_thing(pen: &Pen, thing: &Thing, parts: &mut Parts) {
@@ -162,7 +180,7 @@ fn draw_thing(pen: &Pen, thing: &Thing, parts: &mut Parts) {
                 )
             });
             let cut = tint(CUT, 0.95 * light);
-            parts.at(cut_layer(far)).disc(top, Vec3::Y, thing.size, sides + 3, cut);
+            cut_face(parts, far, top, Vec3::Y, thing.size, sides + 3, cut);
         }
         Kind::Pile => {
             for (index, at) in thing.logs().into_iter().enumerate() {
@@ -463,43 +481,34 @@ fn extrude(geometry: &mut Geometry, outline: &[Vec3], half: Vec3, color: impl Fn
     }
 }
 
-/// A thin band with two sides.
-fn thread(geometry: &mut Geometry, from: Vec3, to: Vec3, normal: Vec3, wide: f32, color: Tint) {
-    let across = (to - from).cross(normal).normalize_or(Vec3::Y) * wide;
-    let corners = [from - across, from + across, to + across, to - across];
-    for (corners, normal) in [
-        (corners, -normal),
-        ([corners[3], corners[2], corners[1], corners[0]], normal),
-    ] {
-        let [a, b, c, d] = corners.map(|point| geometry.vertex(point, normal, vec2(0.5, 0.5), color));
-        let front = (corners[1] - corners[0]).cross(corners[3] - corners[0]).dot(normal) > 0.0;
-        let order = if front { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] };
-        geometry.indices.extend(order);
-    }
-}
-
+/// A web in a frame that is tied to two trunks. Its threads are as thin as hair, and the surface draws them as wide as a pixel (`stem` in
+/// `graphics.ron`). No spider works with a ruler, and here and there a thread is torn.
 fn draw_web(pen: &Pen, [middle, wide, tall]: [Vec3; 3], geometry: &mut Geometry) {
-    let normal = wide.cross(tall).normalize_or(Vec3::Z);
-    let color = tint(vec3(1.0, 1.0, 0.98), 0.92);
-    let (spokes, rings) = [(17, 11), (11, 5)][pen.far.min(1)];
-    let seed = pen.forest.land.data.seed ^ middle.x.to_bits() as u64;
+    const MOST: usize = 17;
+    let (spokes, rings, thin) = [(MOST, 12, 0.002), (11, 5, 0.004)][pen.far.min(1)];
+    let color = tint(vec3(0.96, 1.0, 0.98), 0.62);
+    let mut rng = Rng::new(pen.forest.land.data.seed ^ u64::from(middle.x.to_bits()), "web");
+    let turns: [f32; MOST] = std::array::from_fn(|spoke| TAU * (spoke as f32 + rng.range(-0.3, 0.3)) / spokes as f32);
     let point = |spoke: usize, share: f32| {
-        let spoke = spoke % spokes;
-        let angle = TAU * spoke as f32 / spokes as f32 + 0.16 * noise(seed, 3.7 * spoke as f32, 0.5);
-        let (cos, sin) = (libm::cosf(angle), libm::sinf(angle));
-        // The outer end reaches a frame between the trunks.
+        let (sin, cos) = libm::sincosf(turns[spoke % spokes]);
+        // The outer end reaches the frame between the trunks.
         let reach = 1.0 / cos.abs().max(sin.abs()).max(0.75);
         let sag = 0.08 * share * (1.0 - share) * tall.length();
         middle + wide * (cos * share * reach.min(1.25)) + tall * (sin * share * reach.min(1.2)) - Vec3::Y * sag
     };
-    let thin = [0.009, 0.016][pen.far.min(1)];
+    let mut thread = |from: Vec3, to: Vec3| {
+        geometry.tube(&straight(from, to, thin), 3, 1.0, |_, _| color);
+    };
     for spoke in 0..spokes {
-        thread(geometry, middle, point(spoke, 1.0), normal, thin * 1.3, color);
-        for ring in 1..=rings {
-            let share = 0.92 * (ring as f32 / rings as f32).powi(1);
-            // Threads between the spokes hang inwards a little.
-            let (a, b) = (point(spoke, share), point(spoke + 1, share));
-            thread(geometry, a, b, normal, thin, color);
+        thread(middle, point(spoke, 1.0));
+        thread(point(spoke, 1.0), point(spoke + 1, 1.0));
+    }
+    for ring in 0..rings {
+        let share = (ring as f32 + 1.0 + rng.range(-0.2, 0.2)) / (rings as f32 + 0.8);
+        for spoke in 0..spokes {
+            if !rng.chance(0.12) {
+                thread(point(spoke, share), point(spoke + 1, share));
+            }
         }
     }
 }
@@ -663,7 +672,8 @@ fn draw_hut(pen: &Pen, tree: &Tree, hut: &Hut, parts: &mut Parts) {
     );
     collar(
         geometry,
-        (at(0.0), hut.radius),
+        // From inside the floor, or a bright strip of the wall is seen below it.
+        (at(0.04), hut.radius),
         (at(hut.height), hut.radius),
         sides,
         shade(wood, 0.78),

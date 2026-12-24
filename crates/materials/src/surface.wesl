@@ -11,7 +11,7 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG)
 import bevy_pbr::render::mesh_view_bindings::fog;
-import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, mist, plant, shown, sway};
+import ts_materials::light::{Light, air_light, closed, footprint, glade, hang, is_twig, mist, plant, shown, sway};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
 // rgb colour, a: coverage of leaves, or else the height of the relief from 0 to 1
@@ -49,12 +49,11 @@ struct Varying {
     @location(3) mist: vec4<f32>,
     // Solid: the normal, a: how well moss grows here. Leaves: the light of the sun times the tint, a: how much the wet leaf shines
     @location(4) normal: vec4<f32>,
-    // From here to the eye
+    // From here to the eye. Leaves, w: 1 on twigs, 0 on plants of the ground
     @if(!FOLIAGE)
     @location(5) way: vec3<f32>,
-    // Metres to the eye, times themselves: a leaf is so small that this changes evenly over it
     @if(FOLIAGE)
-    @location(5) square: f32,
+    @location(5) way: vec4<f32>,
 }
 
 // Light in the shade on a surface with this normal: from above, from the ground, and more of it from where the sun is.
@@ -90,8 +89,8 @@ fn vertex(packed: Vertex) -> Varying {
     @if(FOLIAGE) {
         out.uv = vec4(plant(vertex.uv, vertex.color.a), foot / GAPS);
         out.world = vec4(world + light.to_sun.xyz * (3.0 * light.to_sun.w), out.position.w);
-        out.square = dot(way, way);
-        let to_eye = way * inverseSqrt(out.square);
+        out.way = vec4(way, select(0.0, 1.0, is_twig(vertex.color.a)));
+        let to_eye = normalize(way);
         // Seen against the sun a leaf glows, because the light comes through it, and that is yellower than what is thrown back.
         let against = saturate(0.45 - 0.75 * dot(to_eye, light.to_sun.xyz));
         let lit = saturate(toward * 0.65 + 0.35);
@@ -196,11 +195,22 @@ fn finish(color: vec3<f32>, position: vec4<f32>, air: vec4<f32>) -> vec4<f32> {
     return vec4(seen, 1.0);
 }
 
+// How much is left of a twig: it lies on a flat card, and from its edge that is a long green streak. Far away nobody sees that, and there
+// the trees need every leaf. `square`: metres to the eye, times themselves.
+@if(FOLIAGE)
+fn turned(way: vec4<f32>, square: f32) -> f32 {
+    let flat = cross(dpdx(way.xyz), dpdy(way.xyz));
+    let ahead = dot(flat, way.xyz);
+    let facing = ahead * ahead / max(dot(flat, flat) * square, 1.0e-20);
+    return max(smoothstep(0.006, 0.09, facing), max(square / 1200.0 - 0.33, 1.0 - way.w));
+}
+
 @if(FOLIAGE)
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let base = textureSample(base_texture, base_sampler, in.uv.xy);
-    if base.a < light.sun.a {
+    let square = dot(in.way.xyz, in.way.xyz);
+    if base.a * turned(in.way, square) < light.sun.a {
         discard;
     }
     let sun = sunlight(in, 1.0);
@@ -208,7 +218,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let top = min(dot(base.rgb, LUMA) * light.grain.w, 2.5);
     let color = base.rgb * (0.45 + 0.55 * top) * (in.tint.rgb + in.normal.rgb * sun)
         + in.normal.rgb * (sun * in.normal.a * top * top);
-    return finish(color, in.position, air_before(in, in.square));
+    return finish(color, in.position, air_before(in, square));
 }
 
 @if(!FOLIAGE)

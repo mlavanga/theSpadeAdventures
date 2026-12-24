@@ -2,7 +2,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Vec2, Vec3, vec2, vec3};
+use glam::{Vec2, Vec3, Vec3Swizzles, vec2, vec3};
 use ts_core::Rng;
 use ts_worldgen::{CELL, Habit, Kind, Leaf, Spot, smooth};
 
@@ -19,6 +19,9 @@ const FAN: [(f32, f32, f32, f32); 4] = [
     (-0.75, 0.78, 0.2, -0.6),
     (0.2, 0.7, 0.4, 1.4),
 ];
+
+/// How high above the ground a loose vine ends: above the eye of the camera, which floats up to 4 m behind the hero.
+pub(crate) const LOWEST_END: f32 = 5.0;
 
 /// One plant that grows from a foot.
 #[derive(Clone, Copy)]
@@ -461,6 +464,12 @@ impl Pen<'_> {
         if branches.is_empty() {
             return;
         }
+        let trunks: Vec<(Vec2, f32)> = self
+            .cell
+            .trees
+            .iter()
+            .map(|tree| (tree.foot.xz(), tree.radius))
+            .collect();
         let count = self.look.lianas as usize;
         for index in 0..count {
             let mut rng = Rng::new(rng.bits(), "liana");
@@ -474,13 +483,21 @@ impl Pen<'_> {
             let high = from.y - ground;
             match index % 6 {
                 0 | 3 | 4 => {
-                    let is_root = rng.chance(0.3);
+                    // Roots that have reached the ground stand beside the trunk, out of the way of everybody.
+                    let is_root = rng.chance(0.3)
+                        && trunks
+                            .iter()
+                            .any(|(foot, radius)| foot.distance(from.xz()) < radius + 1.5);
                     for strand in 0..2 + rng.below(2) {
                         let from = branch.point((place + rng.range(-0.09, 0.09)).clamp(0.05, 1.0));
                         let drift = rng.heading() * rng.range(0.2, 1.3);
-                        // Whoever runs below does not run against its end.
-                        let hangs = rng.range(3.0, 14.0).min(high - 2.7).max(1.0);
+                        // Its end stays above the eye of the camera, not only above the hero.
+                        let high = from.y - land.height(from.x + drift.x, from.z + drift.z);
+                        let hangs = rng.range(3.0, 14.0).min(high - LOWEST_END);
                         let length = if is_root { high + 0.1 } else { hangs };
+                        if length < 2.0 {
+                            continue;
+                        }
                         let radius = rng.range(0.009, 0.02);
                         // The first one of them is alive.
                         let leaves = if strand == 0 { 0.8 } else { 0.0 };
@@ -494,7 +511,7 @@ impl Pen<'_> {
                                 let wave = libm::sinf(7.5 * share + turn) * (4.0 * share).min(1.0);
                                 from + drift * (share * share) + sway * wave - Vec3::Y * (length * share)
                             },
-                            (radius, if is_root { 0.8 } else { 0.35 }),
+                            (radius, if is_root { 0.8 } else { 0.0 }),
                             length,
                             leaves,
                             parts,
@@ -504,8 +521,12 @@ impl Pen<'_> {
                 }
                 1 | 5 => {
                     let to = branches[rng.below(branches.len())].point(rng.range(0.25, 1.0));
-                    let sag = rng.range(0.10, 0.28) * from.distance(to) + 0.6;
-                    if from.distance(to) > 2.0 {
+                    // It hangs no deeper below its lower end than there is room above the eye of the camera.
+                    let low = if from.y < to.y { from } else { to };
+                    let room = low.y - land.height(low.x, low.z) - LOWEST_END;
+                    let sag =
+                        (rng.range(0.10, 0.28) * from.distance(to) + 0.6).min(room + 0.25 * (from.y - to.y).abs());
+                    if from.distance(to) > 2.0 && room > 0.0 && sag > 0.3 {
                         let leaves = if rng.chance(0.6) { 1.0 } else { 0.0 };
                         self.liana(
                             |share| from.lerp(to, share) - Vec3::Y * (4.0 * sag * share * (1.0 - share)),
@@ -539,7 +560,7 @@ impl Pen<'_> {
     }
 
     /// Draws a vine along a line, unless it hangs in a way, so that nobody takes it for one that holds. It has two radii, at its beginning
-    /// and as a share of that at its end, and so many leafy shoots per metre.
+    /// and as a share of that at its end, and so many leafy shoots per metre. One that thins out to nothing ends in a leaf if it is alive.
     fn liana(
         &self,
         point: impl Fn(f32) -> Vec3,
@@ -569,9 +590,15 @@ impl Pen<'_> {
         let rings = rings.min(tube.len());
         for (i, ring) in tube.iter_mut().enumerate().take(rings) {
             let share = i as f32 / (rings - 1) as f32;
+            // A living end is thin, but not cut off.
+            let taper = if thin > 0.0 {
+                1.0 + (thin - 1.0) * share
+            } else {
+                1.0 - 0.95 * share.powi(3)
+            };
             *ring = Ring {
                 center: point(share),
-                radius: radius * (1.0 + (thin - 1.0) * share),
+                radius: radius * taper,
                 v: share * length / 1.2,
             };
         }
@@ -583,11 +610,15 @@ impl Pen<'_> {
             });
         let fresh = Vec3::from(self.look.leaves.0).lerp(self.look.leaves.1.into(), rng.unit());
         let leaf = if rng.chance(0.5) { Leaf::RoundTwig } else { Leaf::Ficus };
-        for index in 0..(leaves * length) as usize {
-            let foot = point(rng.range(0.05, 0.95));
+        let has_tip = thin == 0.0 && leaves > 0.0;
+        for index in 0..(leaves * length) as usize + usize::from(has_tip) {
+            let is_tip = has_tip && index == 0;
+            let foot = point(if is_tip { 1.0 } else { rng.range(0.05, 0.95) });
+            let way = rng.heading() + Vec3::Y * rng.range(-0.9, 0.3);
+            let way = if is_tip { point(1.0) - point(0.95) } else { way };
             let twig = Twig {
                 from: foot,
-                way: (rng.heading() + Vec3::Y * rng.range(-0.9, 0.3)).normalize() * rng.range(0.3, 0.55),
+                way: way.normalize_or(Vec3::NEG_Y) * rng.range(0.3, 0.55),
                 is_crown: true,
             };
             let light = self.light(foot.y - ground);
@@ -601,5 +632,64 @@ impl Pen<'_> {
                 parts.at(Layer::Foliage),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ts_worldgen::WorldData;
+
+    use super::*;
+    use crate::draw::WOOD;
+    use crate::forest::Forest;
+
+    /// The lowest corners of everything in a mesh that hangs together.
+    fn lowest(geometry: &Geometry) -> Vec<Vec3> {
+        let mut leads: Vec<usize> = (0..geometry.positions.len()).collect();
+        let lead = |leads: &mut Vec<usize>, mut corner: usize| {
+            while leads[corner] != corner {
+                leads[corner] = leads[leads[corner]];
+                corner = leads[corner];
+            }
+            corner
+        };
+        for side in geometry.indices.chunks(3).flat_map(|c| [[c[0], c[1]], [c[1], c[2]]]) {
+            let [a, b] = side.map(|corner| lead(&mut leads, corner as usize));
+            leads[a] = b;
+        }
+        let mut low = vec![Vec3::MAX; leads.len()];
+        for (corner, position) in geometry.positions.iter().enumerate() {
+            let piece = &mut low[lead(&mut leads, corner)];
+            if position[1] < piece.y {
+                *piece = Vec3::from(*position);
+            }
+        }
+        low.retain(|point| *point != Vec3::MAX);
+        low
+    }
+
+    /// The camera floats up to 4 m behind the hero and 2 m above. A vine that ended there would stand in the picture like a cable.
+    #[test]
+    fn no_vine_ends_before_the_camera() {
+        let forest = Forest::grow(WorldData::of_the_game());
+        let mut parts = Parts::default();
+        let mut loose = 0;
+        for cell in 0..forest.cells.len() {
+            parts.clear(Vec3::ZERO);
+            forest.draw(cell, WOOD, 0, &mut parts);
+            for low in lowest(parts.get(Layer::Wood)) {
+                let free = low.y - forest.land.height(low.x, low.z);
+                // Nobody stands on the ridge.
+                if forest.land.outside(low.xz()) > 0.0 {
+                    continue;
+                }
+                loose += usize::from(free > 1.0);
+                assert!(
+                    !(1.0..LOWEST_END - 0.5).contains(&free),
+                    "one ends {free} m above the ground at {low}"
+                );
+            }
+        }
+        assert!(loose > 100, "only {loose} loose ends");
     }
 }

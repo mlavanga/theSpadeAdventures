@@ -148,7 +148,8 @@
     trees: (carrier: (44.0, 56.0), giant: (42.0, 56.0), small: (8.0, 19.0), snag: (6.0, 17.0)),
 
     // Sizes of the things. size: radius of what is round, half of the height of a web, height of the trunk of a tree fern.
-    // length: of what is long, thickness of a wheel, height of a stump, reach of the fronds of a tree fern.
+    // length: of what is long, thickness of a wheel, height of a stump, reach of the fronds of a tree fern, height of the lower edge of a web
+    // above the ground.
     sizes: {
         Rock: (size: (0.35, 1.25)),
         Log: (size: (0.28, 0.55), length: (4.0, 8.5)),
@@ -158,7 +159,7 @@
         Blade: (size: (1.3, 2.0), length: (0.06, 0.08)),
         Engine: (size: (1.0, 1.15), length: (5.0, 5.8)),
         Pipe: (size: (0.4, 0.62), length: (3.0, 5.5)),
-        Web: (size: (1.5, 2.4)),
+        Web: (size: (1.3, 2.2), length: (3.8, 6.5)),
         Cocoon: (size: (0.3, 0.6)),
         Mushroom: (size: (0.14, 0.34)),
         Snag: (size: (0.5, 0.5)),

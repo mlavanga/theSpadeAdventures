@@ -99,10 +99,15 @@ fn plant(uv: vec2<f32>, number: f32) -> vec2<f32> {
     return (vec2(index - 4.0 * row, row) + uv * vec2(1.0, 0.9375)) * 0.25;
 }
 
+// Whether it is a picture of a twig, and not one of a plant on the ground.
+fn is_twig(number: f32) -> bool {
+    let index = round(number * 255.0);
+    return index == 0.0 || (index > 3.5 && index < 7.5);
+}
+
 // How far the wind moves it: twigs as a whole, while the plants of the ground stand still at their foot.
 fn hang(uv: vec2<f32>, number: f32) -> f32 {
-    let index = round(number * 255.0);
-    return select(1.0 - uv.y, 1.0, index == 0.0 || (index > 3.5 && index < 7.5));
+    return select(1.0 - uv.y, 1.0, is_twig(number));
 }
 
 // Wind: where leaves that hang here are at the moment.
