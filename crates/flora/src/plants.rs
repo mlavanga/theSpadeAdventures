@@ -2,11 +2,12 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Vec2, Vec3, Vec3Swizzles, vec2, vec3};
+use glam::{Vec2, Vec3, Vec3Swizzles, ivec2, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::{CELL, Habit, Kind, Leaf, Spot, smooth};
+use ts_worldgen::{CELL, Habit, Kind, Leaf, Spot, noise, smooth};
 
 use crate::draw::{Layer, Parts, Pen};
+use crate::forest::Forest;
 use crate::geometry::{Cut, Geometry, Ring, tint};
 use crate::thing::Thing;
 use crate::tree::{Branch, Tree, Twig};
@@ -35,6 +36,68 @@ pub(crate) struct Plant {
     pub light: f32,
 }
 
+/// Plants of one kind that stand together on the ground: old and tall ones in the middle, young ones around them.
+#[derive(Clone, Debug)]
+pub(crate) struct Group {
+    leaf: Leaf,
+    middle: Vec2,
+    /// Radius of the circle in which they stand.
+    spread: f32,
+    count: usize,
+    /// How well they cover the ground in their middle, from 0 to 1.
+    dense: f32,
+    /// For everything else about them.
+    rng: Rng,
+}
+
+/// No plants cover the ground farther away from their middle.
+const COVER: f32 = 3.5;
+
+/// How well plants that stand in a circle cover the ground at a distance from its middle, from 0 to 1.
+fn covered(radius: f32, offset: Vec2) -> f32 {
+    let (away, edge) = (offset.length_squared(), (radius + 0.6).min(COVER));
+    if away < edge * edge {
+        smooth(edge, 0.4 * radius, away.sqrt())
+    } else {
+        0.0
+    }
+}
+
+impl Forest {
+    /// Share of the light that groups of plants and bushes leave to the ground at a place: less than all of it below them, so that they stand
+    /// there and do not float.
+    pub fn light_below(&self, at: Vec2) -> f32 {
+        let grid = self.land.grid;
+        let (low, high) = (grid.cell_at(at - COVER), grid.cell_at(at + COVER));
+        let cells = (low.y..=high.y).flat_map(|y| (low.x..=high.x).map(move |x| ivec2(x, y)));
+        let cover = cells.filter_map(|cell| grid.index(cell)).map(|cell| {
+            let groups = self.groups(cell).iter();
+            let groups = groups.map(|group| group.dense * covered(group.spread, group.middle - at));
+            let bushes = self.cells[cell].things.iter().filter(|thing| thing.kind == Kind::Shrub);
+            groups.sum::<f32>() + bushes.map(|bush| covered(bush.size, bush.place() - at)).sum::<f32>()
+        });
+        1.0 - 0.35 * cover.sum::<f32>().min(1.0)
+    }
+
+    /// The groups of plants in a cell. They are the same whoever asks for them first.
+    fn groups(&self, cell: usize) -> &[Group] {
+        self.cells[cell].groups.get_or_init(|| {
+            let place = self.land.grid.cell(cell);
+            let center = self.land.grid.cell_center(place);
+            let pen = Pen {
+                forest: self,
+                cell: &self.cells[cell],
+                place,
+                center,
+                look: self.land.look(center),
+                level: &self.land.data.levels[0],
+                far: 0,
+            };
+            pen.sow()
+        })
+    }
+}
+
 /// Horizontal and across a direction.
 fn aside(way: Vec3) -> Vec3 {
     vec3(-way.z, 0.0, way.x).normalize_or(Vec3::X)
@@ -49,12 +112,13 @@ impl Pen<'_> {
     pub(crate) fn canopy(&self, part: usize, parts: usize, geometry: &mut Geometry) {
         for tree in &self.cell.trees {
             for (index, twig) in tree.twigs.iter().enumerate().skip(part).step_by(parts) {
-                let light = self.light(twig.from.y - tree.foot.y);
-                // Leaves close to the trunk lie in the shade of the others.
-                let trunk = tree.point((twig.from.y - tree.foot.y) / tree.height);
-                let out = (twig.from + twig.way - trunk).with_y(0.0);
-                let open = 0.66 + 0.34 * smooth(0.04, 0.16, out.length() / tree.height);
-                self.shoot(twig, index, tree.leaf, tree.fresh, light * open, out, geometry);
+                let share = (twig.from.y - tree.foot.y) / tree.height;
+                let out = (twig.from + twig.way - tree.point(share)).with_y(0.0);
+                // It is dark near the trunk, except at its top, and wherever other leaves are above.
+                let outside = smooth(0.04, 0.16, out.length() / tree.height).max(smooth(0.86, 0.98, share));
+                let open = outside * f32::from(twig.light) / 255.0;
+                let light = self.light(twig.from.y - tree.foot.y) * (0.35 + 0.65 * open);
+                self.shoot(twig, index, tree.leaf, tree.fresh, light, out, geometry);
             }
         }
         for (index, thing) in self.cell.things.iter().enumerate() {
@@ -111,7 +175,7 @@ impl Pen<'_> {
             geometry.shoot(&[foot, tips], across, 1.0, leaf, cut, |share, side| {
                 // Lit as a part of the round crown, not as a flat card.
                 let normal = out * 0.5 + Vec3::Y * 0.7 + way * (0.7 * share - 0.2) + across * (0.3 * side);
-                (normal.normalize_or(Vec3::Y), tint(tone, 0.58 + 0.42 * share))
+                (normal.normalize_or(Vec3::Y), tint(tone, 0.40 + 0.60 * share))
             });
         }
     }
@@ -132,6 +196,7 @@ impl Pen<'_> {
                 from: thing.at + out * (0.12 * thing.size) - Vec3::Y * 0.05,
                 way: way * (thing.size * rng.range(0.95, 1.55)),
                 is_crown: false,
+                light: u8::MAX,
             };
             self.shoot(&twig, index, leaf, fresh, self.light(1.0), out, geometry);
         }
@@ -206,36 +271,60 @@ impl Pen<'_> {
         suits - trodden - if shore < 0.6 { 2.0 } else { 0.0 }
     }
 
-    /// One of `parts` shares of the plants on the ground. They stand in groups of one kind, and the ground between the groups is seen.
-    pub(crate) fn undergrowth(&self, part: usize, parts: usize, geometry: &mut Geometry) {
-        let mut rng = self.rng("undergrowth");
-        let mut index = 0;
-        for (leaf, rate) in &self.look.growth {
-            for _ in 0..(rate + rng.unit()) as usize {
-                let mut rng = Rng::new(rng.bits(), "group");
-                if index % parts == part {
-                    self.group(*leaf, geometry, &mut rng);
-                }
-                index += 1;
-            }
-        }
+    /// How much a place belongs to a thicket, from -1 to 1. The groups of all kinds move there, and between the thickets the ground is bare.
+    fn thicket(&self, at: Vec2) -> f32 {
+        noise(self.forest.land.data.seed ^ 31, at.x / 6.5, at.y / 6.5)
     }
 
-    /// Plants of one kind that stand together: old and tall ones in the middle, young ones around them.
-    fn group(&self, leaf: Leaf, geometry: &mut Geometry, rng: &mut Rng) {
-        let land = &self.forest.land;
-        let habit = &land.data.habits[&leaf];
-        let places = (0..4).map(|_| {
+    /// How far leaves and feet have trodden down the plants at a place, from 0 to 1: on trails, and where somebody has to stand.
+    fn trodden(&self, at: Vec2) -> f32 {
+        self.trail(at).max(smooth(0.6, -0.4, self.forest.land.room(at)))
+    }
+
+    /// Finds a place for every group of plants in this cell.
+    fn sow(&self) -> Box<[Group]> {
+        let mut rng = self.rng("undergrowth");
+        let mut groups = Vec::new();
+        for (leaf, rate) in &self.look.growth {
+            for _ in 0..(rate + rng.unit()) as usize {
+                groups.extend(self.gather(*leaf, Rng::new(rng.bits(), "group")));
+            }
+        }
+        groups.into()
+    }
+
+    /// A group of plants where they like it best, if they like it at all.
+    fn gather(&self, leaf: Leaf, mut rng: Rng) -> Option<Group> {
+        let habit = &self.forest.land.data.habits[&leaf];
+        let places = (0..8).filter_map(|_| {
             let at = self.center + vec2(rng.range(-0.5, 0.5), rng.range(-0.5, 0.5)) * CELL;
-            (self.liking(habit, at), at)
+            let liking = self.liking(habit, at);
+            (liking > -1.0).then(|| (liking + 1.5 * self.thicket(at), at))
         });
-        let best = places.max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, middle)) = best.filter(|(liking, _)| *liking > -1.0) else {
-            return;
-        };
+        let (_, middle) = places.max_by(|a, b| a.0.total_cmp(&b.0))?;
         let (least, most) = habit.group;
         let count = least + rng.below(most + 1 - least);
-        let spread = habit.spread * (count as f32 / most as f32).sqrt();
+        Some(Group {
+            leaf,
+            middle,
+            spread: habit.spread * (count as f32 / most as f32).sqrt(),
+            count,
+            dense: (0.3 * count as f32).min(1.0) * smooth(0.0, 0.6, habit.height.1) * (1.0 - self.trodden(middle)),
+            rng,
+        })
+    }
+
+    /// One of `parts` shares of the plants on the ground.
+    pub(crate) fn undergrowth(&self, part: usize, parts: usize, geometry: &mut Geometry) {
+        let cell = self.forest.land.grid.index(self.place).unwrap_or(0);
+        let groups = self.forest.groups(cell).iter().skip(part).step_by(parts);
+        groups.for_each(|group| self.group(group, geometry));
+    }
+
+    fn group(&self, group: &Group, geometry: &mut Geometry) {
+        let land = &self.forest.land;
+        let habit = &land.data.habits[&group.leaf];
+        let (middle, spread, count, mut rng) = (group.middle, group.spread, group.count, group.rng.clone());
         // Far away a few larger ones stand for all.
         let drawn = libm::ceilf(count as f32 * self.level.plants) as usize;
         let tone = rng.unit();
@@ -263,8 +352,8 @@ impl Pen<'_> {
             }
             let age = (1.0 - 0.7 * away) * (0.4 + 0.6 * age);
             let height = habit.height.0 + (habit.height.1 - habit.height.0) * age;
-            // Trails and the spots where somebody has to stand are trodden down: little grows there, and it stays low.
-            let trodden = self.trail(at).max(smooth(0.6, -0.4, land.room(at)));
+            // Little grows where many walk, and it stays low.
+            let trodden = self.trodden(at);
             let height = (height * self.look.lush).min(0.3 / trodden.max(0.1));
             if luck < 0.6 * trodden {
                 continue;
@@ -272,7 +361,7 @@ impl Pen<'_> {
             let tone = (tone + shade).clamp(0.0, 1.0);
             let fresh = land.blend(at, |look| Vec3::from(look.plants.0).lerp(look.plants.1.into(), tone));
             let plant = Plant {
-                leaf,
+                leaf: group.leaf,
                 foot: land.on(at) - Vec3::Y * 0.03,
                 height,
                 turn,
@@ -318,7 +407,7 @@ impl Pen<'_> {
             let is_bent = high - low > 18.0 && self.far < 2;
             // It is dark between the stalks. On a flat card it has to grow brighter evenly, see `Geometry::shoot`.
             let lit = |share: f32| if is_bent { share.min(0.7) / 0.7 } else { share };
-            let color = |share: f32| tint(plant.fresh, plant.light * (0.42 + 0.58 * lit(share)));
+            let color = |share: f32| tint(plant.fresh, plant.light * (0.26 + 0.74 * lit(share)));
             let normal = |share: f32, side: f32| {
                 let normal = Vec3::Y * 0.8 + out * (0.7 * share) + aside(out) * (0.3 * side);
                 (normal.normalize(), color(share))
@@ -647,6 +736,7 @@ impl Pen<'_> {
                 from: foot,
                 way: way.normalize_or(Vec3::NEG_Y) * rng.range(0.3, 0.55),
                 is_crown: true,
+                light: u8::MAX,
             };
             let light = self.light(foot.y - ground);
             self.shoot(

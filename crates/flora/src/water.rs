@@ -59,11 +59,11 @@ const HIDDEN: f32 = 0.04;
 const SPLASH: f32 = 0.5;
 
 impl Pen<'_> {
-    /// Writes into the colours of all that is solid how dry it is, as alpha: from 0 in the water to 255. `counts` says how many corners every
-    /// layer had before the last step.
-    pub(crate) fn soak(&self, counts: [usize; Layer::ALL.len()], parts: &mut Parts) {
-        let solid = Layer::ALL.into_iter().zip(counts);
-        for (layer, count) in solid.filter(|(layer, _)| !matches!(layer, Layer::Foliage | Layer::Mud)) {
+    /// Writes into the colours of all that is solid how dry it is, as alpha: from 0 in the water to 255. `starts` says how many corners and
+    /// indices every layer had before the last step.
+    pub(crate) fn soak(&self, starts: [(usize, usize); Layer::ALL.len()], parts: &mut Parts) {
+        let solid = Layer::ALL.into_iter().zip(starts);
+        for (layer, (count, _)) in solid.filter(|(layer, _)| !matches!(layer, Layer::Foliage | Layer::Mud)) {
             let geometry = parts.at(layer);
             let corners = geometry.positions[count..].iter().zip(&mut geometry.colors[count..]);
             for (position, color) in corners {

@@ -1,11 +1,14 @@
 //! The whole forest, and what of it is solid. `planter.rs` plants it.
 
+use std::sync::OnceLock;
+
 use glam::{Vec2, Vec3, vec2, vec3};
 use ts_collision::{Capsule, Floor, Solids};
 use ts_routes::Routes;
 use ts_worldgen::{Land, Role, WorldData};
 
 use crate::planter;
+use crate::plants::Group;
 use crate::thing::Thing;
 use crate::tree::{Tree, Twig};
 use crate::water::Wet;
@@ -26,6 +29,8 @@ pub struct Cell {
     pub(crate) wet: Wet,
     /// Nothing solid is wet above this height. Where there is no water far and wide it is the lowest number.
     pub(crate) damp: f32,
+    /// The groups of plants on the ground. Nobody looks for them before they are drawn for the first time.
+    pub(crate) groups: OnceLock<Box<[Group]>>,
 }
 
 pub struct Forest {

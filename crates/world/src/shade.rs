@@ -3,8 +3,9 @@
 //! While the camera moves, blocks change their level of detail. If their shade changed with them, spots of sunlight would jump around
 //! the hero. So the picture and the shade are kept apart: what throws shade are twins that only the sun sees, and a block can be drawn
 //! at one level and throw the shade of another. Which level that is, the data say (see `ts_worldgen::Level`). The leaves always throw
-//! that of the same level, whose twins are cards of their own ([`ts_flora::Cover`]). A twin is there only while its shade can fall on
-//! something in view.
+//! that of the same level, whose twins are cards of their own ([`ts_flora::Cover`]). All that is solid has one twin together, of nothing but
+//! places ([`ts_flora::Parts::solid`]), because every one costs a draw call. A twin is there only while its shade can fall on something in
+//! view.
 
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::RenderLayers;
@@ -22,23 +23,33 @@ const LOWEST: f32 = 0.2;
 /// Metres by which more is taken for visible than there is.
 const MARGIN: f32 = 1.0;
 
+/// What throws its shade together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Caster {
+    /// All that is solid.
+    Solid,
+    Leaves,
+}
+
+impl Caster {
+    pub const ALL: [Self; 2] = [Self::Solid, Self::Leaves];
+
+    /// Whether it throws shade at a level of detail.
+    pub fn casts(self, level: &Level) -> bool {
+        match self {
+            Self::Solid => Layer::ALL.iter().any(|layer| layer.casts(level)),
+            Self::Leaves => level.shade.is_some(),
+        }
+    }
+}
+
 /// A mesh that only the sun sees.
 #[derive(Component, Clone, Copy, Debug)]
 #[require(RenderLayers::layer(SHADE_LAYER))]
 pub(crate) struct Shade {
     pub block: usize,
     pub level: usize,
-    pub layer: Layer,
-}
-
-/// Whether something throws shade at a level of detail.
-pub(crate) fn casts(layer: Layer, level: &Level) -> bool {
-    match layer {
-        Layer::Ground | Layer::Mud => false,
-        Layer::Wood | Layer::Planks => level.wood_casts,
-        Layer::Stone | Layer::Metal => level.small_casts,
-        Layer::Foliage => level.shade.is_some(),
-    }
+    pub caster: Caster,
 }
 
 /// Where shade is seen, and from where it falls there.
@@ -174,7 +185,7 @@ pub(crate) fn show_twins(
     };
     for (shade, bounds, place, mut visibility) in &mut twins {
         let center = place.translation + Vec3::from(bounds.center);
-        let is_seen = streamer.caster(shade.block, shade.layer) == Some(shade.level)
+        let is_seen = streamer.level_of_shade(shade.block, shade.caster) == Some(shade.level)
             && sunlight.reaches(center, bounds.half_extents.into());
         visibility.set_if_neq(if is_seen {
             Visibility::Inherited

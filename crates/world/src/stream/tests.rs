@@ -1,4 +1,5 @@
 use std::any::TypeId;
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::camera::CameraPlugin;
@@ -10,13 +11,49 @@ use bevy::mesh::MeshPlugin;
 use bevy::state::app::StatesPlugin;
 use ts_contracts::{ContractsPlugin, Loading, Realm};
 use ts_core::Rng;
+use ts_worldgen::WorldData;
 
 use super::*;
-use crate::WorldPlugin;
+use crate::{Map, WorldPlugin};
+
+/// How much is built in a frame is a matter of milliseconds. Tests run beside compilers and other tests, and what they find out must not depend
+/// on them: here every byte takes its time. `drawn`: so many bytes has the piece added to what is drawn.
+///
+/// Measured on 24 December 2026 by the jumps of the test below: while six others worked on the laptop of the game, a million bytes took it
+/// about 8.5 ms. Here it takes half as long again. There is no hole at 25 ms either, but then the finest level comes late.
+pub(super) fn pay(clock: &Clock, piece: Piece, drawn: usize) {
+    /// Milliseconds for every piece, for a million bytes that are drawn, and for a million that become meshes.
+    const COSTS: [f32; 3] = [0.01, 12.0, 4.0];
+    let [always, draw, send] = COSTS;
+    let bytes = match piece {
+        Piece::Draw(..) => drawn as f32 * draw,
+        Piece::Send(..) => piece.bytes() as f32 * send,
+    };
+    let Clock::Pretended(passed) = clock;
+    passed.set(passed.get() + always + bytes / 1e6);
+}
+
+/// Whatever comes before the building takes a little of every frame.
+pub(super) fn clock() -> Clock {
+    Clock::Pretended(0.2.into())
+}
+
+/// Bytes of all that is drawn and not a mesh yet.
+pub(super) fn piled(streamer: &Streamer) -> usize {
+    (0..PILES).map(|pile| bytes_of(pile, streamer.pile(pile).end())).sum()
+}
+
+/// The forest of today, of which only what is near is kept, as it is with the large one.
+fn today() -> WorldData {
+    let mut data = WorldData::of_the_game();
+    data.stream.keep = 150.0;
+    data
+}
 
 /// The game without a screen, with the camera and the sun of the experiments: one shadow map that reaches 36 m.
-fn game() -> App {
+fn game(map: WorldData) -> App {
     let mut app = App::new();
+    app.insert_resource(Map(map));
     app.add_plugins((
         MinimalPlugins,
         StatesPlugin,
@@ -91,10 +128,28 @@ fn settle(app: &mut App) {
     panic!("the forest is never complete");
 }
 
+/// The meshes that the camera sees, and those that are in the shadow map.
+fn seen(world: &mut World) -> [Vec<Entity>; 2] {
+    let (eye, seen) = world
+        .query::<(Entity, &VisibleEntities)>()
+        .iter(world)
+        .map(|(eye, seen)| (eye, seen.get(TypeId::of::<Mesh3d>()).to_vec()))
+        .next()
+        .expect("a camera");
+    let shadows = world
+        .query::<&CascadesVisibleEntities>()
+        .iter(world)
+        .filter_map(|cascades| cascades.entities.get(&eye))
+        .flatten()
+        .flat_map(|cascade| cascade.entities.iter().copied())
+        .collect();
+    [seen, shadows]
+}
+
 /// Draw calls and triangles of the picture and of the shadow map.
 fn load(app: &mut App) -> [(usize, usize); 2] {
     let world = app.world_mut();
-    let total = |world: &World, entities: &[Entity]| {
+    seen(world).map(|entities| {
         let meshes = world.resource::<Assets<Mesh>>();
         let mesh = |entity: &Entity| meshes.get(&world.get::<Mesh3d>(*entity)?.0);
         let sizes = entities
@@ -102,21 +157,38 @@ fn load(app: &mut App) -> [(usize, usize); 2] {
             .filter_map(mesh)
             .map(|mesh| mesh.indices().map_or(0, |indices| indices.len() / 3));
         sizes.fold((0, 0), |(draws, triangles), more| (draws + 1, triangles + more))
-    };
-    let (eye, seen) = world
-        .query::<(Entity, &VisibleEntities)>()
-        .iter(world)
-        .map(|(eye, seen)| (eye, seen.get(TypeId::of::<Mesh3d>()).to_vec()))
-        .next()
-        .expect("a camera");
-    let shadows: Vec<Entity> = world
-        .query::<&CascadesVisibleEntities>()
-        .iter(world)
-        .filter_map(|cascades| cascades.entities.get(&eye))
-        .flatten()
-        .flat_map(|cascade| cascade.entities.iter().copied())
-        .collect();
-    [total(world, &seen), total(world, &shadows)]
+    })
+}
+
+/// What a view is spent on: draw calls and triangles of every surface at every level, in the picture and in the shadow map.
+fn census(app: &mut App) -> String {
+    let world = app.world_mut();
+    let mut levels = BTreeMap::new();
+    for block in &world.resource::<Streamer>().blocks {
+        for (level, built) in block.built.iter().enumerate() {
+            let entities = built.iter().flat_map(|built| built.entities.iter().chain(&built.twins));
+            levels.extend(entities.map(|entity| (*entity, level)));
+        }
+    }
+    let [picture, shadow] = seen(world);
+    let mut counts = BTreeMap::<String, (usize, usize)>::new();
+    let meshes = world.resource::<Assets<Mesh>>();
+    for (what, entities) in [("picture", picture), ("shadow", shadow)] {
+        for entity in entities {
+            let level = levels.get(&entity).map_or("-".to_string(), usize::to_string);
+            let surface = world
+                .get::<Surface>(entity)
+                .map_or("?".to_string(), |surface| format!("{surface:?}"));
+            let mesh = world.get::<Mesh3d>(entity).and_then(|mesh| meshes.get(&mesh.0));
+            let triangles = mesh.and_then(Mesh::indices).map_or(0, |indices| indices.len() / 3);
+            let count = counts.entry(format!("{what} {level} {surface}")).or_default();
+            *count = (count.0 + 1, count.1 + triangles);
+        }
+    }
+    let counts = counts
+        .iter()
+        .map(|(what, (draws, triangles))| format!("\n  {what:<18}{draws:>4}{triangles:>8}"));
+    counts.collect()
 }
 
 /// Every block that can be in view is drawn, and with meshes that exist.
@@ -126,7 +198,8 @@ fn assert_whole(app: &App) {
         if streamer.suitable(block).is_none() {
             continue;
         }
-        let shown = streamer.blocks[block].shown.expect("a hole in the forest");
+        let shown = streamer.blocks[block].shown;
+        let shown = shown.unwrap_or_else(|| panic!("a hole in the forest {:.0} m away", streamer.distance(block)));
         let built = streamer.blocks[block].built[shown]
             .as_ref()
             .expect("a level that does not exist");
@@ -137,23 +210,33 @@ fn assert_whole(app: &App) {
     }
 }
 
-#[test]
-fn from_everywhere_the_forest_is_cheap_enough() {
-    let mut app = game();
+/// Draw calls and triangles at all places of a map and at 40 other points. None may cost more than the graphics card can do.
+fn assert_cheap(map: WorldData) {
     let mut rng = Rng::new(2, "viewpoints");
+    let half = 0.5 * map.side - 20.0;
+    let places: Vec<Vec2> = map
+        .places
+        .iter()
+        .map(|place| place.center() + Vec2::new(3.0, 5.0))
+        .collect();
+    let mut app = game(map);
     let solids = &app.world().resource::<Realm>().solids;
     let floors: Vec<Vec3> = solids.floors().iter().map(|floor| floor.center).collect();
-    let views: Vec<Vec3> = (0..40)
-        .map(|i| {
-            if i % 2 == 0 {
-                let (x, z) = (rng.range(-120.0, 120.0), rng.range(-120.0, 120.0));
-                Vec3::new(x, solids.ground(x, z) + 2.5, z)
-            } else {
-                floors[rng.below(floors.len())] + rng.heading() * 4.5 + Vec3::Y * 2.8
-            }
-        })
-        .collect();
-    let mut worst = (0, 0);
+    let others = (0..40).map(|i| {
+        if i % 2 == 0 {
+            let (x, z) = (rng.range(-half, half), rng.range(-half, half));
+            Vec3::new(x, solids.ground(x, z) + 2.5, z)
+        } else {
+            floors[rng.below(floors.len())] + rng.heading() * 4.5 + Vec3::Y * 2.8
+        }
+    });
+    let mut views: Vec<Vec3> = others.collect();
+    views.extend(
+        places
+            .iter()
+            .map(|at| Vec3::new(at.x, solids.ground(at.x, at.y) + 2.8, at.y)),
+    );
+    let mut worst = [(0, String::new()), (0, String::new())];
     for eye in views {
         let at = eye + rng.heading() + Vec3::Y * rng.range(-0.5, 0.2);
         look(&mut app, eye, at);
@@ -166,18 +249,75 @@ fn from_everywhere_the_forest_is_cheap_enough() {
             shadow.0, shadow.1
         );
         assert!(shadow.0 > 0, "there is a shadow");
-        worst = (worst.0.max(draws), worst.1.max(triangles));
+        for (worst, cost) in worst.iter_mut().zip([draws, triangles]) {
+            if cost > worst.0 {
+                *worst = (cost, format!("{eye:.0} {}", census(&mut app)));
+            }
+        }
     }
-    println!("at most {worst:?}");
-    assert!(worst.0 <= 250, "{} draw calls", worst.0);
-    assert!(worst.1 <= 600_000, "{} triangles", worst.1);
+    let [(draws, dearest), (triangles, largest)] = worst;
+    println!("at most {draws} draws: {dearest}");
+    println!("at most {triangles} triangles: {largest}");
+    assert!(draws <= 250, "{draws} draw calls");
+    assert!(triangles <= 600_000, "{triangles} triangles");
+}
+
+#[test]
+fn from_everywhere_the_forest_is_cheap_enough() {
+    assert_cheap(today());
+}
+
+#[test]
+fn from_everywhere_the_large_forest_is_cheap_enough() {
+    assert_cheap(WorldData::large());
+}
+
+/// Runs through bends, close to the ground and faster than any hero.
+fn assert_whole_on_a_run(map: WorldData, bends: &[(f32, f32)]) {
+    const SPEED: f32 = 15.0;
+    let mut app = game(map);
+    let bends: Vec<Vec2> = bends.iter().copied().map(Vec2::from).collect();
+    let (mut most, mut frames, mut fine, mut sent) = (0, 0, 0, 0);
+    // The camera comes from far away, and the game shows nothing before the new surroundings are there. Then it sets out at once.
+    let first = Vec3::new(bends[0].x, 8.0, bends[0].y);
+    look(&mut app, first, first + Vec3::X);
+    app.update();
+    while app.world().resource::<Streamer>().has_jumped {
+        app.update();
+    }
+    for pair in bends.windows(2) {
+        let steps = (pair[0].distance(pair[1]) / SPEED * 60.0) as usize;
+        for step in 0..steps {
+            let at = pair[0].lerp(pair[1], step as f32 / steps as f32);
+            let eye = Vec3::new(at.x, 8.0, at.y);
+            let ahead = pair[1] - pair[0];
+            look(&mut app, eye, eye + Vec3::new(ahead.x, 0.0, ahead.y));
+            app.update();
+            assert_whole(&app);
+            if frames % 60 == 0 {
+                assert_only_near(&mut app);
+            }
+            let streamer = app.world().resource::<Streamer>();
+            most = most.max(streamer.bytes());
+            sent = sent.max(streamer.sent);
+            frames += 1;
+            fine += usize::from(streamer.blocks[streamer.below()].shown == Some(0));
+        }
+    }
+    println!(
+        "{} MB of meshes at most, once in memory and once on the graphics card",
+        most / 1_000_000
+    );
+    println!("{fine} of {frames} frames with full detail under the camera, at most {sent} bytes sent in one of them");
+    assert!(100 * fine >= 95 * frames, "{fine} of {frames} frames with full detail");
+    assert!(2 * most < 500_000_000, "{most} bytes");
+    let most = 1000.0 * app.world().resource::<Streamer>().rules.sent;
+    assert!(sent as f32 <= most, "{sent} bytes in one frame");
 }
 
 #[test]
 fn at_full_speed_there_is_never_a_hole() {
-    const SPEED: f32 = 15.0;
-    let mut app = game();
-    // Bends through the whole area, close to the ground.
+    // Bends through the whole area.
     let bends = [
         (0.0, 90.0),
         (110.0, 60.0),
@@ -188,50 +328,162 @@ fn at_full_speed_there_is_never_a_hole() {
         (110.0, -100.0),
         (-20.0, -90.0),
     ];
-    let bends = bends.map(Vec2::from);
-    let (mut most, mut frames, mut fine, mut sent) = (0, 0, 0, 0);
-    // The camera comes from far away. Until its new surroundings are there, as much as possible goes out in every frame.
-    let mut is_running = false;
-    for pair in bends.windows(2) {
-        let steps = (pair[0].distance(pair[1]) / SPEED * 60.0) as usize;
-        for step in 0..steps {
-            let at = pair[0].lerp(pair[1], step as f32 / steps as f32);
-            let eye = Vec3::new(at.x, 8.0, at.y);
-            let ahead = pair[1] - pair[0];
-            look(&mut app, eye, eye + Vec3::new(ahead.x, 0.0, ahead.y));
-            app.update();
-            assert_whole(&app);
-            let streamer = app.world().resource::<Streamer>();
-            most = most.max(streamer.bytes());
-            if is_running {
-                sent = sent.max(streamer.sent);
-            }
-            is_running |= frames > 0 && !streamer.has_jumped;
-            frames += 1;
-            fine += usize::from(streamer.blocks[streamer.below()].shown == Some(0));
+    assert_whole_on_a_run(today(), &bends);
+}
+
+/// The way of the story: from the pond of the village to Fangaia, Cantiere, Tana, and back to the great tree.
+#[test]
+fn at_full_speed_there_is_never_a_hole_in_the_large_forest() {
+    let bends = [
+        (-86.0, 278.0),
+        (-222.0, 40.0),
+        (222.0, 30.0),
+        (14.0, -224.0),
+        (0.0, 0.0),
+    ];
+    assert_whole_on_a_run(WorldData::large(), &bends);
+}
+
+/// Nothing far away has a mesh, and what was near once has given its meshes back.
+fn assert_only_near(app: &mut App) {
+    let world = app.world_mut();
+    let streamer = world.resource::<Streamer>();
+    let (window, eye) = (streamer.window, streamer.eye);
+    for (index, block) in streamer.blocks.iter().enumerate() {
+        let is_bare = block.built.iter().all(Option::is_none) && block.shown.is_none();
+        assert!(
+            window.holds(index) || is_bare,
+            "block {index} is far away and has a mesh"
+        );
+        let distance = streamer.distance(index);
+        assert!(distance > 150.0 || window.holds(index), "block {index} at {distance} m");
+    }
+    // What the streamer knows is all there is: every mesh belongs to one of its blocks, to the one that is being built, or to a vine.
+    let kept = streamer.blocks.iter().flat_map(|block| &block.built).flatten();
+    let kept = kept.chain(streamer.job.iter().map(|job| &job.built));
+    let kept: usize = kept.map(|built| built.entities.len() + built.twins.len()).sum();
+    let pieces = world.query_filtered::<(), Or<(With<Chunk>, With<Shade>)>>();
+    assert_eq!(
+        { pieces }.iter(world).count(),
+        kept,
+        "a mesh that nobody will ever remove"
+    );
+    for (place, surface) in world.query::<(&Transform, &Surface)>().iter(world) {
+        let away = place.translation.xz().distance(eye);
+        assert!(
+            *surface != Surface::GrabVine || away <= 121.0,
+            "a vine {away} m away has a mesh"
+        );
+    }
+}
+
+/// From one end of the large forest to the other, again and again: the meshes stay as many as the place needs, and all vines nearby are there.
+#[test]
+fn nothing_is_left_behind_in_the_large_forest() {
+    let mut app = game(WorldData::large());
+    let blocks = app.world().resource::<Streamer>().blocks.len();
+    let mut first = None;
+    for (x, z) in [
+        (0.0, 232.0),
+        (222.0, 30.0),
+        (-222.0, 40.0),
+        (14.0, -224.0),
+        (0.0, 232.0),
+    ] {
+        let eye = Vec3::new(x, 8.0, z);
+        look(&mut app, eye, eye + Vec3::X);
+        app.update();
+        settle(&mut app);
+        assert_whole(&app);
+        assert_only_near(&mut app);
+        let world = app.world_mut();
+        let entities = world.query::<&Mesh3d>().iter(world).count();
+        let meshes = world.resource::<Assets<Mesh>>().len();
+        assert_eq!(meshes, entities, "a mesh that nothing shows");
+        let streamer = world.resource::<Streamer>();
+        let (looked_at, bytes) = (streamer.window.blocks().count(), streamer.bytes());
+        println!(
+            "at {x}, {z}: {looked_at} of {blocks} blocks, {meshes} meshes, {} MB",
+            bytes / 1_000_000
+        );
+        assert!(looked_at <= 169, "{looked_at} blocks are looked at");
+        // Every vine within sight has its mesh.
+        let near = |place: Vec3| place.xz().distance(eye.xz());
+        let vines = world.resource::<ts_contracts::Vines>().0.iter();
+        let wanted = vines.filter(|vine| near(vine.anchor) < 95.0).count();
+        let ropes = world.query::<(&Transform, &Surface, &Visibility)>();
+        let ropes: Vec<(f32, Visibility)> = { ropes }
+            .iter(world)
+            .filter(|(_, surface, _)| **surface == Surface::GrabVine)
+            .map(|(place, _, visibility)| (near(place.translation), *visibility))
+            .collect();
+        assert!(
+            ropes.iter().filter(|(away, _)| *away < 95.0).count() == wanted && wanted > 3,
+            "{wanted} vines are near"
+        );
+        for (away, visibility) in ropes {
+            assert_eq!(visibility == Visibility::Inherited, away < 81.9, "a vine {away} m away");
+        }
+        // Only the nearest ones are drawn with all their leaves and knots.
+        let world = app.world();
+        let vines = &world.resource::<ts_contracts::Vines>().0;
+        for (vine, far) in vines.iter().zip(world.resource::<crate::ropes::Ropes>().versions()) {
+            let away = near(vine.anchor);
+            assert!(away > 45.0 || far == Some(0), "a coarse vine {away} m away");
+            assert!(away < 49.2 || far != Some(0), "a fine vine {away} m away");
+        }
+        if x == 0.0 {
+            let before = *first.get_or_insert((meshes, bytes));
+            assert_eq!(before.0, meshes, "as many as the first time");
         }
     }
-    println!(
-        "{} MB of meshes at most, once in memory and once on the graphics card",
-        most / 1_000_000
-    );
-    println!("{fine} of {frames} frames with full detail under the camera, at most {sent} bytes sent in one of them");
-    assert!(2 * most < 500_000_000, "{most} bytes");
-    let most = 1000.0 * app.world().resource::<Streamer>().rules.sent;
-    assert!(sent as f32 <= most, "{sent} bytes in one frame");
+}
+
+/// Near the camera floods have a surface of their own, for the material of real water. Pools of mud stay mud, and beyond the second level
+/// both are wet ground: draw calls are rare.
+#[test]
+fn water_is_water_near_the_camera_and_wet_ground_in_the_distance() {
+    let mut app = game(WorldData::large());
+    let eye = Vec3::new(-225.0, 8.0, 70.0);
+    look(&mut app, eye, eye + Vec3::X);
+    app.update();
+    settle(&mut app);
+    let mut counts = [[0; 2]; LEVELS];
+    let streamer = app.world().resource::<Streamer>();
+    for built in streamer.window.blocks().map(|block| &streamer.blocks[block].built) {
+        for (level, entity) in built.iter().enumerate().flat_map(|(level, built)| {
+            let entities = built.iter().flat_map(|built| &built.entities);
+            entities.map(move |entity| (level, *entity))
+        }) {
+            let surface = *app.world().get::<Surface>(entity).expect("a surface");
+            assert!(app.world().get::<NotShadowCaster>(entity).is_some());
+            counts[level][0] += usize::from(surface == Surface::Water);
+            counts[level][1] += usize::from(!matches!(
+                surface,
+                Surface::Ground | Surface::Bark | Surface::Leaves | Surface::Stone
+            ));
+        }
+    }
+    println!("water, and everything that is not ground, bark, leaves or stone, at each level: {counts:?}");
+    assert!(counts[0][0] > 3 && counts[1][0] > 3, "{counts:?}");
+    assert_eq!(counts[FAR], [0, 0], "four layers are enough for the distance");
 }
 
 /// The graphics card gets everything in small pieces, however much grows in a block.
 #[test]
 fn no_mesh_is_larger_than_what_may_be_sent_in_a_frame() {
-    let mut app = game();
+    let mut app = game(today());
     settle(&mut app);
     let world = app.world_mut();
     let most = 1000.0 * world.resource::<Streamer>().rules.sent;
     let meshes: Vec<_> = world.query::<&Mesh3d>().iter(world).map(|mesh| mesh.id()).collect();
     let assets = world.resource::<Assets<Mesh>>();
-    let size =
-        |mesh: &Mesh| Geometry::bytes_of((mesh.count_vertices(), mesh.indices().map_or(0, |indices| indices.len())));
+    // What only throws shade has nothing but places.
+    let size = |mesh: &Mesh| {
+        let indices = Geometry::bytes_of((mesh.count_vertices(), mesh.indices().map_or(0, |indices| indices.len())));
+        indices - Geometry::bytes_of((mesh.count_vertices(), 0))
+            + mesh.count_vertices() * mesh.get_vertex_size() as usize
+    };
     let sizes: Vec<usize> = meshes.iter().filter_map(|mesh| assets.get(*mesh)).map(size).collect();
     let largest = sizes.iter().max().copied().unwrap_or_default();
     println!("{} meshes, the largest one has {largest} bytes", sizes.len());
@@ -268,7 +520,7 @@ fn a_piece_that_does_not_fit_waits_for_the_next_frame() {
     pace.learn(0, send(5000), 0.5, 2.0);
     assert!((pace.expected(2, send(10_000)) - 1.0).abs() < 1e-4);
 
-    let mut app = game();
+    let mut app = game(today());
     let mut streamer = app.world_mut().resource_mut::<Streamer>();
     streamer.pace = pace;
     streamer.sent = 0;
@@ -289,7 +541,16 @@ fn nothing_is_left_for_later_when_the_clock_stops() {
 
 #[test]
 fn after_a_jump_the_surroundings_are_there_within_two_seconds() {
-    let mut app = game();
+    assert_quick_after_a_jump(today());
+}
+
+#[test]
+fn after_a_jump_in_the_large_forest_the_surroundings_are_there_within_two_seconds() {
+    assert_quick_after_a_jump(WorldData::large());
+}
+
+fn assert_quick_after_a_jump(map: WorldData) {
+    let mut app = game(map);
     let surroundings = |app: &App| app.world().resource::<Surroundings>().0;
     settle(&mut app);
     assert_eq!(surroundings(&app), 1.0);
@@ -316,7 +577,7 @@ fn after_a_jump_the_surroundings_are_there_within_two_seconds() {
 
 #[test]
 fn weak_and_strong_machines_get_less_and_more() {
-    let mut app = game();
+    let mut app = game(today());
     let eye = Vec3::new(30.0, 6.0, 40.0);
     look(&mut app, eye, Vec3::ZERO);
     let [weak, normal, strong] = [0.5, 1.0, 3.0].map(|reach| {
@@ -344,7 +605,7 @@ fn weak_and_strong_machines_get_less_and_more() {
 #[test]
 fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
     const SPEED: f32 = 6.0;
-    let mut app = game();
+    let mut app = game(today());
     let mut rng = Rng::new(7, "rays");
     let to_sun = Vec3::new(-0.44, 0.788, -0.43).normalize();
     let (from, to) = (Vec2::new(-10.0, 88.0), Vec2::new(42.0, -66.0));
@@ -377,7 +638,14 @@ fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
             let aside = ahead.cross(Vec3::Y) * rng.range(-0.95, 0.95) * 36.0;
             let place = eye + (ahead.with_y(0.0).normalize() * 35.0 + aside) * rng.range(0.05, 0.98);
             let place = place.with_y(app.world().resource::<Realm>().solids.ground(place.x, place.z));
-            for block in 0..streamer.blocks.len() {
+            // Every tree that can stand in the way has its foot near the line below it.
+            let above = to_sun.xz() / to_sun.y * (streamer.highest - streamer.lowest);
+            let is_near = |block: &usize| {
+                let on_the_way = (0..=8).map(|step| place.xz() + above * (step as f32 / 8.0));
+                let away = on_the_way.map(|at| streamer.grid.block_distance(*block, at));
+                away.fold(f32::MAX, f32::min) < 20.0
+            };
+            for block in (0..streamer.blocks.len()).filter(is_near) {
                 let trees = streamer.grid.cells_of(block).flat_map(|cell| &forest.cells[cell].trees);
                 let is_shaded = trees.flat_map(|tree| &tree.twigs).any(|twig| {
                     let way = twig.from + 0.5 * twig.way - place;
@@ -387,7 +655,11 @@ fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
                     continue;
                 }
                 met += 1;
-                assert_eq!(streamer.caster(block, Layer::Foliage), Some(1), "always the same level");
+                assert_eq!(
+                    streamer.level_of_shade(block, Caster::Leaves),
+                    Some(1),
+                    "always the same level"
+                );
                 let built = streamer.blocks[block].built[1].as_ref().expect("its shade is built");
                 let bounds = |twin: &Entity| {
                     let bounds = app.world().get::<bevy::camera::primitives::Aabb>(*twin);
@@ -396,7 +668,7 @@ fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
                 let covers = built.twins.iter().filter(|twin| {
                     let shade = app.world().get::<Shade>(**twin).expect("a twin");
                     // The plants on the ground are flat, except where the ridge begins.
-                    shade.layer == Layer::Foliage && bounds(twin).half_extents.y > 8.0
+                    shade.caster == Caster::Leaves && bounds(twin).half_extents.y > 8.0
                 });
                 // There the crowns are higher than the plants.
                 let top = |twin: &Entity| bounds(twin).center.y + bounds(twin).half_extents.y;
@@ -415,16 +687,16 @@ fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
 /// Whatever is drawn throws no shade itself, and a block throws each kind of shade from one level only.
 #[test]
 fn the_sun_sees_every_block_once() {
-    let mut app = game();
+    let mut app = game(today());
     look(&mut app, Vec3::new(20.0, 6.0, 50.0), Vec3::ZERO);
     settle(&mut app);
     let world = app.world_mut();
     let drawn = world.query_filtered::<Entity, (With<Chunk>, Without<NotShadowCaster>)>();
     assert_eq!({ drawn }.iter(world).count(), 0);
-    let mut levels = std::collections::BTreeMap::new();
+    let mut levels = BTreeMap::new();
     for (shade, visibility) in world.query::<(&Shade, &Visibility)>().iter(world) {
         if *visibility == Visibility::Inherited {
-            let level = *levels.entry((shade.block, shade.layer as usize)).or_insert(shade.level);
+            let level = *levels.entry((shade.block, shade.caster)).or_insert(shade.level);
             assert_eq!(level, shade.level, "{shade:?} is not alone");
         }
     }

@@ -393,6 +393,7 @@ impl Sapling {
                 from: branch.point(share),
                 way: way.normalize_or(Vec3::Y) * (shoot * rng.range(0.75, 1.1)),
                 is_crown: false,
+                light: u8::MAX,
             });
         }
         self.branches.push(branch);

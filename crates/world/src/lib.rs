@@ -30,6 +30,10 @@ const SHOWN: u32 = 6;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WorldPlugin;
 
+/// Another map than the one of the game, for tests and examples: put in before the first frame.
+#[derive(Resource, Clone)]
+pub struct Map(pub WorldData);
+
 /// The forest as a plan, from which its meshes are drawn.
 #[derive(Resource)]
 pub(crate) struct Woods(pub Forest);
@@ -87,6 +91,7 @@ fn load(
     mut commands: Commands,
     mut stage: ResMut<Stage>,
     mut loading: ResMut<Loading>,
+    map: Option<Res<Map>>,
     streamer: Option<Res<Streamer>>,
     mut meshes: ResMut<Assets<Mesh>>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -95,10 +100,10 @@ fn load(
     match *stage {
         Stage::Wait => *stage = Stage::Grow,
         Stage::Grow => {
-            let forest = Forest::grow(WorldData::of_the_game());
+            let forest = Forest::grow(map.map_or_else(WorldData::of_the_game, |map| map.0.clone()));
             let (realm, vines) = realm(&forest);
             commands.insert_resource(Streamer::new(&forest, realm.places.start));
-            ropes::spawn(&mut commands, &mut meshes, &forest, &vines);
+            commands.insert_resource(ropes::Ropes::new(&vines));
             commands.insert_resource(realm);
             commands.insert_resource(vines);
             commands.insert_resource(Woods(forest));
@@ -129,14 +134,15 @@ fn load(
 
 /// One small card of every surface before the camera, so that the browser prepares their shaders now and not in the game.
 fn show_specimens(commands: &mut Commands, meshes: &mut Assets<Mesh>, eye: &Transform) {
-    let surfaces = Layer::ALL.map(surface_of).into_iter().chain([Surface::GrabVine]);
+    let surfaces = Layer::ALL.map(surface_of).into_iter();
+    let surfaces = surfaces.chain([Surface::Water, Surface::GrabVine]);
     for (index, surface) in surfaces.enumerate() {
         let mut geometry = Geometry::default();
         let (right, up) = (*eye.right() * 0.05, *eye.up() * 0.05);
         geometry.card(Vec3::ZERO, right, up, ts_flora::Leaf::Ficus, |_| {
             (*eye.back(), [255; 4])
         });
-        let place = eye.translation + *eye.forward() * 2.0 + right * (2.4 * (index as f32 - 3.5));
+        let place = eye.translation + *eye.forward() * 2.0 + right * (2.4 * (index as f32 - 4.0));
         commands.spawn((
             Specimen,
             surface,
@@ -162,11 +168,16 @@ fn realm(forest: &Forest) -> (Realm, Vines) {
     let mut seeds = [heart; SEEDS as usize];
     let found = (0..data.places.len()).filter_map(|place| forest.seed(place));
     seeds.iter_mut().zip(found).for_each(|(seed, place)| *seed = place);
-    let landmarks = data.places.iter().map(|place| Landmark {
+    // Whoever looks for the first one that holds a point finds the zone, and the place in it by its smaller radius. A place without a name is
+    // the heart of its zone, so nobody reads two names at once.
+    let zones = data.zones.iter().map(|zone| (&zone.name, zone.center(), zone.radius));
+    let places = data.places.iter().filter(|place| !place.name.is_empty());
+    let places = places.map(|place| (&place.name, place.center(), place.reach()));
+    let landmarks = zones.chain(places).map(|(name, center, radius)| Landmark {
         // There are few of them, and they are needed until the game ends.
-        name: Box::leak(place.name.clone().into_boxed_str()),
-        center: land.on(place.center()),
-        radius: place.radius,
+        name: Box::leak(name.clone().into_boxed_str()),
+        center: land.on(center),
+        radius,
     });
     let places = Places {
         start,
@@ -216,6 +227,17 @@ pub(crate) fn mesh_of(geometry: &Geometry) -> Mesh {
 pub(crate) fn mesh_until(geometry: &Geometry, (vertices, indices): (usize, usize)) -> Mesh {
     let mut packed_color = Mesh::ATTRIBUTE_COLOR;
     packed_color.format = VertexFormat::Unorm8x4;
+    corners_until(geometry, (vertices, indices))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, geometry.normals[..vertices].to_vec())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs[..vertices].to_vec())
+        .with_inserted_attribute(
+            packed_color,
+            VertexAttributeValues::Unorm8x4(geometry.colors[..vertices].to_vec()),
+        )
+}
+
+/// Only where the corners of its triangles are: enough to throw shade.
+pub(crate) fn corners_until(geometry: &Geometry, (vertices, indices): (usize, usize)) -> Mesh {
     let corners = &geometry.indices[..indices];
     let indices = if vertices <= usize::from(u16::MAX) {
         Indices::U16(corners.iter().map(|index| *index as u16).collect())
@@ -225,11 +247,38 @@ pub(crate) fn mesh_until(geometry: &Geometry, (vertices, indices): (usize, usize
     // The copy in main memory stays: without it WebGL2 needs twice the time on the main thread (ADR-001).
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions[..vertices].to_vec())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, geometry.normals[..vertices].to_vec())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs[..vertices].to_vec())
-        .with_inserted_attribute(
-            packed_color,
-            VertexAttributeValues::Unorm8x4(geometry.colors[..vertices].to_vec()),
-        )
         .with_inserted_indices(indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever looks for the first landmark that holds a point finds the zone, and in it the place by its smaller radius.
+    #[test]
+    fn the_large_forest_has_five_zones_and_twenty_places_with_a_name() {
+        let data = WorldData::large();
+        let (realm, vines) = realm(&Forest::grow(data.clone()));
+        let landmarks = &realm.places.landmarks;
+        let names = data.zones.iter().map(|zone| &zone.name);
+        let places = data.places.iter().filter(|place| !place.name.is_empty());
+        let names = names.chain(places.clone().map(|place| &place.name));
+        assert!(names.eq(landmarks.iter().map(|landmark| landmark.name)));
+        assert_eq!((data.zones.len(), landmarks.len()), (5, 25));
+        for (place, landmark) in places.zip(&landmarks[5..]) {
+            assert_eq!(landmark.radius, place.reach(), "{}", place.name);
+            assert!(landmark.center.xz().distance(place.center()) < 1e-3);
+        }
+        assert!(vines.0.len() > 100, "{} vines", vines.0.len());
+    }
+
+    /// The map of today has no zones, and every place has its name.
+    #[test]
+    fn the_forest_of_the_game_has_a_landmark_for_every_named_place() {
+        let data = WorldData::of_the_game();
+        let (realm, _) = realm_of_the_game();
+        let named = data.places.iter().filter(|place| !place.name.is_empty()).count();
+        assert_eq!(realm.places.landmarks.len(), data.zones.len() + named);
+        assert!(realm.places.landmarks.iter().all(|landmark| landmark.radius > 0.0));
+    }
 }

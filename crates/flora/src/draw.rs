@@ -34,6 +34,15 @@ impl Layer {
         Self::Metal,
         Self::Planks,
     ];
+
+    /// Whether it throws the shade of something solid at a level of detail. The leaves have a [`Cover`] for theirs.
+    pub fn casts(self, level: &Level) -> bool {
+        match self {
+            Self::Ground | Self::Mud | Self::Foliage => false,
+            Self::Wood | Self::Planks => level.wood_casts,
+            Self::Stone | Self::Metal => level.small_casts,
+        }
+    }
 }
 
 /// What throws the shade of [`Layer::Foliage`]. It is only for the sun and never drawn.
@@ -49,14 +58,48 @@ impl Cover {
     pub const ALL: [Self; 2] = [Self::Plants, Self::Leaves];
 }
 
+/// Vertices and indices of every layer at some moment.
+type Ends = [(usize, usize); Layer::ALL.len()];
+
 /// The meshes of a cell or a block while they are drawn.
 #[derive(Default)]
 pub struct Parts {
     layers: [Geometry; Layer::ALL.len()],
     covers: [Geometry; Cover::ALL.len()],
+    /// Both are empty if this is not [for the game](Parts::for_the_game).
+    water: Geometry,
+    solid: Geometry,
+    /// Memory for [`throw`](Self::throw): which corner of `solid` a corner has become.
+    moved: Vec<Option<u32>>,
+    is_for_the_game: bool,
+}
+
+/// What is narrower than so many metres throws no shade, at the finest level and at the ones after it. There the threads of webs are left out,
+/// and here whatever is thinner than a point of the shadow map: webs, the vines that only decorate, and the tips of branches.
+const THIN: [f32; 2] = [0.01, 0.035];
+
+/// Whether a triangle is narrower than this, measured from its longest side.
+fn is_thin([a, b, c]: [Vec3; 3], limit: f32) -> bool {
+    let longest = [a - b, b - c, c - a]
+        .map(Vec3::length_squared)
+        .into_iter()
+        .fold(0.0, f32::max);
+    (b - a).cross(c - a).length_squared() < limit * limit * longest
 }
 
 impl Parts {
+    /// Every mesh costs a draw call, and one that throws shade a second one. So the game sorts a little differently:
+    /// - the surface of floods and streams is apart from the mud of the pools, because it has a material of its own: [`water`](Self::water);
+    /// - what throws the shade of everything that is solid is one mesh and not four: [`solid`](Self::solid);
+    /// - at the coarsest level, where nobody can tell one picture from the other, there are three solid layers and not six: water and mud are
+    ///   wet ground, and planks and metal are stone, in the colours that they had.
+    pub fn for_the_game() -> Self {
+        Self {
+            is_for_the_game: true,
+            ..Self::default()
+        }
+    }
+
     pub fn get(&self, layer: Layer) -> &Geometry {
         &self.layers[layer as usize]
     }
@@ -73,23 +116,112 @@ impl Parts {
         &mut self.covers[cover as usize]
     }
 
+    /// The surface of floods and streams. If this is not for the game, it is in [`Layer::Mud`].
+    pub fn water(&self) -> &Geometry {
+        if self.is_for_the_game {
+            &self.water
+        } else {
+            self.get(Layer::Mud)
+        }
+    }
+
+    pub fn water_at(&mut self) -> &mut Geometry {
+        if self.is_for_the_game {
+            &mut self.water
+        } else {
+            self.at(Layer::Mud)
+        }
+    }
+
+    /// What throws the shade of all that is solid, if this is for the game: nothing but places and triangles. It is never drawn.
+    pub fn solid(&self) -> &Geometry {
+        &self.solid
+    }
+
+    /// Like [`Geometry::drop_first`].
+    pub fn drop_first_of_solid(&mut self, (vertices, indices): (usize, usize)) {
+        self.solid.positions.drain(..vertices);
+        self.solid.indices.drain(..indices);
+        let rest = self.solid.indices.iter_mut();
+        rest.for_each(|index| *index -= vertices as u32);
+    }
+
     /// Empties all of them for the next mesh around `origin`.
     pub fn clear(&mut self, origin: Vec3) {
         let all = self.layers.iter_mut().chain(&mut self.covers);
-        all.for_each(|geometry| geometry.clear(origin));
+        all.chain([&mut self.water, &mut self.solid])
+            .for_each(|geometry| geometry.clear(origin));
     }
 
     /// How many triangles are drawn.
     pub fn triangles(&self) -> usize {
-        self.layers.iter().map(Geometry::triangles).sum()
+        let all = self.layers.iter().chain([&self.water]);
+        all.map(Geometry::triangles).sum()
+    }
+
+    /// Adds to the shade of what is solid what the layers got since `starts`, except what is too thin for it. Corners that nothing needs any
+    /// more stay behind.
+    fn throw(&mut self, starts: Ends, level: &Level, thin: f32) {
+        for (layer, (vertices, indices)) in Layer::ALL.into_iter().zip(starts) {
+            if !layer.casts(level) {
+                continue;
+            }
+            let drawn = &self.layers[layer as usize];
+            let places = &drawn.positions[vertices..];
+            self.moved.clear();
+            self.moved.resize(places.len(), None);
+            for corners in drawn.indices[indices..].as_chunks::<3>().0 {
+                let corners = corners.map(|corner| corner as usize - vertices);
+                if is_thin(corners.map(|corner| places[corner].into()), thin) {
+                    continue;
+                }
+                for corner in corners {
+                    let index = *self.moved[corner].get_or_insert_with(|| {
+                        self.solid.positions.push(places[corner]);
+                        self.solid.positions.len() as u32 - 1
+                    });
+                    self.solid.indices.push(index);
+                }
+            }
+        }
+    }
+
+    /// Turns water and mud into wet ground, and planks and metal into stone.
+    fn join(&mut self) {
+        let [ground, _, _, stone, mud, metal, planks] = &mut self.layers;
+        for wet in [&mut self.water, mud] {
+            pour(wet, ground, MUD_AS_GROUND, Some(0));
+        }
+        pour(metal, stone, METAL_AS_STONE, None);
+        pour(planks, stone, PLANKS_AS_STONE, None);
     }
 
     pub fn hash(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325;
         let all = self.layers.iter().chain(&self.covers);
-        all.for_each(|geometry| geometry.hash_into(&mut hash));
+        all.chain([&self.water, &self.solid].into_iter().filter(|_| self.is_for_the_game))
+            .for_each(|geometry| geometry.hash_into(&mut hash));
         hash
     }
+}
+
+/// How much brighter the picture of one layer is than that of the other on average (`assets/textures`): the colours that go from the first to
+/// the second are multiplied by it, and look as before from afar.
+const MUD_AS_GROUND: Vec3 = vec3(1.14, 1.26, 1.75);
+const METAL_AS_STONE: Vec3 = vec3(0.91, 0.67, 0.62);
+const PLANKS_AS_STONE: Vec3 = vec3(0.80, 0.56, 0.42);
+
+/// Moves everything from one geometry to another one with the same origin. `dry`: from now on it is so dry, see [`Pen::soak`].
+fn pour(from: &mut Geometry, into: &mut Geometry, brighter: Vec3, dry: Option<u8>) {
+    let first = into.colors.len();
+    into.append(from, (0, 0));
+    for color in &mut into.colors[first..] {
+        let [red, green, blue, alpha] = *color;
+        let color_there = Vec3::from([red, green, blue].map(f32::from)) * brighter / 255.0;
+        *color = tint(color_there, 1.0);
+        color[3] = dry.unwrap_or(alpha);
+    }
+    from.clear(from.origin);
 }
 
 /// Steps in which a cell is drawn. What takes long is split, so that a frame never has to wait for much.
@@ -147,7 +279,7 @@ impl Forest {
             level: &self.land.data.levels[level],
             far: level,
         };
-        let counts = parts.layers.each_ref().map(|geometry| geometry.positions.len());
+        let starts = parts.layers.each_ref().map(Geometry::end);
         match step {
             0 => pen.trunks(parts.at(Layer::Wood)),
             1..WOOD => pen.branches(step - 1, parts.at(Layer::Wood)),
@@ -180,7 +312,13 @@ impl Forest {
             }
         }
         if step < LAND && pen.cell.damp > f32::MIN {
-            pen.soak(counts, parts);
+            pen.soak(starts, parts);
+        }
+        if parts.is_for_the_game {
+            parts.throw(starts, pen.level, THIN[level.min(1)]);
+            if level >= 2 {
+                parts.join();
+            }
         }
     }
 
@@ -264,7 +402,7 @@ impl Pen<'_> {
             return;
         }
         if self.cell.wet != Wet::Dry {
-            self.water(start..end, quads, parts.at(Layer::Mud));
+            self.water(start..end, quads, parts.water_at());
         }
         let cells = grid
             .around(self.place, 1)
@@ -291,7 +429,8 @@ impl Pen<'_> {
                 .fold(6.0, f32::min);
             let shade = land.blend(at, |look| Vec3::splat(look.light)).x;
             let patches = 0.88 + 0.16 * noise(land.data.seed ^ 13, at.x / 4.3, at.y / 4.3);
-            tint(color, shade * patches * (0.50 + 0.42 * smooth(0.0, 4.5, gap)))
+            let below = self.forest.light_below(at);
+            tint(color, shade * patches * (0.50 + 0.42 * smooth(0.0, 4.5, gap)) * below)
         };
         let geometry = parts.at(Layer::Ground);
         let step = CELL / quads as f32;
@@ -395,5 +534,117 @@ impl Pen<'_> {
             let light = |height: f32| self.light(height - tree.foot.y);
             tree.draw_branch(branch, geometry, self.moss(), light, self.level);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ts_worldgen::WorldData;
+
+    /// Everything that is in a cell at a level of detail.
+    fn drawn(forest: &Forest, cell: usize, level: usize, mut parts: Parts) -> Parts {
+        parts.clear(Vec3::ZERO);
+        (0..STEPS).for_each(|step| forest.draw(cell, step, level, &mut parts));
+        parts
+    }
+
+    fn places(geometry: &Geometry) -> Vec<[Vec3; 3]> {
+        let place = |index: u32| Vec3::from(geometry.positions[index as usize]);
+        let triangles = geometry.indices.as_chunks::<3>().0.iter();
+        triangles.map(|corners| corners.map(place)).collect()
+    }
+
+    /// The game gets the same triangles in fewer meshes, and one mesh for the shade of all that is solid.
+    #[test]
+    fn the_game_gets_the_same_forest_in_fewer_meshes() {
+        let forest = Forest::grow(WorldData::large());
+        let (mut poured, mut left_out, mut thrown) = (0, 0, 0);
+        let mut water = [0; 3];
+        for cell in (0..forest.land.grid.cell_count()).step_by(29) {
+            for level in 0..3 {
+                let plain = drawn(&forest, cell, level, Parts::default());
+                let game = drawn(&forest, cell, level, Parts::for_the_game());
+                assert_eq!(plain.triangles(), game.triangles(), "cell {cell} at level {level}");
+                assert!(plain.solid().positions.is_empty(), "nobody has asked for it");
+                water[level] += game.water().triangles();
+                let has = |layer: Layer| !game.get(layer).indices.is_empty();
+                if level == 2 {
+                    assert!(!has(Layer::Mud) && !has(Layer::Metal) && !has(Layer::Planks));
+                    let stone = game.get(Layer::Stone).triangles() - plain.get(Layer::Stone).triangles();
+                    let ground = game.get(Layer::Ground).triangles() - plain.get(Layer::Ground).triangles();
+                    assert_eq!(ground, plain.get(Layer::Mud).triangles());
+                    poured += stone + ground;
+                } else {
+                    let mud = game.get(Layer::Mud).triangles() + game.water().triangles();
+                    assert_eq!(mud, plain.get(Layer::Mud).triangles());
+                }
+                // Its shade is that of the drawn triangles, except those that are too thin for it.
+                let casting = Layer::ALL
+                    .into_iter()
+                    .filter(|layer| layer.casts(pen_level(&forest, level)));
+                let expected: Vec<_> = casting
+                    .flat_map(|layer| places(plain.get(layer)))
+                    .filter(|corners| !is_thin(*corners, THIN[level.min(1)]))
+                    .collect();
+                let shade = places(game.solid());
+                assert_eq!(shade.len(), expected.len(), "cell {cell} at level {level}");
+                let sum = |all: &[[Vec3; 3]]| all.iter().flatten().fold(Vec3::ZERO, |sum, place| sum + place.abs());
+                assert!(sum(&shade).distance(sum(&expected)) < 1e-3 * sum(&expected).length().max(1.0));
+                let used = game.solid().indices.iter().max().map_or(0, |last| *last as usize + 1);
+                assert_eq!(used, game.solid().positions.len(), "no corner without a triangle");
+                thrown += shade.len();
+                if level < 2 {
+                    let solid = [Layer::Wood, Layer::Stone, Layer::Metal, Layer::Planks];
+                    left_out += solid.map(|layer| plain.get(layer).triangles()).iter().sum::<usize>() - shade.len();
+                }
+            }
+        }
+        println!(
+            "{poured} triangles poured together, {thrown} throw shade and {left_out} are too thin for it, water {water:?}"
+        );
+        assert!(poured > 200 && thrown > 10_000 && left_out > 2_000);
+        assert!(water[0] > 0 && water[1] > 0 && water[2] == 0);
+    }
+
+    fn pen_level(forest: &Forest, level: usize) -> &Level {
+        &forest.land.data.levels[level]
+    }
+
+    #[test]
+    fn what_is_poured_together_keeps_its_colour() {
+        let mut stone = Geometry::default();
+        let mut planks = Geometry::default();
+        for geometry in [&mut stone, &mut planks] {
+            geometry.disc(Vec3::ONE, Vec3::Y, 1.0, 5, [200, 100, 50, 90]);
+        }
+        let (corners, before) = (stone.colors.len(), stone.triangles());
+        pour(&mut planks, &mut stone, vec3(0.5, 2.0, 9.0), None);
+        assert!(planks.positions.is_empty() && planks.indices.is_empty());
+        assert_eq!(stone.triangles(), 2 * before);
+        assert_eq!(
+            stone.colors[corners - 1],
+            [200, 100, 50, 90],
+            "what was there stays as it is"
+        );
+        assert_eq!(stone.colors[corners], [100, 200, 255, 90]);
+        pour(&mut stone, &mut planks, Vec3::ONE, Some(0));
+        assert!(planks.colors.iter().all(|color| color[3] == 0), "wet");
+    }
+
+    #[test]
+    fn the_beginning_of_the_shade_can_be_taken_away() {
+        let mut parts = Parts::for_the_game();
+        let level = &WorldData::of_the_game().levels[0];
+        for height in 0..2 {
+            let starts = parts.layers.each_ref().map(Geometry::end);
+            let at = Vec3::Y * height as f32;
+            parts.at(Layer::Wood).disc(at, Vec3::Y, 1.0, 6, [255; 4]);
+            parts.throw(starts, level, 0.01);
+        }
+        let whole = places(parts.solid());
+        let (vertices, indices) = parts.solid().end();
+        parts.drop_first_of_solid((vertices / 2, indices / 2));
+        assert_eq!(places(parts.solid()), whole[whole.len() / 2..]);
     }
 }

@@ -14,6 +14,8 @@ use crate::ways::Around;
 const CROWN: f32 = 24.0;
 /// How far apart the shoots on a branch are, as a share of their length.
 const APART: f32 = 0.42;
+/// Length of the longest shoot, compared with the usual one: see `leaf_out`.
+const LONGEST: f32 = 1.3 * 1.05;
 
 /// A leafy shoot: where it grows out of the wood, and which way and how far it reaches.
 #[derive(Clone, Copy, Debug)]
@@ -22,6 +24,8 @@ pub struct Twig {
     pub way: Vec3,
     /// Belongs to a crown high above, where fewer and larger cards do.
     pub is_crown: bool,
+    /// How much light the leaves above leave to it: 255 is all.
+    pub light: u8,
 }
 
 impl Twig {
@@ -31,7 +35,51 @@ impl Twig {
             from,
             way,
             is_crown: from.y - foot > CROWN,
+            light: u8::MAX,
         }
+    }
+}
+
+/// How steeply a shoot rises, from one random number between 0 and 1: one in three points upwards, and some hang. If all of them pointed to
+/// the side, the leaves of a branch would be a flat pad.
+fn rise(chance: f32) -> f32 {
+    match chance {
+        ..0.16 => -0.95 + 3.0 * chance,
+        ..0.66 => -0.2 + 1.2 * (chance - 0.16),
+        _ => 0.85 + 2.4 * (chance - 0.66),
+    }
+}
+
+/// Lets the light into a crown from above: every shoot takes some of it from all that are below. So it is dark between and under the leaves,
+/// and bright on top and outside: in the whole crown, and also in the bush of leaves on a single branch.
+fn light_up(twigs: &mut [Twig]) {
+    /// How much one shoot takes from those below it.
+    const TAKES: f32 = 0.12;
+    let size = twigs.iter().map(|twig| twig.way.length()).sum::<f32>() / twigs.len().max(1) as f32;
+    let middle = |twig: &Twig| twig.from + twig.way * 0.6;
+    let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+    for at in twigs.iter().map(middle) {
+        (low, high) = (low.min(at), high.max(at));
+    }
+    // Columns as wide as a shoot is long, with an empty one on every side.
+    let columns = |length: f32| (length / size.max(0.1)) as usize;
+    let row = columns(high.x - low.x) + 3;
+    let mut shoots = vec![0.0_f32; row * (columns(high.z - low.z) + 3)];
+    // Millimetres from the top, and the number of the shoot.
+    let below = |twig: &Twig| ((high.y - middle(twig).y) * 1000.0) as u64;
+    let mut order: Vec<u64> = twigs
+        .iter()
+        .zip(0..)
+        .map(|(twig, index)| below(twig) << 32 | index)
+        .collect();
+    order.sort_unstable();
+    for number in order {
+        let twig = &mut twigs[number as u32 as usize];
+        let at = middle(twig) - low;
+        let column = (columns(at.z) + 1) * row + columns(at.x) + 1;
+        let beside = shoots[column - 1] + shoots[column + 1] + shoots[column - row] + shoots[column + row];
+        twig.light = (255.0 / (1.0 + TAKES * (shoots[column] + 0.25 * beside))) as u8;
+        shoots[column] += 1.0;
     }
 }
 
@@ -87,11 +135,11 @@ impl Bough {
             } else {
                 along * rng.range(0.35, 0.85)
                     + aside(along) * (side * rng.range(0.55, 1.0))
-                    + Vec3::Y * rng.range(-0.2, 0.5)
+                    + Vec3::Y * rise(rng.unit())
             };
             side = -side;
             // Those near the trunk are older and longer.
-            let length = self.shoot * rng.range(0.7, 1.15) * (1.15 - 0.35 * share);
+            let length = self.shoot * rng.range(0.7, 1.3) * (1.05 - 0.32 * share);
             add(branch.point(share), way.normalize_or(along) * length);
         }
         rng
@@ -99,7 +147,7 @@ impl Bough {
 
     /// Nothing of its leaves is higher.
     fn top(&self, branch: &Branch) -> f32 {
-        branch.highest() + 1.15 * 1.15 * self.shoot
+        branch.highest() + LONGEST * self.shoot
     }
 }
 
@@ -186,6 +234,7 @@ impl Twigs {
             });
         }
         twigs.extend_from_slice(&self.first);
+        light_up(&mut twigs);
         twigs.into()
     }
 }
