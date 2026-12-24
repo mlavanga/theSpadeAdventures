@@ -1,7 +1,7 @@
 //! The ancient seeds: kernels that float and shine, and a beam of light that shows them from afar. The same light stands at the foot of
 //! the great Ceiba when all seeds have been found, and a lower one in green at every altar.
 //!
-//! All of them share two meshes and three materials, so they cost few draw calls.
+//! All of them share three meshes and three materials, so they cost few draw calls.
 
 use std::f32::consts::{PI, TAU};
 
@@ -27,6 +27,8 @@ const SHOWN: u32 = 8;
 struct Looks {
     kernel: (Handle<Mesh>, Handle<StandardMaterial>),
     light: (Handle<Mesh>, Handle<StandardMaterial>),
+    /// What the light leaves on the ground
+    pool: Handle<Mesh>,
     /// The same light in the colour of the altars
     altar: Handle<StandardMaterial>,
 }
@@ -39,9 +41,9 @@ pub struct Waiting(u8);
 #[derive(Component)]
 struct Kernel;
 
-/// Turns towards the camera.
+/// Turns towards the camera. The number says how wide it is for somebody who is far away.
 #[derive(Component)]
-struct Light;
+struct Light(f32);
 
 /// The light at the foot of the great Ceiba.
 #[derive(Component)]
@@ -84,13 +86,14 @@ impl FromWorld for Looks {
         };
         let gold = light(Color::linear_rgb(1.5, 0.90, 0.24));
         let altar = light(Color::linear_rgb(0.10, 0.62, 0.42));
-        let [kernel_mesh, light_mesh] =
-            [kernel_mesh(), light_mesh()].map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
+        let [kernel_mesh, light_mesh, pool] =
+            [kernel_mesh(), light_mesh(), pool_mesh()].map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
         let [kernel, light, altar] =
             [kernel, gold, altar].map(|material| world.resource_mut::<Assets<StandardMaterial>>().add(material));
         Self {
             kernel: (kernel_mesh, kernel),
             light: (light_mesh, light),
+            pool,
             altar,
         }
     }
@@ -110,15 +113,23 @@ fn seed(looks: &Looks, place: Vec3) -> impl Bundle {
                 MeshMaterial3d(looks.kernel.1.clone())
             ),
             light(looks, &looks.light.1, Vec3::ONE),
+            pool(looks, &looks.light.1, Vec3::ONE),
         ],
     )
 }
 
 fn light(looks: &Looks, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle {
+    (Light(scale.x), glow(&looks.light.0, material, scale))
+}
+
+fn pool(looks: &Looks, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle {
+    glow(&looks.pool, material, scale)
+}
+
+fn glow(mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle {
     (
-        Light,
         Transform::from_scale(scale),
-        Mesh3d(looks.light.0.clone()),
+        Mesh3d(mesh.clone()),
         MeshMaterial3d(material.clone()),
         bevy::light::NotShadowCaster,
         bevy::light::NotShadowReceiver,
@@ -163,7 +174,10 @@ fn scatter(mut commands: Commands, looks: Res<Looks>, realm: Option<Res<Realm>>,
         Transform::from_translation(realm.places.heart),
         Visibility::Hidden,
         DespawnOnExit(AppState::InGame),
-        children![light(&looks, &looks.light.1, Vec3::splat(1.6))],
+        children![
+            light(&looks, &looks.light.1, Vec3::splat(1.6)),
+            pool(&looks, &looks.light.1, Vec3::new(1.6, 1.0, 1.6)),
+        ],
     ));
     // A low light that is seen from the next clearing.
     for altar in &realm.places.altars {
@@ -171,7 +185,10 @@ fn scatter(mut commands: Commands, looks: Res<Looks>, realm: Option<Res<Realm>>,
             Transform::from_translation(*altar),
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
-            children![light(&looks, &looks.altar, Vec3::new(2.4, 0.42, 2.4))],
+            children![
+                light(&looks, &looks.altar, Vec3::new(2.4, 0.42, 2.4)),
+                pool(&looks, &looks.altar, Vec3::new(2.4, 0.42, 2.4)),
+            ],
         ));
     }
 }
@@ -205,7 +222,7 @@ fn move_lights(
     course: Res<Course>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     mut kernels: Query<&mut Transform, (With<Kernel>, Without<Light>, Without<Heart>)>,
-    mut lights: Query<(&mut Transform, &GlobalTransform), (With<Light>, Without<Heart>)>,
+    mut lights: Query<(&Light, &mut Transform, &GlobalTransform), Without<Heart>>,
     mut hearts: Query<&mut Transform, With<Heart>>,
 ) {
     let seconds = time.elapsed_secs();
@@ -215,9 +232,10 @@ fn move_lights(
         kernel.rotation = Quat::from_rotation_y(seconds * 1.1) * Quat::from_rotation_z(0.22);
     }
     if let Some(camera) = cameras.iter().next() {
-        for (mut light, place) in &mut lights {
+        for (wide, mut light, place) in &mut lights {
             let way = camera.translation() - place.translation();
             light.rotation = Quat::from_rotation_y(f32::atan2(way.x, way.z));
+            light.scale.x = wide.0 * width(way.with_y(0.0).length());
         }
     }
     let scale = course.ending.map_or(Vec3::ONE, awakened);
@@ -226,6 +244,13 @@ fn move_lights(
             heart.scale = scale;
         }
     }
+}
+
+/// The share of its width that a light shows from so many metres away. Whoever stands in front of an altar wants to see the forest and his
+/// hero, not a curtain of light.
+fn width(far: f32) -> f32 {
+    let share = ((far - 2.0) / 10.0).clamp(0.0, 1.0);
+    0.25 + 0.75 * share * share * (3.0 - 2.0 * share)
 }
 
 /// How large the light at the great Ceiba is so many seconds after the seeds have been planted. It gets wider and never higher: its glow has
@@ -307,12 +332,15 @@ fn kernel_mesh() -> Mesh {
     mesh(positions, colors, indices).with_computed_smooth_normals()
 }
 
-/// Everything about a seed that only shines: a beam, a halo around the kernel and a glow on the ground. It looks along +Z.
+fn paint(strength: f32) -> [f32; 4] {
+    [1.0, 1.0, 1.0, strength]
+}
+
+/// What stands upright: a beam, and a halo around the kernel. It looks along +Z.
 fn light_mesh() -> Mesh {
     let mut positions = Vec::new();
     let mut colors = Vec::new();
     let mut indices = Vec::new();
-    let paint = |strength: f32| [1.0, 1.0, 1.0, strength];
 
     // The beam: bright in the middle, clear at both sides and at the top. It gets dark slowly at first and slowly at last, because the eye
     // sees an edge where a light suddenly begins to fall.
@@ -334,34 +362,62 @@ fn light_mesh() -> Mesh {
         }
     }
 
-    // Discs with a bright middle.
-    let mut disc = |center: Vec3, right: Vec3, up: Vec3, rings: &[(f32, f32)]| {
-        const AROUND: u32 = 20;
-        let first = positions.len() as u32;
-        positions.push(center);
-        colors.push(paint(rings[0].1));
-        for (radius, strength) in &rings[1..] {
-            for step in 0..AROUND {
-                let angle = TAU * step as f32 / AROUND as f32;
-                positions.push(center + (right * angle.cos() + up * angle.sin()) * *radius);
-                colors.push(paint(*strength));
-            }
-        }
-        for step in 0..AROUND {
-            let next = (step + 1) % AROUND;
-            indices.extend([first, first + 1 + step, first + 1 + next]);
-            for ring in 0..rings.len() as u32 - 2 {
-                let base = first + 1 + ring * AROUND;
-                let (a, b) = (base + step, base + next);
-                indices.extend([a, a + AROUND, b, b, a + AROUND, b + AROUND]);
-            }
-        }
-    };
     let halo = [(0.0, 0.75), (0.25, 0.34), (0.55, 0.10), (1.0, 0.0)];
-    disc(Vec3::new(0.0, HEIGHT, 0.0), Vec3::X, Vec3::Y, &halo);
-    let ground = [(0.0, 0.42), (0.45, 0.22), (1.1, 0.0)];
-    disc(Vec3::new(0.0, 0.14, 0.0), Vec3::X, Vec3::Z, &ground);
+    disc(
+        &mut positions,
+        &mut colors,
+        &mut indices,
+        Vec3::Y * HEIGHT,
+        Vec3::Y,
+        &halo,
+    );
     mesh(positions, colors, indices)
+}
+
+/// The glow on the ground.
+fn pool_mesh() -> Mesh {
+    let (mut positions, mut colors, mut indices) = default();
+    let ground = [(0.0, 0.42), (0.3, 0.29), (0.6, 0.12), (0.85, 0.03), (1.1, 0.0)];
+    disc(
+        &mut positions,
+        &mut colors,
+        &mut indices,
+        Vec3::Y * 0.14,
+        Vec3::Z,
+        &ground,
+    );
+    mesh(positions, colors, indices)
+}
+
+/// Adds a disc between +X and `up`. The rings give the radius and the strength from the middle to the rim.
+fn disc(
+    positions: &mut Vec<Vec3>,
+    colors: &mut Vec<[f32; 4]>,
+    indices: &mut Vec<u32>,
+    center: Vec3,
+    up: Vec3,
+    rings: &[(f32, f32)],
+) {
+    const AROUND: u32 = 20;
+    let first = positions.len() as u32;
+    positions.push(center);
+    colors.push(paint(rings[0].1));
+    for (radius, strength) in &rings[1..] {
+        for step in 0..AROUND {
+            let angle = TAU * step as f32 / AROUND as f32;
+            positions.push(center + (Vec3::X * angle.cos() + up * angle.sin()) * *radius);
+            colors.push(paint(*strength));
+        }
+    }
+    for step in 0..AROUND {
+        let next = (step + 1) % AROUND;
+        indices.extend([first, first + 1 + step, first + 1 + next]);
+        for ring in 0..rings.len() as u32 - 2 {
+            let base = first + 1 + ring * AROUND;
+            let (a, b) = (base + step, base + next);
+            indices.extend([a, a + AROUND, b, b, a + AROUND, b + AROUND]);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -377,6 +433,14 @@ mod tests {
             assert_eq!(scale.y, 1.0);
             assert!((1.0..=1.6).contains(&scale.x) && scale.x == scale.z, "{scale}");
         }
+    }
+
+    #[test]
+    fn a_light_steps_back_when_the_camera_comes_close() {
+        let widths: Vec<f32> = (0..30).map(|meters| width(meters as f32)).collect();
+        assert!(widths.is_sorted(), "{widths:?}");
+        assert!(widths[3] < 0.4, "in front of an altar the hero is seen: {widths:?}");
+        assert_eq!(widths[15], 1.0, "from afar it shows the way");
     }
 
     #[test]
