@@ -16,13 +16,16 @@ const WIDTH: f32 = 460.0;
 const HALF: f32 = WIDTH / 2.0;
 const PIXELS_PER_RADIAN: f32 = WIDTH / (1.16 * PI);
 /// Angle between two marks.
-const MARK: f32 = PI / 12.0;
+const MARK: f32 = FRAC_PI_2 / PER_QUARTER as f32;
+const PER_QUARTER: i32 = 6;
 /// The marks go so many quarters of a turn around on both sides, so that the strip never ends.
 const QUARTERS: i32 = 3;
 
 #[derive(Resource)]
 pub struct Compass {
     strip: Entity,
+    /// And where each of them is on the strip
+    letters: [(Entity, f32); 2 * QUARTERS as usize + 1],
     marker: Entity,
     goal: Entity,
     distance: Entity,
@@ -74,10 +77,14 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     let strip = commands
         .spawn((strip, UiTransform::IDENTITY, Pickable::IGNORE, ChildOf(window)))
         .id();
-    let marks = QUARTERS * (FRAC_PI_2 / MARK).round() as i32;
-    for index in -marks..=marks {
+    let marks = QUARTERS * PER_QUARTER;
+    for index in (-marks..=marks).filter(|index| index % PER_QUARTER != 0) {
         mark(commands, strip, index);
     }
+    let letters = std::array::from_fn(|quarter| {
+        let index = (quarter as i32 - QUARTERS) * PER_QUARTER;
+        (mark(commands, strip, index), along(index))
+    });
     // The way that the camera looks.
     let needle = Node {
         position_type: PositionType::Absolute,
@@ -213,6 +220,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     });
     commands.insert_resource(Compass {
         strip,
+        letters,
         marker,
         goal,
         distance,
@@ -227,18 +235,22 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     });
 }
 
+/// Pixels from the north to a mark on the strip.
+fn along(index: i32) -> f32 {
+    index as f32 * MARK * PIXELS_PER_RADIAN
+}
+
 /// One mark of the compass: a letter for each quarter, otherwise a short line.
-fn mark(commands: &mut Commands, strip: Entity, index: i32) {
+fn mark(commands: &mut Commands, strip: Entity, index: i32) -> Entity {
     const LETTERS: [Key; 4] = [
         key!("bussola-nord"),
         key!("bussola-est"),
         key!("bussola-sud"),
         key!("bussola-ovest"),
     ];
-    let per_quarter = (FRAC_PI_2 / MARK).round() as i32;
     let place = Node {
         position_type: PositionType::Absolute,
-        left: px(index as f32 * MARK * PIXELS_PER_RADIAN - 15.0),
+        left: px(along(index) - 15.0),
         width: px(30),
         height: percent(100),
         align_items: AlignItems::Center,
@@ -246,8 +258,8 @@ fn mark(commands: &mut Commands, strip: Entity, index: i32) {
         ..default()
     };
     let place = commands.spawn((place, Pickable::IGNORE, ChildOf(strip))).id();
-    if index % per_quarter == 0 {
-        let letter = LETTERS[(index / per_quarter).rem_euclid(4) as usize];
+    if index % PER_QUARTER == 0 {
+        let letter = LETTERS[(index / PER_QUARTER).rem_euclid(4) as usize];
         commands.spawn((strong(text(letter), 19.0, IVORY), rim(), ChildOf(place)));
     } else {
         let line = Node {
@@ -262,6 +274,7 @@ fn mark(commands: &mut Commands, strip: Entity, index: i32) {
             ChildOf(place),
         ));
     }
+    place
 }
 
 /// The next thing to do, to which the golden marker leads. It is remembered: between two seeds at nearly the same distance the nearest one is
@@ -403,7 +416,12 @@ pub fn show(
         return;
     };
     let heading = bearing(camera.forward().into());
-    brush.shift(compass.strip, -(heading * PIXELS_PER_RADIAN).round(), 0.0);
+    let turned = -(heading * PIXELS_PER_RADIAN).round();
+    brush.shift(compass.strip, turned, 0.0);
+    // Cut off at the end, an O would be a C.
+    for (letter, at) in compass.letters {
+        brush.show(letter, (at + turned).abs() < HALF - 11.0);
+    }
     let place = realm.and_then(|realm| goal.place(&realm.places));
     brush.show(compass.marker, place.is_some());
     let before = *told;
@@ -434,6 +452,28 @@ pub fn show(
     }
 }
 
+/// Where the arrow of an enemy stands, and how far it is turned. Over his head it points down. If he is out of the picture, or as good as,
+/// it stays at the edge and points to him. `aside` is the angle from where the camera looks to him, for the one behind it.
+fn held(head: Option<Vec2>, aside: f32, screen: Vec2) -> (Vec2, f32) {
+    // At the lower edge the bars, the weapons and the powers come first.
+    let (first, last) = (Vec2::new(30.0, 48.0), screen - Vec2::new(30.0, 130.0));
+    // From the side to the middle of the lower edge while he goes behind the camera
+    let behind = || screen * Vec2::new(0.5 + 1.5 * aside.sin(), 0.5 - 1.5 * aside.cos());
+    let head = head.unwrap_or_else(behind);
+    let mut place = head.clamp(first, last.max(first));
+    if place.x < 210.0 && place.y < 115.0 {
+        // Below the seeds, not on them
+        place.y = 115.0;
+    }
+    let way = head - place;
+    let turn = if way == Vec2::ZERO {
+        0.0
+    } else {
+        f32::atan2(-way.x, way.y)
+    };
+    (place, turn)
+}
+
 /// Size of the arrow above the enemy, and its distance from the head in metres.
 const POINTER: f32 = 36.0;
 const ABOVE: f32 = 0.35;
@@ -456,16 +496,21 @@ pub fn show_target(
         }
         brush.fill(compass.target_life, life.share());
         if let (Some(body), Some(transform)) = (body, transform) {
-            place = eye.see(transform.translation + Vec3::Y * (body.mover.shape.height + ABOVE));
+            let head = transform.translation + Vec3::Y * (body.mover.shape.height + ABOVE);
+            let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
+            place = aside
+                .zip(eye.screen())
+                .map(|(aside, screen)| held(eye.see(head), aside, screen));
         }
     }
     brush.show(compass.pointer, place.is_some());
-    if let Some(place) = place {
+    if let Some((place, turn)) = place {
         brush.shift(
             compass.pointer,
             place.x,
             place.y - 4.0 * (time.elapsed_secs() * 5.0).sin().abs(),
         );
+        brush.turn(compass.pointer, turn);
     }
 }
 
@@ -490,6 +535,14 @@ impl Compass {
     pub fn pointer(&self) -> Entity {
         self.pointer
     }
+
+    pub fn strip(&self) -> Entity {
+        self.strip
+    }
+
+    pub fn letters(&self) -> [(Entity, f32); 7] {
+        self.letters
+    }
 }
 
 #[cfg(test)]
@@ -497,6 +550,38 @@ mod tests {
     use ts_core::{Difficulty, HeroId};
 
     use super::*;
+
+    /// After a roll the troll was below the picture, and nothing told where.
+    #[test]
+    fn the_arrow_of_an_enemy_out_of_the_picture_points_to_him_from_its_edge() {
+        let screen = Vec2::new(1280.0, 720.0);
+        let over = Vec2::new(500.0, 300.0);
+        assert_eq!(held(Some(over), 0.0, screen), (over, 0.0));
+        let inner = Rect::new(20.0, 40.0, 1260.0, 600.0);
+        for (head, aside, way) in [
+            (Some(Vec2::new(2000.0, 300.0)), 0.9, Vec2::X),
+            (Some(Vec2::new(-400.0, 300.0)), -0.9, -Vec2::X),
+            (Some(Vec2::new(-400.0, 20.0)), -0.9, -Vec2::X),
+            (Some(Vec2::new(640.0, 1500.0)), 0.0, Vec2::Y),
+            (Some(Vec2::new(640.0, -300.0)), 0.0, -Vec2::Y),
+            (None, PI, Vec2::Y),
+            (None, 0.02 - PI, Vec2::Y),
+            (None, 0.52 * PI, Vec2::X),
+            (None, -0.52 * PI, -Vec2::X),
+        ] {
+            let (place, turn) = held(head, aside, screen);
+            assert!(inner.contains(place), "{head:?}, {aside}: {place}");
+            assert!(!Rect::new(0.0, 0.0, 190.0, 80.0).contains(place), "it hides the seeds");
+            let points = Rot2::radians(turn) * Vec2::Y;
+            assert!(points.dot(way) > 0.9, "{head:?}, {aside}: {points}");
+        }
+        // It slides along the edge while he goes around behind the camera.
+        let around = |step: u32| held(None, PI * (0.5 + step as f32 / 100.0), screen).0;
+        for step in 1..=100 {
+            let far = around(step).distance(around(step - 1));
+            assert!(far < 65.0, "{far} pixels at step {step}");
+        }
+    }
 
     #[test]
     fn the_goal_is_a_seed_until_it_is_taken_and_at_last_the_heart() {

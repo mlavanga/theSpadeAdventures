@@ -672,8 +672,8 @@ fn draw_hut(pen: &Pen, tree: &Tree, hut: &Hut, parts: &mut Parts) {
     );
     collar(
         geometry,
-        // From inside the floor, or a bright strip of the wall is seen below it.
-        (at(0.04), hut.radius),
+        // Exactly on the floor, which rises towards the tree: lower, a bright strip of the wall is seen below it, and higher, a slit above it.
+        (at(0.02 * 0.6 / (porch - 0.8 * tree.radius)), hut.radius),
         (at(hut.height), hut.radius),
         sides,
         shade(wood, 0.78),

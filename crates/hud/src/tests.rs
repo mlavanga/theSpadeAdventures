@@ -429,6 +429,35 @@ fn the_arrow_over_an_enemy_is_large_and_as_red_as_his_life() {
     assert_eq!(of_it, [(look::LIFE, px(36), px(36))]);
 }
 
+/// Cut off at the end of the strip, an O was read as a C.
+#[test]
+fn every_letter_of_the_compass_is_whole_or_away() {
+    let mut test = Test::new();
+    for step in 0..90 {
+        let world = test.0.world_mut();
+        let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
+        for mut camera in cameras.iter_mut(world) {
+            camera.rotation = Quat::from_rotation_y(step as f32 * std::f32::consts::TAU / 90.0);
+        }
+        test.play(0.05);
+        let world = test.0.world();
+        let compass = world.resource::<compass::Compass>();
+        let strip = world.get::<UiTransform>(compass.strip()).expect("it moves");
+        let Val::Px(turned) = strip.translation.x else {
+            panic!("in pixels")
+        };
+        let mut shown = 0;
+        for (letter, place) in compass.letters() {
+            let is_shown = world.get::<Visibility>(letter) != Some(&Visibility::Hidden);
+            let from_the_end = 230.0 - (place + turned).abs();
+            assert!(!is_shown || from_the_end > 10.0, "step {step}: {from_the_end}");
+            assert!(is_shown || from_the_end < 12.0, "step {step}: {from_the_end}");
+            shown += u32::from(is_shown);
+        }
+        assert!(shown >= 2, "step {step}: {shown} letters");
+    }
+}
+
 #[test]
 fn notes_wait_for_each_other_and_places_are_named_once() {
     let mut test = Test::new();

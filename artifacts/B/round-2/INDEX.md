@@ -10,7 +10,7 @@ State: main at the commit named in `state.txt`. The three judges for function, p
 | `play/` | A whole play-through in real Chrome 155 with real mouse and key events: title, new game, run, climb, vines in a row, fight, seed, save, reload, continue, and on to the ending. One picture and one state (`.json`) after every step, `report.json` |
 | `films/chrome-films/` | Films as folders of numbered pictures, with one sheet `<name>.jpg` each: `pages` (every page of the menu), `corsa` (running), `scala` (climbing), `giro` (looking around on a platform), `volo` (vines), `cammino` (the way to the first seed), `troll`, `caduta` (falling in a fight), `drone`, `ragno`, `agguato` (an ambush), `finale` (the ending). While a film is made, the game runs slower: 8 ms of the game in one frame. The hero is brought to some places by test commands; everything else are real events |
 | `gallery/chrome-gallery/` | Every hero with both weapons and both powers against an enemy, `<hero>-<deed>-1.png` to `-6.png` in slow motion |
-| `chrome/` | Places of the forest in Chrome at 1280x720: start, forest, platform, seeds, looking around |
+| `chrome/` | Places of the forest in Chrome at 1920x1080, quality *Media*: 3D image 1600x900, the whole forest. That is more than *Automatica* shows on this laptop; `play/`, `films/` and `gallery/` show what the player gets here |
 | `view1/`, `view/` | The desktop program without a window, 1280x720: loading, title, menu, heroes, first seconds, vine, seeds, altars, heart, pause |
 | `speed/` | Measurements on the quiet laptop, full screen, on mains power: Chrome and the desktop program |
 | `../round-1/` | The same before the repairs, to compare |
@@ -40,6 +40,39 @@ The browser runs on an invisible second screen with the real graphics chip. Nobo
 | VR-9: floor boards on cut faces of stumps | Annual rings |
 
 New as well: climbing plants in several layers on the bark, sounds that go on without a gap.
+
+## The judges of this round, and what changed afterwards
+
+Function, platforms, Italian (morning, see `../round-2a/INDEX.md`) and player experience, looks, speed (13:10 to 13:24, notes in `notes/`).
+Pass: Italian, function after repairs, looks, speed. Player experience asked for two repairs, both made.
+
+Rubric (plan §7.2), average 3.25, nothing below 3: light 3.5, materials 3, plants 3, vines 3, characters 3, effects 3.5, interface 4,
+steadiness of the picture 3.
+
+| Finding | What changed |
+|---|---|
+| PX-12: a fern hid the hero in an ambush | Leaves between the camera and the hero thin out around him (`fern2/`, `films1/…/agguato`) |
+| PX-11, VR2-1: the wreath of a vine swung through the camera | Vines are not drawn within a metre of the eye (`films2/…/volo`) |
+| PX-14: a troll below the picture | The red arrow stays at the edge of the picture and points to him |
+| VR2-2: a slit under the walls of the huts | The wall stands exactly on its floor (`chrome2/00-title.png`) |
+| VR2-3: lianas like folded wire | They wind less, so their ten pieces look like a curve again |
+| VR2-4: a tree with a seed seemed to hover | The light on the ground begins outside the bark |
+| VR2-5: a beige curtain beside a seed | Its beam gets narrow for whoever stands beside it |
+| VR2-8: an O of the compass read as a C | A letter is whole or away |
+| PERF-2, PERF-3: two targets of the plan | ADR-001, rows 18 and 19 |
+| PERF-6: Firefox is less smooth | The guide says so |
+| PX-13, VR2-6: a trunk hides the hero for up to 0.7 s | Known. A shorter wait made the camera jump 13 times in 20 minutes instead of 5 (test `it_never_jumps_into_the_neck_of_the_hero`) |
+
+## Measured (`speed/`, 24 December, 12:41 to 12:51, quiet laptop, mains power, full screen, *Automatica*)
+
+| Player | Pictures a second | 95 % / 99 % / longest | 3D image at least | Title: first / second start |
+|---|---|---|---|---|
+| Chrome 155 | 58.3 | 18.9 / 20.7 / 36.7 ms | 1280 x 720 | 13.7 / 6.1 s |
+| Brave 155 | 59.1 | 18.6 / 20.0 / 36.7 ms | 1280 x 720 | 12.8 / 6.1 s |
+| Firefox 151 | 53.2 | 32.2 / 37.0 / 84.9 ms | 1280 x 720 | 12.7 / 9.8 s |
+| Desktop program | 56.7 (40 in its first 13 s, because the window manager keeps time for itself; 58 to 60 afterwards) | 33.8 / 35.2 / 37.5 ms | 1280 x 720 | 2.7 / 2.8 s |
+
+The limits of the base game (plan section 9 B) are for Chrome. The program in `web/` is 63.4 MB and 16.4 MB packed.
 
 ## Known and accepted for the base game
 

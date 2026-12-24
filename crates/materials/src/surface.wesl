@@ -279,6 +279,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
 
     // Wet things shine: the sun as a highlight, the sky at a flat angle.
     let square = dot(in.way, in.way);
+    // A vine that has been let go swings back, often through the camera. The one in his hands is farther away.
+    @if(GLOW) {
+        if square < 0.8 + 2.0 * fract(dot(vec2(171.0, 231.0), in.position.xy) * (1.0 / 71.0)) {
+            discard;
+        }
+    }
     let to_eye = in.way * inverseSqrt(square);
     let faced = dot(normal, to_eye);
     @if(POOL)

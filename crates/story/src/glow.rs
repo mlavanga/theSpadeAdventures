@@ -293,7 +293,8 @@ fn move_lights(
 /// hero, not a curtain of light.
 fn width(far: f32) -> f32 {
     let share = ((far - 2.0) / 10.0).clamp(0.0, 1.0);
-    0.25 + 0.75 * share * share * (3.0 - 2.0 * share)
+    // Right beside it, it would still be a flat curtain at the edge of the picture.
+    (0.25 + 0.75 * share * share * (3.0 - 2.0 * share)) * (far / 1.5).clamp(0.05, 1.0)
 }
 
 /// How large the light at the great Ceiba is so many seconds after the seeds have been planted. It gets wider and never higher: its glow has
@@ -449,11 +450,12 @@ fn pool_mesh(below: Option<Below>) -> Mesh {
     disc(&mut positions, &mut colors, &mut indices, place, Vec3::Z, &near);
     if let Some(below) = below {
         // All around the foot of the tree, or it would hide the light from one side. It lies on every hummock instead of being cut off by it.
+        // It begins outside of the bark, or the trunk would end in a dark edge above it.
         let share = [
-            (0.0, 0.42),
-            (0.4, 0.42),
-            (0.65, 0.30),
-            (0.9, 0.14),
+            (0.0, 0.0),
+            (0.45, 0.04),
+            (0.75, 0.28),
+            (0.95, 0.14),
             (1.15, 0.04),
             (1.4, 0.0),
         ];

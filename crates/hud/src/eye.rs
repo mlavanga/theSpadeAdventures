@@ -19,6 +19,12 @@ impl Eye<'_, '_> {
         Some(size(display)).filter(|size| size.min_element() > 0.0)
     }
 
+    /// The way from the camera to this place, and where the camera looks.
+    pub fn way(&self, place: Vec3) -> Option<(Vec3, Vec3)> {
+        let (_, eye) = self.cameras.iter().next()?;
+        Some((place - eye.translation, eye.forward().into()))
+    }
+
     /// In pixels of the design from the upper left corner. It may lie outside of the display. Nothing if it is behind the camera.
     pub fn see(&self, place: Vec3) -> Option<Vec2> {
         let (camera, eye) = self.cameras.iter().next()?;

@@ -91,7 +91,8 @@ Puoi cambiarla in ogni momento nelle **Opzioni**: vale per i nemici che incontre
 - Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con Spazio.
 - Sconfiggere i nemici e trovare i semi ti dà esperienza. A ogni livello la tua forza cresce.
 - Contro i robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.
-- Se il gioco va a scatti, nelle Opzioni imposta **Priorità** su Fluidità e abbassa la **Qualità grafica**.
+- Se il gioco va a scatti, nelle Opzioni imposta **Priorità** su Fluidità e abbassa la **Qualità grafica**. Su un portatile senza
+  scheda grafica dedicata, Chrome e Brave sono più fluidi di Firefox.
 - Il puntatore del touchpad si ferma quando premi un tasto? È il sistema, che lo spegne mentre scrivi. In KDE apri Impostazioni di
   Sistema, Touchpad, e togli la spunta a «Disabilita durante la digitazione». Su Windows apri Impostazioni, Bluetooth e dispositivi,
   Touchpad, e scegli la sensibilità massima.
