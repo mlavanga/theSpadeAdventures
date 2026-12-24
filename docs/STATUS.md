@@ -15,19 +15,22 @@ one hour. So the rounds of `docs/workflow/full/round-*.json` are given up: whate
 | Run | Content | State |
 |---|---|---|
 | Ground | Everything that several parts need (`docs/design/README.md` §2) | done 24 December, 15:05 |
-| Round 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | nearly done |
-| `last-day-a.json` | W3, W5, W6, F2, **W7 the new map**, K2 journeys · M4, M3, **M5 water** · A8, T2, E14 the display, also for fingers | started 24 December, 19:28 |
-| `last-day-b.json` | **N1 the app for Android** · E15 voices, music of the lords, three volumes | started 24 December, 19:35 |
-| `last-day-c.json`, `last-day-f.json` | T1 fingers (started 24 December, 19:51) · T3 and K4 pages | when A7 of round 1 is done |
-| `last-day-d.json` | A9 **people talk and give quests** · E9 minds of the new enemies · K6 weight on the ground | started 24 December, 20:08 |
+| Round 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | done but for the repair of E4 |
+| `last-day-a.json` | W3, W5, W6, F2, **W7 the new map**, K2 journeys · M4, M3, **M5 water** · A8, T2, E14 the display, also for fingers | W3, W6, F2 done, W5 in review, M4 and A8 in work |
+| `last-day-b.json` | **N1 the app for Android** · E15 voices, music of the lords, three volumes | E15 done; the app starts on the virtual phone and shows its loading page |
+| `last-day-c.json`, `last-day-f.json`, `last-day-h.json` | T1 fingers · T3 and K4 pages · A2 murmurs of the people and sounds of quests | T1 done, T3 and A2 in work since 22:39 |
+| `last-day-d.json` | A9 **people talk and give quests** · E9 minds of the new enemies · K6 weight on the ground | A9 done, E9 in repair, K6 in work |
 | `last-day-g.json` | E17 signs · E5 Giaguaro · E6 Trivella · E7 Troll delle Radici · **E10 the three lords**, A12 their quest · E16 fair fights | when E4 of round 1 is done |
 | `last-day-e.json` | T4 the trial by touch, in Chrome and in the emulator, and everything for the hour with the phone · Q1 the whole way, the guide | after the others |
 | End | Judges and repairs (morning of the 25th) · the owner's phone (20 minutes at noon, 40 at about 17:00) · packages, final report | |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
 Carnivora and Torretta Laser (E7, E8), things worth finding and bridges (W8, W9, W10), Mirta's own body (A3), hair and cloth that move (H2), litter, roots and vines (F3,
-F4), music by place (A2), what the quests change in the village (A10), living prompts (K5), weight in the air (K7), more about lost connections (K9), light from effects (L1),
+F4), music by place (the rest of A2), what the quests change in the village (A10), living prompts (K5), weight in the air (K7), more about lost connections (K9), light from effects (L1),
 T2 and T3 (M6, R3), WebGPU and https (G1, K11).
+
+From 20:29 to 21:31 everything stood still, because the usage limit of the account was reached. It may happen again, about once in five hours; the workflows go on
+by themselves afterwards.
 
 ## Milestones
 
