@@ -1,16 +1,15 @@
 //! The camera, and the light for heroes and enemies, which use the engine's standard material. The forest has its own shader
 //! (`ts_materials`) but the same light from `assets/data/graphics.ron`.
 
-use std::f32::consts::PI;
-
 use bevy::camera::Exposure;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, ShadowFilteringMethod};
-use bevy::pbr::{DistanceFog, FogFalloff};
+use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
 use ts_contracts::{Detail, MainCamera};
 use ts_quality::graphics;
 
+use crate::around::{Share, around, haze, illuminance};
 use crate::finish::MainPassSize;
 
 /// The only light that throws shadows: WebGL2 allows one, with one cascade.
@@ -28,15 +27,15 @@ pub fn plugin(app: &mut App) {
         // In the frame in which the camera appears.
         .add_systems(PostStartup, dress)
         .add_systems(First, wake)
-        .add_systems(PostUpdate, (dress, thicken.run_if(resource_changed::<Detail>)).chain());
+        .add_systems(PostUpdate, (dress, thicken).chain());
 }
 
 /// Candela per square metre that the camera shows as 1.
-fn white() -> f32 {
+pub fn white() -> f32 {
     1.0 / Exposure::default().exposure()
 }
 
-fn color([red, green, blue]: [f32; 3]) -> Color {
+pub fn color([red, green, blue]: [f32; 3]) -> Color {
     Color::linear_rgb(red, green, blue)
 }
 
@@ -54,7 +53,7 @@ fn shine(mut commands: Commands) {
     let brightest = light.sun.into_iter().fold(0.0, f32::max);
     let sun = DirectionalLight {
         color: color(light.sun.map(|part| part / brightest)),
-        illuminance: brightest * PI * white() * light.under_leaves,
+        illuminance: illuminance() * light.heroes.sun.1,
         shadow_maps_enabled: true,
         shadow_depth_bias: 0.05,
         ..default()
@@ -72,11 +71,8 @@ fn dress(
     mut images: ResMut<Assets<Image>>,
     mut cameras: Query<(Entity, &mut Camera), Added<MainCamera>>,
 ) {
-    let light = &graphics().light;
     for (entity, mut camera) in &mut cameras {
         camera.is_active = false;
-        let [top, middle, bottom] = [light.sky, light.haze, light.bounce].map(color);
-        let around = EnvironmentMapLight::hemispherical_gradient(&mut images, top, middle, bottom);
         commands.entity(entity).insert((
             Asleep(1),
             MainPassSize::default(),
@@ -85,8 +81,8 @@ fn dress(
             DebandDither::Disabled,
             Exposure::default(),
             ShadowFilteringMethod::Hardware2x2,
-            around.with_intensity(light.around * white()),
-            fog(1.0),
+            around(&mut images),
+            haze(1.0, Share(graphics().light.heroes.sun.1)),
         ));
     }
 }
@@ -102,22 +98,10 @@ fn wake(mut commands: Commands, mut cameras: Query<(Entity, &mut Camera, &mut As
     }
 }
 
-/// The haze as heroes and enemies have it. The forest takes from here how thick it is.
-fn fog(reach: f32) -> DistanceFog {
-    let light = &graphics().light;
-    let toward: [f32; 3] = std::array::from_fn(|i| light.glare[i] / (light.sun[i] * PI * light.under_leaves));
-    DistanceFog {
-        color: color(light.haze),
-        directional_light_color: color(toward),
-        directional_light_exponent: light.glare_focus,
-        falloff: FogFalloff::ExponentialSquared {
-            density: 1.0 / light.clear_at(reach),
-        },
-    }
-}
-
-fn thicken(detail: Res<Detail>, mut cameras: Query<&mut DistanceFog, With<MainCamera>>) {
-    for mut haze in &mut cameras {
-        *haze = fog(detail.reach);
+fn thicken(detail: Res<Detail>, share: Res<Share>, mut cameras: Query<&mut DistanceFog, With<MainCamera>>) {
+    if detail.is_changed() || share.is_changed() {
+        for mut fog in &mut cameras {
+            *fog = haze(detail.reach, *share);
+        }
     }
 }

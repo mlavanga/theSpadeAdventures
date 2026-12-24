@@ -90,15 +90,52 @@ pub struct Light {
     pub sun: [f32; 3],
     pub sky: [f32; 3],
     pub bounce: [f32; 3],
+    pub side: f32,
     pub haze: [f32; 3],
+    pub cool: [f32; 3],
+    pub closed: f32,
     pub glare: [f32; 3],
     pub glare_focus: f32,
     pub clear: f32,
     pub mist: f32,
+    pub mist_from: f32,
     pub mist_height: f32,
     pub zenith: [f32; 3],
-    pub under_leaves: f32,
+    pub shafts: Shafts,
+    pub heroes: Heroes,
+    pub contact: Contact,
+}
+
+/// How dark the ground is under somebody.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contact {
+    pub strength: f32,
+    pub wide: f32,
+    pub high: f32,
+}
+
+/// How a shaft of light fades. Heights are metres above the ground on which it falls.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shafts {
+    pub strength: f32,
+    /// Where it begins to fade downwards, and how far above the ground nothing of it is left.
+    pub low: (f32, f32),
+    pub high: (f32, f32),
+    /// Metres that it keeps from trunks.
+    pub apart: f32,
+}
+
+/// The light on heroes and enemies.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Heroes {
+    /// Share of the sun where the roof of leaves is closed, and where it is open.
+    pub sun: (f32, f32),
     pub around: f32,
+    pub edge: [f32; 3],
+    pub change: f32,
 }
 
 /// How the surfaces of the forest behave in the light.
@@ -126,6 +163,9 @@ pub struct Coat {
     pub sway: f32,
     pub again: f32,
     pub variety: f32,
+    pub tone: f32,
+    pub foot: f32,
+    pub stem: f32,
     pub glow: [f32; 3],
 }
 
@@ -139,12 +179,27 @@ impl Default for Coat {
             sway: 0.0,
             again: 0.0,
             variety: 0.0,
+            tone: 0.0,
+            foot: 0.0,
+            stem: 0.0,
             glow: [0.0; 3],
         }
     }
 }
 
+/// The numbers of `glade` in `light.wesl` of `ts_materials`, in their order there.
+pub const GLADE: [f32; 9] = [0.083, 1.7, 0.047, 0.071, 1.3, 0.059, 2.1, -0.95, 0.75];
+
 impl Light {
+    /// How open the roof of leaves is above a point, from 0 to 1: the large sunny and shady parts of the forest, as the shaders see them.
+    pub fn open_above(&self, [x, y, z]: [f32; 3]) -> f32 {
+        let ([to_x, to_y, to_z], [a, b, c, d, e, f, g, closed, open]) = (self.to_sun, GLADE);
+        let (x, z) = (x - to_x * y / to_y, z - to_z * y / to_y);
+        let waves = (x * a + b * (z * c).sin()).sin() + (z * d + e * (x * f).sin() + g).sin();
+        let share = ((waves - closed) / (open - closed)).clamp(0.0, 1.0);
+        share * share * (3.0 - 2.0 * share)
+    }
+
     /// Metres after which the haze hides 70 % of a thing. It has to close where the forest ends.
     pub fn clear_at(&self, reach: f32) -> f32 {
         self.clear * reach
@@ -250,6 +305,62 @@ mod tests {
         }
         assert!(basso.lines < medio.lines && medio.lines < alto.lines);
         assert!(basso.reach < medio.reach && medio.reach < alto.reach);
+    }
+
+    /// How bright a colour is for the eye.
+    fn bright([red, green, blue]: [f32; 3]) -> f32 {
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+
+    #[test]
+    fn the_shade_shows_its_things_and_the_sun_does_not_glare() {
+        let light = &graphics().light;
+        // Level ground below an open sky
+        let shade = bright(light.sky);
+        let sunny = shade + bright(light.sun) * light.to_sun[1];
+        assert!((2.4..3.8).contains(&(sunny / shade)), "{}", sunny / shade);
+        assert!(bright(light.bounce) < 0.6 * shade, "the light comes from above");
+    }
+
+    #[test]
+    fn heroes_and_enemies_get_more_light_in_the_shade_than_the_ground() {
+        let light = &graphics().light;
+        assert!(light.heroes.around > 1.2, "{}", light.heroes.around);
+        assert!(bright(light.heroes.edge) > 0.4 * bright(light.sky));
+        let (closed, open) = light.heroes.sun;
+        assert!(0.0 < closed && closed < open && open <= 1.0);
+    }
+
+    #[test]
+    fn the_forest_has_open_and_closed_parts() {
+        let light = &graphics().light;
+        let open: Vec<f32> = (0..4000)
+            .map(|i| light.open_above([(i % 63) as f32 * 3.1 - 97.0, 1.0, (i / 63) as f32 * 3.1 - 97.0]))
+            .collect();
+        let share = |is_so: fn(&&f32) -> bool| open.iter().filter(is_so).count() as f32 / open.len() as f32;
+        assert!(share(|open| **open < 0.2) > 0.15 && share(|open| **open > 0.8) > 0.25);
+        // Higher up the same light is found where the sun comes from.
+        let up = light.to_sun.map(|part| part * 20.0);
+        assert!((light.open_above(up) - light.open_above([0.0; 3])).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_haze_is_warm_towards_the_sun_and_cool_on_the_other_side() {
+        let light = &graphics().light;
+        let warmth = |[red, _, blue]: [f32; 3]| red / blue;
+        assert!(warmth(light.glare) > 2.0 * warmth(light.haze));
+        assert!(warmth(light.haze) > 1.2 * warmth(light.cool));
+        assert!(light.closed < 0.9, "haze under a closed roof of leaves is darker");
+    }
+
+    #[test]
+    fn shafts_of_light_fade_at_both_ends() {
+        let shafts = graphics().light.shafts;
+        assert!(shafts.low.1 > 0.0 && shafts.low.1 < shafts.low.0, "{shafts:?}");
+        assert!(
+            shafts.low.0 < shafts.high.0 && shafts.high.0 < shafts.high.1,
+            "{shafts:?}"
+        );
     }
 
     #[test]

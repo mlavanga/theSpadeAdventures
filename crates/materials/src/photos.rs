@@ -233,6 +233,19 @@ pub fn plants(photo: &Image) -> Option<Made> {
     })
 }
 
+/// The two halves of a grey file, for every texel from 0 to 1, and how many texels a side has.
+pub fn greys(photo: &Image) -> Option<(usize, Vec<[f32; 2]>)> {
+    let Level { side, texels } = Level::new(photo)?;
+    let share = |byte: u8| f32::from(byte) / 255.0;
+    let texels = texels.as_chunks::<4>().0.iter();
+    Some((
+        side,
+        texels
+            .map(|[_, above, _, below]| [share(*above), share(*below)])
+            .collect(),
+    ))
+}
+
 /// The slopes of a picture that has the height as alpha.
 pub fn slopes(picture: &Image) -> Option<Image> {
     let side = picture.width() as usize;
@@ -241,13 +254,13 @@ pub fn slopes(picture: &Image) -> Option<Image> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use bevy::asset::RenderAssetUsages;
     use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 
     use super::*;
 
-    fn photo(name: &str) -> Image {
+    pub fn photo(name: &str) -> Image {
         let file = format!("{}/../../assets/textures/{name}.jpg", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(file).unwrap();
         let (kind, formats) = (ImageType::Extension("jpg"), CompressedImageFormats::NONE);

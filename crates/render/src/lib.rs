@@ -4,6 +4,7 @@
 //! it shares the one pass over the window. The next thing that may cost time gets a column in `steps` of that file and is applied in
 //! `pace::apply`.
 
+mod around;
 #[cfg(target_arch = "wasm32")]
 mod beat;
 mod finish;
@@ -20,7 +21,7 @@ pub struct RenderPlugin;
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((look::plugin, finish::plugin, pace::plugin));
+        app.add_plugins((look::plugin, around::plugin, finish::plugin, pace::plugin));
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(beat::plugin);
         #[cfg(not(target_arch = "wasm32"))]

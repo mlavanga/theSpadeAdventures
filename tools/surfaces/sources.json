@@ -148,5 +148,15 @@
   "file": "weathered_brown_planks.Displacement.1k.jpg",
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/weathered_brown_planks/weathered_brown_planks_disp_1k.jpg",
   "sha256": "14b0732dad5b62843649ed3960b0471fedf553f7670bc1040584f36a5973f20d"
+ },
+ {
+  "file": "forest_leaves_02.Diffuse.2k.jpg",
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_diffuse_2k.jpg",
+  "sha256": "9c38b2b151a0415457a6914966422cfca5a546c94674442e5395e0b1e908a196"
+ },
+ {
+  "file": "forest_leaves_02.Displacement.2k.jpg",
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_disp_2k.jpg",
+  "sha256": "0e3e244b3e3cfd4910762515e7d723b50abe1c7b72b456b3e39e9029eeb5defe"
  }
 ]

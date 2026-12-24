@@ -16,7 +16,7 @@ use bevy::render::render_resource::binding_types::{sampler, texture_2d, uniform_
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::sync_component::SyncComponent;
-use bevy::render::view::{PostProcessBindGroupCache, PostProcessBindGroupCacheBuilder, ViewTarget};
+use bevy::render::view::{ExtractedView, PostProcessBindGroupCache, PostProcessBindGroupCacheBuilder, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use ts_quality::graphics;
 
@@ -76,7 +76,9 @@ pub fn plugin(app: &mut App) {
     ));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
+            .init_resource::<SpecializedRenderPipelines<FinishPipeline>>()
             .add_systems(RenderStartup, prepare_pipeline)
+            .add_systems(Render, choose_pipelines.in_set(RenderSystems::Prepare))
             .add_systems(Render, prepare_bind_groups.in_set(RenderSystems::PrepareBindGroups))
             .add_systems(Core3d, draw.in_set(Core3dSystems::PostProcess));
     }
@@ -86,7 +88,31 @@ pub fn plugin(app: &mut App) {
 struct FinishPipeline {
     layout: BindGroupLayoutDescriptor,
     sampler: Sampler,
-    id: CachedRenderPipelineId,
+    vertex: VertexState,
+    shader: Handle<Shader>,
+}
+
+impl SpecializedRenderPipeline for FinishPipeline {
+    /// What the camera draws into. A camera with HDR has another format than one without it.
+    type Key = TextureFormat;
+
+    fn specialize(&self, format: TextureFormat) -> RenderPipelineDescriptor {
+        RenderPipelineDescriptor {
+            label: Some("finish".into()),
+            layout: vec![self.layout.clone()],
+            vertex: self.vertex.clone(),
+            fragment: Some(FragmentState {
+                shader: self.shader.clone(),
+                targets: vec![Some(ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: ColorWrites::ALL,
+                })],
+                ..default()
+            }),
+            ..default()
+        }
+    }
 }
 
 fn prepare_pipeline(
@@ -94,7 +120,6 @@ fn prepare_pipeline(
     device: Res<RenderDevice>,
     assets: Res<AssetServer>,
     fullscreen: Res<FullscreenShader>,
-    cache: Res<PipelineCache>,
 ) {
     let entries = (
         texture_2d(TextureSampleType::Float { filterable: true }),
@@ -102,29 +127,36 @@ fn prepare_pipeline(
         uniform_buffer::<Finish>(true),
     );
     let entries = BindGroupLayoutEntries::sequential(ShaderStages::FRAGMENT, entries);
-    let layout = BindGroupLayoutDescriptor::new("finish", &entries);
-    let sampler = device.create_sampler(&SamplerDescriptor {
-        mag_filter: FilterMode::Linear,
-        min_filter: FilterMode::Linear,
-        ..default()
-    });
-    let id = cache.queue_render_pipeline(RenderPipelineDescriptor {
-        label: Some("finish".into()),
-        layout: vec![layout.clone()],
-        vertex: fullscreen.to_vertex_state(),
-        fragment: Some(FragmentState {
-            shader: assets.load("embedded://ts_render/finish.wesl"),
-            targets: vec![Some(ColorTargetState {
-                // What the engine uses for a camera without HDR.
-                format: TextureFormat::Rgba8UnormSrgb,
-                blend: None,
-                write_mask: ColorWrites::ALL,
-            })],
+    commands.insert_resource(FinishPipeline {
+        layout: BindGroupLayoutDescriptor::new("finish", &entries),
+        sampler: device.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
             ..default()
         }),
-        ..default()
+        vertex: fullscreen.to_vertex_state(),
+        shader: assets.load("embedded://ts_render/finish.wesl"),
     });
-    commands.insert_resource(FinishPipeline { layout, sampler, id });
+}
+
+/// The pipeline for the format of this view.
+#[derive(Component)]
+struct Chosen(CachedRenderPipelineId);
+
+fn choose_pipelines(
+    mut commands: Commands,
+    views: Query<(Entity, &ExtractedView), With<Finish>>,
+    pipeline: Option<Res<FinishPipeline>>,
+    cache: Res<PipelineCache>,
+    mut pipelines: ResMut<SpecializedRenderPipelines<FinishPipeline>>,
+) {
+    let Some(pipeline) = pipeline else {
+        return;
+    };
+    for (entity, view) in &views {
+        let id = pipelines.specialize(&cache, &pipeline, view.target_format);
+        commands.entity(entity).insert(Chosen(id));
+    }
 }
 
 #[derive(Component)]
@@ -159,13 +191,12 @@ fn prepare_bind_groups(
 }
 
 fn draw(
-    view: ViewQuery<(&ViewTarget, &DynamicUniformIndex<Finish>, &FinishBindGroups)>,
-    pipeline: Option<Res<FinishPipeline>>,
+    view: ViewQuery<(&ViewTarget, &DynamicUniformIndex<Finish>, &FinishBindGroups, &Chosen)>,
     cache: Res<PipelineCache>,
     mut context: RenderContext,
 ) {
-    let (target, uniform, groups) = view.into_inner();
-    let Some(pipeline) = pipeline.and_then(|pipeline| cache.get_render_pipeline(pipeline.id)) else {
+    let (target, uniform, groups, chosen) = view.into_inner();
+    let Some(pipeline) = cache.get_render_pipeline(chosen.0) else {
         return;
     };
     let write = target.post_process_write();

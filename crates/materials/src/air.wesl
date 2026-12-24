@@ -1,20 +1,43 @@
 // The sky between the leaves, shafts of light, pollen and falling leaves, all in one mesh: see air.rs.
 
-import bevy_core_pipeline::tonemapping::{ACESFitted, screen_space_dither};
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
     mesh_view_bindings::{globals, view},
     view_transformations::position_world_to_clip,
 };
-import ts_materials::light::{Light, air_light, footprint, glade, haze};
+import ts_materials::light::{Light, air_light, footprint, glade, haze, shown};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var pattern_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var pattern_sampler: sampler;
 
-// The kinds: 0 is the sky, 3 a falling leaf.
+// Shafts of light: see beams.rs.
+struct Beams {
+    // Metres per side of the world, the lowest height on the map, and how many metres it holds above that. 0: there is no map
+    size: f32,
+    lowest: f32,
+    heights: f32,
+    strength: f32,
+    // Metres above the ground between which a shaft fades: at its lower end and at its upper one
+    low: vec2<f32>,
+    high: vec2<f32>,
+}
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> beams: Beams;
+// r height of the ground where the shaft through this point of height 0 meets it, g how far above that a trunk is in its way
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var beams_texture: texture_2d<f32>;
+
+// Where somebody stands, little light reaches the ground: see feet.rs. xyz the point below him, w how wide it is, in metres
+struct Feet {
+    places: array<vec4<f32>, 8>,
+    // xy how much the ground rises per metre along x and z, z how dark it is
+    ground: array<vec4<f32>, 8>,
+}
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> feet: Feet;
+
+// The kinds: 0 is the sky, 4 a falling leaf.
 const SHAFT: f32 = 1.0;
 const POLLEN: f32 = 2.0;
+const FOOT: f32 = 3.0;
 
 // Edges of the boxes around the camera in metres.
 const SHAFTS: f32 = 62.0;
@@ -30,6 +53,8 @@ struct Varying {
     // rgb light, a: strength
     @location(1) color: vec4<f32>,
     @location(2) @interpolate(flat, either) kind: f32,
+    // A shaft: how far it is from both ends, from 0 where nothing of it is left to 1. It ends before a trunk would cut it off
+    @location(3) ends: vec2<f32>,
 }
 
 // Brings something that stands still in the world into the box around `center`.
@@ -50,6 +75,7 @@ fn vertex(packed: Vertex) -> Varying {
     var out: Varying;
     out.kind = kind;
     out.place = vec3(corner, chance);
+    out.ends = vec2(0.0);
     if kind < 0.5 {
         out.position = position_world_to_clip(eye + vertex.position * 100.0);
         // Behind everything.
@@ -59,6 +85,20 @@ fn vertex(packed: Vertex) -> Varying {
     }
     // Outside of the picture.
     out.position = vec4(2.0, 2.0, 2.0, 1.0);
+    if kind == FOOT {
+        let number = u32(rank);
+        let place = feet.places[number];
+        let ground = feet.ground[number];
+        if ground.z > 0.0 {
+            let offset = corner * place.w;
+            let world = place.xyz + vec3(offset.x, dot(offset, ground.xy) + 0.02, offset.y);
+            out.position = position_world_to_clip(world);
+            // A little nearer than the ground, which is not as flat as this.
+            out.position.z *= 1.015;
+            out.color = vec4(vec3(0.0), ground.z * haze(light, eye, world, time).a);
+        }
+        return out;
+    }
     // Weak machines have less in the air. When the share changes, single pieces fade in and out.
     let present = saturate((light.zenith.a * (1.0 + FADING) - rank) / FADING);
     if present <= 0.0 {
@@ -69,10 +109,18 @@ fn vertex(packed: Vertex) -> Varying {
         let foot = footprint(light, eye);
         let at = wrap(vertex.position, vec3(SHAFTS), vec3(foot.x, 0.0, foot.y));
         let axis = light.to_sun.xyz / light.to_sun.y;
-        let lowest = -2.0;
-        let highest = 30.0;
-        let height = mix(lowest, highest, corner.y * 0.5 + 0.5);
-        let on_axis = vec3(at.x, 0.0, at.z) + axis * height;
+        let map = textureSampleLevel(beams_texture, pattern_sampler, at.xz / max(beams.size, 1.0) + 0.5, 0.0).rg;
+        let ground = beams.lowest + beams.heights * map.r;
+        let top = select(min(beams.high.y, beams.heights * map.g - 1.0), beams.high.y, beams.heights == 0.0);
+        if top < 3.0 {
+            return out;
+        }
+        let height = top * (corner.y * 0.5 + 0.5);
+        out.ends = vec2(
+            (height - beams.low.y) / (beams.low.x - beams.low.y),
+            (top - height) / (top - min(beams.high.x, top * 0.35)),
+        );
+        let on_axis = vec3(at.x, 0.0, at.z) + axis * (ground + height);
         let to_eye = eye - on_axis;
         let side = normalize(cross(light.to_sun.xyz, to_eye));
         let wide = mix(0.35, 1.7, chance * chance);
@@ -86,7 +134,7 @@ fn vertex(packed: Vertex) -> Varying {
         // Dust throws most of the light forwards.
         let toward = saturate(dot(normalize(-to_eye), light.to_sun.xyz) * 0.5 + 0.5);
         let strength = present * near * far * open * open * (0.25 + 1.5 * toward * toward * toward) / (0.6 + 0.4 * wide);
-        out.color = vec4(vec3(1.0, 0.82, 0.50) * (0.20 * strength), height);
+        out.color = vec4(vec3(1.0, 0.84, 0.56) * (beams.strength * strength), height);
         return out;
     }
     if kind == POLLEN {
@@ -122,15 +170,8 @@ fn vertex(packed: Vertex) -> Varying {
     let shine = abs(dot(cross(along, across), light.to_sun.xyz));
     let lit = tone * (light.sky.rgb + light.sun.rgb * (sun * (0.25 + 0.75 * shine)));
     let edge = present * (1.0 - smoothstep(0.38 * LEAVES.x, 0.49 * LEAVES.x, away));
-    out.color = vec4(lit * (1.0 - air.a) + air.rgb, edge * smoothstep(0.7, 1.4, away));
+    out.color = vec4(lit * air.a + air.rgb, edge * smoothstep(0.7, 1.4, away));
     return out;
-}
-
-fn shown(color: vec3<f32>) -> vec3<f32> {
-    @if(TONEMAP_IN_SHADER)
-    return ACESFitted(color);
-    @else
-    return color;
 }
 
 @fragment
@@ -148,19 +189,29 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let air = air_light(light, direction);
         let leaves = air * vec3(0.70, 0.86, 0.68);
         let sky = mix(air, mix(leaves, light.zenith.rgb * 0.5 + air, gaps), above);
-        return vec4(shown(sky) + screen_space_dither(in.position.xy), 1.0);
+        @if(TONEMAP_IN_SHADER)
+        return vec4(shown(sky, in.position.xy), 1.0);
+        @else
+        return vec4(sky, 1.0);
     }
     if in.kind == SHAFT {
         let across = 1.0 - in.place.x * in.place.x;
-        let ends = smoothstep(-1.0, 7.0, in.color.a) * (1.0 - smoothstep(16.0, 30.0, in.color.a));
+        let ends = saturate(in.ends) * saturate(in.ends) * (3.0 - 2.0 * saturate(in.ends));
         let dusty = 0.45 + 0.9 * pattern.g;
-        return vec4(in.color.rgb * (across * across * ends * dusty), 0.0);
+        return vec4(in.color.rgb * (across * across * ends.x * ends.y * dusty), 0.0);
     }
     if in.kind == POLLEN {
         let round = saturate(1.0 - dot(in.place.xy, in.place.xy));
         return vec4(in.color.rgb * (round * round), 0.0);
     }
+    if in.kind == FOOT {
+        let round = saturate(1.0 - dot(in.place.xy, in.place.xy));
+        return vec4(vec3(0.0), in.color.a * round * round);
+    }
     let edge = 1.0 - in.place.x * in.place.x;
     let is_leaf = step(abs(in.place.y), edge) * in.color.a;
-    return vec4(shown(in.color.rgb) * is_leaf, is_leaf);
+    @if(TONEMAP_IN_SHADER)
+    return vec4(shown(in.color.rgb, in.position.xy) * is_leaf, is_leaf);
+    @else
+    return vec4(in.color.rgb * is_leaf, is_leaf);
 }

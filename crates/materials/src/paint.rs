@@ -1,4 +1,4 @@
-//! The pictures that are painted while the game loads, because no photograph shows them.
+//! The pictures that are painted while the game loads, because no photograph shows them or not all of them.
 
 use std::f32::consts::TAU;
 
@@ -7,17 +7,11 @@ use bevy::prelude::Image;
 use bevy::render::render_resource::TextureFormat;
 use ts_core::Rng;
 
-use super::pictures::{Texture, image};
+use super::photos;
+use super::pictures::image;
 
 /// Linear colour, and the height of the relief.
 type Texel = [f32; 4];
-
-pub fn paint(texture: Texture) -> Image {
-    match texture {
-        Texture::Patterns => patterns().into_image(TextureFormat::Rgba8Unorm),
-        _ => vine().into_image(TextureFormat::Rgba8UnormSrgb),
-    }
-}
 
 /// A square picture. What runs out on one side comes in on the other, so that it can be repeated.
 struct Canvas {
@@ -160,60 +154,15 @@ impl Cloud {
     }
 }
 
-/// Plates like dry mud or old bark.
-struct Plates {
-    count: Vec2,
-    row: usize,
-    /// Middle of the plate in its cell, and its random number.
-    plates: Vec<[f32; 3]>,
-}
-
-impl Plates {
-    fn new(salt: u32, (across, down): (i32, i32)) -> Self {
-        let plate = move |x: i32, y: i32| {
-            let [x, y] = [x.rem_euclid(across), y.rem_euclid(down)];
-            let [right, below, own] = [0, 1, 2].map(|i| corner(salt + i, x, y));
-            [right * 0.9 + 0.05, below * 0.9 + 0.05, own]
-        };
-        // With a margin of one plate on every side.
-        let plates = (-1..=down).flat_map(|y| (-1..=across).map(move |x| plate(x, y)));
-        Self {
-            count: vec2(across as f32, down as f32),
-            row: across as usize + 2,
-            plates: plates.collect(),
-        }
-    }
-
-    /// How far it is to the next crack (0 in the crack), and the random number of the plate.
-    fn at(&self, at: Vec2) -> (f32, f32) {
-        let place = at.fract_gl() * self.count;
-        let cell = place.floor().min(self.count - 1.0);
-        let inside = place - cell + 1.0;
-        let corner = cell.y as usize * self.row + cell.x as usize;
-        let (mut first, mut second, mut own) = (9.0f32, 9.0f32, 0.0);
-        for down in 0..3 {
-            for across in 0..3 {
-                let [right, below, number] = self.plates[corner + down * self.row + across];
-                let distance = (vec2(across as f32 + right, down as f32 + below) - inside).length_squared();
-                if distance < first {
-                    (second, first, own) = (first, distance, number);
-                } else {
-                    second = second.min(distance);
-                }
-            }
-        }
-        (second.sqrt() - first.sqrt(), own)
-    }
-}
-
-/// r light through the roof of leaves, g large soft patches, b fibres of moss, a fine grain.
-fn patterns() -> Canvas {
-    const SIDE: usize = 512;
-    let (patches, tufts) = (Cloud::new(41, (5, 5)), Plates::new(45, (26, 26)));
-    let (threads, grain) = (Noise::new(47, (128, 128)), Noise::new(48, (170, 170)));
-    let mut canvas = Canvas::paint(SIDE, |at| {
-        let fibres = (1.0 - tufts.at(at).0) * 0.55 + 0.45 * threads.at(at);
-        texel(vec3(0.0, smooth(0.2, 0.8, patches.at(at)), fibres), grain.at(at))
+/// r light through the roof of leaves, g large soft patches, both painted; b height of moss, a the root of its brightness, both from a
+/// photograph. `None` if the file is not what `tools/surfaces` makes.
+pub fn patterns(moss: &Image) -> Option<Image> {
+    let (side, moss) = photos::greys(moss)?;
+    let patches = Cloud::new(41, (5, 5));
+    let mut canvas = Canvas::paint(side, |at| {
+        let index = (at.y * side as f32) as usize * side + (at.x * side as f32) as usize;
+        let [light, height] = moss[index];
+        texel(vec3(0.0, smooth(0.2, 0.8, patches.at(at)), height), light)
     });
     // The sun is a disc, so every gap between the leaves throws a round spot. Many of them overlap to patches.
     let mut rng = Rng::new(7, "gaps");
@@ -241,19 +190,20 @@ fn patterns() -> Canvas {
             rng.range(0.15, 0.75),
         );
     }
-    canvas
+    Some(canvas.into_image(TextureFormat::Rgba8Unorm))
 }
 
 /// Twisted fibres, light and neutral: the colour comes with the mesh.
-fn vine() -> Canvas {
+pub fn vine() -> Image {
     let fibres = Noise::new(51, (40, 6));
-    Canvas::paint(256, |at| {
+    let canvas = Canvas::paint(256, |at| {
         let turned = vec2(at.x + at.y, at.y);
         let strands = 0.5 + 0.5 * (turned.x * TAU * 4.0).sin();
         let fibres = fibres.at(turned);
         let height = 0.55 * strands + 0.45 * fibres;
-        texel(Vec3::splat(0.34 + 0.60 * height) * vec3(1.0, 1.0, 0.92), height)
-    })
+        texel(Vec3::splat(0.16 + 0.46 * height) * vec3(1.0, 1.0, 0.90), height)
+    });
+    canvas.into_image(TextureFormat::Rgba8UnormSrgb)
 }
 
 #[cfg(test)]
@@ -262,24 +212,40 @@ mod tests {
 
     #[test]
     fn every_picture_has_all_its_smaller_versions() {
-        for texture in [Texture::Patterns, Texture::Vine] {
-            let image = paint(texture);
+        let patterns = patterns(&photos::tests::photo("moss")).unwrap();
+        for (image, side) in [(patterns, 512u32), (vine(), 256)] {
             let levels = image.texture_descriptor.mip_level_count;
-            assert_eq!(levels, image.width().ilog2() + 1, "{texture:?}");
-            let texels = (0..levels).map(|level| (image.width() >> level).pow(2));
+            assert_eq!((image.width(), levels), (side, side.ilog2() + 1));
+            let texels = (0..levels).map(|level| (side >> level).pow(2));
             let bytes = image.data.as_ref().map(|data| data.len() as u32);
-            assert_eq!(bytes, Some(texels.sum::<u32>() * 4), "{texture:?}");
+            assert_eq!(bytes, Some(texels.sum::<u32>() * 4));
         }
     }
 
     #[test]
-    fn noise_and_plates_repeat_without_a_seam() {
-        let (noise, plates) = (Noise::new(3, (7, 9)), Plates::new(3, (7, 9)));
+    fn moss_has_cushions_with_dark_cracks_between_them() {
+        let patterns = patterns(&photos::tests::photo("moss")).unwrap();
+        let texels = &patterns.data.as_ref().unwrap()[..4 * 512 * 512];
+        let brightness = |is_wanted: fn(u8) -> bool| {
+            let wanted = texels.as_chunks::<4>().0.iter().filter(|texel| is_wanted(texel[2]));
+            let light: Vec<f32> = wanted.map(|texel| f32::from(texel[3]) / 255.0).collect();
+            (
+                light.iter().sum::<f32>() / light.len() as f32,
+                light.len() as f32 / (512.0 * 512.0),
+            )
+        };
+        let ((cracks, few), (cushions, many)) = (brightness(|height| height < 50), brightness(|height| height > 150));
+        assert!(few > 0.02 && many > 0.3, "{few} of it cracks, {many} cushions");
+        assert!(cushions > 1.3 * cracks, "{cushions} against {cracks}");
+    }
+
+    #[test]
+    fn noise_repeats_without_a_seam() {
+        let noise = Noise::new(3, (7, 9));
         for i in 0..50 {
             let y = i as f32 / 50.0;
             let (left, right) = (vec2(0.0, y), vec2(1.0 - 1e-6, y));
             assert!((noise.at(left) - noise.at(right)).abs() < 0.01);
-            assert!((plates.at(left).0 - plates.at(right).0).abs() < 0.01);
         }
     }
 }

@@ -6,6 +6,8 @@
 //! draw call.
 
 mod air;
+mod beams;
+mod feet;
 mod light;
 mod loading;
 mod paint;
@@ -21,6 +23,12 @@ pub struct MaterialsPlugin;
 
 impl Plugin for MaterialsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((light::plugin, surface::plugin, air::plugin, loading::plugin));
+        app.add_plugins((
+            light::plugin,
+            surface::plugin,
+            air::plugin,
+            feet::plugin,
+            loading::plugin,
+        ));
     }
 }

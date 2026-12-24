@@ -1,4 +1,5 @@
-//! What is in the air: the sky between the leaves, shafts of light, pollen and falling leaves.
+//! What is in the air: the sky between the leaves, shafts of light, pollen and falling leaves. The dark places under the feet are drawn
+//! with it, because they cost no draw call there.
 //!
 //! All of it is one mesh that never changes. The vertex shader places every piece in a box around the camera and lets it come in again
 //! on the other side, so it costs one draw call and nothing on the main thread.
@@ -13,21 +14,30 @@ use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
-use ts_contracts::Detail;
+use ts_contracts::{Detail, Realm};
 use ts_core::Rng;
 use ts_quality::graphics;
 
+use super::beams::Beams;
+use super::feet::{self, Feet};
 use super::light::{Light, embed};
 use super::pictures::Texture;
 use super::surface::{Wardrobe, prepare};
 
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
-struct AirMaterial {
+pub struct AirMaterial {
     #[uniform(0)]
     light: Light,
     #[texture(1)]
     #[sampler(2)]
     pattern: Handle<Image>,
+    #[uniform(3)]
+    beams: Beams,
+    /// The map that belongs to `beams`.
+    #[texture(4)]
+    map: Option<Handle<Image>>,
+    #[uniform(5)]
+    pub feet: Feet,
 }
 
 impl Material for AirMaterial {
@@ -73,6 +83,7 @@ enum Piece {
     Sky,
     Shaft,
     Pollen,
+    Foot,
     Leaf,
 }
 
@@ -80,7 +91,7 @@ enum Piece {
 struct Shapes {
     /// The sky: a direction. Others: a place in the box, each part from 0 to 1.
     places: Vec<[f32; 3]>,
-    /// Rank from 0 to 1, a random number, and the kind. Weak machines draw only the first ranks.
+    /// Rank from 0 to 1, a random number, and the kind. Weak machines draw only the first ranks. Feet have their number instead of a rank.
     traits: Vec<[f32; 3]>,
     corners: Vec<[f32; 2]>,
     indices: Vec<u16>,
@@ -122,10 +133,14 @@ impl Shapes {
             let place = vec3(rng.unit(), rng.unit(), rng.unit());
             // Never 0, so that a share of 0 hides all.
             let (rank, chance) = ((i + 1) as f32 / count as f32, rng.unit());
-            let corners = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)];
-            let [a, b, c, d] = corners.map(|corner| self.vertex(place, rank, chance, piece, corner));
-            self.indices.extend([a, b, c, a, c, d]);
+            self.card(place, rank, chance, piece);
         }
+    }
+
+    fn card(&mut self, place: Vec3, rank: f32, chance: f32, piece: Piece) {
+        let corners = [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)];
+        let [a, b, c, d] = corners.map(|corner| self.vertex(place, rank, chance, piece, corner));
+        self.indices.extend([a, b, c, a, c, d]);
     }
 
     fn into_mesh(self) -> Mesh {
@@ -142,7 +157,13 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<AirMaterial>::default())
         .init_resource::<Detail>()
         .add_systems(PreStartup, fill.after(prepare))
-        .add_systems(PostUpdate, follow.run_if(resource_changed::<Detail>));
+        .add_systems(
+            PostUpdate,
+            (
+                follow.run_if(resource_changed::<Detail>),
+                chart.run_if(resource_exists_and_changed::<Realm>),
+            ),
+        );
 }
 
 fn fill(
@@ -155,6 +176,9 @@ fn fill(
     let mut rng = Rng::new(3, "air");
     let counts = graphics().in_the_air;
     shapes.sky();
+    for number in 0..feet::MOST {
+        shapes.card(Vec3::ZERO, number as f32, 0.0, Piece::Foot);
+    }
     shapes.cards(Piece::Shaft, counts.shafts, &mut rng);
     shapes.cards(Piece::Pollen, counts.pollen, &mut rng);
     shapes.cards(Piece::Leaf, counts.leaves, &mut rng);
@@ -164,6 +188,9 @@ fn fill(
         MeshMaterial3d(materials.add(AirMaterial {
             light: Light::new(default()),
             pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
+            beams: Beams::new(),
+            map: None,
+            feet: Feet::default(),
         })),
         NoFrustumCulling,
         NotShadowCaster,
@@ -174,6 +201,14 @@ fn fill(
 fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<AirMaterial>>) {
     for (_, material) in materials.iter_mut() {
         material.light.follow(detail.reach);
+    }
+}
+
+/// The shafts of light learn where the ground and the trunks are.
+fn chart(realm: Res<Realm>, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<AirMaterial>>) {
+    for (_, material) in materials.iter_mut() {
+        let map = material.beams.chart(&realm);
+        material.map = Some(images.add(map));
     }
 }
 

@@ -16,7 +16,7 @@ pub const CUT_OFF: f32 = 0.5;
 /// What there is a picture of, in the order in which they are made. The first ones are seen first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Texture {
-    /// Not a surface: light through the leaves, patches, fibres and grain, for all shaders.
+    /// Not a surface: light through the leaves, patches, and moss, for all shaders.
     Patterns,
     Vine,
     Ground,
@@ -45,7 +45,8 @@ impl Texture {
     /// The photograph, below `assets`. The others are painted.
     fn file(self) -> Option<&'static str> {
         match self {
-            Self::Patterns | Self::Vine => None,
+            Self::Vine => None,
+            Self::Patterns => Some("textures/moss.jpg"),
             Self::Ground => Some("textures/ground.jpg"),
             Self::Bark => Some("textures/bark.jpg"),
             Self::Plants => Some("textures/plants.jpg"),
@@ -91,11 +92,10 @@ impl Picture {
     /// `None` as long as the photograph is on its way. Without it the surface gets a plain colour, so that the game can be played.
     pub fn make(&mut self, images: &mut Assets<Image>, files: &AssetServer) -> Option<Made> {
         let Some(photo) = &self.photo else {
-            let colors = paint::paint(self.texture);
-            let slopes = (self.texture != Texture::Patterns).then(|| photos::slopes(&colors));
+            let colors = paint::vine();
             return Some(Made {
+                slopes: photos::slopes(&colors),
                 colors,
-                slopes: slopes.flatten(),
                 mean: 0.35,
             });
         };
@@ -104,12 +104,14 @@ impl Picture {
         }
         let photo = images.remove(photo);
         self.photo = None;
-        let made = photo.and_then(|photo| {
-            if self.texture == Texture::Plants {
-                photos::plants(&photo)
-            } else {
-                photos::surface(&photo)
-            }
+        let made = photo.and_then(|photo| match self.texture {
+            Texture::Patterns => paint::patterns(&photo).map(|colors| Made {
+                colors,
+                slopes: None,
+                mean: 0.5,
+            }),
+            Texture::Plants => photos::plants(&photo),
+            _ => photos::surface(&photo),
         });
         if made.is_none() {
             error!("the photograph of {:?} is missing or damaged", self.texture);

@@ -1,7 +1,7 @@
 """Makes the pictures of the surfaces and the plants from photographs, all of them CC0 (assets/LICENSES.md).
 
     python3 -I tools/surfaces/fetch.py
-    python3 -I tools/surfaces/bake.py assets/vendor/surfaces assets/textures [plants bark ground stone mud metal planks]
+    python3 -I tools/surfaces/bake.py assets/vendor/surfaces assets/textures [plants moss bark ground stone mud metal planks]
 
 It needs Python with numpy and Pillow, and only whoever changes the pictures needs it: the results are versioned. Every result is one
 JPEG: the colours in the upper half, and below them, in grey, the height of the relief or the outline of the leaves. Colours are brought
@@ -409,11 +409,46 @@ def surface(name, asset, mean, hue=0.5, size='1k', diffuse='Diffuse', height='Di
     print(name, 'mean', np.round(color.mean((0, 1)), 3), 'height', round(float(relief.mean()), 2))
     save(name, color, relief, quality)
 
+def moss():
+    """Moss in grey, without the leaves and twigs that lie on it: cushions are cut out of the photograph and laid beside each other. Above
+    its brightness, below its height. The shaders give it its colour, so one picture is enough for bark, stones and ground."""
+    photo = luminance(linear(source('forest_leaves_02.Diffuse.2k.jpg').convert('RGB')))
+    relief = np.asarray(source('forest_leaves_02.Displacement.2k.jpg').convert('F'), np.float32); relief = relief / relief.max()
+    # Middle and radius of cushions on which nothing lies, in pixels
+    cushions = [(460, 673, 84), (250, 810, 44), (400, 918, 48), (520, 925, 40), (285, 950, 42), (540, 773, 40), (335, 640, 34)]
+    rng = np.random.default_rng(21); side = PICTURE
+    height, light = np.zeros((side, side), np.float32), np.zeros((side, side), np.float32)
+    for number in range(320):
+        x, y, radius = cushions[number % len(cushions)]
+        middle, turn, size = rng.uniform(0, side, 2), rng.uniform(0, 2 * np.pi), rng.uniform(0.6, 1.1)
+        # The first ones leave no hole.
+        if number < 144: middle, size = (np.array([number % 12, number // 12]) + rng.uniform(0.2, 0.8, 2)) * side / 12, 45 / radius
+        reach = int(radius * size); across = np.arange(-reach, reach + 1); xs, ys = np.meshgrid(across, across)
+        at = np.stack([(np.cos(turn) * xs - np.sin(turn) * ys) / size + x, (np.sin(turn) * xs + np.cos(turn) * ys) / size + y], -1)
+        # Cushions are not round.
+        angle = np.arctan2(ys, xs); edge = 1 + 0.10 * np.sin(3 * angle + number) + 0.06 * np.sin(5 * angle + 2.0 * number)
+        away = np.hypot(xs, ys) / (reach * edge); dome = np.clip(1 - away ** 2.6, 0, 1)
+        cut, deep = sample2(photo, at), sample2(relief, at)
+        # A twig that lies in the way is no brighter than moss.
+        own = np.clip(cut / max(cut[dome > 0].mean(), 1e-3), 0.2, 1.5) ** 1.5
+        fine = deep - deep[dome > 0].mean()
+        top = dome * rng.uniform(0.62, 0.92) + 0.35 * fine * (dome > 0) + 0.10 * (own - 1) * (dome > 0)
+        rows, columns = (ys + int(middle[1])) % side, (xs + int(middle[0])) % side
+        above = (top > height[rows, columns]) & (dome > 0)
+        height[rows[above], columns[above]] = top[above]
+        light[rows[above], columns[above]] = (own * rng.uniform(0.80, 1.20))[above]
+    low, high = np.percentile(height, (2, 99.5)); height = np.clip((height - low) / (high - low), 0, 1)
+    # Little light reaches the ground between the cushions.
+    light = light * (0.18 + 0.92 * height ** 1.3); light = np.clip(light * 0.24 / light.mean(), 0, 1)
+    print('moss mean', round(float(light.mean()), 3), 'height', round(float(height.mean()), 2))
+    save('moss', np.repeat(light[..., None], 3, 2), height, 84)
+
 if __name__ == '__main__':
     if not ONLY or 'plants' in ONLY: plants()
+    if not ONLY or 'moss' in ONLY: moss()
     # Name, photograph, mean colour in linear light, and how much of the hue of that mean replaces the own one
     for args in [
-        ('bark', 'bark_willow_02', (0.21, 0.17, 0.127), 0.6), ('ground', 'forest_leaves_03', (0.19, 0.142, 0.075), 0.25),
+        ('bark', 'bark_willow_02', (0.21, 0.17, 0.127), 0.6), ('ground', 'forest_leaves_03', (0.170, 0.124, 0.072), 0.45, '1k', 'Diffuse', 'Displacement', 0.82),
         ('stone', 'rock_face_03', (0.36, 0.37, 0.33), 0.9), ('mud', 'brown_mud_03', (0.20, 0.145, 0.095), 0.6), ('metal', 'rusty_metal_04', (0.33, 0.25, 0.20), 0.5),
         ('planks', 'weathered_brown_planks', (0.28, 0.21, 0.145), 0.5),
     ]:

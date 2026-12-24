@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use ts_contracts::Surface;
-use ts_quality::graphics;
+use ts_quality::{Coat, graphics};
 
 use super::light::{Light, embed};
 use super::pictures::{CUT_OFF, Picture, Texture};
@@ -95,6 +95,21 @@ impl Material for ForestMaterial {
     }
 }
 
+/// What a surface is made of: its picture, its coat, and what its shader does.
+fn cloth(surface: Surface) -> (Texture, Coat, Kind) {
+    let coats = &graphics().coats;
+    match surface {
+        Surface::Bark | Surface::Vine => (Texture::Bark, coats.bark, Kind::Solid),
+        Surface::Ground => (Texture::Ground, coats.ground, Kind::Solid),
+        Surface::GrabVine => (Texture::Vine, coats.grab_vine, Kind::Glowing),
+        Surface::Leaves | Surface::Plants => (Texture::Plants, coats.leaves, Kind::Foliage),
+        Surface::Planks => (Texture::Planks, coats.planks, Kind::Solid),
+        Surface::Stone => (Texture::Stone, coats.stone, Kind::Solid),
+        Surface::Mud => (Texture::Mud, coats.mud, Kind::Pool),
+        Surface::Metal => (Texture::Metal, coats.metal, Kind::Solid),
+    }
+}
+
 /// The materials of all surfaces.
 #[derive(Resource)]
 pub struct Wardrobe {
@@ -110,42 +125,34 @@ impl Wardrobe {
             materials: Vec::new(),
             pictures,
         };
-        let coats = &graphics().coats;
-        for (surfaces, texture, coat, kind) in [
-            // Drawn in this order: trunks hide much of what comes later, and what is hidden costs nothing.
-            (
-                &[Surface::Bark, Surface::Vine][..],
-                Texture::Bark,
-                coats.bark,
-                Kind::Solid,
-            ),
-            (&[Surface::Ground], Texture::Ground, coats.ground, Kind::Solid),
-            (&[Surface::GrabVine], Texture::Vine, coats.grab_vine, Kind::Glowing),
-            (
-                &[Surface::Leaves, Surface::Plants],
-                Texture::Plants,
-                coats.leaves,
-                Kind::Foliage,
-            ),
-            (&[Surface::Planks], Texture::Planks, coats.planks, Kind::Solid),
-            (&[Surface::Stone], Texture::Stone, coats.stone, Kind::Solid),
-            (&[Surface::Mud], Texture::Mud, coats.mud, Kind::Pool),
-            (&[Surface::Metal], Texture::Metal, coats.metal, Kind::Solid),
+        // Surfaces that share a picture are one after the other and share the material.
+        let mut last: Option<(Texture, Handle<ForestMaterial>)> = None;
+        // Drawn in this order: trunks hide much of what comes later, and what is hidden costs nothing.
+        for surface in [
+            Surface::Bark,
+            Surface::Vine,
+            Surface::Ground,
+            Surface::GrabVine,
+            Surface::Leaves,
+            Surface::Plants,
+            Surface::Planks,
+            Surface::Stone,
+            Surface::Mud,
+            Surface::Metal,
         ] {
-            let [base, pattern, slopes] = [
-                wardrobe.picture(texture).colors.clone(),
-                wardrobe.picture(Texture::Patterns).colors.clone(),
-                wardrobe.picture(texture).slopes.clone(),
-            ];
-            let material = materials.add(ForestMaterial {
-                light: Light::new(coat),
-                base,
-                pattern,
-                slopes: (kind != Kind::Foliage).then_some(slopes),
-                kind,
-            });
-            let dressed = surfaces.iter().map(|surface| (*surface, material.clone()));
-            wardrobe.materials.extend(dressed);
+            let (texture, coat, kind) = cloth(surface);
+            let material = match last {
+                Some((other, material)) if other == texture => material,
+                _ => materials.add(ForestMaterial {
+                    light: Light::new(coat),
+                    base: wardrobe.picture(texture).colors.clone(),
+                    pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
+                    slopes: (kind != Kind::Foliage).then(|| wardrobe.picture(texture).slopes.clone()),
+                    kind,
+                }),
+            };
+            wardrobe.materials.push((surface, material.clone()));
+            last = Some((texture, material));
         }
         wardrobe
     }
@@ -156,7 +163,11 @@ impl Wardrobe {
     }
 
     fn material(&self, surface: Surface) -> Handle<ForestMaterial> {
-        let found = self.materials.iter().find(|(other, _)| *other == surface);
+        let find = |surface| self.materials.iter().find(|(other, _)| *other == surface);
+        let found = find(surface).or_else(|| {
+            error!("the list in Wardrobe::new does not name {surface:?}: it gets the material of bark");
+            self.materials.first()
+        });
         found.map(|(_, material)| material.clone()).unwrap_or_default()
     }
 
@@ -200,5 +211,40 @@ fn dress(
         commands
             .entity(entity)
             .insert(MeshMaterial3d(wardrobe.material(*surface)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// `surface.wesl`: what runs for every vertex, and what runs for every pixel.
+    fn stages() -> (&'static str, &'static str) {
+        let vertices_and_pixels = include_str!("surface.wesl").split_once("@vertex").unwrap().1;
+        vertices_and_pixels.split_once("\n}\n").unwrap()
+    }
+
+    /// A stem thinner than a pixel grows to a pixel and stays solid. When the light of the haze was mixed in to make it look thin, it was a row
+    /// of bright dashes in front of every dark trunk.
+    #[test]
+    fn a_thin_stem_is_as_solid_as_a_thick_one() {
+        let (vertices, pixels) = stages();
+        assert!(vertices.contains("light.own.z"));
+        assert!(!pixels.contains("own.z"));
+    }
+
+    /// The forest covers the picture several times over. All of this can be had from the vertices, or cheaper.
+    #[test]
+    fn a_pixel_does_no_work_that_a_vertex_can_do() {
+        let (_, pixels) = stages();
+        for dear in [
+            "textureDimensions",
+            "pow(",
+            "exp(",
+            "view.",
+            "sway(",
+            "footprint(",
+            "glade(",
+        ] {
+            assert!(!pixels.contains(dear), "{dear}");
+        }
     }
 }

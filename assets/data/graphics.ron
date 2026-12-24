@@ -49,30 +49,45 @@
     sharpness: (full: 0.22, stretched: 0.75),
 
     // How many of them are around the camera where `air` is 1.
-    in_the_air: (shafts: 46, pollen: 260, leaves: 40),
+    in_the_air: (shafts: 48, pollen: 260, leaves: 40),
 
     // A humid morning. Colours are linear light, before exposure and tone mapping.
     light: (
         to_sun: (-0.50, 0.74, -0.45),
-        sun: (6.6, 5.2, 3.3),
-        // Light in the shade: from above, and from the ground.
-        sky: (0.88, 1.14, 1.00),
-        bounce: (0.42, 0.45, 0.22),
-        // Haze: its colour, what the sun adds when one looks towards it, and how narrow that is.
-        haze: (0.18, 0.34, 0.31),
-        glare: (1.10, 0.70, 0.27),
-        glare_focus: 9.0,
+        sun: (6.0, 4.7, 2.9),
+        // Light in the shade: from above, and from the ground. side: how much more of it falls on the side of things that faces the
+        // sun, and how much less on the other one.
+        sky: (1.24, 1.55, 1.42),
+        bounce: (0.60, 0.60, 0.34),
+        side: 0.30,
+        // Haze: its colour in the sun, its colour with the sun behind the eye, and its share under a closed roof of leaves; what the sun
+        // adds when one looks towards it, and how narrow that is.
+        haze: (0.34, 0.42, 0.33),
+        cool: (0.16, 0.28, 0.28),
+        closed: 0.55,
+        glare: (1.30, 0.84, 0.35),
+        glare_focus: 6.0,
         // Metres after which the haze hides 70 % of a thing, at a reach of 1. The forest ends at 113 m, where it has to hide all.
         clear: 85.0,
-        // Mist near the ground: share that it hides per metre, and the height in metres at which a third of it is left.
-        mist: 0.0065,
+        // Mist and moss near the ground. mist: share that it hides per metre. mist_from: height in metres of the low ground of the world.
+        // mist_height: metres above that at which a third of it is left.
+        mist: 0.0060,
+        mist_from: 0.0,
         mist_height: 5.0,
         // The sky between the leaves.
-        zenith: (2.3, 2.9, 3.0),
-        // Heroes and enemies do not know the pattern of the light between the leaves. They get this share of the sun, and this much of
-        // the light from all sides.
-        under_leaves: 0.62,
-        around: 1.25,
+        zenith: (2.3, 2.7, 2.7),
+        // Shafts of light. low and high: metres above the ground between which a shaft begins to fade, and where nothing of it is left.
+        // apart: one that comes nearer to a trunk than so many metres is left out.
+        shafts: (strength: 0.26, low: (6.0, 0.1), high: (15.0, 30.0), apart: 0.4),
+        // Heroes and enemies have the engine's own material, which does not know the pattern of the light between the leaves.
+        //   sun: the share of it that they get where the roof of leaves is closed, and where it is open.
+        //   around: how much of the light in the shade they get, where the ground gets 1.
+        //   edge: the sky and the haze behind them, as the camera sees them: a soft edge of light on hair and shoulders.
+        //   change: seconds in which their light follows.
+        heroes: (sun: (0.30, 0.85), around: 1.25, edge: (1.00, 1.05, 0.80), change: 0.4),
+        // The ground is darker under everybody who stands on it. strength: 1 is black. wide: times the radius of the body. high: metres
+        // above the ground at which nothing of it is left.
+        contact: (strength: 0.60, wide: 2.2, high: 1.6),
     ),
 
     // How the surfaces behave. What is not named is 0, except `repeat`, which is 1.
@@ -80,14 +95,16 @@
     //   1 m on everything else.
     //   moss: how much of it grows, 1 is thick. gloss: how wet it is, 1 is water. relief: height of the bumps in metres. sway: how far
     //   the wind moves it, in metres. again: the picture is laid over itself at this many times its size, so that it neither repeats
-    //   far away nor blurs close by; variety: how strongly. glow: light of its own.
+    //   far away nor blurs close by; variety: how strongly. tone: how much the colour changes from tree to tree. foot: how dark it is
+    //   where a trunk meets the ground and a branch its trunk. stem: pixels by which thin stems grow in the distance, so that they do
+    //   not break up into dashes. glow: light of its own.
     coats: (
-        ground: (repeat: 1.6, moss: 0.22, gloss: 0.07, relief: 0.045, again: 0.27, variety: 0.55),
-        bark: (repeat: 1.7, moss: 0.50, gloss: 0.20, relief: 0.060, again: 0.37, variety: 0.50),
-        leaves: (sway: 0.045),
-        grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, glow: (0.07, 0.15, 0.025)),
-        planks: (repeat: 0.5, moss: 0.10, gloss: 0.14, relief: 0.016, again: 0.37, variety: 0.30),
-        stone: (moss: 0.26, gloss: 0.15, relief: 0.030, again: 3.1, variety: 0.35),
+        ground: (repeat: 1.6, moss: 0.18, gloss: 0.07, relief: 0.028, again: 0.27, variety: 0.55, tone: 0.6),
+        bark: (repeat: 1.7, moss: 0.38, gloss: 0.20, relief: 0.050, again: 0.37, variety: 0.50, tone: 1.0, foot: 0.5, stem: 0.6),
+        leaves: (gloss: 0.12, sway: 0.045),
+        grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, stem: 0.6, glow: (0.023, 0.050, 0.008)),
+        planks: (repeat: 0.5, moss: 0.10, gloss: 0.14, relief: 0.026, again: 0.37, variety: 0.30),
+        stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35),
         mud: (repeat: 1.4, gloss: 1.0, relief: 0.030, again: 0.31, variety: 0.35),
         metal: (repeat: 0.7, moss: 0.12, gloss: 0.45, relief: 0.012, again: 2.7, variety: 0.35),
     ),
