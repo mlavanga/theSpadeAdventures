@@ -149,9 +149,12 @@ seed to the saved game, and found the same place, level and seeds after a restar
 
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
-| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155, Brave and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, copied into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending; also started from the package, copied in the same way |
+| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155, Brave and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, copied into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending (test commands brought the hero to the last two seeds and to the Ceiba); also started from the package, copied in the same way |
 | Windows | Not tried yet | Built on Linux, needs only libraries that every Windows has. Never started | The same as the server |
 | macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
+
+The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
+systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDA.md` says where to change that.
 
 Edge has not been tried either; it is built on the same engine as Chrome. The game needs a keyboard and a mouse or trackpad, so phones and tablets
 cannot play it.

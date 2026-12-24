@@ -35,6 +35,7 @@ Ci sono due modi. Il gioco è lo stesso.
    Vanno bene Chrome, Edge, Brave, Firefox e Safari 16.4, o versioni più recenti.
 
 I comandi, gli eroi e i superpoteri sono spiegati nel menu del gioco e in "GUIDA.txt".
+[macos] Dove il gioco dice Alt, premi il tasto Opzione (⌥).
 
 
 LA PRIMA VOLTA
@@ -99,6 +100,11 @@ SE QUALCOSA NON VA
   computer. Se non basta, prova l'altro modo di giocare, oppure un altro computer.
 - Il gioco va a scatti: collega il portatile alla corrente, chiudi gli altri programmi e, nelle
   Opzioni del gioco, imposta Priorità su Fluidità e abbassa la Qualità grafica.
+[linux] - Il touchpad si ferma quando premi un tasto: è il sistema, che lo spegne mentre scrivi. In KDE apri
+[linux]   Impostazioni di Sistema, Touchpad, e togli la spunta a "Disabilita durante la digitazione".
+[linux]   Altrove l'opzione ha un nome simile.
+[windows] - Il touchpad si ferma quando premi un tasto: è il sistema, che lo spegne mentre scrivi. Apri
+[windows]   Impostazioni, Bluetooth e dispositivi, Touchpad, e scegli la sensibilità massima.
 - Il gioco è lentissimo: il computer disegna senza la scheda grafica. Aggiorna il suo driver e, se
   giochi nel browser, attiva l'accelerazione grafica nelle impostazioni del browser.
 [windows] - Un programma è sparito dalla cartella: l'antivirus non lo conosce e l'ha messo da parte. Apri

@@ -42,12 +42,16 @@ pub fn assets() -> String {
 }
 
 pub fn window() -> Window {
-    Window {
+    let mut window = Window {
         title: crate::TITLE.into(),
         name: Some("thespade".into()),
         resolution: WindowResolution::new(1280, 720),
         ..default()
-    }
+    };
+    // Many screens have no room for that size beside the bars of the system, and the key hints lie at the lower edge. Whoever makes pictures
+    // counts on the size.
+    window.set_maximized(!cfg!(feature = "testhooks"));
+    window
 }
 
 /// Before the engine looks for a graphics card. False if the game cannot start; the player has been told.

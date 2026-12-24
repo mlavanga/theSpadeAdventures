@@ -10,6 +10,7 @@ mod deps;
 mod dist;
 mod e2e;
 mod files;
+mod guide;
 mod licences;
 mod native;
 mod platforms;

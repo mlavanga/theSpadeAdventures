@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{files, licences, proc, site, trial, web, windows};
+use crate::{files, guide, licences, proc, site, trial, web, windows};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -124,8 +124,10 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     files::copy(&root.join(&example), &folder.join(&example))?;
 
     files::write(&folder.join("LEGGIMI.txt"), readme(system))?;
-    // With this ending a double click opens it on every system.
-    files::copy(&root.join("GUIDA.md"), &folder.join("GUIDA.txt"))?;
+    let guide = root.join("GUIDA.md");
+    let guide = std::fs::read_to_string(&guide).with_context(|| guide.display().to_string())?;
+    let guide = text_for(system, guide::plain(&guide).lines().map(str::to_owned));
+    files::write(&folder.join("GUIDA.txt"), guide)?;
     let licences = folder.join(LICENCES);
     files::create_folder(&licences)?;
     files::copy(&root.join("LICENSE-NOTICE.md"), &licences.join("thespade.md"))?;
@@ -175,8 +177,13 @@ fn readme(system: System) -> String {
             .then(|| line.to_owned()),
         None => Some(line.to_owned()),
     };
+    text_for(system, README.lines().filter_map(own))
+}
+
+/// Lines with the ends that the plainest editor of this system knows.
+fn text_for(system: System, lines: impl Iterator<Item = String>) -> String {
     let end = if system == System::Windows { "\r\n" } else { "\n" };
-    README.lines().filter_map(own).map(|line| line + end).collect()
+    lines.map(|line| line + end).collect()
 }
 
 #[cfg(test)]

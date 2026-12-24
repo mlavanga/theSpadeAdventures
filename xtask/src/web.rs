@@ -11,6 +11,7 @@ use clap::ValueEnum;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use wasm_bindgen_cli_support::Bindgen;
+use wasmparser::{Validator, WasmFeatures};
 
 use crate::{files, proc, site};
 
@@ -44,6 +45,9 @@ impl Care {
 
 /// The package of the game itself
 const GAME: &str = "thespade";
+
+/// What wasm-opt does. It may use what the program itself uses (its section `target_features`) and nothing newer: see [`check`].
+const OPTIMISE: &str = "-O2";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -167,6 +171,7 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
         proc::run(bind.args(is_nameless.then_some("--nameless")))?;
         let is_complete = optimiser.is_none() || optimise(&wasm);
         if is_nameless {
+            check(&wasm)?;
             compress(&out)?;
         }
         // Without its stamp the bundle works, and the next build tries again.
@@ -240,14 +245,14 @@ fn optimiser(care: Care) -> Option<String> {
     }) else {
         return None;
     };
-    Some(String::from_utf8_lossy(&answer.stdout).trim().to_owned())
+    Some(format!("{} {OPTIMISE}", String::from_utf8_lossy(&answer.stdout).trim()))
 }
 
 /// Makes the program a sixth smaller and somewhat faster. An old wasm-opt may not know everything that rustc uses, and the game runs without.
 fn optimise(wasm: &Path) -> bool {
     println!("wasm-opt improves the bundle: a few minutes");
     let result = Command::new("wasm-opt")
-        .args(["-O2", "--all-features", "-o"])
+        .args([OPTIMISE, "-o"])
         .arg(wasm)
         .arg(wasm)
         .status();
@@ -257,6 +262,17 @@ fn optimise(wasm: &Path) -> bool {
         Err(error) => println!("warning: wasm-opt cannot be started ({error})"),
     }
     false
+}
+
+/// A browser refuses the whole program for one instruction that it does not know. The oldest ones that we promise know WebAssembly 2.0 and
+/// nothing more (Safari 16.4, web/boot.js).
+fn check(wasm: &Path) -> Result<()> {
+    let program = std::fs::read(wasm)?;
+    let mut validator = Validator::new_with_features(WasmFeatures::WASM2);
+    validator
+        .validate_all(&program)
+        .with_context(|| format!("Safari 16.4 would refuse {}", wasm.display()))?;
+    Ok(())
 }
 
 /// Puts a compressed copy beside every file, which the server sends instead. Over plain http no browser takes more than gzip.
@@ -296,6 +312,20 @@ mod tests {
         bind(&input, folder.path(), false).unwrap();
         for file in ["shell.js", "shell_bg.wasm"] {
             assert!(folder.path().join(file).exists(), "{file} is missing");
+        }
+    }
+
+    /// With all features switched on, wasm-opt wrote two instructions that Safari knows since 18.2.
+    #[test]
+    fn a_program_for_new_browsers_only_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let wasm = folder.path().join("game_bg.wasm");
+        // `ref.null extern` came with WebAssembly 2.0, `ref.null noextern` with garbage collection.
+        for (kind, is_known) in [(b'\x6f', true), (b'\x72', false)] {
+            let function = [b"\x0a\x07\x01\x05\0\xd0", &[kind][..], b"\x1a\x0b"].concat();
+            let program = [b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0", &function[..]].concat();
+            std::fs::write(&wasm, program).unwrap();
+            assert_eq!(check(&wasm).is_ok(), is_known, "{:?}", check(&wasm));
         }
     }
 
