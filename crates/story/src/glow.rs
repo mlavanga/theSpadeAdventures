@@ -12,6 +12,7 @@ use ts_contracts::{AppState, Game, Loading, MainCamera, Realm, ShowSet};
 use ts_core::SEEDS;
 
 use crate::Course;
+use crate::tale::TALE;
 
 /// Metres above the ground at which a seed floats.
 pub const HEIGHT: f32 = 1.25;
@@ -219,14 +220,20 @@ fn move_lights(
             light.rotation = Quat::from_rotation_y(f32::atan2(way.x, way.z));
         }
     }
-    // In the end the light swallows the foot of the great Ceiba.
-    let growth = course.ending.unwrap_or(0.0);
-    let scale = Vec3::ONE + Vec3::new(1.2, 0.35, 1.2) * growth;
+    let scale = course.ending.map_or(Vec3::ONE, awakened);
     for mut heart in &mut hearts {
         if heart.scale != scale {
             heart.scale = scale;
         }
     }
+}
+
+/// How large the light at the great Ceiba is so many seconds after the seeds have been planted. It gets wider and never higher: its glow has
+/// to stay on the ground.
+fn awakened(seconds: f32) -> Vec3 {
+    let share = (seconds / TALE.ending.seconds).clamp(0.0, 1.0);
+    let wide = 1.0 + 0.6 * share * share * (3.0 - 2.0 * share);
+    Vec3::new(wide, 1.0, wide)
 }
 
 fn mesh(positions: Vec<Vec3>, colors: Vec<[f32; 4]>, indices: Vec<u32>) -> Mesh {
@@ -307,18 +314,23 @@ fn light_mesh() -> Mesh {
     let mut indices = Vec::new();
     let paint = |strength: f32| [1.0, 1.0, 1.0, strength];
 
-    // The beam: bright in the middle, clear at both sides and at the top.
+    // The beam: bright in the middle, clear at both sides and at the top. It gets dark slowly at first and slowly at last, because the eye
+    // sees an edge where a light suddenly begins to fall.
     const RINGS: [(f32, f32); 5] = [(0.0, 0.0), (0.05, 0.34), (0.25, 0.36), (0.6, 0.18), (1.0, 0.0)];
+    const COLUMNS: u32 = 8;
     for (share, strength) in RINGS {
-        for (side, bright) in [(-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)] {
-            positions.push(Vec3::new(side * (0.20 + 0.70 * share), BEAM * share, 0.0));
+        for column in 0..=COLUMNS {
+            let side = 2.0 * column as f32 / COLUMNS as f32 - 1.0;
+            let bright = (1.0 - side * side) * (1.0 - side * side);
+            positions.push(Vec3::new(side * (0.24 + 0.84 * share), BEAM * share, 0.0));
             colors.push(paint(strength * bright));
         }
     }
     for ring in 0..RINGS.len() as u32 - 1 {
-        for side in 0..2 {
-            let a = ring * 3 + side;
-            indices.extend([a, a + 1, a + 3, a + 3, a + 1, a + 4]);
+        for column in 0..COLUMNS {
+            let a = ring * (COLUMNS + 1) + column;
+            let above = a + COLUMNS + 1;
+            indices.extend([a, a + 1, above, above, a + 1, above + 1]);
         }
     }
 
@@ -350,4 +362,33 @@ fn light_mesh() -> Mesh {
     let ground = [(0.0, 0.42), (0.45, 0.22), (1.1, 0.0)];
     disc(Vec3::new(0.0, 0.14, 0.0), Vec3::X, Vec3::Z, &ground);
     mesh(positions, colors, indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The clock of the ending counts seconds. Taken for a share it made a sheet of light twenty metres wide that cut the hero at the knees.
+    #[test]
+    fn the_light_of_the_ending_stays_on_the_ground() {
+        assert_eq!(awakened(0.0), Vec3::ONE, "it does not jump when the ending begins");
+        for tenth in 0..200 {
+            let scale = awakened(0.1 * tenth as f32);
+            assert_eq!(scale.y, 1.0);
+            assert!((1.0..=1.6).contains(&scale.x) && scale.x == scale.z, "{scale}");
+        }
+    }
+
+    #[test]
+    fn a_beam_has_no_visible_edge() {
+        let mesh = light_mesh();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
+            panic!("a light has colours");
+        };
+        // The second ring of the beam, from one side to the middle: it begins from nothing, and no step is as large as an even fall would be.
+        let ring: Vec<f32> = colors[9..=13].iter().map(|color| color[3]).collect();
+        assert_eq!(ring[0], 0.0);
+        assert!(ring.is_sorted(), "{ring:?}");
+        assert!(ring[1] < 0.6 * ring[4] / 4.0 * 1.5, "{ring:?}");
+    }
 }
