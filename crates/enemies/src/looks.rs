@@ -380,7 +380,7 @@ fn animate(
         if let Some((mut transform, mut visibility)) = rig.gleam.and_then(|gleam| gleams.get_mut(gleam).ok()) {
             let shines = camera.filter(|_| !foe.is_down()).and_then(|camera| {
                 let share = foe.brain.share();
-                gleam::place(signs.eyes, mood, share, place, camera)
+                gleam::place(signs.eyes, body.mover.shape.radius, mood, share, place, camera)
             });
             visibility.set_if_neq(if shines.is_some() {
                 Visibility::Inherited

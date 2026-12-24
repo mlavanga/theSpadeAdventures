@@ -220,7 +220,7 @@ fn portrait(kind: EnemyKind, far: f32, name: &str) {
         place.unwrap_or(center + Vec3::Y)
     };
     // From the side of the hero, but not over his shoulder.
-    let follow = |stage: &mut Stage, lift: f32| {
+    let around = |stage: &mut Stage, turn: f32, lift: f32| {
         let at = middle(stage);
         let world = stage.world();
         let hero = world
@@ -229,19 +229,26 @@ fn portrait(kind: EnemyKind, far: f32, name: &str) {
             .next()
             .map(|body| body.mover.feet);
         let toward = hero.map_or(Vec3::Z, |hero| (hero - at).with_y(0.0).normalize_or(Vec3::Z));
-        let out = Quat::from_rotation_y(0.65) * toward * far;
+        let out = Quat::from_rotation_y(turn) * toward * far;
         look(stage, at + out + Vec3::Y * (0.22 * far.min(6.0) + lift), at);
     };
+    let follow = |stage: &mut Stage, lift: f32| around(stage, 0.65, lift);
     follow(&mut stage, 0.0);
     picture(&mut stage, "1-stands");
     // The warning and the strike of every attack that it uses.
-    let mut seen = Vec::new();
+    let (mut seen, mut is_seen_from_behind) = (Vec::new(), false);
     for _ in 0..60 * 40 {
         play(&mut stage, 1.0 / 60.0);
         let Some((_, deed, share)) = enemy(&mut stage) else {
             break;
         };
         match deed {
+            // It stands between the camera and the hero.
+            Some(Deed::Windup) if (0.4..0.7).contains(&share) && !is_seen_from_behind => {
+                around(&mut stage, 3.0, 0.4);
+                picture(&mut stage, "2-warns-behind");
+                is_seen_from_behind = true;
+            }
             Some(Deed::Windup) if share > 0.85 && !seen.contains(&u8::MAX) => {
                 follow(&mut stage, 0.0);
                 picture(&mut stage, "2-warns");
