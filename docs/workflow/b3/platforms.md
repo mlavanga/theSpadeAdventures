@@ -17,6 +17,13 @@ Owns: `xtask`, `e2e`, `.github`, `README.md`, `web`, `config`, `bins/thespade-se
 5. Read `xtask`, server, page and `ts_net` once more with the eyes of somebody on Windows, on macOS with Safari, on a screen of 4K at 200 %, on
    a machine without a graphics card, with a German keyboard: what fails, what is slow, what is not said? Repair what is in your paths.
 
+6. **WebKit, the engine of Safari, is on this laptop**: the runtime of an installed snap brings GNOME's WebKit with WebGL 2.
+   `artifacts/B/webkit/minibrowser.sh` starts it in a sandbox without changing the system, and `artifacts/B/webkit/play-webkit.mjs` lets the
+   playing script hold it: on 24 December it played from the title to the saved game. Make this a driver of `e2e/play` like the others
+   (`--browser webkit`, a clear message where the runtime is missing, not part of `all`), play to the end including *Continua*, and repair what
+   is wrong there. That is the best proof for macOS and iPad that this laptop can give; say in the README that it is a relative of Safari, not
+   Safari itself.
+
 Accepted when: `cargo test -p xtask`, `cargo test -p ts_save`, then `cargo test -p ts_net -p thespade-server` pass; clippy without warnings;
 `cargo xtask platforms` passes; `cargo xtask e2e --browser chrome` and the gallery ran to their end and their pictures are in
 `artifacts/B3/platforms/`; the bench ran once in Chrome and once on the desktop (say how busy the laptop was).
