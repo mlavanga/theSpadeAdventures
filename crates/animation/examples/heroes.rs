@@ -1,11 +1,13 @@
-//! Pictures of the heroes in `artifacts/B/animation/`: `cargo run -p ts_animation --example heroes -- [what...]`.
+//! Pictures of the heroes: `cargo run -p ts_animation --example heroes -- [--to <folder>] [what...]`, in `artifacts/heroes/`
+//! without a folder.
 //!
-//! `lineup` shows all four from the front and from behind, `slope` on steep ground, `close` each of them from near by, `clips` the recorded movements (to choose the numbers in
-//! `assets/data/looks.ron`), `moves` one hero after the other running, leaping, swinging, fighting and falling, and `worn` what they
-//! wear from behind: with either weapon in hand, and with both on the body on a vine and on a ladder.
-//! `moves:iara` shows one of them only.
+//! `lineup` shows all four from the front and from behind, `slope` on steep ground, `close` each of them from near by, `clips` the
+//! recorded movements (to choose the numbers in `assets/data/looks.ron`), `moves` one hero after the other running, leaping,
+//! swinging, fighting and falling, and `worn` what they wear from behind: with either weapon in hand, and with both on the body on
+//! a vine and on a ladder. `moves:iara` shows one of them only.
 
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -18,10 +20,19 @@ use ts_contracts::{
 };
 use ts_core::HeroId;
 
-const FOLDER: &str = "artifacts/B/animation";
+/// Where the pictures go.
+static FOLDER: OnceLock<String> = OnceLock::new();
+
+fn file(name: &str) -> String {
+    format!("{}/{name}.png", FOLDER.get().map_or("artifacts/heroes", String::as_str))
+}
 
 fn main() {
     let mut wishes: Vec<String> = std::env::args().skip(1).collect();
+    if wishes.first().is_some_and(|wish| wish == "--to") && wishes.len() > 1 {
+        let _ = FOLDER.set(wishes.remove(1));
+        wishes.remove(0);
+    }
     if wishes.is_empty() {
         wishes = ["lineup", "moves"].map(str::to_owned).to_vec();
     }
@@ -126,7 +137,7 @@ fn lineup() {
                 at.rotation = Quat::from_rotation_y(turn);
             }
             stage.play(0.4);
-            stage.picture(format!("{FOLDER}/lineup_{side}{which}.png"));
+            stage.picture(file(&format!("lineup_{side}{which}")));
         }
     }
 }
@@ -157,7 +168,7 @@ fn close(only: &str) {
             let at = Vec3::new(8.0 * i as f32 + side, height, 0.0);
             look(&mut stage, at + Vec3::new(0.0, 0.12, far), at);
             stage.play(0.05);
-            stage.picture(format!("{FOLDER}/close/{}_{name}.png", hero.key()));
+            stage.picture(file(&format!("close/{}_{name}", hero.key())));
         }
     }
 }
@@ -182,7 +193,7 @@ fn slope() {
     }
     look(&mut stage, Vec3::new(3.4, 1.6, 5.4), Vec3::new(0.0, 0.8, 0.0));
     stage.play(0.6);
-    stage.picture(format!("{FOLDER}/slope_stand.png"));
+    stage.picture(file("slope_stand"));
     for entity in figures {
         let mut entity = stage.world().entity_mut(entity);
         let mut body = entity.get_mut::<Body>().expect("everybody has a body");
@@ -192,7 +203,7 @@ fn slope() {
     stage.play(0.7);
     for i in 0..3 {
         stage.play(0.1);
-        stage.picture(format!("{FOLDER}/slope_run_{i}.png"));
+        stage.picture(file(&format!("slope_run_{i}")));
     }
 }
 
@@ -226,7 +237,7 @@ fn clips(only: &str) {
             stage.world().entity_mut(*figure).insert(Still(*clip, 0.1 * i as f32));
         }
         stage.play(0.05);
-        stage.picture(format!("{FOLDER}/clips/{}.png", clip.name()));
+        stage.picture(file(&format!("clips/{}", clip.name())));
     }
 }
 
@@ -368,7 +379,7 @@ impl Film {
             .world()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         self.stage.play(1.0 / 60.0);
-        self.stage.picture(format!("{FOLDER}/moves/{}_{what}.png", self.name));
+        self.stage.picture(file(&format!("moves/{}_{what}", self.name)));
         self.stage
             .world()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / 60));

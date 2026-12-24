@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use bevy::math::Vec3;
+use bevy::math::{Mat3, Quat, Vec2, Vec3};
 use serde::Deserialize;
 use ts_core::{HeroId, PowerId, WeaponId};
 
 use crate::clips::Clip;
+use crate::pose::between;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +18,8 @@ pub struct Looks {
     pub weapons: BTreeMap<WeaponId, Handling>,
     pub casts: BTreeMap<PowerId, Blow>,
     pub roll: Blow,
+    pub fetch: Fetch,
+    pub gait: Gait,
     pub leap: Leap,
     pub flinch: Flinch,
     pub blend: Blend,
@@ -30,6 +33,17 @@ pub struct Look {
     pub body: String,
     pub size: f32,
     pub soles: f32,
+    pub ease: Ease,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ease {
+    pub every: f32,
+    pub shift: f32,
+    pub roll: f32,
+    pub glance: f32,
+    pub breath: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,7 +60,9 @@ pub struct Handling {
     #[serde(default)]
     pub carry: Option<Carry>,
     #[serde(default)]
-    pub second: Option<Vec3>,
+    pub aside: f32,
+    #[serde(default)]
+    pub second: Option<Second>,
     #[serde(default)]
     pub thrust: Option<Thrust>,
     pub blows: Vec<Blow>,
@@ -62,11 +78,48 @@ pub enum Style {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Carry {
+    pub still: Hold,
+    #[serde(default)]
+    pub run: Option<Hold>,
+    #[serde(default)]
+    pub swing: f32,
+    #[serde(default)]
+    pub calm: f32,
+    #[serde(default = "low")]
+    pub elbow: Vec3,
+    #[serde(default)]
+    pub both: bool,
+}
+
+fn low() -> Vec3 {
+    Vec3::new(-0.7, -0.8, -0.5)
+}
+
+/// Place of a hand and how the weapon lies in it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
     pub place: Vec3,
     pub shaft: Vec3,
     pub ahead: Vec3,
-    pub runs: bool,
-    pub both: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Second {
+    pub place: Vec3,
+    #[serde(default = "up")]
+    pub shaft: Vec3,
+    #[serde(default = "ahead")]
+    pub ahead: Vec3,
+}
+
+fn up() -> Vec3 {
+    Vec3::Y
+}
+
+fn ahead() -> Vec3 {
+    Vec3::Z
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +140,43 @@ pub struct Blow {
     pub end: f32,
     #[serde(default)]
     pub mirrored: bool,
+    #[serde(default)]
+    pub both: bool,
+    #[serde(default)]
+    pub free: bool,
+    #[serde(default)]
+    pub tilt: f32,
+    #[serde(default)]
+    pub spins: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fetch {
+    pub there: f32,
+    pub back: f32,
+    pub glide: f32,
+    pub grasp: f32,
+    pub over: Vec3,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gait {
+    pub speed: f32,
+    pub stance: f32,
+    pub twist: f32,
+    pub drop: f32,
+    pub aside: f32,
+    pub hop: f32,
+    pub shoulders: f32,
+    pub swivel: f32,
+    pub arms: f32,
+    pub lean: f32,
+    pub bank: f32,
+    pub widest_bank: f32,
+    pub look: f32,
+    pub widest: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,6 +187,8 @@ pub struct Leap {
     pub turns: f32,
     pub falls: f32,
     pub speed: f32,
+    pub lead: [Vec2; 3],
+    pub trail: [Vec2; 3],
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,10 +215,14 @@ pub struct Blend {
 #[serde(deny_unknown_fields)]
 pub struct Hang {
     pub bend: f32,
+    pub stretch: f32,
     pub ahead: f32,
     pub apart: f32,
+    pub quick: f32,
+    pub kick: f32,
+    pub tip: f32,
     pub trail: f32,
-    pub widest: f32,
+    pub give: f32,
     pub stiff: f32,
     pub damp: f32,
     pub reach: f32,
@@ -160,6 +256,26 @@ impl Looks {
 
     pub fn handling(&self, weapon: WeaponId) -> &Handling {
         &self.weapons[&weapon]
+    }
+}
+
+impl Hold {
+    /// The turn that brings Y to the shaft and Z close to the knuckles.
+    fn turn(&self) -> Quat {
+        let shaft = self.shaft.normalize_or(Vec3::Y);
+        let across = shaft.cross(self.ahead).normalize_or(Vec3::X);
+        Quat::from_mat3(&Mat3::from_cols(across, shaft, across.cross(shaft)))
+    }
+}
+
+impl Carry {
+    /// Place and turn of the right hand: `moving` goes from standing at 0 to running at 1.
+    pub fn at(&self, moving: f32) -> (Vec3, Quat) {
+        let Some(run) = self.run.as_ref().filter(|_| moving > 0.0) else {
+            return (self.still.place, self.still.turn());
+        };
+        let place = self.still.place.lerp(run.place, moving);
+        (place, between(self.still.turn(), run.turn(), moving))
     }
 }
 
@@ -206,6 +322,10 @@ mod tests {
             lands: 0.6,
             end: 1.1,
             mirrored: false,
+            both: false,
+            free: false,
+            tilt: 0.0,
+            spins: false,
         };
         assert!((blow.seconds(0.0) - 0.2).abs() < 1e-6);
         assert!((blow.seconds(Act::LANDS) - 0.6).abs() < 1e-6);

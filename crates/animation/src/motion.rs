@@ -1,15 +1,24 @@
 //! Decides how a hero is posed: by its speed, its way through the forest and its deed. Pure: [`Now`] holds everything it has
 //! to know, in the frame of the model (left at +X, ahead at +Z, sizes of the file).
+//!
+//! `gait` stands, walks and runs, `vine` leaps, swings and climbs, `arms` holds the weapons, and here everything comes together.
 
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use ts_contracts::{Act, Deed};
-use ts_core::{PowerId, WeaponId};
+use ts_core::HeroId;
 
 use crate::clips::{Clip, Clips};
-use crate::looks::{Blow, Style, looks};
+use crate::looks::{Blow, Handling, Style, looks};
 use crate::pose::{HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, between};
+
+mod arms;
+mod gait;
+mod vine;
+
+/// Height at which the hands take hold of a vine, in the frame of the model.
+pub const HANDS: f32 = 1.9;
 
 /// How the body gets around.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +35,13 @@ pub enum Footing {
     Dash,
 }
 
+impl Footing {
+    /// Both hands are on a rope, and the weapons on the back.
+    pub fn is_hanging(&self) -> bool {
+        matches!(self, Self::Swing(_) | Self::Climb(..))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rope {
     pub end: Vec3,
@@ -36,16 +52,17 @@ pub struct Rope {
 #[derive(Clone, Copy, Debug)]
 pub struct Now {
     pub dt: f32,
+    pub hero: HeroId,
+    /// Which of its two weapons the hero wants in hand.
+    pub held: u8,
     pub footing: Footing,
     pub velocity: Vec3,
+    /// How quickly the body turns to its left, in radians per second.
+    pub turning: f32,
     pub act: Act,
-    pub weapon: WeaponId,
-    pub powers: [PowerId; 2],
-    /// Which hands hold something: left and right.
-    pub is_full: [bool; 2],
     /// Height of the target as an angle.
     pub aim: f32,
-    /// A rope that the hero flies to.
+    /// A rope that the hero flies to. There is one only in the air.
     pub ahead: Option<Rope>,
     /// Upwards from the ground below the feet.
     pub floor: Vec3,
@@ -91,11 +108,18 @@ enum Base {
 #[derive(Clone, Debug)]
 pub struct Motion {
     pub shown: Shown,
+    /// The weapon that is seen in the hands. It follows the wish of the hero as soon as a hand is there to take it.
+    pub held: u8,
+    /// Whether it is in the hands and not on the back.
+    pub is_armed: bool,
     /// How far the bow is drawn, and whether its arrow is on the string.
     pub drawn: f32,
     pub has_arrow: bool,
     /// Lean of the front and the back cloth, one angle for each piece from above.
     pub tails: [[f32; 3]; 2],
+    /// The same before the left hand took its place on the weapon.
+    open: Shown,
+    /// Where the present movement began to blend from.
     from: Shown,
     fade: f32,
     since: f32,
@@ -105,11 +129,21 @@ pub struct Motion {
     /// Share of the present double step, and the shares at which the left foot is in front in the clips.
     stride: f32,
     starts: Vec<f32>,
+    /// Height of the hips in the clips.
+    levels: Vec<f32>,
     speed: f32,
     heading: f32,
     is_backwards: bool,
     velocity: Vec3,
     push: Vec3,
+    /// Lean into a turn, to the left.
+    bank: f32,
+    /// Where the eyes go: to the left and up, and how much the head follows them.
+    look: Vec2,
+    looks: f32,
+    /// How long the body has only stood there, as a share, and where it looks meanwhile.
+    rest: f32,
+    glance: Vec2,
     fall: f32,
     /// Seconds since the feet touched the ground, and how hard.
     landed: f32,
@@ -120,15 +154,54 @@ pub struct Motion {
     sunk: f32,
     legs: Vec2,
     legs_speed: Vec2,
+    /// How far the weight pulls the arms straight.
+    load: f32,
+    /// The leg that goes ahead in a leap.
+    lead: Side,
     climbed: f32,
     aiming: f32,
     aimed: f32,
     kick: f32,
-    second: f32,
-    carried: f32,
+    /// The left hand on a weapon for both hands, and the weapon on its place in front of the body.
+    second: Grasp,
+    carried: Grasp,
+    /// Seconds since a hand went for the other weapon.
+    fetching: Option<f32>,
+    /// How far the hands stretch out for a rope, and where its end was seen last.
     reaching: f32,
+    rope_end: Vec3,
     flinch: Flinch,
     tails_speed: [f32; 2],
+}
+
+/// How far a hand has got to where it has to be, before [`smooth`]. On its way it does not turn round within one frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct Grasp {
+    share: f32,
+    /// Change of the share per second.
+    speed: f32,
+}
+
+impl Grasp {
+    const WHOLE: Self = Self { share: 1.0, speed: 0.0 };
+
+    /// Goes on for `dt` seconds. The whole way takes some `seconds`.
+    fn follow(&mut self, goal: f32, seconds: f32, dt: f32) {
+        // While the game is paused, no time passes.
+        if dt <= 0.0 {
+            return;
+        }
+        let most = 1.0 / seconds;
+        let wish = ((goal - self.share) / dt).clamp(-most, most);
+        let is_on_its_way = 0.0 < self.share && self.share < 1.0;
+        self.speed = if is_on_its_way {
+            let change = 18.0 * most * dt;
+            wish.clamp(self.speed - change, self.speed + change)
+        } else {
+            wish
+        };
+        self.share = (self.share + self.speed * dt).clamp(0.0, 1.0);
+    }
 }
 
 /// The upper body gives way to a blow and swings back.
@@ -164,7 +237,7 @@ impl Flinch {
     }
 }
 
-fn smooth(x: f32) -> f32 {
+pub fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -178,7 +251,7 @@ fn towards(rate: f32, dt: f32) -> f32 {
     1.0 - (-rate * dt).exp()
 }
 
-fn wrap(angle: f32) -> f32 {
+pub fn wrap(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 
@@ -191,9 +264,12 @@ impl Motion {
         };
         Self {
             shown,
+            held: 0,
+            is_armed: true,
             drawn: 0.0,
             has_arrow: false,
             tails: [[0.0; 3]; 2],
+            open: shown,
             from: shown,
             fade: 0.0,
             since: 0.0,
@@ -205,11 +281,17 @@ impl Motion {
             clock: 0.0,
             stride: 0.0,
             starts: Vec::new(),
+            levels: Vec::new(),
             speed: 0.0,
             heading: 0.0,
             is_backwards: false,
             velocity: Vec3::ZERO,
             push: Vec3::ZERO,
+            bank: 0.0,
+            look: Vec2::ZERO,
+            looks: 1.0,
+            rest: 0.0,
+            glance: Vec2::ZERO,
             fall: 0.0,
             landed: 9.0,
             impact: 0.0,
@@ -218,13 +300,17 @@ impl Motion {
             sunk: 0.0,
             legs: Vec2::ZERO,
             legs_speed: Vec2::ZERO,
+            load: 0.0,
+            lead: Side::Left,
             climbed: 0.0,
             aiming: 0.0,
             aimed: 0.0,
             kick: 0.0,
-            second: 0.0,
-            carried: 1.0,
+            second: Grasp::default(),
+            carried: Grasp::WHOLE,
+            fetching: None,
             reaching: 0.0,
+            rope_end: Vec3::Y * HANDS,
             flinch: Flinch::default(),
             tails_speed: [0.0; 2],
         }
@@ -232,9 +318,15 @@ impl Motion {
 
     /// Goes on by one frame.
     pub fn advance(&mut self, rig: &Rig, clips: &Clips, now: &Now) {
-        let handling = looks().handling(now.weapon);
+        if self.clock == 0.0 {
+            self.held = now.held & 1;
+        }
         self.clock += now.dt;
+        self.fetch(now);
+        let handling = self.handling(now);
         self.watch(now, handling.style);
+        self.flinch.advance(now.dt);
+        self.reach_out(now);
         let mut next = match now.footing {
             Footing::Swing(rope) => self.swing(rig, clips, now, rope),
             Footing::Climb(rope, speed) => self.climb(rig, clips, now, rope, speed),
@@ -254,7 +346,15 @@ impl Motion {
                 next.pose = clips.at(Clip::Death, 1.25 * now.act.seconds);
             }
             Some(Deed::Dodge) => {
-                next.pose = clips.at(looks().roll.clip, looks().roll.seconds(now.act.share()));
+                /// From the first moment on the knees are drawn to the chest, as the clip has them at this second.
+                const TUCKED: f32 = 0.6;
+                let roll = &looks().roll;
+                let seconds = roll.seconds(now.act.share());
+                next.pose = clips.at(roll.clip, seconds);
+                next.pose.blend_legs(&clips.at(roll.clip, seconds.max(TUCKED)));
+                if self.scene.base == Base::Stand {
+                    lie_down(rig, &mut next.pose);
+                }
                 let way = now.velocity.with_y(0.0);
                 if way.length() > 0.5 {
                     next.turn = Quat::from_rotation_y(way.x.atan2(way.z));
@@ -270,43 +370,50 @@ impl Motion {
                 next.pose.blend_parts(&hit, legs, 1.0);
             }
             Some(Deed::Cast(slot)) => {
-                let blow = looks().casts[&now.powers[usize::from(slot & 1)]];
-                self.strike(rig, clips, &mut next.pose, &blow, now.act.share(), legs);
+                let mut blow = looks().casts[&now.hero.powers()[usize::from(slot & 1)]];
+                blow.mirrored ^= is_with_the_left(&blow, handling);
+                strike(rig, clips, &mut next, &blow, now.act.share(), legs);
             }
             Some(Deed::Windup | Deed::Attack(_)) if handling.style != Style::Blade => {}
             Some(Deed::Windup) => {
-                let blow = handling.blows[0];
                 let share = 0.85 * Act::LANDS * ramp(0.0, 1.0, now.act.share());
-                self.strike(rig, clips, &mut next.pose, &blow, share, legs);
+                strike(rig, clips, &mut next, &handling.blows[0], share, legs);
             }
             Some(Deed::Attack(number)) => {
                 let blow = handling.blows[usize::from(number) % handling.blows.len()];
-                self.strike(rig, clips, &mut next.pose, &blow, now.act.share(), legs);
+                strike(rig, clips, &mut next, &blow, now.act.share(), legs);
             }
             None => {}
         }
-        self.flinch.advance(now.dt);
         if is_free && !matches!(now.act.deed, Some(Deed::Down | Deed::Dodge)) {
             self.flinch.apply(rig, &mut next.pose);
         }
-        self.hold(rig, now, &mut next.pose, moving);
+        self.hold(rig, now, handling, &mut next.pose, moving);
+        self.face(rig, now, &mut next);
         self.floor = self.floor.lerp(now.floor, towards(12.0, now.dt)).normalize_or(Vec3::Y);
         if self.scene.base == Base::Stand {
             if matches!(now.act.deed, Some(Deed::Down | Deed::Dodge)) {
                 next.turn = Quat::from_rotation_arc(Vec3::Y, self.floor) * next.turn;
             } else {
                 let floor = next.turn.inverse() * self.floor;
-                let lower = lowest_step(rig, &next.pose, floor);
+                let lower = gait::lowest_step(rig, &next.pose, floor);
                 self.sunk += (lower - self.sunk) * towards(12.0, now.dt);
-                settle(rig, &mut next.pose, floor, self.sunk - self.dip);
+                gait::settle(rig, &mut next.pose, floor, self.sunk - self.dip);
             }
         }
         if self.since < self.fade {
             next.blend(&self.from, 1.0 - smooth(self.since / self.fade));
         }
         self.since += now.dt;
+        self.open = next;
+        self.take_with_both(rig, handling, &mut next.pose);
         self.shown = next;
         self.sway(rig, now);
+    }
+
+    /// How the weapon in the hands is held and moved.
+    fn handling(&self, now: &Now) -> &'static Handling {
+        looks().handling(now.hero.weapons()[usize::from(self.held)])
     }
 
     /// A blow that goes this way has hurt the body.
@@ -334,8 +441,24 @@ impl Motion {
             if self.scene.base == Base::Air && base == Base::Stand {
                 self.landed = 0.0;
                 self.impact = ramp(1.0, 9.0, -self.fall);
+                // Arms that were stretched out for a vine blend into those that carry the weapon.
+                if now.act.deed.is_none() {
+                    self.carried = Grasp::WHOLE;
+                }
             }
-            self.from = self.shown;
+            if self.scene.base != Base::Air && base == Base::Air {
+                // The leg that is on its way to the front goes on.
+                self.lead = if (0.25..0.75).contains(&self.stride) {
+                    Side::Right
+                } else {
+                    Side::Left
+                };
+            }
+            self.from = if holds_weapons(base, now) {
+                self.open
+            } else {
+                self.shown
+            };
             self.since = 0.0;
             self.fade = match (scene.deed, self.scene.deed) {
                 (Some(Deed::Down), _) => blend.usual,
@@ -381,456 +504,23 @@ impl Motion {
         self.clock % 1.0 > 0.5
     }
 
-    /// Standing, walking and running. The feet move with the ground, because their pace follows the speed.
-    fn stand(&mut self, rig: &Rig, clips: &Clips, now: &Now) -> Shown {
-        let blend = &looks().blend;
-        let flat = if now.footing == Footing::Ease {
-            Vec3::ZERO
-        } else {
-            now.velocity.with_y(0.0)
-        };
-        let speed = flat.length();
-        self.speed += (speed - self.speed) * towards(blend.steps, now.dt);
-        let follow = towards(blend.heading, now.dt);
-        if speed > 0.3 {
-            let way = flat.x.atan2(flat.z);
-            self.is_backwards = way.abs() > if self.is_backwards { 1.3 } else { 1.9 };
-            let way = if self.is_backwards { wrap(way - PI) } else { way };
-            self.heading += wrap(way - self.heading) * follow;
-        } else {
-            self.heading -= self.heading * follow;
-        }
-        if now.dt > 0.0 {
-            let push = ((flat - self.velocity) / now.dt).clamp_length_max(30.0);
-            self.push += (push - self.push) * towards(blend.lean, now.dt);
-        }
-        self.velocity = flat;
-
-        // Between two clips the length of a step lies between theirs as well.
-        let steps = &looks().steps;
-        if self.starts.is_empty() {
-            self.starts = steps.iter().map(|step| first_step(rig, clips, step.clip)).collect();
-        }
-        let faster = steps
-            .iter()
-            .position(|step| step.speed >= self.speed)
-            .unwrap_or(steps.len() - 1)
-            .max(1);
-        let [slow, fast] = [&steps[faster - 1], &steps[faster]];
-        let share = ((self.speed - slow.speed) / (fast.speed - slow.speed)).clamp(0.0, 1.0);
-        let [short, long] = [slow, fast].map(|step| step.speed * clips.seconds(step.clip));
-        let pace = self.speed.max(steps[0].speed) / (short + share * (long - short));
-        self.stride += if self.is_backwards { -pace } else { pace } * now.dt;
-        self.stride = self.stride.rem_euclid(1.0);
-
-        let mut pose = clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle));
-        let going = smooth(self.speed / steps[0].speed);
-        if going > 0.001 {
-            let mut run = clips.around(slow.clip, self.stride + self.starts[faster - 1]);
-            if share > 0.0 {
-                run.blend(&clips.around(fast.clip, self.stride + self.starts[faster]), share);
-            }
-            pose.blend(&run, going);
-        } else {
-            self.stride = 0.0;
-        }
-        self.land(clips, &mut pose);
-        // The legs go where the body moves, the chest looks where the body looks.
-        if self.heading.abs() > 0.01 {
-            rig.turn(&mut pose, HIPS, Quat::from_rotation_y(self.heading));
-            for joint in SPINE {
-                rig.turn(&mut pose, joint, Quat::from_rotation_y(-self.heading / 3.0));
-            }
-        }
-        let lean = (self.push * 0.02).clamp_length_max(blend.widest);
-        Shown {
-            pose,
-            place: Vec3::ZERO,
-            turn: Quat::from_scaled_axis(Vec3::new(lean.z, 0.0, -lean.x)),
-        }
-    }
-
-    /// The knees give way when the feet touch the ground.
-    fn land(&mut self, clips: &Clips, pose: &mut Pose) {
-        const SECONDS: f32 = 0.45;
-        self.dip = 0.0;
-        if self.landed > SECONDS || self.impact <= 0.0 {
+    /// The eyes go ahead into a turn, and the head stays upright while the body below it leans and runs.
+    fn face(&mut self, rig: &Rig, now: &Now, next: &mut Shown) {
+        let gait = &looks().gait;
+        let is_calm = now.act.deed.is_none() && matches!(self.scene.base, Base::Stand | Base::Air);
+        let goal = f32::from(u8::from(is_calm)) * (1.0 - self.aiming.clamp(0.0, 1.0));
+        self.looks += (goal - self.looks) * towards(12.0, now.dt);
+        let into = (now.turning * gait.look + 0.5 * self.heading).clamp(-gait.widest, gait.widest);
+        let goal = Vec2::new(into * ramp(0.3, 2.0, self.speed), 0.0) + self.glance;
+        self.look += (goal - self.look) * towards(9.0, now.dt);
+        if self.looks < 0.01 {
             return;
         }
-        let still = 1.0 - ramp(0.5, 3.0, self.speed);
-        let share = self.landed / SECONDS;
-        let fall = clips.at(Clip::Land, 0.1 + 0.9 * self.landed);
-        pose.blend(&fall, still * self.impact.min(1.0) * (1.0 - ramp(0.55, 1.0, share)));
-        self.dip = 0.16 * self.impact * (1.0 - still) * (PI * share.sqrt()).sin();
-    }
-
-    fn fly(&mut self, rig: &Rig, clips: &Clips, now: &Now) -> Shown {
-        self.speed += (now.velocity.with_y(0.0).length() - self.speed) * towards(4.0, now.dt);
-        self.velocity = now.velocity.with_y(0.0);
-        // The legs follow the arc: a knee goes up, both are drawn in at the top, and stretch towards the ground.
-        let leap = &looks().leap;
-        let share = (now.velocity.y / leap.speed).clamp(-1.0, 1.0);
-        let end = if share > 0.0 { leap.rises } else { leap.falls };
-        let mut pose = clips.at(leap.clip, leap.turns + (end - leap.turns) * share.abs());
-        let long = clips.around(Clip::Jump, self.clock / clips.seconds(Clip::Jump));
-        pose.blend(&long, ramp(1.0, 1.6, -now.velocity.y / leap.speed));
-        let goal = now.ahead.map_or(0.0, |rope| {
-            let hands = Vec3::Y * 1.9;
-            1.0 - ramp(0.5, looks().vine.reach, rope.end.distance(hands))
-        });
-        self.reaching += (goal - self.reaching) * towards(18.0, now.dt);
-        if let Some(rope) = now.ahead
-            && self.reaching > 0.01
-        {
-            for side in Side::BOTH {
-                let shoulder = rig.place_of(&pose, side.shoulder());
-                let out = Vec3::X * side.sign();
-                let way = (rope.end - shoulder).normalize_or(Vec3::Y);
-                let place = shoulder + way * 0.93 * rig.arm(side) + out * 0.04;
-                rig.reach(
-                    &mut pose,
-                    side,
-                    place,
-                    Vec3::Y - way * 0.5,
-                    way,
-                    out + Vec3::NEG_Y,
-                    self.reaching,
-                );
-            }
-        }
-        Shown {
-            pose,
-            place: Vec3::ZERO,
-            turn: Quat::IDENTITY,
-        }
-    }
-
-    /// Both hands hold the end of the rope, the body hangs in line with it and the legs trail behind.
-    fn swing(&mut self, rig: &Rig, clips: &Clips, now: &Now, rope: Rope) -> Shown {
-        let vine = &looks().vine;
-        self.speed = 0.0;
-        self.velocity = now.velocity.with_y(0.0);
-        let wish = (Vec2::new(now.velocity.x, now.velocity.z) * vine.trail).clamp_length_max(vine.widest);
-        // Small steps keep the spring calm however long the frame was.
-        for _ in 0..2 {
-            let dt = 0.5 * now.dt;
-            let pull = (wish - self.legs) * vine.stiff - self.legs_speed * vine.damp;
-            self.legs_speed += pull * dt;
-            self.legs += self.legs_speed * dt;
-        }
-        let mut pose = clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle));
-        let lean = self.legs.y;
-        for (side, thigh, knee) in [(Side::Left, -0.34, 0.75), (Side::Right, 0.04, 0.5)] {
-            pose.turns[side.thigh()] = rig.rest.turns[side.thigh()];
-            pose.turns[side.calf()] = rig.rest.turns[side.calf()];
-            pose.turns[side.foot()] = rig.rest.turns[side.foot()];
-            let aside = Quat::from_rotation_z(-0.8 * self.legs.x + 0.06 * side.sign());
-            rig.turn(
-                &mut pose,
-                side.thigh(),
-                aside * Quat::from_rotation_x(0.75 * lean + thigh),
-            );
-            let across = rig.across(&pose, side);
-            rig.turn(
-                &mut pose,
-                side.calf(),
-                Quat::from_axis_angle(across, knee + 0.35 * lean.abs()),
-            );
-            rig.turn(&mut pose, side.foot(), Quat::from_axis_angle(across, 0.55));
-        }
-        rig.turn(&mut pose, HIPS, Quat::from_rotation_x(0.3 * lean));
-        rig.turn(&mut pose, SPINE[1], Quat::from_rotation_x(-0.22 * lean - 0.06));
-        rig.turn(&mut pose, SPINE[2], Quat::from_rotation_x(-0.12 * lean - 0.06));
-        let turn = Quat::from_rotation_arc(Vec3::Y, rope.up);
-        // The head stays upright and looks ahead.
-        let level = between(Quat::IDENTITY, turn.inverse(), 0.6);
-        rig.turn(
-            &mut pose,
-            NECK,
-            between(Quat::IDENTITY, level, 0.5) * Quat::from_rotation_x(-0.1),
-        );
-        rig.turn(
-            &mut pose,
-            HEAD,
-            between(Quat::IDENTITY, level, 0.5) * Quat::from_rotation_x(-0.1),
-        );
-        let mut lowest: f32 = 0.0;
-        for side in Side::BOTH {
-            rig.turn(&mut pose, side.collar(), Quat::from_rotation_z(0.42 * side.sign()));
-            lowest = lowest.max(rig.place_of(&pose, side.shoulder()).y);
-        }
-        // Seen from the body, the rope is straight above and a little in front of the chest.
-        let chest = rig.place_of(&pose, SPINE[2]).with_y(0.0);
-        let hold = chest + Vec3::new(0.0, lowest + vine.bend * rig.arm(Side::Left), vine.ahead);
-        for (side, above) in [(Side::Right, 0.0), (Side::Left, vine.apart)] {
-            let out = Vec3::X * side.sign();
-            let place = hold + Vec3::Y * above + out * vine.palm;
-            rig.reach(
-                &mut pose,
-                side,
-                place,
-                Vec3::new(0.0, 0.9, -0.45),
-                Vec3::new(0.0, 0.45, 0.9),
-                out + Vec3::new(0.0, -0.4, 0.5),
-                1.0,
-            );
-            rig.close(&mut pose, side, vine.fist);
-        }
-        Shown {
-            pose,
-            place: rope.end - turn * hold,
-            turn,
-        }
-    }
-
-    /// Hand over hand along a rope in front of the body, the feet step after them.
-    fn climb(&mut self, rig: &Rig, clips: &Clips, now: &Now, rope: Rope, speed: f32) -> Shown {
-        let ladder = &looks().climb;
-        self.speed = 0.0;
-        self.velocity = Vec3::ZERO;
-        self.climbed += speed * now.dt / ladder.cycle;
-        let share = self.climbed.rem_euclid(1.0);
-        let mut pose = clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle));
-        // The rope beside the body, at a height.
-        let at = |height: f32| rope.end + rope.up * ((height - rope.end.y) / rope.up.y.max(0.2));
-        let chest = rig.place_of(&pose, SPINE[2]);
-        let way = (at(chest.y) - chest).with_y(0.0);
-        // Comes close to the rope, with the chest a forearm away, and looks at it.
-        let far = way.length();
-        let place = way.normalize_or(Vec3::Z) * (far - 0.3).max(0.0);
-        let turn = Quat::from_rotation_y(way.x.atan2(way.z));
-        let shown = Shown { pose, place, turn };
-        let rock = (TAU * share).sin();
-        rig.turn(
-            &mut pose,
-            HIPS,
-            Quat::from_rotation_z(0.07 * rock) * Quat::from_rotation_x(0.12),
-        );
-        rig.turn(
-            &mut pose,
-            SPINE[1],
-            Quat::from_rotation_y(0.12 * rock) * Quat::from_rotation_x(-0.05),
-        );
-        rig.turn(&mut pose, SPINE[2], Quat::from_rotation_y(0.12 * rock));
-        rig.turn(
-            &mut pose,
-            HEAD,
-            Quat::from_rotation_x(-0.32 * speed.signum() * f32::from(speed != 0.0)),
-        );
-        // Three fifths of the time a hand holds and goes down with the rope, then it reaches up again.
-        let hand = |share: f32| {
-            let share = share.rem_euclid(1.0);
-            if share < 0.6 {
-                (1.0 - share / 0.6, 0.0)
-            } else {
-                (smooth((share - 0.6) / 0.4), (PI * (share - 0.6) / 0.4).sin())
-            }
-        };
-        for (side, phase) in [(Side::Left, 0.0), (Side::Right, 0.5)] {
-            let out = Vec3::X * side.sign();
-            let shoulder = rig.place_of(&pose, side.shoulder()).y;
-            let (high, off) = hand(share + phase);
-            let height = shoulder + ladder.low + (ladder.high - ladder.low) * high;
-            let place = shown.inside(at(height)) + out * looks().vine.palm + (out * 0.5 - Vec3::Z) * 0.12 * off;
-            rig.reach(
-                &mut pose,
-                side,
-                place,
-                Vec3::new(0.0, 0.95, -0.3),
-                Vec3::new(0.0, 0.3, 0.95),
-                out + Vec3::NEG_Y,
-                1.0,
-            );
-            rig.close(&mut pose, side, looks().vine.fist - 0.4 * off);
-            // The foot of the other side goes with the hand.
-            let (high, off) = hand(share + phase + 0.5);
-            let foot = ladder.foot + ladder.lift * high;
-            let ankle = shown.inside(at(foot)) + out * 0.075 - Vec3::Z * (0.1 + 0.08 * off);
-            rig.step(&mut pose, side, ankle.with_y(foot), Vec3::Z + out * 0.7, 1.0);
-        }
-        Shown { pose, place, turn }
-    }
-
-    /// A recorded blow. While the body runs, the legs go on.
-    fn strike(&self, rig: &Rig, clips: &Clips, pose: &mut Pose, blow: &Blow, share: f32, legs: f32) {
-        let mut strike = clips.at(blow.clip, blow.seconds(share));
-        if blow.mirrored {
-            strike = rig.mirror(&strike);
-        }
-        pose.blend_parts(&strike, legs, 1.0);
-    }
-
-    /// Hands on the weapon.
-    fn hold(&mut self, rig: &Rig, now: &Now, pose: &mut Pose, moving: f32) {
-        if !matches!(self.scene.base, Base::Stand | Base::Air) || now.act.deed == Some(Deed::Down) {
-            return;
-        }
-        let handling = looks().handling(now.weapon);
-        for side in Side::BOTH {
-            if now.is_full[side as usize] {
-                rig.close(pose, side, 1.0);
-            }
-        }
-        if self.aiming > 0.0 {
-            let share = smooth(self.aiming);
-            match handling.style {
-                Style::Bow => self.draw_bow(rig, now, pose, share),
-                Style::Crossbow => self.aim_crossbow(rig, now, pose, share, handling.second),
-                Style::Blade => {}
-            }
-        }
-        let step = now.dt / 0.14;
-        let is_calm = now.act.deed.is_none();
-        if let Some(carry) = &handling.carry {
-            let goal = if !is_calm {
-                0.0
-            } else if carry.runs {
-                1.0
-            } else {
-                1.0 - moving
-            };
-            self.carried += (goal - self.carried).clamp(-step, step);
-            // The weapon goes with the chest.
-            let chest = rig.way_from_rest(pose, SPINE[2]);
-            let place = rig.place_of(pose, SPINE[2]) + chest * (carry.place - rig.place_of(&rig.rest, SPINE[2]));
-            let shaft = carry.shaft.normalize();
-            let knuckles = carry.ahead - shaft * carry.ahead.dot(shaft);
-            let elbow = Vec3::new(-1.0, -0.7, -0.3);
-            rig.reach(
-                pose,
-                Side::Right,
-                place,
-                chest * shaft,
-                chest * knuckles,
-                elbow,
-                smooth(self.carried),
-            );
-        }
-        if let (Some(thrust), Some(Deed::Attack(_) | Deed::Windup)) = (&handling.thrust, now.act.deed) {
-            let done = now.act.share();
-            let push = ramp(0.4 * Act::LANDS, Act::LANDS, done);
-            let aim = Quat::from_rotation_x(-now.aim);
-            let place = thrust.place - Vec3::Z * thrust.back * (1.0 - push);
-            let shaft = thrust.shaft.normalize();
-            rig.reach(
-                pose,
-                Side::Right,
-                rig.place_of(pose, Side::Right.shoulder()) + aim * place,
-                aim * shaft,
-                aim * (thrust.ahead - shaft * thrust.ahead.dot(shaft)),
-                Vec3::new(-0.7, -0.6, -1.0),
-                ramp(0.0, 0.4 * Act::LANDS, done) * ramp(1.0, 0.7, done),
-            );
-        }
-        let Some(second) = handling.second.filter(|_| handling.style == Style::Blade) else {
-            return;
-        };
-        let wants = match now.act.deed {
-            None => handling.carry.as_ref().is_none_or(|carry| carry.both),
-            Some(deed) => matches!(deed, Deed::Attack(_) | Deed::Windup),
-        };
-        self.second += (f32::from(u8::from(wants)) - self.second).clamp(-step, step);
-        if self.second > 0.0 {
-            let right = rig.grip_of(pose, Side::Right);
-            let place = Vec3::from(right.translation) + right.rotation * second;
-            let shaft = right.rotation * Vec3::Y;
-            let share = smooth(self.second);
-            rig.reach(
-                pose,
-                Side::Left,
-                place,
-                shaft,
-                right.rotation * Vec3::Z,
-                Vec3::new(1.0, -0.8, -0.2),
-                share,
-            );
-            rig.close(pose, Side::Left, share);
-        }
-    }
-
-    /// The left arm holds the bow towards the target, the right one draws the string to the cheek.
-    fn draw_bow(&self, rig: &Rig, now: &Now, pose: &mut Pose, share: f32) {
-        let aim = Quat::from_rotation_x(-now.aim) * Vec3::Z;
-        for (joint, turn) in SPINE.into_iter().zip([0.22, 0.32, 0.36]) {
-            rig.turn(
-                pose,
-                joint,
-                Quat::from_rotation_y(-turn * share) * Quat::from_rotation_x(-0.25 * now.aim * share),
-            );
-        }
-        for joint in [NECK, HEAD] {
-            rig.turn(
-                pose,
-                joint,
-                Quat::from_rotation_y(0.4 * share) * Quat::from_rotation_z(-0.06 * share),
-            );
-        }
-        let left = rig.place_of(pose, Side::Left.shoulder());
-        let bow = left + aim * 0.95 * rig.arm(Side::Left) + Vec3::Y * (0.02 + 0.03 * self.kick.max(0.0));
-        let tilt = Vec3::new(-0.16, 1.0, 0.0);
-        rig.reach(pose, Side::Left, bow, tilt, aim, Vec3::new(1.0, -0.6, 0.0), share);
-        rig.close(pose, Side::Left, share);
-        // The string runs through the fingers of the right hand. After the shot the hand opens and stays back for a moment.
-        let held = rig.grip_of(pose, Side::Left);
-        let string = Vec3::from(held.translation) + held.rotation * now.string;
-        let (pull, hand, grip) = if self.has_arrow {
-            (self.drawn, share, 0.8)
-        } else {
-            (1.2, share * smooth(2.2 * self.kick), 0.25)
-        };
-        let hook = string - aim * (0.36 * pull + 0.02);
-        rig.reach(
-            pose,
-            Side::Right,
-            hook,
-            Vec3::new(0.35, 1.0, 0.0),
-            aim,
-            Vec3::new(-1.0, 0.25, -0.5),
-            hand,
-        );
-        rig.close(pose, Side::Right, grip * hand);
-    }
-
-    /// Both hands bring the crossbow up to the shoulder.
-    fn aim_crossbow(&self, rig: &Rig, now: &Now, pose: &mut Pose, share: f32, second: Option<Vec3>) {
-        let kick = self.kick.max(0.0);
-        let aim = Quat::from_rotation_x(-now.aim - 0.12 * kick) * Vec3::Z;
-        for joint in SPINE {
-            rig.turn(
-                pose,
-                joint,
-                Quat::from_rotation_y(0.14 * share) * Quat::from_rotation_x(0.05 * share),
-            );
-        }
-        rig.turn(
-            pose,
-            HEAD,
-            Quat::from_rotation_y(-0.4 * share) * Quat::from_rotation_z(0.1 * share),
-        );
-        let right = rig.place_of(pose, Side::Right.shoulder());
-        let place = right + aim * (0.3 - 0.07 * kick) + Vec3::new(0.09, -0.07, 0.0);
-        rig.reach(
-            pose,
-            Side::Right,
-            place,
-            aim.cross(Vec3::X),
-            aim,
-            Vec3::new(-1.0, -0.9, 0.0),
-            share,
-        );
-        if let Some(second) = second {
-            let held = rig.grip_of(pose, Side::Right);
-            let place = Vec3::from(held.translation) + held.rotation * second;
-            rig.reach(
-                pose,
-                Side::Left,
-                place,
-                Vec3::new(0.6, 0.4, 0.0),
-                aim,
-                Vec3::new(0.5, -1.0, 0.0),
-                share,
-            );
-            rig.close(pose, Side::Left, 0.8 * share);
+        let ahead = Quat::from_rotation_y(self.look.x) * Quat::from_rotation_x(-self.look.y);
+        let upright = next.turn.inverse() * ahead;
+        for (joint, share) in [(NECK, 0.45), (HEAD, 0.8)] {
+            let way = between(rig.way_from_rest(&next.pose, joint), upright, share * self.looks);
+            rig.set_turn(&mut next.pose, joint, way * rig.at_rest(joint), 1.0);
         }
     }
 
@@ -864,55 +554,50 @@ impl Motion {
     }
 }
 
-impl Rig {
-    /// The axis on which the knee of a posed leg bends.
-    fn across(&self, pose: &Pose, side: Side) -> Vec3 {
-        self.way_from_rest(pose, side.thigh()) * Vec3::X
+/// Whether the hands may be on a weapon: not on a vine, and not when the body falls down. Then they let go of it at once, and whatever
+/// they did blends into the new movement. Otherwise the left hand goes on with it on top of that.
+fn holds_weapons(base: Base, now: &Now) -> bool {
+    matches!(base, Base::Stand | Base::Air) && now.act.deed != Some(Deed::Down)
+}
+
+/// Whether a cast comes from the left hand because the right one holds a crossbow.
+fn is_with_the_left(blow: &Blow, handling: &Handling) -> bool {
+    blow.free && handling.style == Style::Crossbow
+}
+
+/// A recorded blow. While the body runs, the legs go on.
+fn strike(rig: &Rig, clips: &Clips, next: &mut Shown, blow: &Blow, share: f32, legs: f32) {
+    let mut strike = clips.at(blow.clip, blow.seconds(share));
+    if blow.both {
+        let other = rig.mirror(&strike);
+        strike.blend_arm(&other, Side::Left, 1.0);
+    }
+    if blow.mirrored {
+        strike = rig.mirror(&strike);
+    }
+    // Bent to one side the body leads the weapon on a flatter or on a steeper way.
+    let bend = blow.tilt * ramp(0.0, 0.6 * Act::LANDS, share) * (1.0 - ramp(0.6, 1.0, share));
+    if bend != 0.0 {
+        for joint in SPINE {
+            rig.turn(&mut strike, joint, Quat::from_rotation_z(bend / 3.0));
+        }
+        rig.turn(&mut strike, HEAD, Quat::from_rotation_z(-0.8 * bend));
+    }
+    next.pose.blend_parts(&strike, legs, 1.0);
+    // Around with the momentum. The weapon passes the front again when the blow lands.
+    if blow.spins {
+        next.turn *= Quat::from_rotation_y(TAU * ramp(0.02, 1.35 * Act::LANDS, share));
     }
 }
 
-/// Height of the ground at a place, compared to the ground below the middle of the body.
-fn rise(floor: Vec3, place: Vec3) -> f32 {
-    -(floor.x * place.x + floor.z * place.z) / floor.y.max(0.6)
-}
-
-/// How much lower than the middle the lower foot has to stand, as a height below zero.
-fn lowest_step(rig: &Rig, pose: &Pose, floor: Vec3) -> f32 {
-    let rises = Side::BOTH.map(|side| rise(floor, rig.place_of(pose, side.foot())));
-    rises[0].min(rises[1]).clamp(-0.4, 0.0)
-}
-
-/// Sets both feet on sloping ground as they were on level ground, and moves the hips up by `lift`.
-fn settle(rig: &Rig, pose: &mut Pose, floor: Vec3, lift: f32) {
-    if lift.abs() < 0.001 && floor.y > 0.9999 {
-        return;
-    }
-    let feet = Side::BOTH.map(|side| {
-        let [hip, knee, ankle] = [side.thigh(), side.calf(), side.foot()].map(|joint| rig.place_of(pose, joint));
-        // The knee goes on pointing where it does, and to the front in a straight leg.
-        (
-            ankle,
-            knee - hip.midpoint(ankle) + Vec3::Z * 0.03,
-            rig.turn_of(pose, side.foot()),
-        )
-    });
-    pose.hips += rig.base.rotation.inverse() * Vec3::Y * lift;
-    let tilt = Quat::from_rotation_arc(Vec3::Y, floor);
-    for (side, (ankle, knee, turn)) in Side::BOTH.into_iter().zip(feet) {
-        rig.step(pose, side, ankle + Vec3::Y * rise(floor, ankle), knee, 1.0);
-        rig.set_turn(pose, side.foot(), tilt * turn, 1.0);
-    }
-}
-
-/// Share of a clip at which the left foot is farthest in front.
-fn first_step(rig: &Rig, clips: &Clips, clip: Clip) -> f32 {
-    const PARTS: usize = 40;
-    let ahead = |i: &usize| {
-        let pose = clips.around(clip, *i as f32 / PARTS as f32);
-        rig.place_of(&pose, Side::Left.foot()).z - rig.place_of(&pose, Side::Right.foot()).z
-    };
-    let best = (0..PARTS).max_by(|a, b| ahead(a).total_cmp(&ahead(b)));
-    best.unwrap_or(0) as f32 / PARTS as f32
+/// Nobody flies in a roll: whatever is lowest touches the ground.
+fn lie_down(rig: &Rig, pose: &mut Pose) {
+    /// How thick the body is around its joints.
+    const FLESH: f32 = 0.09;
+    let ends = Side::BOTH.map(|side| [side.foot(), side.calf(), side.hand(), side.elbow(), side.shoulder()]);
+    let joints = ends.into_iter().flatten().chain([HIPS, SPINE[2], HEAD]);
+    let lowest = joints.map(|joint| rig.place_of(pose, joint).y).fold(f32::MAX, f32::min);
+    pose.hips -= rig.base.rotation.inverse() * Vec3::Y * (lowest - FLESH);
 }
 
 /// The pose of a clip as it was recorded, to find the moment at which a blow lands.
@@ -930,30 +615,20 @@ mod tests {
     use crate::pose::tests::doll;
 
     #[test]
-    fn both_feet_stand_on_a_slope() {
-        let rig = doll();
-        for floor in [
-            Vec3::new(0.0, 1.0, 0.4),
-            Vec3::new(-0.3, 1.0, -0.2),
-            Vec3::new(0.5, 1.0, 0.0),
-        ] {
-            let floor = floor.normalize();
-            let mut pose = rig.rest;
-            pose.hips.y = 0.85;
-            rig.step(&mut pose, Side::Left, Vec3::new(0.12, 0.11, 0.25), Vec3::Z, 1.0);
-            rig.step(&mut pose, Side::Right, Vec3::new(-0.12, 0.11, -0.2), Vec3::Z, 1.0);
-            let sole = |pose: &Pose, side: Side| rig.way_from_rest(pose, side.foot()) * Vec3::Y;
-            let before = Side::BOTH.map(|side| sole(&pose, side));
-            let lift = lowest_step(&rig, &pose, floor);
-            settle(&rig, &mut pose, floor, lift);
-            let tilt = Quat::from_rotation_arc(Vec3::Y, floor);
-            for (side, before) in Side::BOTH.into_iter().zip(before) {
-                let ankle = rig.place_of(&pose, side.foot());
-                let height = ankle.y - rise(floor, ankle);
-                assert!((height - 0.11).abs() < 2e-3, "{side:?} on {floor}: {height}");
-                let after = sole(&pose, side);
-                assert!(after.distance(tilt * before) < 1e-3, "{side:?} on {floor}: {after}");
+    fn a_hand_takes_as_long_with_every_frame_rate_and_waits_in_a_pause() {
+        for rate in [30.0, 60.0, 144.0] {
+            let mut grasp = Grasp::default();
+            let dt = 1.0 / rate;
+            let mut seconds = 0.0;
+            while grasp.share < 1.0 {
+                grasp.follow(1.0, 0.2, dt);
+                let before = grasp.share;
+                grasp.follow(1.0, 0.2, 0.0);
+                assert_eq!(grasp.share, before, "it moves although no time passes");
+                seconds += dt;
+                assert!(seconds < 0.2 + 1.5 * dt, "it takes more than {seconds} s at {rate} Hz");
             }
+            assert!(seconds > 0.19, "it takes only {seconds} s at {rate} Hz");
         }
     }
 
@@ -975,14 +650,5 @@ mod tests {
         }
         assert!((0.1..0.5).contains(&most), "it bends by {most}");
         assert!(last.abs() < 0.01, "it stays bent by {last}");
-    }
-
-    #[test]
-    fn level_ground_changes_nothing() {
-        let rig = doll();
-        let mut pose = rig.rest;
-        let lift = lowest_step(&rig, &pose, Vec3::Y);
-        settle(&rig, &mut pose, Vec3::Y, lift);
-        assert!(pose.hips == rig.rest.hips && pose.turns == rig.rest.turns);
     }
 }

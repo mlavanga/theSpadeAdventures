@@ -1,11 +1,12 @@
-// One picture for skin, hair and eyes. Legs and belly are always dressed, so hair and eyes take their room in the picture.
+// One picture for skin, hair and eyes. Legs and belly are always dressed, so hair and eyes take their room in the picture. The soles
+// lie just left of the hair: a runner shows them to the player.
 import { decodePng } from '../image.mjs'
 import { canvas } from './canvas.mjs'
-import { clamp } from './maths.mjs'
+import { clamp, clouds, lerp, ramp } from './maths.mjs'
 import { blend, trace } from './canvas.mjs'
 
 const SIZE = 1024
-const HAIR = { left: 282, top: 572, size: 448 }
+export const HAIR = { left: 356, top: 572, size: 374 }
 const EYES = { left: 12, top: 880, size: 128 }
 
 const known = new WeakMap()
@@ -30,6 +31,16 @@ function sampler({ width, height, channels, data }, size) {
     }
     return sum.map(value => value / (255 * count * count))
   }
+}
+
+/** Skin of one even colour looks like plastic: it is spotted a little, and redder where the blood is near. */
+function alive([x, y, z], color) {
+  const spots = 0.93 + 0.14 * clouds(26 * x, 26 * y, 26 * z, 4)
+  const side = Math.abs(x)
+  const face = ramp(0.03, 0.07, z) * ramp(0.02, 0.011, Math.abs(y - 1.645)) * Math.max(ramp(0.028, 0.012, Math.abs(side - 0.045)), ramp(0.014, 0.004, side))
+  const hands = 0.7 * ramp(0.66, 0.74, side)
+  const blood = clamp(0.8 * face + hands + 0.5 * ramp(0.55, 0.75, clouds(9 * x + 4, 9 * y, 9 * z, 3)))
+  return color.map((value, i) => value * spots * lerp(1, [1.07, 0.93, 0.92][i], blood))
 }
 
 /**
@@ -57,20 +68,21 @@ export function paintFlesh({ skin, skinRelief, skinGloss, hair, hairRelief, eyes
     const c = color(x, y)
     const grey = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
     return c.map((value, i) => clamp((grey + (value - grey) * 0.9) * tint[i]))
-  }, normal, (x, y) => 0.42 + 0.35 * gloss(x, y)[1])
-  if (paint) {
-    trace(mesh, SIZE, (at, corners, shares) => {
-      const before = [...sheet.color.subarray(3 * at, 3 * at + 3)]
-      const after = paint({ p: blend(corners, shares, 'o'), n: blend(corners, shares, 'n'), t: blend(corners, shares, 't') }, before)
-      for (let i = 0; i < 3; i++) sheet.color[3 * at + i] = after[i]
-    })
-  }
+  }, normal, (x, y) => 0.56 + 0.3 * gloss(x, y)[1])
+  // Pixels at the edge of two triangles are painted twice, always on the same ground.
+  const ground = Float32Array.from(sheet.color)
+  trace(mesh, SIZE, (at, corners, shares) => {
+    const place = { p: blend(corners, shares, 'o'), n: blend(corners, shares, 'n'), t: blend(corners, shares, 't') }
+    const bare = alive(place.p, [...ground.subarray(3 * at, 3 * at + 3)])
+    const after = paint ? paint(place, bare) : bare
+    for (let i = 0; i < 3; i++) sheet.color[3 * at + i] = after[i]
+  })
   const [strand, bend] = [hair, hairRelief].map(bytes => sampler(decoded(bytes), HAIR.size))
   fill(HAIR, (x, y) => {
     const c = strand(x, y)
     const light = clamp((0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] - 0.28) * 2.1)
     return hairColor.map(value => clamp(value * (0.45 + 0.95 * light) + 0.05 * light * light))
-  }, bend, () => 0.58)
+  }, bend, () => 0.74)
   const eye = sampler(decoded(eyes), EYES.size)
   fill(EYES, (x, y) => {
     const c = eye(x, y)

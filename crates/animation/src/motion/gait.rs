@@ -1,0 +1,291 @@
+//! Feet on the ground: standing, walking, running and landing.
+
+use std::f32::consts::{PI, TAU};
+
+use bevy::prelude::*;
+
+use super::{Footing, Motion, Now, Shown, ramp, smooth, towards, wrap};
+use crate::clips::{Clip, Clips};
+use crate::looks::looks;
+use crate::pose::{HIPS, Pose, Rig, SPINE, Side};
+
+impl Motion {
+    /// Standing, walking and running. The feet move with the ground, because their pace follows the speed.
+    pub(super) fn stand(&mut self, rig: &Rig, clips: &Clips, now: &Now) -> Shown {
+        let blend = &looks().blend;
+        let flat = if now.footing == Footing::Ease {
+            Vec3::ZERO
+        } else {
+            now.velocity.with_y(0.0)
+        };
+        let speed = flat.length();
+        self.speed += (speed - self.speed) * towards(blend.steps, now.dt);
+        let follow = towards(blend.heading, now.dt);
+        if speed > 0.3 {
+            let way = flat.x.atan2(flat.z);
+            self.is_backwards = way.abs() > if self.is_backwards { 1.3 } else { 1.9 };
+            let way = if self.is_backwards { wrap(way - PI) } else { way };
+            self.heading += wrap(way - self.heading) * follow;
+        } else {
+            self.heading -= self.heading * follow;
+        }
+        if now.dt > 0.0 {
+            let push = ((flat - self.velocity) / now.dt).clamp_length_max(30.0);
+            self.push += (push - self.push) * towards(blend.lean, now.dt);
+        }
+        self.velocity = flat;
+
+        // Between two clips the length of a step lies between theirs as well.
+        let steps = &looks().steps;
+        if self.starts.is_empty() {
+            self.starts = steps.iter().map(|step| first_step(rig, clips, step.clip)).collect();
+            self.levels = steps.iter().map(|step| level(rig, clips, step.clip)).collect();
+        }
+        let faster = steps
+            .iter()
+            .position(|step| step.speed >= self.speed)
+            .unwrap_or(steps.len() - 1)
+            .max(1);
+        let [slow, fast] = [&steps[faster - 1], &steps[faster]];
+        let share = ((self.speed - slow.speed) / (fast.speed - slow.speed)).clamp(0.0, 1.0);
+        let [short, long] = [slow, fast].map(|step| step.speed * clips.seconds(step.clip));
+        let pace = self.speed.max(steps[0].speed) / (short + share * (long - short));
+        self.stride += if self.is_backwards { -pace } else { pace } * now.dt;
+        self.stride = self.stride.rem_euclid(1.0);
+
+        let mut pose = clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle));
+        let going = smooth(self.speed / steps[0].speed);
+        if going > 0.001 {
+            let mut run = clips.around(slow.clip, self.stride + self.starts[faster - 1]);
+            if share > 0.0 {
+                run.blend(&clips.around(fast.clip, self.stride + self.starts[faster]), share);
+            }
+            pose.blend(&run, going);
+        } else {
+            self.stride = 0.0;
+        }
+        self.land(clips, &mut pose);
+        let level = self.levels[faster - 1] + share * (self.levels[faster] - self.levels[faster - 1]);
+        self.weigh(rig, &mut pose, level);
+        self.live(rig, now, &mut pose);
+        // The legs go where the body moves, the chest looks where the body looks.
+        if self.heading.abs() > 0.01 {
+            rig.turn(&mut pose, HIPS, Quat::from_rotation_y(self.heading));
+            for joint in SPINE {
+                rig.turn(&mut pose, joint, Quat::from_rotation_y(-self.heading / 3.0));
+            }
+        }
+        // Whoever turns while running has to lean towards the inside of the turn.
+        let gait = &looks().gait;
+        let bank = (now.turning * flat.z * gait.bank).clamp(-gait.widest_bank, gait.widest_bank);
+        let rate = if bank.abs() > self.bank.abs() { 1.6 } else { 0.7 } * blend.lean;
+        self.bank += (bank - self.bank) * towards(rate, now.dt);
+        let lean = (self.push * 0.02).clamp_length_max(blend.widest);
+        Shown {
+            pose,
+            place: Vec3::ZERO,
+            turn: Quat::from_scaled_axis(Vec3::new(lean.z, 0.0, -lean.x - self.bank)),
+        }
+    }
+
+    /// The weight of a body that runs: the hip above the standing foot is high, the other one drops and goes ahead with its leg,
+    /// the shoulders turn against the hips, and the trunk leans into the way. The clip hops, so only a part of its way up and
+    /// down around the `level` of the hips is left. The feet stay where the clip has them.
+    fn weigh(&self, rig: &Rig, pose: &mut Pose, level: f32) {
+        let gait = &looks().gait;
+        let share = ramp(0.2, gait.speed, self.speed);
+        if share < 0.01 {
+            return;
+        }
+        // At 0 the left foot is farthest in front. It stands below the body a little later.
+        let step = TAU * self.stride;
+        let stance = TAU * (self.stride - gait.stance);
+        let twist = -gait.twist * share * step.cos();
+        let drop = gait.drop * share * stance.cos();
+        let lean = gait.lean * share * if self.is_backwards { -0.5 } else { 1.0 };
+        let stand = rig.stand_of(pose);
+        let hop = rig.place_of(pose, HIPS).y - level;
+        let shift = Vec3::new(gait.aside * stance.cos(), (gait.hop - 1.0) * hop, 0.0) * share;
+        pose.hips += rig.base.rotation.inverse() * shift;
+        let turn = |yaw: f32, pitch: f32, roll: f32| Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll);
+        rig.turn(pose, HIPS, turn(twist, 0.3 * lean, drop));
+        // The clips throw the chest from side to side. Only a part of that is left, and the arms swing by themselves for the rest.
+        let [hips, chest] = [HIPS, SPINE[2]].map(|joint| {
+            let way = rig.way_from_rest(pose, joint);
+            let ahead = way * Vec3::Z;
+            Vec2::new(ahead.x.atan2(ahead.z), (way * Vec3::X).y)
+        });
+        let calmer = -(1.0 - gait.swivel) * share * Vec2::new(wrap(chest.x - hips.x), chest.y - hips.y);
+        let chest = gait.shoulders * share * step.cos() - twist + calmer.x;
+        for joint in SPINE {
+            rig.turn(
+                pose,
+                joint,
+                turn(chest / 3.0, 0.7 * lean / 3.0, (calmer.y - 1.5 * drop) / 3.0),
+            );
+        }
+        for side in Side::BOTH {
+            rig.turn(
+                pose,
+                side.shoulder(),
+                Quat::from_rotation_x(-gait.arms * side.sign() * calmer.x),
+            );
+        }
+        rig.stand_on(pose, &stand);
+    }
+
+    /// The life of a body that only stands: its weight goes from one leg to the other, it breathes and looks around.
+    fn live(&mut self, rig: &Rig, now: &Now, pose: &mut Pose) {
+        let ease = &looks().of(now.hero).ease;
+        let is_still = self.speed < 0.3 && now.act.deed.is_none() && self.aiming <= 0.0;
+        let rate = if is_still { 0.8 } else { -5.0 };
+        self.rest = (self.rest + rate * now.dt).clamp(0.0, 1.0);
+        let share = smooth(self.rest);
+        let at = self.clock / ease.every;
+        self.glance = Vec2::new(ease.glance * wander(1.37 * at + 0.4, 1), 0.12 * wander(0.9 * at, 2)) * share;
+        if share < 0.01 {
+            return;
+        }
+        // One leg after the other, never for the same time or by the same way.
+        let leg = if (at as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+        let before = -leg * (0.65 + 0.35 * chance(at as u32, 3));
+        let after = leg * (0.65 + 0.35 * chance(at as u32 + 1, 3));
+        let side = share * (before + (after - before) * smooth(at.fract() / 0.3));
+        let stand = rig.stand_of(pose);
+        let shift = Vec3::new(ease.shift * side, -0.2 * ease.shift * side.abs(), 0.0);
+        pose.hips += rig.base.rotation.inverse() * shift;
+        let roll = ease.roll * side;
+        rig.turn(
+            pose,
+            HIPS,
+            Quat::from_rotation_z(roll) * Quat::from_rotation_y(-0.6 * roll),
+        );
+        let breath = share * ease.breath * (TAU * self.clock / 3.7).sin();
+        for joint in SPINE {
+            let turn = Quat::from_rotation_y((0.3 * self.glance.x + 0.6 * roll) / 3.0);
+            rig.turn(
+                pose,
+                joint,
+                turn * Quat::from_rotation_x(-breath / 3.0) * Quat::from_rotation_z(-1.4 * roll / 3.0),
+            );
+        }
+        for side in Side::BOTH {
+            rig.turn(pose, side.collar(), Quat::from_rotation_z(0.8 * breath * side.sign()));
+        }
+        rig.stand_on(pose, &stand);
+    }
+
+    /// The knees give way when the feet touch the ground.
+    fn land(&mut self, clips: &Clips, pose: &mut Pose) {
+        const SECONDS: f32 = 0.45;
+        self.dip = 0.0;
+        if self.landed > SECONDS || self.impact <= 0.0 {
+            return;
+        }
+        let still = 1.0 - ramp(0.5, 3.0, self.speed);
+        let share = self.landed / SECONDS;
+        let fall = clips.at(Clip::Land, 0.1 + 0.9 * self.landed);
+        pose.blend(&fall, still * self.impact.min(1.0) * (1.0 - ramp(0.55, 1.0, share)));
+        self.dip = 0.16 * self.impact * (1.0 - still) * (PI * share.sqrt()).sin();
+    }
+}
+
+/// Height of the ground at a place, compared to the ground below the middle of the body.
+fn rise(floor: Vec3, place: Vec3) -> f32 {
+    -(floor.x * place.x + floor.z * place.z) / floor.y.max(0.6)
+}
+
+/// How much lower than the middle the lower foot has to stand, as a height below zero.
+pub(super) fn lowest_step(rig: &Rig, pose: &Pose, floor: Vec3) -> f32 {
+    let rises = Side::BOTH.map(|side| rise(floor, rig.place_of(pose, side.foot())));
+    rises[0].min(rises[1]).clamp(-0.4, 0.0)
+}
+
+/// Sets both feet on sloping ground as they were on level ground, and moves the hips up by `lift`.
+pub(super) fn settle(rig: &Rig, pose: &mut Pose, floor: Vec3, lift: f32) {
+    if lift.abs() < 0.001 && floor.y > 0.9999 {
+        return;
+    }
+    let tilt = Quat::from_rotation_arc(Vec3::Y, floor);
+    let stand = rig
+        .stand_of(pose)
+        .map(|(ankle, knee, turn)| (ankle + Vec3::Y * rise(floor, ankle), knee, tilt * turn));
+    pose.hips += rig.base.rotation.inverse() * Vec3::Y * lift;
+    rig.stand_on(pose, &stand);
+}
+
+/// Moments of a clip that goes round, to find out what it is like.
+const PARTS: usize = 40;
+
+/// Height of the hips in the middle of their way up and down.
+fn level(rig: &Rig, clips: &Clips, clip: Clip) -> f32 {
+    let height = |i: usize| rig.place_of(&clips.around(clip, i as f32 / PARTS as f32), HIPS).y;
+    (0..PARTS).map(height).sum::<f32>() / PARTS as f32
+}
+
+/// Share of a clip at which the left foot is farthest in front.
+fn first_step(rig: &Rig, clips: &Clips, clip: Clip) -> f32 {
+    let ahead = |i: &usize| {
+        let pose = clips.around(clip, *i as f32 / PARTS as f32);
+        rig.place_of(&pose, Side::Left.foot()).z - rig.place_of(&pose, Side::Right.foot()).z
+    };
+    let best = (0..PARTS).max_by(|a, b| ahead(a).total_cmp(&ahead(b)));
+    best.unwrap_or(0) as f32 / PARTS as f32
+}
+
+/// A number from 0 to 1 that belongs to a step.
+fn chance(step: u32, salt: u32) -> f32 {
+    let mixed = (step ^ salt.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x85EB_CA6B);
+    let mixed = (mixed ^ (mixed >> 13)).wrapping_mul(0xC2B2_AE35);
+    ((mixed ^ (mixed >> 16)) & 0xFFFF) as f32 / 65535.0
+}
+
+/// Goes from one place between −1 and 1 to the next one and stays there for a while.
+fn wander(at: f32, salt: u32) -> f32 {
+    let value = |step: u32| 2.0 * chance(step, salt) - 1.0;
+    let (from, to) = (value(at as u32), value(at as u32 + 1));
+    from + (to - from) * smooth(at.fract() / 0.25)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pose::tests::doll;
+
+    #[test]
+    fn both_feet_stand_on_a_slope() {
+        let rig = doll();
+        for floor in [
+            Vec3::new(0.0, 1.0, 0.4),
+            Vec3::new(-0.3, 1.0, -0.2),
+            Vec3::new(0.5, 1.0, 0.0),
+        ] {
+            let floor = floor.normalize();
+            let mut pose = rig.rest;
+            pose.hips.y = 0.85;
+            rig.step(&mut pose, Side::Left, Vec3::new(0.12, 0.11, 0.25), Vec3::Z, 1.0);
+            rig.step(&mut pose, Side::Right, Vec3::new(-0.12, 0.11, -0.2), Vec3::Z, 1.0);
+            let sole = |pose: &Pose, side: Side| rig.way_from_rest(pose, side.foot()) * Vec3::Y;
+            let before = Side::BOTH.map(|side| sole(&pose, side));
+            let lift = lowest_step(&rig, &pose, floor);
+            settle(&rig, &mut pose, floor, lift);
+            let tilt = Quat::from_rotation_arc(Vec3::Y, floor);
+            for (side, before) in Side::BOTH.into_iter().zip(before) {
+                let ankle = rig.place_of(&pose, side.foot());
+                let height = ankle.y - rise(floor, ankle);
+                assert!((height - 0.11).abs() < 2e-3, "{side:?} on {floor}: {height}");
+                let after = sole(&pose, side);
+                assert!(after.distance(tilt * before) < 1e-3, "{side:?} on {floor}: {after}");
+            }
+        }
+    }
+
+    #[test]
+    fn level_ground_changes_nothing() {
+        let rig = doll();
+        let mut pose = rig.rest;
+        let lift = lowest_step(&rig, &pose, Vec3::Y);
+        settle(&rig, &mut pose, Vec3::Y, lift);
+        assert!(pose.hips == rig.rest.hips && pose.turns == rig.rest.turns);
+    }
+}

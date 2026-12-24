@@ -30,7 +30,7 @@ export function dress(tools) {
   const trousers = tools.wear([({ p }) => waist + 0.02 - p[1], ({ p }) => p[1] - 0.26], {
     gap: ({ p }) => 0.009 + 0.009 * bump(0.75, 0.3, p[1]) + 0.014 * bump(0.36, 0.09, p[1]), rounds: 12,
     fold: ({ p }) => 0.009 * (noise(13 * p[0], 32 * p[1], 13 * p[2]) - 0.5) * ramp(0.72, 0.5, p[1]),
-    paint: over(linen('494339', { worn: 0.8, wrinkle: 1.6, seed: 3 }), linen('2f2a24', {}), ({ x, z }) => stripe(Math.hypot(Math.max(0, Math.abs(z + 0.045)) , 0) - 0.0, 0.0018) * ramp(0.1, 0.13, Math.abs(x))),
+    paint: over(linen('6a6050', { worn: 0.8, wrinkle: 1.6, seed: 3 }), linen('2f2a24', {}), ({ x, z }) => stripe(Math.hypot(Math.max(0, Math.abs(z + 0.045)) , 0) - 0.0, 0.0018) * ramp(0.1, 0.13, Math.abs(x))),
   })
 
   // Shirt: seen at the breast and on the arms up to the elbow, where it is rolled up.
@@ -43,7 +43,7 @@ export function dress(tools) {
 
   // Coat without sleeves, open in front.
   const mustard = { worn: 0.7, wrinkle: 1.3 }
-  const canvas = linen('9a6b26', { ...mustard, seed: 1 })
+  const canvas = linen('ad7a2d', { ...mustard, seed: 1 })
   const edge = over(canvas, leather('5a3a20', { worn: 0.7 }), ({ e }) => ramp(0.017, 0.0155, e))
   const opening = ({ p: [x, y, z] }) => Math.max(Math.abs(x) - 0.052 - 0.045 * ramp(1.2, 1.45, y), 0.01 - z)
   const lapels = ({ p: [x, y, z] }) => Math.max((1.535 - 0.35 * (z + 0.03) - y) / 1.06, Math.abs(x) - 0.105)
@@ -55,9 +55,9 @@ export function dress(tools) {
     top: waist, bottom: 0.56, rows: 7, count: 30, gap: 0.014, from: 0.075, to: 0.925,
     flare: (angle, down) => 0.075 * down + 0.014 * down * Math.cos(6 * angle + 0.4),
     hem: (angle, down) => 0.09 * down * Math.max(0, Math.cos(angle)) ** 2,
-    paint: over(over(linen('946522', { ...mustard, seed: 8, wrinkle: 1.8 }), leather('5a3a20', { worn: 0.7 }), ({ x, y, w, h }) => ramp(0.02, 0.0185, Math.min(x, w - x, h - y))), '4a2f18', ({ x, y, w, h }) => Math.max(stripe(Math.min(x, w - x, h - y) - 0.026, 0.0012), stripe(Math.abs(x - w / 2), 0.0016) * ramp(0.12, 0.14, y), bump(0.05, 0.002, y) * bump(0.18, 0.05, Math.min(x, w - x)))),
+    paint: over(over(linen('a87428', { ...mustard, seed: 8, wrinkle: 1.8 }), leather('5a3a20', { worn: 0.7 }), ({ x, y, w, h }) => ramp(0.02, 0.0185, Math.min(x, w - x, h - y))), '4a2f18', ({ x, y, w, h }) => Math.max(stripe(Math.min(x, w - x, h - y) - 0.026, 0.0012), stripe(Math.abs(x - w / 2), 0.0016) * ramp(0.12, 0.14, y), bump(0.05, 0.002, y) * bump(0.18, 0.05, Math.min(x, w - x)))),
   })
-  tools.hang(tails.mesh, tails.legs)
+  tools.hang(tails.mesh, tails.free(0.9))
   tails.tuck(trousers)
   for (const sign of [1, -1]) {
     for (const y of [1.14, 1.2, 1.26, 1.32]) {
@@ -87,7 +87,7 @@ export function dress(tools) {
   const middle = join([coat, shirt, tails.mesh])
   const hide = leather('4d311c', { stitch: 0.007, worn: 0.8 })
   tools.drape(shop.band(middle, { origin: [0, waist + 0.012, -0.012], axis: [0, 1, 0], side: [0, 0, 1], width: 0.05, gap: 0.004, thick: 0.007, count: 28 }, hide), 6)
-  tools.drape(shop.band(middle, { origin: [0.0, waist - 0.035, -0.012], axis: [-0.2, 1, 0], side: [0, 0, 1], width: 0.034, gap: 0.012, thick: 0.006, count: 28 }, leather('5b3a21', { stitch: 0.006, worn: 0.8, seed: 5 })), 6)
+  tools.drape(shop.band(middle, { origin: [0.0, waist - 0.035, -0.012], axis: [-0.2, 1, 0], side: [0, 0, 1], width: 0.034, gap: 0.021, thick: 0.006, count: 28 }, leather('5b3a21', { stitch: 0.006, worn: 0.8, seed: 5 })), 6)
   const { at: front } = around(tools, middle, waist + 0.012, 0, 0.013)
   tools.fix(set(join([shop.box([0.062, 0.056, 0.008], brass, { round: 0.4 }), set(shop.box([0.036, 0.03, 0.01], hide), [0, 0, 0.001]), set(shop.box([0.008, 0.036, 0.013], brass), [0.004, 0, 0.001])]), front), 'pelvis')
   for (const [degrees, y, size] of [[52, -0.075, [0.08, 0.085, 0.042]], [84, -0.085, [0.06, 0.08, 0.04]], [-44, -0.05, [0.07, 0.07, 0.038]]]) {
@@ -106,13 +106,13 @@ export function dress(tools) {
   const scarf = shroud(tools, join([coat, shirt]), {
     center: [0, 1.4, -0.035], high: angle => 58 - 10 * Math.cos(angle), rows: 4, count: 28, gap: 0.016, limit: 0.2, collar: 0.07,
     low: angle => lerp(lerp(24, 34, 0.5 - 0.5 * Math.cos(angle)), 46, Math.abs(Math.sin(angle)) ** 1.2),
-    ruffle: (angle, down) => 0.013 * bump(0.45, 0.45, down) * (0.6 + 0.6 * noise(3 * angle, 2)), paint: linen('7a2f22', { worn: 0.4, wrinkle: 2.2, seed: 3 }),
+    ruffle: (angle, down) => 0.013 * bump(0.45, 0.45, down) * (0.6 + 0.6 * noise(3 * angle, 2)), paint: linen('9c3a28', { worn: 0.4, wrinkle: 2.2, seed: 3 }),
   })
   tools.drape(scarf, 8)
 
   boots(tools, {
-    trousers, top: 0.3, gap: 0.011, sole: leather('1c1511', { worn: 0.3 }), toe: over(leather('38261a', { worn: 0.9, seed: 5 }), leather('5b3a21', { worn: 0.8 }), ({ y, h }) => ramp(h * 0.62, h * 0.63, y)),
-    paint: over(over(leather('3f2a1c', { worn: 0.8, seed: 2 }), leather('6d4a2a', { stitch: 0.004 }), ({ y, h }) => h < 0.15 ? 0 : Math.max(...[0.2, 0.46, 0.72].map(place => ramp(0.0105, 0.009, Math.abs(y - place * h))))), brass, ({ x, y, w, h }) => h < 0.15 ? 0 : Math.max(...[0.2, 0.46, 0.72].map(place => ramp(0.0085, 0.007, Math.max(Math.abs(y - place * h) * 0.8, Math.abs(x - w * 0.36)))))),
+    trousers, top: 0.3, gap: 0.011, sole: leather('1c1511', { worn: 0.3 }), toe: over(leather('4d3524', { worn: 0.9, seed: 5 }), leather('5b3a21', { worn: 0.8 }), ({ y, h }) => ramp(h * 0.62, h * 0.63, y)),
+    paint: over(over(leather('5c402b', { worn: 0.8, seed: 2 }), leather('7f5833', { stitch: 0.004 }), ({ y, h }) => h < 0.15 ? 0 : Math.max(...[0.2, 0.46, 0.72].map(place => ramp(0.0105, 0.009, Math.abs(y - place * h))))), brass, ({ x, y, w, h }) => h < 0.15 ? 0 : Math.max(...[0.2, 0.46, 0.72].map(place => ramp(0.0085, 0.007, Math.max(Math.abs(y - place * h) * 0.8, Math.abs(x - w * 0.36)))))),
   })
   for (const [side] of SIDES) {
     const knee = at(`calf_${side}`)
@@ -156,6 +156,6 @@ export function dress(tools) {
   }
 
   // The gauntlet hangs on the engine with the claws down, where neither hand comes by.
-  tools.arm(0, WEAPONS.guanto_voltaico, [{ on: 'spine_03', at: [-0.147, 1.061, -0.242], out: [0.163, -0.969, 0.184], up: [-0.935, -0.211, -0.286] }])
+  tools.arm(0, WEAPONS.guanto_voltaico, [{ on: 'spine_03', at: [-0.148, 1.066, -0.251], out: [0.141, -0.969, 0.205], up: [-0.941, -0.195, -0.277] }])
   tools.arm(1, WEAPONS.balestra_a_rampino, [{ on: 'spine_03', at: [0.09, 1.2, -0.4], out: [-0.45, 1, 0], up: [0, 0.05, -1] }])
 }

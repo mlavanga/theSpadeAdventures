@@ -34,18 +34,18 @@ export function dress(tools) {
   const trousers = tools.wear([({ p }) => waist + 0.02 - p[1], ({ p }) => p[1] - 0.33], {
     gap: ({ p }) => 0.01 + 0.012 * bump(0.72, 0.3, p[1]) + 0.012 * bump(0.42, 0.08, p[1]), rounds: 14,
     fold: ({ p }) => 0.01 * (noise(13 * p[0], 30 * p[1], 13 * p[2]) - 0.5) * ramp(0.66, 0.5, p[1]),
-    paint: linen('4b3c2d', { worn: 0.7, wrinkle: 1.6 }),
+    paint: linen('6b563f', { worn: 0.7, wrinkle: 1.6 }),
   })
 
   const neck = ({ p: [x, y, z] }) => Math.max((1.5 - 0.5 * (z + 0.03) - y) / 1.12, Math.abs(x) - 0.12)
-  const red = linen('6e2f1e', { worn: 0.6, wrinkle: 1.3 })
+  const red = linen('953d26', { worn: 0.6, wrinkle: 1.3 })
   const tunic = tools.wear([({ p }) => p[1] - (waist - 0.05), neck, ({ p }) => 0.232 - Math.abs(p[0])], {
     gap: ({ p }) => 0.012 + 0.01 * bump(1.12, 0.14, p[1]), rounds: 50,
     fold: ({ p }) => 0.007 * (noise(16 * p[0], 8 * p[1], 16 * p[2]) - 0.5),
     paint: over(red, cream, ({ x, y, z, e }) => Math.abs(x) < 0.2 && y > 1.2 ? 0 : stripe(e - 0.012, 0.003)),
   })
 
-  const lappets = over(leather('4a2c1a', { worn: 0.9, seed: 7 }), '150e0a', ({ x, y, w, h }) => {
+  const lappets = over(leather('6e4528', { worn: 0.9, seed: 7 }), '1f140d', ({ x, y, w, h }) => {
     const wide = w / 16
     const across = Math.abs(((x / wide) % 1) - 0.5) * wide
     return ramp(wide / 2 - 0.004, wide / 2 - 0.001, across) * ramp(0.02, 0.05, y)
@@ -60,7 +60,7 @@ export function dress(tools) {
     flare: (angle, down) => 0.05 * down + 0.012 * down * Math.cos(16 * angle),
     hem: (angle, down) => -0.012 * down * Math.cos(16 * angle), paint: studs,
   })
-  tools.hang(kilt.mesh, kilt.legs)
+  tools.hang(kilt.mesh, kilt.free(0.8))
   kilt.tuck(trousers)
 
   const belt = shop.band(join([tunic, kilt.mesh]), { origin: [0, waist + 0.012, -0.015], axis: [0, 1, 0], side: [0, 0, 1], width: 0.115, gap: 0.004, thick: 0.01, count: 30 }, over(leather('3a2417', { stitch: 0.01, worn: 0.8, thread: 'a88a58' }), metal('8d8a86', { rust: 0.5 }), ({ x, y, h }) => ramp(0.0085, 0.007, Math.hypot(((x / 0.05) % 1 - 0.5) * 0.05, y - h / 2))))
@@ -76,7 +76,7 @@ export function dress(tools) {
   for (const [side, sign] of SIDES) {
     const hip = at(`thigh_${side}`)
     for (const [degrees, long] of [[86, 0.24], [44, 0.2]]) {
-      const { at: place, out } = around(tools, kilt.mesh, waist - 0.075, sign * degrees, -0.1)
+      const { at: place, out } = around(tools, kilt.mesh, waist - 0.075, sign * degrees, -0.086)
       tools.hang(guard(tools, { at: place, axis: [0.12 * sign * Math.sin(degrees / 57), -1, 0.12 * Math.cos(degrees / 57)], out, long, spread: 34, radius: () => 0.122, paint: plank(degrees + sign), across: 5, down: 4, thick: 0.009 }), ({ p }) => {
         const swing = 0.75 * ramp(waist - 0.05, waist - 0.24, p[1])
         return { pelvis: 1 - swing, [`thigh_${side}`]: swing }
@@ -102,9 +102,9 @@ export function dress(tools) {
   }
 
   boots(tools, {
-    trousers, top: 0.35, gap: 0.013, paint: over(leather('3b281b', { worn: 0.8 }), leather('5e3d25', { stitch: 0.004, worn: 0.8 }), ({ y, h }) => h < 0.2 ? 0 : Math.max(...[0.42, 0.68].map(place => ramp(0.017, 0.015, Math.abs(y - place * h))))),
-    toe: over(leather('33231a', { worn: 0.8, seed: 3 }), iron, ({ y, h }) => ramp(h * 0.7, h * 0.72, y)), sole: leather('1c1511', { worn: 0.3 }),
-    cuff: cuff(tools, { high: 0.115, out: 0.026, above: 0.018, paint: fur('4d3b2a', { tip: 'a08a68' }) }),
+    trousers, top: 0.35, gap: 0.013, paint: over(leather('57402c', { worn: 0.8 }), leather('7a5333', { stitch: 0.004, worn: 0.8 }), ({ y, h }) => h < 0.2 ? 0 : Math.max(...[0.42, 0.68].map(place => ramp(0.017, 0.015, Math.abs(y - place * h))))),
+    toe: over(leather('4a3425', { worn: 0.8, seed: 3 }), iron, ({ y, h }) => ramp(h * 0.7, h * 0.72, y)), sole: leather('1c1511', { worn: 0.3 }),
+    cuff: cuff(tools, { high: 0.115, out: 0.026, above: 0.018, paint: fur('6a523b', { tip: 'c2ab84' }) }),
   })
 
   // Fur over the shoulders, held by straps with a ring.
@@ -112,7 +112,7 @@ export function dress(tools) {
     center: [0, 1.36, -0.035], high: angle => 60 - 14 * Math.cos(angle), rows: 6, count: 40, gap: 0.03, limit: 0.33, collar: 0.092,
     low: angle => lerp(lerp(20, -16, 0.5 - 0.5 * Math.cos(angle)), 27, Math.abs(Math.sin(angle)) ** 1.6),
     ruffle: (angle, down) => 0.02 * noise(9 * angle, 6 * down) * down + 0.016 * bump(0.55, 0.5, down) - 0.02 * ramp(0.85, 1, down),
-    paint: fur('4a382a', { tip: 'a58d69', length: 0.03 }),
+    paint: fur('695039', { tip: 'cdb48c', length: 0.03 }),
   })
   tools.drape(pelt, 8)
   const hide = leather('4a2e1b', { stitch: 0.007, worn: 0.9 })

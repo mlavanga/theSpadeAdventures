@@ -3,13 +3,13 @@
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
-use ts_contracts::{Act, Body, Figure, Harm, Hero, Phase, Target, Vines, Way, Wound};
+use ts_contracts::{Act, Body, Figure, Harm, Hero, Phase, Target, Vine, Vines, Way, Wound};
 use ts_core::HeroId;
 
 use crate::Wardrobe;
 use crate::clips::{Clip, Clips};
 use crate::looks::looks;
-use crate::motion::{Footing, Motion, Now, Rope, recorded};
+use crate::motion::{Footing, HANDS, Motion, Now, Rope, recorded, smooth, wrap};
 use crate::pose::{COUNT, JOINTS, Pose, Rig, Side};
 
 /// The files look along +Z, the game along −Z.
@@ -59,6 +59,8 @@ struct Parts {
     arrow: Option<Entity>,
     /// Front and back cloth: its pieces from above with their turns at rest, seen from outside.
     tails: [Vec<(Entity, Quat)>; 2],
+    /// Where the body looked in the frame before, as an angle.
+    yaw: Option<f32>,
 }
 
 /// Weapon of one hand.
@@ -70,6 +72,57 @@ struct Part {
     grip: Entity,
     wear: Entity,
     is_in_hand: Option<bool>,
+    /// Where it was when it changed its place, seen from the new one, and the seconds until it is there.
+    left: Isometry3d,
+    glides: f32,
+}
+
+impl Part {
+    /// What it hangs on.
+    fn home(&self) -> Entity {
+        if self.is_in_hand == Some(true) {
+            self.grip
+        } else {
+            self.wear
+        }
+    }
+
+    fn home_at(&self, rig: &Rig, pose: &Pose) -> Isometry3d {
+        if self.is_in_hand == Some(true) {
+            rig.grip_of(pose, self.side)
+        } else {
+            rig.worn_at(pose, self.slot, self.side).unwrap_or_default()
+        }
+    }
+
+    /// Its place, seen from what it hangs on.
+    fn place(&self) -> Isometry3d {
+        let fetch = &looks().fetch;
+        // The hand closes round the grip while it is still behind the shoulder. Then it swings the weapon round.
+        let apart = smooth(1.0 - (fetch.glide - self.glides) / fetch.grasp);
+        let turned = smooth(self.glides / fetch.glide);
+        Isometry3d::new(
+            self.left.translation * apart,
+            Quat::IDENTITY.slerp(self.left.rotation, turned),
+        )
+    }
+
+    /// Goes on by one frame. A weapon that changes between the hand and the body glides there. Returns whether it hangs on
+    /// something else from now on.
+    fn follow(&mut self, rig: &Rig, pose: &Pose, is_in_hand: bool, dt: f32) -> bool {
+        self.glides = (self.glides - dt).max(0.0);
+        if self.is_in_hand == Some(is_in_hand) {
+            return false;
+        }
+        let is_new = self.is_in_hand.is_none();
+        let before = self.home_at(rig, pose) * self.place();
+        self.is_in_hand = Some(is_in_hand);
+        if !is_new {
+            self.left = self.home_at(rig, pose).inverse() * before;
+            self.glides = looks().fetch.glide;
+        }
+        true
+    }
 }
 
 /// Gives every figure its model as soon as the file is there, and another one when the hero changes.
@@ -197,7 +250,7 @@ impl Parts {
             hips: places[0].translation,
             turns: places.map(|place| place.rotation),
         };
-        let rig = Rig::new(
+        let mut rig = Rig::new(
             Isometry3d::new(base.translation, base.rotation),
             parents,
             places.map(|place| place.translation),
@@ -211,13 +264,21 @@ impl Parts {
         for slot in 0..2 {
             for (side, letter) in [(Side::Left, 'l'), (Side::Right, 'r')] {
                 if let Some(entity) = find(&format!("weapon_{slot}_{letter}")) {
+                    let wear = need(&format!("wear_{slot}_{letter}"))?;
+                    let carrier = above(wear).and_then(|above| joints.iter().position(|joint| *joint == above));
+                    let carrier = carrier.ok_or_else(|| format!("above wear_{slot}_{letter}"))?;
+                    let at = place(wear);
+                    rig.worn[usize::from(slot)][side as usize] =
+                        Some((carrier, Isometry3d::new(at.translation, at.rotation)));
                     weapons.push(Part {
                         slot,
                         side,
                         entity,
                         grip: need(&format!("grip_{letter}"))?,
-                        wear: need(&format!("wear_{slot}_{letter}"))?,
+                        wear,
                         is_in_hand: None,
+                        left: Isometry3d::IDENTITY,
+                        glides: 0.0,
                     });
                 }
             }
@@ -241,6 +302,7 @@ impl Parts {
             string: find("string").map(|entity| (entity, place(entity).translation)),
             arrow: find("arrow"),
             tails,
+            yaw: None,
         })
     }
 
@@ -344,29 +406,22 @@ pub(crate) fn animate(
                 let way = enemy.mover.center() - at.translation - Vec3::Y * 1.35 * look.size;
                 way.y.atan2(way.with_y(0.0).length()).clamp(-0.9, 0.9)
             });
-        let hands = at.translation + Vec3::Y * 1.9 * look.size;
-        let ahead = (footing == Footing::Air).then(|| {
-            let near = vines
-                .0
-                .iter()
-                .enumerate()
-                .map(|(index, vine)| (index, vine.shown() - hands));
-            let near = near.filter(|(_, way)| way.dot(speed) > 0.0 && way.length() < 4.0);
-            near.min_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()))
-                .and_then(|(index, _)| rope(index))
-        });
-        let held = figure.held & 1;
-        let is_full = Side::BOTH.map(|side| parts.weapons.iter().any(|part| part.slot == held && part.side == side));
+        let hands = at.translation + Vec3::Y * HANDS * look.size;
+        let ahead = if footing == Footing::Air {
+            vine_ahead(&vines.0, hands, speed)
+        } else {
+            None
+        };
         let now = Now {
             dt,
+            hero: doll.hero,
+            held: figure.held,
             footing,
             velocity: turn * speed / look.size,
+            turning: parts.turning(at.rotation, dt),
             act: body.map_or(Act::default(), |(_, act)| *act),
-            weapon: doll.hero.weapons()[usize::from(held)],
-            powers: doll.hero.powers(),
-            is_full,
             aim,
-            ahead: ahead.flatten(),
+            ahead: ahead.and_then(rope),
             floor: body
                 .and_then(|(body, _)| body.mover.ground)
                 .map_or(Vec3::Y, |ground| turn * ground.normal),
@@ -391,15 +446,15 @@ pub(crate) fn animate(
         if let Ok(mut hips) = joints.get_mut(parts.joints[0]) {
             hips.translation = shown.pose.hips;
         }
-        // Both hands are needed on a vine.
-        let is_hanging = matches!(footing, Footing::Swing(_) | Footing::Climb(..));
+        let motion = &parts.motion;
         for part in &mut parts.weapons {
-            let is_in_hand = part.slot == held && !is_hanging;
-            if part.is_in_hand != Some(is_in_hand) {
-                part.is_in_hand = Some(is_in_hand);
-                commands
-                    .entity(part.entity)
-                    .insert(ChildOf(if is_in_hand { part.grip } else { part.wear }));
+            let is_in_hand = motion.is_armed && part.slot == motion.held;
+            if part.follow(&parts.rig, &motion.shown.pose, is_in_hand, dt) {
+                commands.entity(part.entity).insert(ChildOf(part.home()));
+            }
+            if let Ok(mut place) = joints.get_mut(part.entity) {
+                let at = part.place();
+                (place.translation, place.rotation) = (at.translation.into(), at.rotation);
             }
         }
         parts.move_string(&mut joints);
@@ -407,7 +462,35 @@ pub(crate) fn animate(
     }
 }
 
+/// The vine to which somebody in the air flies: the next one on the way of the hands. A ladder is only climbed from the ground, and
+/// whoever has let go of one does not want it back.
+fn vine_ahead(vines: &[Vine], hands: Vec3, velocity: Vec3) -> Option<usize> {
+    /// Nobody stretches out for a vine that is farther away, in metres.
+    const FAR: f32 = 4.0;
+    let ways = vines
+        .iter()
+        .enumerate()
+        .map(|(index, vine)| (index, vine.shown() - hands));
+    ways.filter(|(index, way)| !vines[*index].is_ladder && way.dot(velocity) > 0.0 && way.length() < FAR)
+        .min_by(|a, b| a.1.length_squared().total_cmp(&b.1.length_squared()))
+        .map(|(index, _)| index)
+}
+
 impl Parts {
+    /// How quickly the body turns to its left. `at` is its turn in the world.
+    fn turning(&mut self, at: Quat, dt: f32) -> f32 {
+        /// Whoever turns faster has been put there.
+        const FASTEST: f32 = 25.0;
+        let ahead = at * Vec3::NEG_Z;
+        let yaw = (-ahead.x).atan2(-ahead.z);
+        let before = self.yaw.replace(yaw).unwrap_or(yaw);
+        if dt <= 0.0 {
+            return 0.0;
+        }
+        let turning = wrap(yaw - before) / dt;
+        if turning.abs() < FASTEST { turning } else { 0.0 }
+    }
+
     /// The string of the bow follows the right hand, and the arrow lies on it: both within the bow.
     fn string_places(&self) -> Option<(Vec3, Vec3)> {
         let (_, rest) = self.string?;
@@ -457,6 +540,12 @@ impl Parts {
 }
 
 #[cfg(test)]
+mod film;
+#[cfg(test)]
+mod held;
+#[cfg(test)]
+mod moves;
+#[cfg(test)]
 mod worn;
 
 #[cfg(test)]
@@ -491,6 +580,23 @@ mod tests {
             .filter_map(|number| Some(number.as_f64()? as f32))
             .collect();
         numbers.try_into().ok()
+    }
+
+    #[test]
+    fn the_hands_stretch_out_for_the_next_vine_but_not_for_a_ladder() {
+        let hands = Vec3::Y * HANDS;
+        let anchor = |ahead: f32| Vec3::new(0.0, 10.0, ahead);
+        let vine = |ahead: f32| Vine::new(anchor(ahead), 8.0);
+        let ladder = |ahead: f32| Vine::ladder(anchor(ahead), 8.0);
+        for (vines, expected) in [
+            (vec![vine(3.0), vine(1.5)], Some(1)),
+            (vec![ladder(1.5)], None),
+            (vec![ladder(1.5), vine(3.0)], Some(1)),
+            (vec![vine(-1.0), vine(6.0)], None),
+        ] {
+            let flies = Vec3::new(0.0, -3.0, 6.0);
+            assert_eq!(vine_ahead(&vines, hands, flies), expected, "{vines:?}");
+        }
     }
 
     #[test]

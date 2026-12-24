@@ -129,6 +129,18 @@ export function skirt(tools, mesh, { top, bottom, rows = 6, count = 30, gap = 0.
     const left = ramp(-0.07, 0.07, p[0])
     return { pelvis: 1 - swing - 0.35 * (1 - ramp(0, 0.12, down)) * (1 - swing), spine_01: 0.35 * (1 - ramp(0, 0.12, down)) * (1 - swing), thigh_l: swing * left, thigh_r: swing * (1 - left) }
   }
+  // Behind, the cloth can hang on joints of its own that the program lets swing. The sides go with the legs as before.
+  const free = share => {
+    const z = at('pelvis')[2]
+    const tail = tools.tail('back', 'pelvis', [0, 1, 2, 3].map(i => [0, lerp(top - 0.03, bottom, i / 3), z - 0.115]))
+    return corner => {
+      const [x, , depth] = corner.p
+      const behind = share * ramp(1.35, 0.5, Math.atan2(Math.abs(x), z - depth))
+      const { pelvis: held, ...loose } = tail(corner)
+      const scaled = (weights, by) => Object.entries(weights).map(([name, weight]) => [name, weight * by])
+      return Object.fromEntries([...scaled(legs(corner), 1 - behind * (1 - held)), ...scaled(loose, behind)])
+    }
+  }
   // What is worn below is drawn in a little, so that no movement pushes it through.
   const tuck = below => below.v.forEach(corner => {
     const { p: [x, y, z], n } = corner
@@ -136,7 +148,7 @@ export function skirt(tools, mesh, { top, bottom, rows = 6, count = 30, gap = 0.
     const covered = isOpen ? ramp(from + 0.01, from + 0.06, turn) * ramp(to - 0.01, to - 0.06, turn) : 1
     corner.p = add(corner.p, mul(n, -0.03 * covered * ramp(bottom + 0.02, bottom + 0.1, y) * ramp(top + 0.02, top - 0.03, y)))
   })
-  return { mesh: mesh_, legs, tuck }
+  return { mesh: mesh_, legs, free, tuck }
 }
 
 /** A place on the outside of a mesh at height `y`, `degrees` to the left of the front, and the direction out of it. */

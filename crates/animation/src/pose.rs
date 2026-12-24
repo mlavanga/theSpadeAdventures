@@ -103,6 +103,10 @@ impl Side {
         self.arm() + 3
     }
 
+    pub fn fingers(self) -> std::ops::Range<usize> {
+        self.hand() + 1..self.arm() + ARM_LENGTH
+    }
+
     pub const fn thigh(self) -> usize {
         LEG + if matches!(self, Self::Left) { 0 } else { 4 }
     }
@@ -135,6 +139,19 @@ impl Pose {
         self.blend_parts(other, share, share);
     }
 
+    /// One arm goes towards another pose, from the collar to the fingers.
+    pub fn blend_arm(&mut self, other: &Self, side: Side, share: f32) {
+        let arm = side.arm()..side.arm() + ARM_LENGTH;
+        for (turn, other) in self.turns[arm.clone()].iter_mut().zip(&other.turns[arm]) {
+            *turn = between(*turn, *other, share);
+        }
+    }
+
+    /// The legs bend as they do in another pose.
+    pub fn blend_legs(&mut self, other: &Self) {
+        self.turns[LEG..].copy_from_slice(&other.turns[LEG..]);
+    }
+
     /// The same with one share for the hips and legs and another one for everything above.
     pub fn blend_parts(&mut self, other: &Self, legs: f32, above: f32) {
         self.hips = self.hips.lerp(other.hips, legs);
@@ -162,9 +179,15 @@ pub struct Rig {
     pub rest: Pose,
     /// Where a hand holds things, seen from its joint: left and right.
     pub grips: [Isometry3d; 2],
+    /// Where the body wears its two weapons: for each of them, left and right, the joint that carries it and its place there.
+    /// `None` for a hand that the weapon does not need.
+    pub worn: [[Option<(usize, Isometry3d)>; 2]; 2],
     /// Turns of the joints at rest, seen from outside.
     straight: [Quat; COUNT],
 }
+
+/// Where the feet of a pose stand: the ankle, the way in which the knee points, and the turn of the foot.
+pub type Stand = [(Vec3, Vec3, Quat); 2];
 
 impl Rig {
     pub fn new(
@@ -180,6 +203,7 @@ impl Rig {
             offsets,
             rest,
             grips,
+            worn: [[None; 2]; 2],
             straight: [Quat::IDENTITY; COUNT],
         };
         for joint in 0..COUNT {
@@ -245,6 +269,54 @@ impl Rig {
         self.offsets[side.elbow()].length()
             + self.offsets[side.hand()].length()
             + self.grips[side as usize].translation.length()
+    }
+
+    /// Length of a straight leg from the hip to the ankle.
+    pub fn leg(&self, side: Side) -> f32 {
+        self.offsets[side.calf()].length() + self.offsets[side.foot()].length()
+    }
+
+    /// The axis on which the knee of a posed leg bends.
+    pub fn across(&self, pose: &Pose, side: Side) -> Vec3 {
+        self.way_from_rest(pose, side.thigh()) * Vec3::X
+    }
+
+    /// Place and turn of a weapon that is worn.
+    pub fn worn_at(&self, pose: &Pose, slot: u8, side: Side) -> Option<Isometry3d> {
+        let (joint, place) = self.worn[usize::from(slot & 1)][side as usize]?;
+        Some(Isometry3d::new(self.place_of(pose, joint), self.turn_of(pose, joint)) * place)
+    }
+
+    /// Where the feet stand, to put them there again after the hips have moved.
+    pub fn stand_of(&self, pose: &Pose) -> Stand {
+        Side::BOTH.map(|side| {
+            let [hip, knee, ankle] = [side.thigh(), side.calf(), side.foot()].map(|joint| self.place_of(pose, joint));
+            // The knee goes on pointing where it does, and to the front in a straight leg.
+            let knee = knee - hip.midpoint(ankle) + Vec3::Z * 0.03;
+            (ankle, knee, self.turn_of(pose, side.foot()))
+        })
+    }
+
+    /// Puts both feet where they stood.
+    pub fn stand_on(&self, pose: &mut Pose, stand: &Stand) {
+        for (side, (ankle, knee, turn)) in Side::BOTH.into_iter().zip(stand) {
+            self.step(pose, side, *ankle, *knee, 1.0);
+            self.set_turn(pose, side.foot(), *turn, 1.0);
+        }
+    }
+
+    /// The shoulder comes along when an arm alone is too short for a place.
+    pub fn stretch(&self, pose: &mut Pose, side: Side, place: Vec3, share: f32) {
+        const MOST: f32 = 0.55;
+        let shoulder = self.place_of(pose, side.shoulder());
+        let bone = shoulder - self.place_of(pose, side.collar());
+        let missing = shoulder.distance(place) - 0.95 * self.arm(side);
+        if missing <= 0.0 || bone.length_squared() < 1e-6 {
+            return;
+        }
+        let angle = (missing / bone.length()).min(MOST) * share;
+        let axis = bone.cross(place - shoulder).normalize_or_zero();
+        self.turn(pose, side.collar(), Quat::from_scaled_axis(axis * angle));
     }
 
     /// Place and turn of the closed hand.
@@ -322,6 +394,11 @@ impl Rig {
 
     /// Closes the fingers: 0 leaves them, 1 makes a fist around a handle.
     pub fn close(&self, pose: &mut Pose, side: Side, share: f32) {
+        self.curl(pose, side, 1.0, share);
+    }
+
+    /// Bends the fingers: a hand that is `closed` by 0 is stretched out, by 1 it is a fist.
+    pub fn curl(&self, pose: &mut Pose, side: Side, closed: f32, share: f32) {
         if share <= 0.0 {
             return;
         }
@@ -336,7 +413,7 @@ impl Rig {
             for (i, bend) in bends.into_iter().enumerate() {
                 let joint = fingers + 3 * finger + i;
                 let own = self.straight[joint].inverse() * axis;
-                let turn = self.rest.turns[joint] * Quat::from_axis_angle(own.normalize(), bend);
+                let turn = self.rest.turns[joint] * Quat::from_axis_angle(own.normalize(), closed * bend);
                 pose.turns[joint] = between(pose.turns[joint], turn, share);
             }
         }

@@ -127,6 +127,19 @@ export function rope(color, { twist = 0.02, seed = 0 } = {}) {
   }
 }
 
+/** Braided hair that hangs along `y`: strands fall over each other from both sides and meet in the middle. */
+export function plait(color, { step = 0.021, seed = 0 } = {}) {
+  const base = hex(color)
+  return ({ x, y, w }) => {
+    const across = Math.abs((2 * x / w) % 1 - 0.5) * 2
+    const place = y / step + 0.8 * across
+    const along = place - Math.floor(place)
+    const height = Math.sqrt(Math.max(0, 1 - (2 * along - 1) ** 2))
+    const hair = noise(26 * along + seed, 5 * across + 3 * Math.floor(place))
+    return { c: dim(base, 0.3 + 0.75 * height + 0.45 * (hair - 0.35)), h: 0.003 * height + 0.0004 * hair, r: 0.78, a: 0.35 + 0.65 * height }
+  }
+}
+
 /** A feather with its quill along `y`; the tip is at the end. */
 export function feather(color, tip, { bars = 0, bar = '2b211a' } = {}) {
   const [base, end, dark] = [color, tip, bar].map(hex)

@@ -34,7 +34,7 @@ export function dress(tools) {
   // Leggings of dark cloth, tied at the calf. The feet stay bare.
   const trousers = tools.wear([({ p }) => waist + 0.02 - p[1], ({ p }) => p[1] - 0.115], {
     gap: ({ p }) => 0.005 + 0.004 * bump(0.7, 0.3, p[1]), rounds: 8,
-    paint: over(over(linen('21404b', { worn: 0.3, wrinkle: 1.5 }), foam, ({ x, y, z }) => {
+    paint: over(over(linen('2d5866', { worn: 0.3, wrinkle: 1.5 }), foam, ({ x, y, z }) => {
       const turn = Math.atan2(z + 0.05, Math.abs(x) - 0.111) * 0.05
       return Math.max(stripe(y - 0.128, 0.0045), waves(turn, y - 0.15, { step: 0.039, high: 0.006, thick: 0.0022 })) * 0.9
     }), rope('b8a27a', { twist: 0.011 }), ({ x, y, z }) => y > 0.45 || y < 0.165 ? 0
@@ -43,17 +43,17 @@ export function dress(tools) {
 
   // A wrapped bodice without sleeves.
   const neck = ({ p: [x, y, z] }) => Math.max((1.455 - 0.42 * (z + 0.03) - y) / 1.09, Math.abs(x) - 0.1)
-  const blue = linen('1f4a5e', { ...deep, seed: 2 })
+  const blue = linen('28607a', { ...deep, seed: 2 })
   const tunic = tools.wear([({ p }) => p[1] - (waist - 0.05), neck, ({ p }) => 0.152 - Math.abs(p[0]) + 0.1 * ramp(1.4, 1.33, p[1])], {
     gap: ({ p }) => 0.008 + 0.004 * bump(1.1, 0.1, p[1]) + 0.02 * bump(1.2, 0.075, p[1]) * ramp(0, 0.05, p[2]), rounds: 60,
     fold: ({ p }) => 0.005 * Math.sin(75 * (p[1] + 0.55 * p[0])) * ramp(1.36, 1.28, p[1]) * ramp(0.0, 0.05, p[2]) + 0.004 * (noise(18 * p[0], 9 * p[1], 18 * p[2]) - 0.5),
-    paint: over(over(blue, linen('2c6f7e', { ...deep, seed: 5 }), ({ x, y, z }) => z < 0 ? 0 : ramp(0.0, 0.004, y - 1.2 + 0.75 * x) * ramp(0.075, 0.071, y - 1.2 + 0.75 * x)), foam, ({ x, y, z, e }) => Math.max(stripe(e - 0.011, 0.0035) * ramp(1.12, 1.14, y), z < 0 ? 0 : Math.max(stripe(y - 1.203 + 0.75 * x, 0.0024), stripe(y - 1.272 + 0.75 * x, 0.0024)))),
+    paint: over(over(blue, linen('368798', { ...deep, seed: 5 }), ({ x, y, z }) => z < 0 ? 0 : ramp(0.0, 0.004, y - 1.2 + 0.75 * x) * ramp(0.075, 0.071, y - 1.2 + 0.75 * x)), foam, ({ x, y, z, e }) => Math.max(stripe(e - 0.011, 0.0035) * ramp(1.12, 1.14, y), z < 0 ? 0 : Math.max(stripe(y - 1.203 + 0.75 * x, 0.0024), stripe(y - 1.272 + 0.75 * x, 0.0024)))),
   })
 
   // A short skirt all around, then the long panels in front and behind.
   const sea = seed => place => {
     const { x, y, h, v } = place
-    const ground = linen('1f4a5e', { ...deep, seed })(place)
+    const ground = linen('28607a', { ...deep, seed })(place)
     const lightened = mix(ground.c, mul(hex('4fa3a8'), 0.75 + 0.3 * noise(9 * x, 9 * y, seed)), ramp(0.25, 1, v) * 0.8)
     return { ...ground, c: lightened }
   }
@@ -161,8 +161,8 @@ export function dress(tools) {
   }
 
   // The moon of the sickle lies around her back and its shaft hangs down at the left side. The staff crosses the back further out.
-  tools.arm(0, WEAPONS.bastone_delle_maree, [{ on: 'spine_03', at: [0.131, 0.95, -0.246], out: [-0.247, -0.099, 0.964], up: [-0.557, 0.829, -0.057] }])
-  tools.arm(1, WEAPONS.falce_di_luna, [{ on: 'spine_03', at: [0.269, 0.78, -0.14], out: [-0.899, -0.019, -0.437], up: [0.026, 0.995, -0.098] }])
+  tools.arm(0, WEAPONS.bastone_delle_maree, [{ on: 'spine_03', at: [0.134, 0.95, -0.243], out: [-0.187, -0.193, 0.963], up: [-0.565, 0.823, 0.055] }])
+  tools.arm(1, WEAPONS.falce_di_luna, [{ on: 'spine_03', at: [0.287, 0.8, -0.141], out: [-0.859, -0.043, -0.51], up: [0.019, 0.993, -0.116] }])
 }
 
 const clampShare = t => Math.min(1, Math.max(0, t))

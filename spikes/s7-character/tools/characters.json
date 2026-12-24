@@ -180,7 +180,7 @@
       {
         "name": "ambra",
         "file": "ambra.glb",
-        "sha256": "27a994d4b96470c0a060426aa6d5c15cd8019ff5c8ec1bb0ddb48b8f1b9e1ac5",
+        "sha256": "b914fa58ed8338b614a8a3a971a33bd74843bdd09cf9d3d72b5b4a8aa0ef73f6",
         "body": "source/universal-base-characters/Superhero_Female_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_BuzzedFemale.gltf"
@@ -197,7 +197,7 @@
       {
         "name": "toro",
         "file": "toro.glb",
-        "sha256": "4d1a2331a92086e0c6cb990ec48ba55c241b5a9ad2ae51577aca45c4ac0b66d6",
+        "sha256": "f05039241eaf3ed2dd0f21d90147d740e0cb057e843ed8a12947cedf30bae882",
         "body": "source/universal-base-characters/Superhero_Male_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_Buzzed.gltf",
@@ -215,7 +215,7 @@
       {
         "name": "iara",
         "file": "iara.glb",
-        "sha256": "7dbe18ca500d9bddb0ccbe901041f3f4ab614692890c7b3ed0b40be96157919e",
+        "sha256": "8bb1f456c00015f0e680d8bd1fa5fd2182401d13d16b5c59960cf204ed13008f",
         "body": "source/universal-base-characters/Superhero_Female_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_Long.gltf"
@@ -232,7 +232,7 @@
       {
         "name": "zeno",
         "file": "zeno.glb",
-        "sha256": "9c8665c81bea0439faa1e83bb1aa6c3e4d0c8faa93bf7bb29a2a8cd04badfee0",
+        "sha256": "8089b28439267085e06248c8d78d69436e1247efbf1c783769bc50057329c900",
         "body": "source/universal-base-characters/Superhero_Male_FullBody.gltf",
         "pieces": [
           "source/universal-base-characters/Hair_SimpleParted.gltf"

@@ -111,9 +111,13 @@ export function glowPicture({ width, height, glow }, step = 4) {
   return { width: w, height: h, data }
 }
 
-/** The slopes of the heights as a normal map. The green channel points up in the picture, as glTF wants it. */
-export function reliefPicture({ width, height, lift, metres, covered }, base) {
-  const data = new Uint8Array(3 * width * height)
+/**
+ * The slopes of the heights as a normal map. The green channel points up in the picture, as glTF wants it. Averages blocks of
+ * `step` pixels: from 2 m nobody sees the difference, and every hero needs 12 MB less of graphics memory.
+ */
+export function reliefPicture({ width, height, lift, metres, covered }, base, step = 2) {
+  const [w, h] = [width / step, height / step]
+  const sums = new Float64Array(3 * w * h)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const at = y * width + x
@@ -129,10 +133,16 @@ export function reliefPicture({ width, height, lift, metres, covered }, base) {
         normal = [normal[0] - dx * normal[2], normal[1] + dy * normal[2], normal[2]]
       }
       const size = Math.hypot(...normal)
-      for (let i = 0; i < 3; i++) data[3 * at + i] = byte(0.5 + 0.5 * normal[i] / size)
+      const block = 3 * (Math.floor(y / step) * w + Math.floor(x / step))
+      for (let i = 0; i < 3; i++) sums[block + i] += normal[i] / size
     }
   }
-  return { width, height, data }
+  const data = new Uint8Array(sums.length)
+  for (let at = 0; at < data.length; at += 3) {
+    const size = Math.hypot(sums[at], sums[at + 1], sums[at + 2])
+    for (let i = 0; i < 3; i++) data[at + i] = byte(0.5 + 0.5 * sums[at + i] / size)
+  }
+  return { width: w, height: h, data }
 }
 
 /** Collects painted rectangles and lays them side by side on one sheet. */
