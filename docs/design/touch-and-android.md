@@ -5,7 +5,8 @@ phone and tablet. Items: T1 input, T2 display, T3 pages, N1 the app, T4 the tria
 
 **One set of controls for both:** the same fingers work in the app and in the browser of a phone or tablet that opens the address of the server.
 Everything counts in logical pixels (dp): 160 of them are 2.5 cm on every screen. We try three screens: a small phone 740 x 360, a usual phone
-915 x 412 (density 2.6) and a tablet 1280 x 800 (density 2). Landscape only.
+915 x 412 (density 2.6) and a tablet 1280 x 800 (density 2). Landscape only. The owner's own devices (section 6) are nearly the same: 891 x 411 and 1280 x 854.
+Whoever makes pictures for one tablet only takes 1280 x 854.
 
 ## 1. What a finger does (T1, `crates/input`, `web/index.html`)
 
@@ -90,3 +91,24 @@ The display is laid out for `TOUCH_DESIGN` (900 x 420); `ts_ui` sets the scale w
 - The APK in the emulator (`-gpu host`, without a window, only one at a time): install, start, a new game, home key and back, back key, end the process, *Continua*.
 - For the hour with the owner's phone: one command that installs, plays by itself for ten minutes, writes down pictures per second, memory, temperature and log, and
   leaves the rest of the time for thumbs. `docs/PHONE.md` says what to do in which minute.
+
+## 6. The owner's devices
+
+The owner tries the app on a **Samsung Galaxy S26 Ultra** (lent to us for one hour at most) and, without us, on a **Xiaomi Pad of the latest generation**. The numbers
+are from memory and nobody has looked them up: `adb shell wm size` and `adb shell wm density` tell the truth, and nothing may depend on them.
+
+| | Pixels | In points, on its side | Pictures a second |
+|---|---|---|---|
+| Galaxy S26 Ultra, 6.9 inches | 3120 x 1440, as sold usually set to 2340 x 1080 | about 891 x 411 (density 3.5 or 2.6) | up to 120 |
+| Xiaomi Pad, about 11 inches | 3200 x 2136, that is 3:2 | about 1280 x 854 (density 2.5) | up to 144 |
+
+- Both chips are far stronger than this laptop. The quality starts at *Medio* with at most 1280 x 720 pixels and must be able to climb from there, in quality and in pixels.
+- **60 pictures a second, evenly.** On a screen with 120 refreshes a picture that takes 8 to 16 ms would stay now for one, now for two of them, and the phone would
+  get hot for nothing. The app asks the system for 60 (`WindowManager.LayoutParams.preferredRefreshRate`, by JNI beside the full screen).
+- The hole for the camera lies in the middle of a short side: nothing to read or to press may lie there.
+- The S Pen of the phone counts as a finger.
+- **How the app gets there.** Phone, by cable: "Debug USB" in the developer options; Samsung's *Auto Blocker*, which is on when the phone is new, refuses commands by cable
+  and apps from outside its shop, so it has to be off for that hour. Tablet, without a cable: copy `TheSpade-android.apk` to it, open it in the file manager and allow
+  "Installa app sconosciute" for that program; Xiaomi shows a warning with a countdown before. By cable it also wants "Installa tramite USB". `docs/PHONE.md`
+  tells the owner exactly that, and the script of the trial names the cause if a phone does not answer.
+- The emulator can play both: `adb shell wm size 1440x3120; adb shell wm density 560`, and `2136x3200` with `400`.

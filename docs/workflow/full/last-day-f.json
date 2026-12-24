@@ -16,7 +16,7 @@
     "assets/i18n/it/ui.ftl"
    ],
    "acceptance": [
-    "Pictures of every page at 740 x 360, 915 x 412 (density 2.6), 1280 x 800 (density 2) with fingers and at 1280 x 720 with keys in artifacts/full/T3: nothing cut off, nothing on top of something else",
+    "Pictures of every page at 740 x 360, 891 x 411 (density 3.5), 1280 x 854 (density 2.5) with fingers and at 1280 x 720 with keys in artifacts/full/T3: nothing cut off, nothing on top of something else",
     "A test measures every page on the three screens: everything to press at least 44 x 44 logical pixels, every line of text at least 12 high, everything reachable by scrolling",
     "Without a window: a finger scrolls the options and does not press what it began on; a slider follows; the map moves with one finger and grows with two; a tap on a place travels there; Esc closes the page on top",
     "cargo clippy and cargo test for ts_ui pass, clippy for wasm32 (profile web) passes"
