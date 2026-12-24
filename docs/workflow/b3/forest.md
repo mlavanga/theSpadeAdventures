@@ -4,15 +4,16 @@ Owns: `crates/worldgen`, `crates/flora`, `crates/routes`, `crates/world`, `asset
 Works beside the item "surfaces", which owns materials, light and textures.
 
 Leaves and plants now come from photographs: `ts_flora::Leaf` lists sixteen pictures (`assets/textures/plants.jpg`, upper half; look at it).
-The integrator only made them appear. Give them the right shapes:
+The leaves of trees are shoots that grow from the lower edge of their card and point outwards. The integrator only made all this appear
+(pictures: `artifacts/B/photos/view/`). Give it the right shapes:
 
 1. **Plants of the ground.** Each kind gets the size, number of cards and way of growing that it has in nature: ferns arch outwards, rosettes
    and calathea are low and wide, clover is a carpet, reeds stand at the mud, nettles and tall stalks stand in groups, seedlings alone.
    Several sizes and ages in a group, groups that belong together (damp, sunny, at the foot of trunks, on fallen logs), and a different
    mixture at every place: that belongs into the looks of `world.ron`, not into the code. The ground between them stays visible: leaves,
    roots, stones.
-2. **Trees.** Every tree has leaves of one kind. Crowns and branches should be full and irregular, with sky between them; no round clumps on
-   a stick. Small trees and tree ferns look like plants, not like umbrellas. Lianas, aerial roots and plants on the branches.
+2. **Trees.** Every tree has leaves of one kind. Crowns and branches should be full and irregular, with sky between them; no clumps on
+   a stick, no branch that ends in a ball. Small trees and tree ferns look like plants, not like umbrellas. Lianas, aerial roots and plants on the branches.
 3. **Vines and ladders that can be grabbed** glow in one flat, fluorescent green. Ladders: two vines twisted from fibres with wooden rungs
    tied into them, with a few leaves. Vines: a thick natural vine with fresh leaves, and the flowers where the hands belong. They have to be
    found at once from 25 m, by brightness, form and flowers, without looking like plastic. (`crates/flora/src/vine.rs`, colours; the glow of
