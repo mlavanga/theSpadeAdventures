@@ -3,8 +3,8 @@
  "buildOnly": true,
  "recheck": false,
  "maxFixRounds": 1,
- "maxParallel": 4,
- "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds people, enemies and motion; other runs work in the other crates at the same moment, about ten people in all. **Your run has a build folder of its own, `.target-2`**, so that you do not stand in line behind the others: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;`. It is a copy of `target`, with the engine compiled already; this is the one exception to rule 3 of CLAUDE.md, and everything else there holds for this folder too (never clean it, no other features, `-p` only, pure and engine crates apart). Programs lie in `.target-2/debug` accordingly. The lock for the real screen stays `target/browser.lock`. A bundle for the browser (`cargo xtask build-web`) still uses `target`: leave the variable away there.",
+ "maxParallel": 3,
+ "note": "This is the last day of the full game: it has to be finished on 25 December 2026 in the evening, with an app for Android. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others who work in this tree at the same moment. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both. Time limits, shorter than in the README: 75 minutes to build (W7: 120), 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is now also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. This run builds the life of the village, the minds of the new enemies and the motion of the heroes; other runs work in the other crates at the same moment, about ten people in all. **Your run has a build folder of its own, `.target-2`**, so that you do not stand in line behind the others: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;`. It is a copy of `target`, with the engine compiled already; this is the one exception to rule 3 of CLAUDE.md, and everything else there holds for this folder too (never clean it, no other features, `-p` only, pure and engine crates apart). Programs lie in `.target-2/debug` accordingly. The lock for the real screen stays `target/browser.lock`. A bundle for the browser (`cargo xtask build-web`) still uses `target`: leave the variable away there.",
  "plan": [
   {
    "id": "A9",
@@ -24,103 +24,6 @@
    "first": 3
   },
   {
-   "id": "E17",
-   "title": "Signs and arrivals: veil, azure star, ring, ray, out of the ground",
-   "owns": [
-    "crates/enemies/src/gleam.rs",
-    "crates/enemies/src/looks.rs",
-    "crates/enemies/src/foes.rs",
-    "crates/enemies/src/ambush.rs",
-    "crates/enemies/src/shots.rs",
-    "crates/enemies/src/trials.rs",
-    "crates/enemies/examples/enemies.rs"
-   ],
-   "brief": "Item E17 of docs/design/enemies.md (sections 2 to 5 and 10). `Plan.{opens, fades}` and `Brain::mark()` are there: raise `exposed` and `guarded`, show the star over whoever stands open, ring and ray where the brain has its mark, the veil of the jaguar, the way out of the ground (`comes: Rises`). The player must see in time where not to stand and when to strike. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
-   "acceptance": [
-    "A missed attack doubles the next blow for as long as the star is seen; ring and ray lie where the brain has its mark",
-    "Pictures of each sign at 4 m and 12 m and one film, in artifacts/full/E17",
-    "cargo clippy and cargo test for ts_enemies pass"
-   ],
-   "dependsOn": []
-  },
-  {
-   "id": "E5",
-   "title": "Giaguaro d'Ombra",
-   "owns": [
-    "crates/enemies/src/kinds",
-    "crates/enemies/examples/jaguar.rs",
-    "assets/enemies"
-   ],
-   "brief": "Item E5 of docs/design/enemies.md (sections 3 and 10): the body of the jaguar, its motion, baked into assets/enemies/, registered in `kinds::BODIES` and its arms, so that the director sends it from level 3 on. Build it like an animal: look at the pictures beside those of the spider and make it at least as good. Own shape, no copy of anything (plan section 5.1). Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
-   "acceptance": [
-    "Size as in enemies.ron, 3 000 to 8 000 triangles, lies on the ground when beaten",
-    "Pictures at 4 m and 12 m from three sides, in the leap and in the walk, in artifacts/full/E5",
-    "The whole fights of the crate also run with the jaguar; cargo clippy and cargo test for ts_enemies pass"
-   ],
-   "dependsOn": []
-  },
-  {
-   "id": "E6",
-   "title": "Sentinella Trivella",
-   "owns": [
-    "crates/enemies/src/kinds/drill.rs",
-    "crates/enemies/examples/drill.rs",
-    "assets/enemies/sentinella_trivella.body"
-   ],
-   "brief": "Item E6 of docs/design/enemies.md (sections 3 and 10): the machine that runs into trees. Worn metal, moss, a drill that turns; registered in `kinds::BODIES`. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. The arms of your kinds in kinds/mod.rs and the entry in `BODIES` are your last step: a few lines, at once complete.",
-   "acceptance": [
-    "Size as in enemies.ron, 3 000 to 8 000 triangles; pictures at 4 m and 12 m, in the charge and stuck in a trunk (artifacts/full/E6)",
-    "The whole fights of the crate also run with it; cargo clippy and cargo test for ts_enemies pass"
-   ],
-   "dependsOn": [
-    "E5"
-   ]
-  },
-  {
-   "id": "E7",
-   "title": "Troll delle Radici",
-   "owns": [
-    "crates/enemies/src/kinds/troll_frame.rs",
-    "crates/enemies/src/kinds/roots.rs",
-    "crates/enemies/src/kinds/troll.rs",
-    "crates/enemies/examples/trolls.rs",
-    "assets/enemies/troll_delle_radici.body",
-    "assets/enemies/troll_di_fango.body"
-   ],
-   "brief": "Item E7 of docs/design/enemies.md (sections 3 and 10), only the Troll delle Radici: his body on the skeleton of the troll (`kinds/troll_frame.rs`), baked and registered in `kinds::BODIES` with his arms. The mud troll stays as he is. The stone troll does not come today. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. The arms of your kind in kinds/mod.rs and the entry in `BODIES` are your last step: a few lines, at once complete.",
-   "acceptance": [
-    "Size as in enemies.ron, 3 000 to 8 000 triangles, lies on the ground when beaten; the mud troll looks exactly as before",
-    "Pictures at 4 m and 12 m from three sides and in his attacks, in artifacts/full/E7, looked at in full size",
-    "The whole fights of the crate also run with him; cargo clippy and cargo test for ts_enemies pass"
-   ],
-   "dependsOn": [
-    "E5"
-   ]
-  },
-  {
-   "id": "E10",
-   "title": "The lords wake up: the boss fight",
-   "owns": [
-    "crates/enemies/src/boss.rs",
-    "crates/enemies/src/ambush.rs",
-    "crates/enemies/src/foes.rs",
-    "crates/enemies/src/trials.rs",
-    "crates/enemies/src/lib.rs",
-    "crates/enemies/examples/enemies.rs",
-    "assets/i18n/it/hud.ftl"
-   ],
-   "dependsOn": [
-    "E17",
-    "E5"
-   ],
-   "brief": "Item E10 of docs/design/enemies.md (sections 4, 5 and 10) with lines 8, 14 and 17 of docs/design/README.md section 1. The three arenas are landmarks of the new map. Until their own bodies come (E11 to E13), the lords wear the bodies of their elders in the right size. Enemies who walk through water splash. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken. Their own bodies do not come today, so make the borrowed ones look like lords with what is there: size, colour of eyes and glow, scars, moss, a slower and heavier way of moving. The map with the arenas (W7) and the bar (E14) are being built at the same moment by others: test with a landmark of your own. E14 changes hud.ftl too: add your lines in one small, quick step.",
-   "acceptance": [
-    "The fight begins at the rim, the lord heals when he is left, falls once, is saved (`Keep`), and does not come back after loading; without a landmark nothing happens",
-    "Every phase, every call for help and every opening happens in a whole fight without a window; ambushes and guards are quiet meanwhile",
-    "One film of a fight (artifacts/full/E10); cargo clippy and cargo test for ts_enemies pass"
-   ]
-  },
-  {
    "id": "E9",
    "title": "Stalking, rising, phases, and who is sent where",
    "owns": [
@@ -137,29 +40,6 @@
    "dependsOn": []
   },
   {
-   "id": "E16",
-   "title": "Fair fights: balance of six kinds and three lords",
-   "owns": [
-    "crates/ai",
-    "assets/data/enemies.ron",
-    "assets/data/encounters.ron",
-    "assets/data/rules.ron",
-    "assets/data/powers.ron",
-    "crates/rules"
-   ],
-   "brief": "Item E16 of docs/design/enemies.md (sections 9 to 11) for the kinds that come today: Ragno, Drone, Troll di Fango, Giaguaro d'Ombra, Sentinella Trivella, Troll delle Radici and the three lords. The simulation of crates/ai/tests/balance.rs learns them, the ranks of the powers and the lords with openings, pillars and flasks. Change numbers, not rules. Facile is for somebody who plays such a game for the first time, now also with two thumbs on a phone.",
-   "acceptance": [
-    "The bands of section 9 hold for ambushes, guards, duels and the three lords, for all four heroes and both weapons",
-    "The table of results is in the report; cargo clippy and cargo test for ts_ai and ts_rules pass"
-   ],
-   "dependsOn": [
-    "E9",
-    "E6",
-    "E7",
-    "E10"
-   ]
-  },
-  {
    "id": "K6",
    "title": "Weight on the ground, hands on the rungs",
    "owns": [
@@ -173,28 +53,6 @@
     "cargo clippy and cargo test for ts_animation pass"
    ],
    "dependsOn": []
-  },
-  {
-   "id": "A12",
-   "title": "The three lords in the story: quest, scenes, compass",
-   "owns": [
-    "crates/quests",
-    "crates/story",
-    "assets/data/quests.ron",
-    "assets/data/people.ron",
-    "assets/i18n/it/dialoghi.ftl",
-    "assets/i18n/it/story.ftl"
-   ],
-   "brief": "Item A12 of docs/design/adventure.md (sections 2, 3, 5 and 12): Mirta sends the hero to the three lords; the compass leads to the nearest arena whose lord lives; each lord has two or three lines before and after the fight. The arenas are in world.ron and the fights work (E10).",
-   "acceptance": [
-    "With two of three lords beaten it leads to the third arena; the random walk of A1 passes with the new quest; the ending still works without it",
-    "All new lines in correct, idiomatic Italian, each at most 140 characters",
-    "cargo clippy and cargo test for ts_quests and ts_i18n, then for ts_story pass"
-   ],
-   "dependsOn": [
-    "E10",
-    "A9"
-   ]
   }
  ]
 }

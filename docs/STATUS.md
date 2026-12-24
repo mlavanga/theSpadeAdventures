@@ -18,8 +18,9 @@ one hour. So the rounds of `docs/workflow/full/round-*.json` are given up: whate
 | Round 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | nearly done |
 | `last-day-a.json` | W3, W5, W6, F2, **W7 the new map**, K2 journeys · M4, M3, **M5 water** · A8, T2, E14 the display, also for fingers | started 24 December, 19:28 |
 | `last-day-b.json` | **N1 the app for Android** · E15 voices, music of the lords, three volumes | started 24 December, 19:35 |
-| `last-day-c.json`, `last-day-f.json` | T1 fingers · T3 and K4 pages | when K3 and A7 of round 1 are done |
-| `last-day-d.json` | A9 **people**, A12 · E17, E5, E6, E7, E9, **E10 the three lords**, E16 fair fights · K6 | when A4, E2 and E4 of round 1 are done |
+| `last-day-c.json`, `last-day-f.json` | T1 fingers (started 24 December, 19:51) · T3 and K4 pages | when A7 of round 1 is done |
+| `last-day-d.json` | A9 **people talk and give quests** · E9 minds of the new enemies · K6 weight on the ground | started 24 December, 20:08 |
+| `last-day-g.json` | E17 signs · E5 Giaguaro · E6 Trivella · E7 Troll delle Radici · **E10 the three lords**, A12 their quest · E16 fair fights | when E4 of round 1 is done |
 | `last-day-e.json` | T4 the trial by touch, in Chrome and in the emulator, and everything for the hour with the phone · Q1 the whole way, the guide | after the others |
 | End | Judges and repairs (morning of the 25th) · the owner's phone (20 minutes at noon, 40 at about 17:00) · packages, final report | |
 
