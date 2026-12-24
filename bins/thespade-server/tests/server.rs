@@ -1,0 +1,517 @@
+//! The real program, asked over the network like a browser does.
+
+#![expect(clippy::unwrap_used, reason = "the helpers of a test may stop it")]
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::marker::PhantomData;
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Barrier;
+
+use ts_core::{Difficulty, HeroId, Progress, Quality, Settings};
+use ts_save::{Document, LONGEST, SAVE, SETTINGS};
+
+const BACKENDS: [&str; 2] = ["sqlite", "json"];
+
+/// A folder with a small game, a configuration and room for the data.
+struct Place(tempfile::TempDir);
+
+impl Place {
+    fn new() -> Self {
+        let place = Self(tempfile::tempdir().unwrap());
+        fs::create_dir_all(place.path("web/gl")).unwrap();
+        fs::create_dir_all(place.path("web/assets/data")).unwrap();
+        fs::write(place.path("web/index.html"), "<!doctype html><title>Prova</title>").unwrap();
+        fs::write(place.path("web/404.html"), "<!doctype html><title>Non trovata</title>").unwrap();
+        fs::write(place.path("web/gl/thespade.js"), "export default 1").unwrap();
+        fs::write(place.path("web/gl/thespade_bg.wasm"), "\0asm".repeat(500)).unwrap();
+        fs::write(place.path("secret.txt"), "outside of the web folder").unwrap();
+        place
+    }
+
+    fn path(&self, path: &str) -> PathBuf {
+        path.split('/')
+            .fold(self.0.path().to_owned(), |folder, part| folder.join(part))
+    }
+
+    fn start(&self, backend: &str) -> Server<'_> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_thespade-server"));
+        command
+            .env("THESPADE_STORAGE_BACKEND", backend)
+            .arg("--config")
+            .arg(self.path("config/thespade.toml"))
+            .arg("--web")
+            .arg(self.path("web"))
+            .arg("--data")
+            .arg(self.path("data"))
+            .args(["--port", "0"]);
+        Server::start(command)
+    }
+}
+
+struct Server<'a> {
+    program: Child,
+    port: u16,
+    /// Everything up to the line with the address
+    said: String,
+    /// The folder disappears with the place.
+    place: PhantomData<&'a Place>,
+}
+
+impl Server<'_> {
+    fn start(mut command: Command) -> Self {
+        let mut program = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut lines = BufReader::new(program.stdout.take().unwrap()).lines();
+        let mut said = String::new();
+        let port = loop {
+            let line = lines.next().expect("the server prints its address").unwrap();
+            said += &format!("{line}\n");
+            if let Some((_, port)) = line.split_once("http://localhost:") {
+                break port.parse().unwrap();
+            }
+        };
+        // Somebody has to read the rest, or the program would wait for ever.
+        std::thread::spawn(move || lines.for_each(drop));
+        Self {
+            program,
+            port,
+            said,
+            place: PhantomData,
+        }
+    }
+
+    fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Answer {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut request = format!(
+            "{method} {path} HTTP/1.1\r\nconnection: close\r\ncontent-length: {}\r\n",
+            body.len()
+        );
+        if !headers.iter().any(|(name, _)| *name == "host") {
+            request += &format!("host: localhost:{}\r\n", self.port);
+        }
+        for (name, value) in headers {
+            request += &format!("{name}: {value}\r\n");
+        }
+        stream.write_all(format!("{request}\r\n").as_bytes()).unwrap();
+        // A server that refuses a long body may close the door before it has heard everything.
+        let _ = stream.write_all(body);
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        let end = answer
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("a head");
+        let head = String::from_utf8(answer[..end].to_vec()).unwrap();
+        Answer {
+            status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+            body: answer[end + 4..].to_vec(),
+            head: head.to_lowercase(),
+        }
+    }
+
+    fn get(&self, path: &str) -> Answer {
+        self.ask("GET", path, &[], b"")
+    }
+
+    fn save(&self, game: &Progress, seen: u64) -> Answer {
+        let revision = format!("\"{seen}\"");
+        let text = SAVE.write(game).to_text();
+        self.ask("PUT", "/api/save", &[("if-match", &revision)], text.as_bytes())
+    }
+}
+
+impl Drop for Server<'_> {
+    fn drop(&mut self) {
+        let _ = self.program.kill();
+        let _ = self.program.wait();
+    }
+}
+
+struct Answer {
+    status: u16,
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn header(&self, name: &str) -> Option<&str> {
+        let mut lines = self.head.lines().skip(1).filter_map(|line| line.split_once(": "));
+        lines.find(|(found, _)| *found == name).map(|(_, value)| value)
+    }
+
+    fn revision(&self) -> u64 {
+        self.header("etag").unwrap().trim_matches('"').parse().unwrap()
+    }
+
+    fn text(&self) -> &str {
+        std::str::from_utf8(&self.body).unwrap()
+    }
+
+    fn game(&self) -> Progress {
+        SAVE.read(&Document::from_text(self.text()).unwrap()).unwrap()
+    }
+}
+
+fn game(level: u32) -> Progress {
+    Progress {
+        level,
+        place: Some([1.5, 9.25, -40.0]),
+        ..Progress::new(HeroId::Ambra, Difficulty::Facile, u64::MAX)
+    }
+}
+
+#[test]
+fn a_game_is_stored_and_survives_the_server() {
+    for backend in BACKENDS {
+        let place = Place::new();
+        let server = place.start(backend);
+        let empty = server.get("/api/save");
+        assert_eq!(
+            (empty.status, empty.revision(), empty.body.len()),
+            (204, 0, 0),
+            "{backend}"
+        );
+        let first = server.save(&game(2), 0);
+        assert_eq!(
+            (first.status, first.revision()),
+            (200, 1),
+            "{backend}: {}",
+            first.text()
+        );
+        assert_eq!(server.save(&game(3), 1).revision(), 2);
+        let answer = server.get("/api/save");
+        assert_eq!((answer.status, answer.revision(), answer.game()), (200, 2, game(3)));
+        assert_eq!(answer.header("content-type"), Some("application/json"));
+        assert_eq!(answer.header("cache-control"), Some("no-store"));
+        drop(server);
+        let answer = place.start(backend).get("/api/save");
+        assert_eq!((answer.revision(), answer.game()), (2, game(3)), "{backend}");
+    }
+}
+
+#[test]
+fn a_second_device_is_told_about_the_game_of_the_first_one() {
+    for backend in BACKENDS {
+        let place = Place::new();
+        let server = place.start(backend);
+        server.save(&game(5), 0);
+        let refused = server.save(&game(1), 0);
+        assert_eq!(
+            (refused.status, refused.revision(), refused.game()),
+            (409, 1, game(5)),
+            "{backend}"
+        );
+        assert_eq!(server.get("/api/save").game(), game(5));
+        assert_eq!(server.save(&game(1), 1).status, 200, "it has seen the other game now");
+        assert_eq!(
+            server.ask("DELETE", "/api/save", &[("if-match", "\"1\"")], b"").status,
+            409
+        );
+        assert_eq!(
+            server.ask("DELETE", "/api/save", &[("if-match", "\"2\"")], b"").status,
+            200
+        );
+        let refused = server.save(&game(9), 2);
+        assert_eq!(
+            (refused.status, refused.revision(), refused.body.len()),
+            (409, 3, 0),
+            "emptied meanwhile"
+        );
+    }
+}
+
+#[test]
+fn of_two_writers_at_once_exactly_one_wins() {
+    for backend in BACKENDS {
+        let place = Place::new();
+        // Two servers on the same data, as when somebody starts the program twice.
+        let servers = [place.start(backend), place.start(backend)];
+        for round in 0..6 {
+            let start = Barrier::new(4);
+            let mut answers: Vec<u16> = std::thread::scope(|scope| {
+                let writers: Vec<_> = (0..4)
+                    .map(|writer| {
+                        let (server, start) = (&servers[writer % 2], &start);
+                        scope.spawn(move || {
+                            start.wait();
+                            server.save(&game(10 * round as u32 + writer as u32 + 1), round).status
+                        })
+                    })
+                    .collect();
+                writers.into_iter().map(|writer| writer.join().unwrap()).collect()
+            });
+            answers.sort_unstable();
+            assert_eq!(answers, [200, 409, 409, 409], "{backend}");
+        }
+        assert_eq!(servers[0].get("/api/save").revision(), 6);
+    }
+}
+
+#[test]
+fn nonsense_is_refused_and_changes_nothing() {
+    let place = Place::new();
+    let server = place.start("sqlite");
+    server.save(&game(4), 0);
+    let put = |text: &str, headers: &[(&str, &str)]| server.ask("PUT", "/api/save", headers, text.as_bytes()).status;
+    let seen = [("if-match", "\"1\"")];
+    let good = SAVE.write(&game(5)).to_text();
+    assert_eq!(put(&good, &[]), 428, "without a revision");
+    assert_eq!(put(&good, &[("if-match", "*")]), 428);
+    assert_eq!(put("", &seen), 400);
+    assert_eq!(put("{}", &seen), 400);
+    assert_eq!(put(&good.replace("ambra", "iara"), &seen), 400, "changed on the way");
+    assert_eq!(put(&good[..good.len() - 20], &seen), 400, "cut off");
+    assert_eq!(put(&Document::new(1, "{}".into()).to_text(), &seen), 422, "no game");
+    assert_eq!(
+        put(&Document::new(99, "{}".into()).to_text(), &seen),
+        422,
+        "of a later version"
+    );
+    assert_eq!(
+        server.ask("PUT", "/api/save", &seen, &[0xFF; 90]).status,
+        400,
+        "no text"
+    );
+    let long = Document::new(1, format!("{{\"hero\":\"{}\"}}", "x".repeat(LONGEST))).to_text();
+    assert_eq!(put(&long, &seen), 413);
+    assert_eq!(server.ask("PUT", "/api/settings", &[], long.as_bytes()).status, 413);
+    assert_eq!(server.ask("POST", "/api/save", &seen, good.as_bytes()).status, 405);
+    assert_eq!(server.get("/api/nothing").status, 404);
+    let answer = server.get("/api/save");
+    assert_eq!((answer.revision(), answer.game()), (1, game(4)));
+}
+
+#[test]
+fn pages_from_elsewhere_can_change_nothing() {
+    let place = Place::new();
+    let server = place.start("json");
+    let own = format!("localhost:{}", server.port);
+    let own_origin = format!("http://{own}");
+    let text = SAVE.write(&game(2)).to_text();
+    let put = |headers: &[(&str, &str)]| {
+        let headers = [&[("if-match", "\"0\"")], headers].concat();
+        server.ask("PUT", "/api/save", &headers, text.as_bytes())
+    };
+    for foreign in [
+        &[("origin", "http://example.com")][..],
+        &[("origin", "null")],
+        &[("origin", "http://localhost:1")],
+        &[("origin", &own_origin), ("sec-fetch-site", "cross-site")],
+        &[("sec-fetch-site", "same-site")],
+        &[("origin", &own_origin), ("host", "192.168.1.20:8080")],
+    ] {
+        let answer = put(foreign);
+        assert_eq!(answer.status, 403, "{foreign:?}");
+        assert!(answer.text().contains("foreign-origin"));
+        assert_eq!(answer.header("access-control-allow-origin"), None);
+        assert_eq!(
+            server.ask("DELETE", "/api/save", foreign, b"").status,
+            403,
+            "{foreign:?}"
+        );
+        assert_eq!(
+            server.ask("PUT", "/api/settings", foreign, b"{}").status,
+            403,
+            "{foreign:?}"
+        );
+    }
+    // Before it writes, the browser asks for permission. It gets none.
+    let question = [
+        ("origin", "http://example.com"),
+        ("access-control-request-method", "PUT"),
+    ];
+    let answer = server.ask("OPTIONS", "/api/save", &question, b"");
+    assert_eq!(answer.header("access-control-allow-origin"), None);
+    assert_eq!(server.get("/api/save").status, 204);
+    let network = [("origin", "http://192.168.1.20:8080"), ("host", "192.168.1.20:8080")];
+    assert_eq!(put(&network).status, 200, "the page itself, on another device");
+}
+
+#[test]
+fn damaged_data_is_replaced_by_the_backup_copy() {
+    for (backend, file) in [("sqlite", "data/thespade.db"), ("json", "data/save.json")] {
+        let place = Place::new();
+        let server = place.start(backend);
+        server.save(&game(2), 0);
+        server.save(&game(3), 1);
+        fs::write(place.path(file), "x".repeat(3000)).unwrap();
+        let answer = server.get("/api/save");
+        assert_eq!((answer.status, answer.game()), (200, game(2)), "{backend}");
+        assert_eq!(server.save(&game(4), answer.revision()).status, 200, "{backend}");
+    }
+}
+
+#[test]
+fn a_game_of_the_first_version_is_served() {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("crates")
+        .join("save")
+        .join("samples")
+        .join("v1");
+    for backend in BACKENDS {
+        let place = Place::new();
+        fs::create_dir(place.path("data")).unwrap();
+        for entry in fs::read_dir(&sample).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), place.path("data").join(entry.file_name())).unwrap();
+        }
+        let server = place.start(backend);
+        let game = server.get("/api/save").game();
+        assert_eq!((game.hero, game.level), (HeroId::Iara, 7), "{backend}");
+        let settings = Document::from_text(server.get("/api/settings").text()).unwrap();
+        assert_eq!(SETTINGS.read(&settings).unwrap().quality, Quality::Alto, "{backend}");
+    }
+}
+
+#[test]
+fn settings_come_from_the_configuration_until_the_player_changes_them() {
+    let place = Place::new();
+    fs::create_dir(place.path("config")).unwrap();
+    fs::write(
+        place.path("config/thespade.toml"),
+        "[settings]\ndifficulty = \"medio\"\nvolume = 0.5\n",
+    )
+    .unwrap();
+    let read = |server: &Server| {
+        let answer = server.get("/api/settings");
+        assert_eq!(answer.status, 200);
+        SETTINGS.read(&Document::from_text(answer.text()).unwrap()).unwrap()
+    };
+    let server = place.start("json");
+    let configured = Settings {
+        difficulty: Difficulty::Medio,
+        volume: 0.5,
+        ..Settings::default()
+    };
+    assert_eq!(read(&server), configured);
+    let config: serde_json::Value = serde_json::from_slice(&server.get("/api/config").body).unwrap();
+    assert_eq!(config["settings"]["difficulty"], "medio");
+    let chosen = Settings {
+        quality: Quality::Basso,
+        ..configured
+    };
+    let text = SETTINGS.write(&chosen).to_text();
+    assert_eq!(server.ask("PUT", "/api/settings", &[], text.as_bytes()).status, 200);
+    drop(server);
+    assert_eq!(read(&place.start("json")), chosen);
+}
+
+#[test]
+fn files_come_with_the_right_labels() {
+    let place = Place::new();
+    let server = place.start("sqlite");
+    let start = server.get("/");
+    assert_eq!((start.status, start.header("content-type")), (200, Some("text/html")));
+    for (path, kind) in [
+        ("/gl/thespade_bg.wasm", "application/wasm"),
+        ("/gl/thespade.js", "text/javascript"),
+    ] {
+        let answer = server.get(path);
+        assert_eq!(
+            (answer.status, answer.header("content-type")),
+            (200, Some(kind)),
+            "{path}"
+        );
+        assert_eq!(answer.header("cache-control"), Some("no-cache"));
+        assert_eq!(answer.header("x-content-type-options"), Some("nosniff"));
+        let tag = answer.header("etag").unwrap();
+        let again = server.ask("GET", path, &[("if-none-match", tag)], b"");
+        assert_eq!((again.status, again.body.len()), (304, 0), "{path}");
+    }
+    assert_eq!(start.header("cross-origin-opener-policy"), Some("same-origin"));
+    let elsewhere = server.ask("GET", "/", &[("host", "192.168.1.20:8080")], b"");
+    assert_eq!(elsewhere.header("cross-origin-opener-policy"), None);
+    let missing = server.get("/gl/missing.js");
+    assert_eq!(missing.status, 404);
+    assert!(missing.text().contains("Non trovata"));
+}
+
+#[test]
+fn packed_copies_are_used_only_while_they_are_fresh() {
+    let place = Place::new();
+    let wasm = place.path("web/gl/thespade_bg.wasm");
+    fs::write(place.path("web/gl/thespade_bg.wasm.gz"), "gzip").unwrap();
+    fs::write(place.path("web/gl/thespade_bg.wasm.br"), "brotli").unwrap();
+    let server = place.start("sqlite");
+    let ask = |accepted: &str| server.ask("GET", "/gl/thespade_bg.wasm", &[("accept-encoding", accepted)], b"");
+    for (accepted, encoding) in [("gzip, deflate, br", "br"), ("gzip, deflate", "gzip")] {
+        let answer = ask(accepted);
+        assert_eq!(answer.header("content-encoding"), Some(encoding));
+        assert_eq!(answer.header("content-type"), Some("application/wasm"));
+        assert_eq!(answer.header("x-full-length"), Some("2000"));
+        assert_eq!(answer.header("vary"), Some("accept-encoding"));
+    }
+    assert_eq!(ask("identity").body.len(), 2000);
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(wasm)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let answer = ask("gzip, deflate, br");
+    assert_eq!((answer.header("content-encoding"), answer.body.len()), (None, 2000));
+}
+
+#[test]
+fn no_path_leads_out_of_the_folder() {
+    let place = Place::new();
+    let server = place.start("sqlite");
+    for path in [
+        "/../secret.txt",
+        "/gl/../../secret.txt",
+        "/%2e%2e/secret.txt",
+        "/..%2fsecret.txt",
+        "/%2e%2e%2fsecret.txt",
+        "/..%5csecret.txt",
+        "/gl/%2e%2e/%2e%2e/secret.txt",
+        "//secret.txt",
+        "/..;/secret.txt",
+        "/%00/../../secret.txt",
+        "/assets/data/../../../config/thespade.toml",
+    ] {
+        let answer = server.get(path);
+        assert!((400..500).contains(&answer.status), "{path}: {}", answer.status);
+        assert!(!String::from_utf8_lossy(&answer.body).contains("outside"), "{path}");
+    }
+    let list = server.get("/assets/data/");
+    assert_eq!(list.status, 404, "folders are not listed");
+    assert_eq!(
+        server.get("/gl/../gl/thespade.js").status,
+        404,
+        "not even if it leads back"
+    );
+    assert_eq!(server.get("/gl/thespade.js").status, 200);
+}
+
+#[test]
+fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
+    let place = Place::new();
+    let server = place.start("sqlite");
+    assert!(place.path("config/thespade.toml").is_file());
+    assert!(
+        server.said.contains("Ho creato il file di configurazione"),
+        "{}",
+        server.said
+    );
+    let health: serde_json::Value = serde_json::from_slice(&server.get("/api/health").body).unwrap();
+    assert_eq!(
+        (&health["save_version"], &health["storage"]),
+        (&1.into(), &"sqlite".into())
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_thespade-server"))
+        .arg("--config")
+        .arg(place.path("config/thespade.toml"))
+        .arg("--web")
+        .arg(place.path("data"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains("Non trovo il gioco") && said.contains("--web"), "{said}");
+}

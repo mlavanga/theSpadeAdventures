@@ -1,6 +1,6 @@
 [package]
 name = "thespade-server"
-description = "TheSpade Adventures: static files and save API over HTTP and self-signed HTTPS"
+description = "TheSpade Adventures: serves the game and its one saved game to the devices of the home network"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,15 +13,13 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
-axum-server.workspace = true
-rcgen.workspace = true
-rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
 tower.workspace = true
-tower-http.workspace = true
+# The feature brings no further crate.
+tower-http = { workspace = true, features = ["csrf"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ts_core.workspace = true

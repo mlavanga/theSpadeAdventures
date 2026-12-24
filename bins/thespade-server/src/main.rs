@@ -1,3 +1,181 @@
-//! `thespade-server`: serves the game and the one-slot save API on the local network (plan section 6.6).
+//! `thespade-server`: serves the game to every device of the home network and keeps the one saved game (plan 6.6 and 6.7).
+//!
+//! `site` gives out the files, `api` the saved game and the settings. One more request: a route in `api::router` and a line in the table of its
+//! head comment. One more entry of the configuration: `config`. What the player reads on the console: `texts/it.toml`.
 
-fn main() {}
+mod api;
+mod arguments;
+mod config;
+mod network;
+mod site;
+mod texts;
+
+use std::io::IsTerminal;
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use axum::Router;
+use axum::response::IntoResponse;
+use axum::serve::ListenerExt;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tower_http::csrf::{CsrfLayer, ProtectionError};
+use tracing_subscriber::EnvFilter;
+use ts_save::Store;
+
+use crate::arguments::{Arguments, Says};
+use crate::texts::{TEXTS, fill};
+
+/// How long requests that are under way may take after Ctrl+C.
+const LAST_REQUESTS: Duration = Duration::from_secs(3);
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    // For whoever looks for a fault, for example THESPADE_LOG=debug.
+    let filter = EnvFilter::try_from_env("THESPADE_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+
+    let is_double_click = std::env::args_os().len() == 1;
+    let Err(error) = run().await else {
+        return ExitCode::SUCCESS;
+    };
+    eprintln!("{}\n{error}", TEXTS.failed);
+    if is_double_click && std::io::stdin().is_terminal() {
+        // Otherwise the window closes before anybody has read this.
+        eprintln!("{}", TEXTS.press_enter);
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    ExitCode::FAILURE
+}
+
+async fn run() -> Result<()> {
+    let arguments = Arguments::read(std::env::args_os().skip(1))?;
+    match arguments.says {
+        Some(Says::Help) => {
+            println!("{}", TEXTS.usage.trim());
+            return Ok(());
+        }
+        Some(Says::Version) => {
+            println!("thespade-server {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        None => {}
+    }
+
+    let home = Home::find();
+    let file = arguments
+        .config
+        .unwrap_or_else(|| home.folder.join("config").join("thespade.toml"));
+    let config = config::load(&file, |name| std::env::var_os(name), &mut |text| println!("{text}"))?;
+    let web = arguments.web.unwrap_or(home.web);
+    if !web.join(site::START).is_file() {
+        bail!(fill(&TEXTS.no_game, &[("folder", &web.display())]));
+    }
+    let data = arguments
+        .data
+        .unwrap_or_else(|| home.folder.join(&config.storage.folder));
+    let data = std::path::absolute(&data).unwrap_or(data);
+    let store = Store::new(config.storage.backend, &data);
+    let app = router(&web, api::router(store, config.storage.backend, config.settings));
+
+    let bind = config.server.bind;
+    let port = arguments.port.unwrap_or(config.server.port);
+    let (port, listeners) = network::listen(bind, port, |text| println!("{text}")).await?;
+    let address = if bind.is_unspecified() || bind.is_loopback() {
+        format!("http://localhost:{port}")
+    } else {
+        address(bind, port)
+    };
+    println!("\n{}\n", TEXTS.ready);
+    println!("{}", fill(&TEXTS.this_computer, &[("address", &address)]));
+    if bind.is_loopback() {
+        println!("{}", fill(&TEXTS.only_here, &[("file", &file.display())]));
+    } else if bind.is_unspecified() {
+        let addresses = network::own_addresses();
+        for own in &addresses {
+            println!(
+                "{}",
+                fill(&TEXTS.other_devices, &[("address", &self::address(*own, port))])
+            );
+        }
+        if addresses.is_empty() {
+            println!("{}", TEXTS.no_network);
+        }
+    }
+    println!("\n{}", fill(&TEXTS.folders, &[("folder", &data.display())]));
+    println!("{}", TEXTS.how_to_stop);
+    if arguments.open && network::open_browser(&address).is_err() {
+        println!("{}", fill(&TEXTS.browser_not_opened, &[("address", &address)]));
+    }
+
+    serve(listeners, app).await;
+    println!("{}", TEXTS.goodbye);
+    Ok(())
+}
+
+/// Where the game lies: beside this program in a package, otherwise in the folder of the project, from which it is started.
+struct Home {
+    folder: PathBuf,
+    web: PathBuf,
+}
+
+impl Home {
+    fn find() -> Self {
+        let program = std::env::current_exe().ok();
+        let folder = program.as_deref().and_then(Path::parent);
+        match folder.filter(|folder| folder.join("web").is_dir()) {
+            Some(folder) => Self {
+                folder: folder.into(),
+                web: folder.join("web"),
+            },
+            None => Self {
+                folder: PathBuf::new(),
+                web: Path::new("dist").join("web"),
+            },
+        }
+    }
+}
+
+fn address(ip: IpAddr, port: u16) -> String {
+    match ip {
+        IpAddr::V4(ip) => format!("http://{ip}:{port}"),
+        IpAddr::V6(ip) => format!("http://[{ip}]:{port}"),
+    }
+}
+
+/// Game and interface under one address. Pages from elsewhere may not change anything.
+fn router(web: &Path, api: Router) -> Router {
+    let refuse = |_: ProtectionError| api::Refusal::ForeignOrigin.into_response();
+    Router::new()
+        .nest("/api", api)
+        .merge(site::router(web))
+        .layer(CsrfLayer::new().with_rejection_response(refuse))
+}
+
+/// Until the player ends the program.
+async fn serve(listeners: Vec<TcpListener>, app: Router) {
+    let (stop, stopping) = watch::channel(());
+    let mut servers = JoinSet::new();
+    for listener in listeners {
+        // Small answers go out at once.
+        let listener = listener.tap_io(|connection| {
+            let _ = connection.set_nodelay(true);
+        });
+        let mut stopping = stopping.clone();
+        let stopping = async move {
+            let _ = stopping.changed().await;
+        };
+        servers.spawn(
+            axum::serve(listener, app.clone())
+                .with_graceful_shutdown(stopping)
+                .into_future(),
+        );
+    }
+    network::stopped().await;
+    let _ = stop.send(());
+    let _ = tokio::time::timeout(LAST_REQUESTS, servers.join_all()).await;
+}

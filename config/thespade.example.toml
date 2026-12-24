@@ -1,0 +1,27 @@
+# TheSpade Adventures: configurazione del server.
+#
+# Al primo avvio il server copia questo file in "thespade.toml", nella stessa cartella. Modifica la copia, poi riavvia il server.
+# Ogni valore si può dare anche con una variabile d'ambiente: THESPADE_<SEZIONE>_<NOME>, per esempio THESPADE_SERVER_PORT=9000.
+# La variabile vale più del file, e le opzioni scritte dopo il nome del programma (--port, --data ...) valgono più di tutto.
+
+[server]
+# "0.0.0.0": si gioca da tutti i dispositivi della rete di casa. "127.0.0.1": si gioca solo da questo computer.
+# Non ci sono password: chi è nella rete può giocare e anche sostituire la partita salvata.
+bind = "0.0.0.0"
+# Se la porta è occupata, il server prova le successive.
+port = 8080
+
+[storage]
+# "sqlite": un database. "json": file di testo leggibili.
+# Se cambi questo valore, la partita salvata resta dov'è: il server ricomincia con un archivio vuoto.
+backend = "sqlite"
+# La cartella della partita salvata. Un percorso relativo parte dalla cartella del gioco.
+folder = "data"
+
+# I valori iniziali delle Opzioni. Contano finché il giocatore non le cambia nel gioco.
+[settings]
+difficulty = "facile"  # facile | medio | difficile
+quality = "auto"       # auto | basso | medio | alto
+is_smooth = true       # true: 60 immagini al secondo. false: 30, ma più nitide
+volume = 0.8           # da 0.0 a 1.0
+camera_shake = 0.6     # da 0.0 a 1.0

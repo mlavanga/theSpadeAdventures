@@ -1,0 +1,46 @@
+# Tutto quello che il server dice al giocatore. I nomi tra parentesi graffe diventano valori.
+
+ready = "TheSpade Adventures è pronto. Buona avventura!"
+this-computer = "  Su questo computer:       {address}"
+other-devices = "  Sugli altri dispositivi:  {address}"
+only-here = "  Si gioca solo da questo computer. Per giocare anche dagli altri scrivi bind = \"0.0.0.0\" in {file}"
+no-network = "  Questo computer non è in rete: per ora si gioca solo da qui."
+folders = "La partita salvata è in {folder}"
+how-to-stop = "Lascia il programma aperto mentre giochi. Per chiuderlo premi Ctrl+C."
+goodbye = "Il server è chiuso. A presto!"
+
+config-made = "Ho creato il file di configurazione {file}"
+config-not-made = "Non riesco a creare il file di configurazione {file} ({cause}). Uso i valori predefiniti."
+unknown-entry = "La voce {entry} in {file} non esiste, forse è un errore di battitura. La ignoro."
+port-taken = "La porta {port} è occupata da un altro programma. Uso la porta {next}."
+browser-not-opened = "Non riesco ad aprire il browser. Aprilo tu e scrivi l'indirizzo {address}"
+restored = "I dati in {slot} erano danneggiati: ho ripreso la copia di riserva. Dettaglio tecnico: {cause}"
+lost = "I dati in {slot} sono danneggiati e non c'è una copia di riserva. Dettaglio tecnico: {cause}"
+storage-failed = "Non riesco a leggere o scrivere i salvataggi: {cause}"
+
+failed = "Il server non è partito."
+press-enter = "Premi Invio per chiudere."
+no-game = "Non trovo il gioco nella cartella {folder}: manca index.html. Indica la cartella giusta con --web CARTELLA; se hai il codice sorgente, usa \"cargo xtask play\"."
+config-unreadable = "Non riesco a leggere {file}: {cause}"
+config-wrong = "C'è un errore in {file}:\n{cause}"
+variable-wrong = "Il valore di {name} non va bene: {value}"
+no-port = "Non riesco ad aprire la porta {port} per l'indirizzo {bind}: {cause}"
+unknown-option = "Non conosco l'opzione {option}. Con --help le vedi tutte."
+missing-value = "Dopo {option} manca il valore."
+wrong-port = "{value} non è una porta. Serve un numero da 0 a 65535."
+
+usage = """
+thespade-server: serve TheSpade Adventures ai dispositivi della rete di casa e custodisce la partita salvata.
+
+Uso: thespade-server [opzioni]
+
+  --config FILE     file di configurazione (altrimenti config/thespade.toml; se non c'è, viene creato)
+  --web CARTELLA    cartella del gioco (altrimenti "web" accanto al programma, oppure dist/web)
+  --data CARTELLA   cartella della partita salvata (altrimenti quella della configurazione)
+  --port PORTA      porta (altrimenti quella della configurazione; 0: una qualsiasi porta libera)
+  --open            apre il gioco nel browser
+  --help            mostra questo aiuto
+  --version         mostra la versione
+
+Senza opzioni, come con un doppio clic, il server apre anche il gioco nel browser.
+"""

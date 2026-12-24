@@ -1,11 +1,178 @@
-//! `ts_net` (engine): save and settings client (HTTP in the browser, direct storage natively).
+//! `ts_net` (engine): keeps the saved game and the options. In the browser the server does it (`bins/thespade-server`), the desktop program
+//! writes into the data folder of the system.
+//!
+//! - `desk`: the rules, without engine and network: what is sent when, and what the player hears about it.
+//! - `browser` and `desktop`: carry the requests and stay on watch for the end of the page or the program.
+//!
+//! **One more thing to keep:** a `ts_save::Slot` with its schema, one more desk in [`line::Line`] and its place in [`keep`].
 
+mod desk;
+mod line;
+
+#[cfg(target_arch = "wasm32")]
+#[path = "browser.rs"]
+mod carrier;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "desktop.rs"]
+mod carrier;
+
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use ts_contracts::{AppState, Game, Loading, Options, Overwrite, SaveNow, SavedGame, Saving};
+use ts_core::Settings;
 
-/// Registers everything this crate contributes to the game.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NetPlugin;
+use line::Line;
+
+/// The name under which this part reports to [`Loading`].
+const PART: &str = "net";
+/// The game begins after so many seconds even if nobody has said what is stored.
+const LONGEST_WAIT: f32 = 5.0;
+const LONGEST_FRAME: f32 = 0.1;
+/// An option is stored when it has not changed for so long, because a slider changes it many times.
+const SETTLES: f32 = 0.5;
+
+/// Reads [`SavedGame`] and [`Options`] at the start and stores [`Game`] and [`Options`].
+#[derive(Debug, Default, Clone)]
+pub struct NetPlugin {
+    /// Where the desktop program keeps its data, instead of the folder of the system.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub folder: Option<std::path::PathBuf>,
+}
 
 impl Plugin for NetPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.world_mut().resource_mut::<Loading>().report(PART, 0.0);
+        app.add_systems(Last, keep);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Last, carrier::finish.after(keep).in_set(bevy::app::OnAppExitSystems));
+    }
+
+    /// By now it is known whether there is a window.
+    fn finish(&self, app: &mut App) {
+        #[cfg(target_arch = "wasm32")]
+        let line = Line::new(carrier::Carrier);
+        #[cfg(target_arch = "wasm32")]
+        carrier::listen(&line);
+        #[cfg(not(target_arch = "wasm32"))]
+        let line = Line::new(carrier::Carrier::new(self.store(app)));
+        app.insert_resource(line);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl NetPlugin {
+    fn store(&self, app: &mut App) -> Option<ts_save::Store> {
+        use bevy::window::PrimaryWindow;
+        use ts_save::{Backend, Store};
+
+        let mut windows = app.world_mut().query_filtered::<(), With<PrimaryWindow>>();
+        let folder = match &self.folder {
+            Some(folder) => folder.clone(),
+            // Nobody plays without a window. What takes pictures of the game must not touch the game of whoever sits at this computer.
+            None if windows.iter(app.world()).next().is_none() => return Some(Store::in_memory()),
+            None => ts_save::data_folder()?,
+        };
+        Some(Store::new(Backend::default(), &folder))
+    }
+}
+
+/// What the game knows and says.
+#[derive(SystemParam)]
+struct Talk<'w, 's> {
+    state: Res<'w, State<AppState>>,
+    game: Option<Res<'w, Game>>,
+    saved: ResMut<'w, SavedGame>,
+    saving: ResMut<'w, Saving>,
+    options: ResMut<'w, Options>,
+    loading: ResMut<'w, Loading>,
+    save_now: MessageReader<'w, 's, SaveNow>,
+    overwrite: MessageReader<'w, 's, Overwrite>,
+}
+
+/// What the last frame left behind.
+#[derive(Default)]
+struct Notes {
+    is_ready: bool,
+    waited: f32,
+    /// The options that are stored or about to be.
+    options: Option<Settings>,
+    /// Seconds until they are stored.
+    settles: Option<f32>,
+}
+
+fn keep(line: Res<Line>, time: Res<Time<Real>>, mut talk: Talk, mut notes: Local<Notes>) {
+    let seconds = time.delta_secs();
+    talk.keep_game(&line, seconds);
+    talk.keep_options(&line, seconds, &mut notes);
+    if !notes.is_ready {
+        // While a frame lasts nobody can hear an answer, and the frames that build the forest are long.
+        notes.waited += seconds.min(LONGEST_FRAME);
+        notes.is_ready = notes.waited > LONGEST_WAIT || line.save().is_asked() && line.settings().is_asked();
+        if notes.is_ready {
+            talk.loading.report(PART, 1.0);
+        }
+    }
+    line.send();
+}
+
+impl Talk<'_, '_> {
+    fn keep_game(&mut self, line: &Line, seconds: f32) {
+        let mut desk = line.save();
+        desk.pass(seconds);
+        let is_in_game = *self.state.get() == AppState::InGame;
+        // `ts_ui` puts the chosen game there and closes the curtain.
+        let is_chosen = !is_in_game && self.game.as_ref().is_some_and(DetectChanges::is_changed);
+        desk.play(is_in_game, is_chosen);
+        // The menu draws itself anew when this changes.
+        if let Some(news) = desk.news()
+            && self.saved.0 != news
+        {
+            self.saved.0 = news;
+        }
+        let game = self.game.as_ref().map(|game| &game.0);
+        desk.follow(game.filter(|_| is_in_game));
+        let wants_to_save = self.save_now.read().last().is_some();
+        let wants_to_replace = self.overwrite.read().last().is_some();
+        if let Some(game) = game {
+            if wants_to_save {
+                desk.store(game.clone());
+            }
+            if wants_to_replace {
+                desk.overwrite(game.clone());
+            }
+        }
+        // The indicator tells of a success only after `Busy`, so one that comes late takes this way as well.
+        let is_late = *self.saving == Saving::Failed && desk.saving() == Saving::Idle;
+        let saving = if is_late { Saving::Busy } else { desk.saving() };
+        self.saving.set_if_neq(saving);
+    }
+
+    fn keep_options(&mut self, line: &Line, seconds: f32, notes: &mut Notes) {
+        let mut desk = line.settings();
+        desk.pass(seconds);
+        let known = notes.options.get_or_insert_with(|| self.options.0.clone());
+        let is_changed = self.options.0 != *known;
+        if let Some(Some(news)) = desk.news()
+            && !is_changed
+            && notes.settles.is_none()
+            && news != *known
+        {
+            self.options.0 = news.clone();
+            *known = news;
+        }
+        if is_changed {
+            *known = self.options.0.clone();
+            notes.settles = Some(SETTLES);
+        }
+        desk.follow(notes.settles.is_some().then_some(known));
+        if let Some(left) = &mut notes.settles {
+            *left -= seconds;
+            if *left <= 0.0 {
+                notes.settles = None;
+                if !desk.has(known) {
+                    desk.store(known.clone());
+                }
+            }
+        }
+    }
 }

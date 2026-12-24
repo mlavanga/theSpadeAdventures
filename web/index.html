@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#040806">
+  <title>TheSpade Adventures</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 26 26' fill='%23f5c766' stroke='%23f5c766' stroke-linecap='round'%3E%3Cpath stroke='none' d='M10.4 8.4h3.2v11L12 23.4l-1.6-4z'/%3E%3Cpath stroke-width='1.7' d='M7.6 7.6h8.8'/%3E%3Cpath stroke-width='1.9' d='M12 7V3.4'/%3E%3Cpath fill='none' stroke-width='1.6' d='M9.4 21C3.6 19.4 1.8 13 4.6 7.4M14.6 21C20.4 19.4 22.2 13 19.4 7.4'/%3E%3C/svg%3E">
+  <!-- Data for boot.js. The next bundle is one more entry: "gpu" is started where the browser has WebGPU and a graphics card for it. -->
+  <script type="application/json" id="boot-config">
+    {
+      "bundles": {
+        "gl": { "module": "gl/thespade.js", "wasm": "gl/thespade_bg.wasm" }
+      },
+      "adapterLimitMs": 3000,
+      "downloadLimitMs": 30000,
+      "startLimitMs": 60000
+    }
+  </script>
+  <style>
+    @font-face { font-family: Cantarell; font-weight: 400; font-display: block; src: url("assets/fonts/Cantarell-Regular.otf"); }
+    @font-face { font-family: Cantarell; font-weight: 700; font-display: block; src: url("assets/fonts/Cantarell-Bold.otf"); }
+    /* The same measures and colours as the loading screen of the game (crates/ui), which follows this one without a visible change:
+       it is made for 1280 x 720 and grows with the window. */
+    :root {
+      --u: max(.4px, min(100vw / 1280, 100vh / 720));
+      --gold: #f5c766; --ivory: #f5f0e0; --mist: #b8bfb0; --night: #040806; --glow: #0f2116;
+      color-scheme: dark; font-family: Cantarell, system-ui, sans-serif;
+    }
+    /* Nothing scrolls, and a swipe over the trackpad does not go back to the page before. */
+    html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: var(--night); color: var(--ivory); }
+    [hidden] { display: none !important; }
+    /* The stage keeps its size whatever the canvas does, because the engine fits the canvas to it, in pixels of the screen. */
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #game { display: block; width: 100%; height: 100%; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle closest-side, var(--glow), var(--night) 75%) var(--night); line-height: 1.2; }
+    #loading svg { width: calc(104 * var(--u)); height: calc(104 * var(--u)); color: var(--gold); }
+    #loading h1 { margin: calc(14 * var(--u)) 0 0; font-size: calc(50 * var(--u)); font-weight: 700; }
+    #loading p { margin: 0; font-size: calc(17 * var(--u)); color: var(--mist); font-variant-numeric: tabular-nums; }
+    #bar { width: calc(420 * var(--u)); height: calc(5 * var(--u)); margin: calc(26 * var(--u)) 0; border-radius: calc(3 * var(--u));
+      overflow: hidden; background: rgb(245 240 224 / .12); }
+    #bar > div { width: 0; height: 100%; border-radius: inherit; background: var(--gold); }
+    /* While nobody knows how long it takes */
+    #bar.is-open > div { width: 30%; animation: wander 1.6s ease-in-out infinite alternate; }
+    @keyframes wander { to { transform: translateX(233%); } }
+    /* All messages stand in one column, so that two of them never cover each other. */
+    #messages { position: fixed; inset: 0; box-sizing: border-box; padding: 1rem; overflow: auto; pointer-events: none;
+      display: flex; flex-direction: column; align-items: center; gap: 1rem; font-size: 1.05rem; line-height: 1.5; }
+    .panel { box-sizing: border-box; flex: none; margin: auto 0; width: min(44rem, 100%); padding: 1.6rem 2rem; pointer-events: auto;
+      background: #0c1a12; border: 1px solid rgb(245 199 102 / .45); border-radius: .7rem; box-shadow: 0 1rem 4rem #000; }
+    /* Below the bar, because the game may still be on its way. */
+    #message-late { margin: auto 0 0; }
+    .panel h1 { margin: 0 0 .6rem; font-size: 1.5rem; line-height: 1.25; color: var(--gold); }
+    .panel p, .panel ul { margin: 0 0 .9rem; }
+    .panel p:last-child { margin-bottom: 0; }
+    .panel ul { padding-left: 1.3rem; }
+    .panel code { overflow-wrap: anywhere; color: var(--mist); }
+    .panel button { font: inherit; font-weight: 700; margin-right: .6rem; padding: .5rem 1.4rem; color: var(--night); background: var(--gold);
+      border: 0; border-radius: .4rem; cursor: pointer; }
+    .panel button + button { color: var(--ivory); background: rgb(245 240 224 / .14); }
+    .panel button:focus-visible { outline: 3px solid var(--ivory); outline-offset: 2px; }
+  </style>
+  <script type="module" src="boot.js"></script>
+</head>
+<body>
+  <main id="stage"><canvas id="game" tabindex="0" aria-label="TheSpade Adventures"></canvas></main>
+
+  <div id="loading" role="status">
+    <svg viewBox="-1 -1 26 26" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-width="0" aria-hidden="true">
+      <defs>
+        <g id="branch">
+          <path fill="none" stroke-width="1" d="M9.4 21C3.6 19.4 1.8 13 4.6 7.4"/>
+          <path d="M4.6 7.4 2.6 5.4 3 2.4 5.6 4.4zM2.8 12.4.4 11.4-.6 8.6 2.4 9.4zM3 12 5.4 10.6 7.6 11.8 5.2 13.4zM4.2 16.8H1.6L-.2 14.6l3-.4zM4.6 17l1.8-2.2 2.4.6-1.6 2.4z"/>
+        </g>
+      </defs>
+      <use href="#branch"/><use href="#branch" transform="matrix(-1 0 0 1 24 0)"/>
+      <path d="M10.4 8.4h3.2v11L12 23.4l-1.6-4z"/>
+      <path stroke="#0f2116" stroke-width=".5" d="M12 9.8v9.8"/>
+      <path stroke-width="1.7" d="M7.6 7.6h8.8"/>
+      <path stroke-width="1.9" d="M12 7V3.4"/>
+      <circle cx="12" cy="2.2" r="1.5"/>
+    </svg>
+    <h1>TheSpade Adventures</h1>
+    <div id="bar" class="is-open"><div></div></div>
+    <p data-stage="look">Un momento…</p>
+    <p data-stage="download" hidden>Scarico il gioco… <span data-share></span></p>
+    <p data-stage="start" hidden>La foresta si risveglia…</p>
+  </div>
+
+  <div id="messages">
+    <section id="message-old" class="panel" role="alertdialog" aria-labelledby="title-old" hidden>
+      <h1 id="title-old">Questo browser è troppo vecchio per il gioco</h1>
+      <p>Aggiorna il browser e riapri questa pagina. Va bene ognuno di questi, su Windows, macOS o Linux:</p>
+      <ul>
+        <li><strong>Chrome, Edge o Brave</strong> dalla versione 96</li>
+        <li><strong>Firefox</strong> dalla versione 101</li>
+        <li><strong>Safari</strong> dalla versione 16.4</li>
+      </ul>
+      <p><button type="button" data-action="reload">Riprova</button></p>
+    </section>
+
+    <section id="message-webgl" class="panel" role="alertdialog" aria-labelledby="title-webgl" hidden>
+      <h1 id="title-webgl">Questo browser non può mostrare il gioco</h1>
+      <p>Per giocare serve WebGL 2, che qui non è disponibile. Quasi sempre basta attivare l’accelerazione grafica:</p>
+      <ul>
+        <li><strong>Chrome e Brave:</strong> apri <em>Impostazioni → Sistema</em>, attiva <em>Usa l’accelerazione grafica quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Edge e altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
+      </ul>
+      <p>Se è già attiva, aggiorna il browser e il driver della scheda grafica, poi riavvia il computer.</p>
+      <p><button type="button" data-action="reload">Riprova</button></p>
+    </section>
+
+    <section id="message-software" class="panel" role="alertdialog" aria-labelledby="title-software" hidden>
+      <h1 id="title-software">L’accelerazione grafica è disattivata</h1>
+      <p>In questo momento il browser disegna con il processore invece che con la scheda grafica, e il gioco sarebbe lentissimo. Per attivare l’accelerazione grafica:</p>
+      <ul>
+        <li><strong>Chrome e Brave:</strong> apri <em>Impostazioni → Sistema</em>, attiva <em>Usa l’accelerazione grafica quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
+        <li><strong>Edge e altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
+      </ul>
+      <p>Se è già attiva, aggiorna il driver della scheda grafica.</p>
+      <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="continue">Gioca comunque</button></p>
+    </section>
+
+    <section id="message-late" class="panel" role="alertdialog" aria-labelledby="title-late" hidden>
+      <h1 id="title-late">Il gioco ci mette più del previsto</h1>
+      <p>Su un computer lento la prima volta può servire un po’ di pazienza. Se non succede nulla, chiudi gli altri programmi e riprova.</p>
+      <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="wait">Aspetta ancora</button></p>
+    </section>
+
+    <section id="message-failure" class="panel" role="alertdialog" aria-labelledby="title-failure" hidden>
+      <h1 id="title-failure">Il gioco non è partito</h1>
+      <p>Qualcosa è andato storto durante l’avvio. Controlla che il server del gioco sia acceso e riprova; se succede ancora, riavvia il browser.</p>
+      <p>Dettaglio tecnico: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Riprova</button></p>
+    </section>
+
+    <section id="message-stopped" class="panel" role="alertdialog" aria-labelledby="title-stopped" hidden>
+      <h1 id="title-stopped">Il gioco si è fermato</h1>
+      <p>Ricarica la pagina e scegli <em>Continua</em>: riparti dall’ultimo salvataggio.</p>
+      <p>Dettaglio tecnico: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Ricarica</button></p>
+    </section>
+
+    <noscript><p class="panel">Per giocare devi attivare JavaScript nel browser.</p></noscript>
+  </div>
+
+  <!-- A browser that is too old for the language of boot.js runs none of it. So this is written the way it was done long ago. -->
+  <script>
+    setTimeout(function () {
+      if (window.__thespade) return
+      document.getElementById('loading').setAttribute('hidden', '')
+      document.getElementById('message-old').removeAttribute('hidden')
+    }, 15000)
+    document.getElementById('message-old').onclick = function (event) {
+      if (event.target.tagName === 'BUTTON') location.reload()
+    }
+  </script>
+</body>
+</html>

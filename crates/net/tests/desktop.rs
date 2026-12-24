@@ -1,0 +1,183 @@
+//! The desktop program: starts, saves, ends and starts again, with real files.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
+use bevy::time::TimePlugin;
+use ts_contracts::{AppState, ContractsPlugin, Game, Options, Overwrite, SaveNow, SavedGame, Saving};
+use ts_core::{Difficulty, HeroId, Progress, Settings};
+use ts_net::NetPlugin;
+use ts_save::{Backend, SAVE, Slot, Store};
+
+/// The folder in which one test plays. It lies in `target/` and is emptied first.
+fn folder(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ts_net").join(name);
+    let _ = fs::remove_dir_all(&folder);
+    folder
+}
+
+fn game(level: u32) -> Progress {
+    Progress {
+        level,
+        ..Progress::new(HeroId::Zeno, Difficulty::Medio, 11)
+    }
+}
+
+struct Program(App);
+
+impl Program {
+    /// Starts and waits for the title.
+    fn start(folder: Option<&Path>) -> Self {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, StatesPlugin, ContractsPlugin));
+        app.add_plugins(NetPlugin {
+            folder: folder.map(Path::to_owned),
+        });
+        app.finish();
+        app.cleanup();
+        let mut program = Self(app);
+        program.until("the title", |world| {
+            *world.resource::<State<AppState>>().get() == AppState::Title
+        });
+        program
+    }
+
+    fn until(&mut self, what: &str, is_reached: impl Fn(&World) -> bool) {
+        let start = Instant::now();
+        while !is_reached(self.0.world()) {
+            assert!(start.elapsed() < Duration::from_secs(20), "waited in vain for {what}");
+            std::thread::sleep(Duration::from_millis(1));
+            self.0.update();
+        }
+    }
+
+    fn get<T: Resource>(&self) -> &T {
+        self.0.world().resource::<T>()
+    }
+
+    fn play(&mut self, progress: Progress) {
+        self.0.insert_resource(Game(progress));
+        self.go(AppState::InGame);
+    }
+
+    fn go(&mut self, state: AppState) {
+        self.0.world_mut().resource_mut::<NextState<AppState>>().set(state);
+        self.0.update();
+    }
+
+    fn save(&mut self) {
+        self.0.world_mut().write_message(SaveNow);
+        self.0.update();
+        assert_eq!(
+            *self.get::<Saving>(),
+            Saving::Busy,
+            "the player sees that something happens"
+        );
+    }
+
+    fn until_saving_is(&mut self, saving: Saving) {
+        self.until(&format!("{saving:?}"), |world| *world.resource::<Saving>() == saving);
+    }
+
+    fn end(mut self) {
+        self.0.world_mut().write_message(AppExit::Success);
+        self.0.update();
+    }
+}
+
+fn stored(folder: &Path) -> Option<Progress> {
+    let reading = Store::new(Backend::default(), folder).read(Slot::Save);
+    let document = reading.expect("the folder can be read").document?;
+    Some(SAVE.read(&document).expect("a game of this version"))
+}
+
+#[test]
+fn a_game_and_the_options_survive_the_program() {
+    let folder = folder("survive");
+    let mut program = Program::start(Some(&folder));
+    assert_eq!(program.get::<SavedGame>().0, None);
+    assert_eq!(program.get::<Options>().0, Settings::default());
+    program.play(game(3));
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    assert_eq!(program.get::<SavedGame>().0, Some(game(3)));
+    assert_eq!(stored(&folder), Some(game(3)));
+
+    // Neither the level gained since nor the slider touched just now is lost when the window is closed.
+    program.0.world_mut().resource_mut::<Game>().0.level = 4;
+    program.0.world_mut().resource_mut::<Options>().0.volume = 0.25;
+    program.0.update();
+    program.end();
+
+    let program = Program::start(Some(&folder));
+    assert_eq!(program.get::<SavedGame>().0, Some(game(4)));
+    assert_eq!(program.get::<Options>().0.volume, 0.25);
+}
+
+#[test]
+fn options_are_stored_when_the_player_stops_changing_them() {
+    let folder = folder("options");
+    let mut program = Program::start(Some(&folder));
+    let store = Store::new(Backend::default(), &folder);
+    let revision = || store.read(Slot::Settings).expect("the folder can be read").revision;
+    for step in 1..=10 {
+        program.0.world_mut().resource_mut::<Options>().0.volume = step as f32 / 20.0;
+        program.0.update();
+    }
+    assert_eq!(revision(), 0, "a slider that moves is not stored ten times");
+    program.until("the options in the store", |_| revision() > 0);
+    assert_eq!(revision(), 1);
+}
+
+#[test]
+fn a_second_program_is_not_overwritten_without_a_question() {
+    let folder = folder("conflict");
+    let mut program = Program::start(Some(&folder));
+    program.play(game(1));
+    program.save();
+    program.until_saving_is(Saving::Idle);
+
+    let store = Store::new(Backend::default(), &folder);
+    store.replace(Slot::Save, None, &SAVE.write(&game(9))).expect("room");
+    program.save();
+    program.until_saving_is(Saving::Conflict);
+    assert_eq!(program.get::<SavedGame>().0, Some(game(9)));
+    assert_eq!(stored(&folder), Some(game(9)));
+
+    program.0.world_mut().write_message(Overwrite);
+    program.0.update();
+    program.until_saving_is(Saving::Idle);
+    assert_eq!(stored(&folder), Some(game(1)));
+}
+
+#[test]
+fn a_folder_that_cannot_be_used_stops_nobody_from_playing() {
+    let folder = folder("no-folder");
+    fs::create_dir_all(folder.parent().expect("a parent")).expect("room");
+    fs::write(&folder, "a file where the folder should be").expect("room");
+    let mut program = Program::start(Some(&folder));
+    program.play(game(2));
+    program.save();
+    program.until_saving_is(Saving::Failed);
+    // In the menu the game can still be continued.
+    assert_eq!(program.get::<SavedGame>().0, Some(game(2)));
+
+    fs::remove_file(&folder).expect("it was just written");
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    assert_eq!(stored(&folder), Some(game(2)));
+}
+
+#[test]
+fn a_game_without_a_window_leaves_the_player_s_data_alone() {
+    let mut program = Program::start(None);
+    assert_eq!(program.get::<SavedGame>().0, None);
+    program.play(game(5));
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    program.end();
+    assert_eq!(Program::start(None).get::<SavedGame>().0, None);
+}
