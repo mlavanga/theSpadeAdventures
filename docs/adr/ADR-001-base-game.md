@@ -20,6 +20,8 @@
 | 12 | Sound is synthesised by our own code | Nothing to license, nothing to download | – |
 | 13 | WebAssembly with SIMD | Every browser since 2023 has it; it sets the oldest Safari to 16.4 | `.cargo/config.toml` |
 | 14 | Windows programs are cross-built with mingw, macOS is type-checked. Both use the build folder `target/cross` | In the shared folder a build for another system blocks every other build | tried on 2026-12-23 |
+| 15 | Bark, ground, stone, mud, planks, metal and all leaves are photographs of Poly Haven (CC0), prepared by `tools/surfaces`. The game makes the smaller versions and the slopes of the relief while it loads | Painted patterns never looked real. The engine makes smaller versions with compute shaders, which WebGL2 does not have | pictures of 2026-12-24, `assets/LICENSES.md` |
+| 16 | `config/thespade.toml` holds the server (`bind`, `port`), the storage (`backend`, `folder`) and the first values of the options (`settings`). All numbers of the game itself stay in `assets/data` | One place for each value. The other entries of plan §6.7 come with the features that need them | `config/thespade.example.toml` |
 
 **Not verified:** a real trackpad (`node spikes/s3-input/manual.mjs`, two minutes), Safari, Windows and macOS themselves, other graphics
 chips, battery power, more than 15 seconds of heat.

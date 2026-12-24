@@ -2,17 +2,17 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. Stage B0 is done, stage B1 runs: eleven parts
-built side by side by `docs/workflow/thespade-base.js`. **Next action:** join the parts as they arrive (B2), then
-`docs/workflow/thespade-milestone.js` with `{ milestone: "B" }` (B3), then the exit criteria (B4) and the handover (B5).
-**Target: 24 December 2026, 18:00.**
+**Now:** the base game (plan §0 and §9 B), decided by the owner on 2026-12-23 at 23:15. All eleven parts are joined and the game is played
+from the title to the end in Chrome, Brave, Firefox and on the Linux desktop. The last repairs of stage B1 and the first items of the
+improvement round (B3) run side by side. **Next action:** commit each repair after testing it again, start the other items of B3 (briefs in
+`docs/workflow/b3/`), then their joint check, the exit criteria (B4) and the handover (B5). **Target: 24 December 2026, 18:00.**
 
 ## Milestones
 
 | Milestone | Status | Tag | Gates | Key metrics |
 |---|---|---|---|---|
 | M0 Fondamenta | closed early by the owner's decision (plan §0.6) | `m0` | `cargo xtask ci --quick` green | ADR-001 |
-| **B Il Gioco Base** | **stage B1** | | | |
+| **B Il Gioco Base** | **stages B1 to B3** | | | |
 | M1 Scheletro | is part of the base game | | | |
 | M2 to M7 | on top of the base game, see the table in plan §9 | | | |
 
@@ -21,9 +21,9 @@ built side by side by `docs/workflow/thespade-base.js`. **Next action:** join th
 | Stage | State |
 |---|---|
 | B0 Plan, shared groundwork, commit | done 2026-12-23 |
-| B1 Eleven parts | running since 23:38. Built, re-tested and committed: ground, forest, hero, looks, fights, enemies. Being built: light, interface, server, sound, platforms. Then one review and one repair each |
-| B2 First playable version | |
-| B3 Improvement | |
+| B1 Eleven parts | built, reviewed and joined. Repaired and committed: ground, fights, interface, enemies, server, forest, sound. In repair: hero, looks, light, platforms |
+| B2 First playable version | played by a script in four browsers and on the desktop at 03:30, one ending included. To be repeated after the repairs, with all gates |
+| B3 Improvement | nine briefs in `docs/workflow/b3/`, started one by one with `{ milestone: "B", buildOnly: true }`; running: fights, enemies |
 | B4 Exit criteria | |
 | B5 Handover | |
 

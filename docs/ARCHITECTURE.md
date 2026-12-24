@@ -60,6 +60,11 @@ change of world.ron, hero.ron or the forest crates.**
 WebGL2 is the floor: one sun, one shadow map, no compute shaders. The budget is 250 draw calls with shadows and 3 ms of rules per step.
 
 - One material per `Surface`, one mesh per cell and surface, colours and light of the leaves baked into the vertices.
+- Surfaces come from photographs (CC0, `assets/LICENSES.md`). `tools/surfaces/bake.py` turns the files named in its `sources.json` into
+  `assets/textures/*.jpg`: colours in the upper half, height or outline below. While the game loads, `ts_materials::photos` makes the smaller
+  versions and a texture of slopes, about 60 ms for each. The 16 pictures of plants keep their density in every size. A missing file costs the
+  look, never the game. Only the noise and the vines that can be grabbed are painted by the game itself (`paint.rs`).
+- A leaf card says by the alpha of its colour which of the 16 pictures it shows (`ts_flora::Leaf`), so one draw call holds all plants of a cell.
 - `ts_quality` holds the steps of quality, `ts_render::pace` watches the time per frame and moves between them; the interface always has the
   full resolution.
 - Everything that will be seen is shown once behind the loading screen, so that no shader is prepared during the game.
