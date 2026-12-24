@@ -1,0 +1,76 @@
+THESPADE ADVENTURES
+Un'avventura tra le liane di una foresta gigante
+
+
+COME SI GIOCA
+
+Ci sono due modi. Il gioco è lo stesso.
+
+1. In una finestra tutta sua. È il modo più veloce su questo computer.
+
+[windows]    Fai doppio clic su "thespade.exe".
+[macos]    Fai doppio clic su "TheSpade Adventures".
+[linux]    Fai doppio clic su "thespade", oppure apri un terminale in questa cartella e scrivi:
+[linux]       ./thespade
+
+2. Nel browser, da questo computer e da ogni altro computer collegato alla stessa rete di casa.
+
+[windows]    Fai doppio clic su "thespade-server.exe": il browser si apre da solo.
+[macos]    Fai doppio clic su "thespade-server": il browser si apre da solo.
+[linux]    Fai doppio clic su "thespade-server", oppure apri un terminale in questa cartella e scrivi:
+[linux]       ./thespade-server
+[linux]    Il browser si apre da solo.
+
+   La finestra del server mostra l'indirizzo da aprire sugli altri computer. Lasciala aperta
+   mentre giocate: quando la chiudi, il server si ferma.
+   Vanno bene Chrome, Edge, Brave, Firefox e Safari 16.4, o versioni più recenti.
+
+I comandi, gli eroi e i superpoteri sono spiegati in "GUIDA.md", che si apre con qualsiasi
+programma per i testi, e nel menu del gioco.
+
+
+LA PRIMA VOLTA
+
+[windows] - Windows può mostrare l'avviso "PC protetto da Windows", perché il programma non ha una firma
+[windows]   a pagamento. Scegli "Ulteriori informazioni" e poi "Esegui comunque".
+[windows] - Windows può chiedere se thespade-server ha il permesso di comunicare in rete. Consentilo per
+[windows]   le reti private: serve solo per giocare dagli altri computer di casa.
+[macos] - macOS blocca i programmi che non arrivano da uno sviluppatore registrato. Dopo il primo
+[macos]   tentativo apri Impostazioni di Sistema, poi Privacy e sicurezza, e in fondo alla pagina
+[macos]   scegli "Apri comunque". Vale sia per il gioco sia per il server.
+[macos] - macOS può chiedere se thespade-server può accettare connessioni in entrata. Consentilo: serve
+[macos]   solo per giocare dagli altri computer di casa.
+[linux] - Se il doppio clic non fa nulla, usa il terminale. Se il terminale risponde "Permesso negato",
+[linux]   il permesso di esecuzione si è perso durante la copia. Per ridarlo:
+[linux]      chmod +x thespade thespade-server
+[linux] - Se il terminale risponde "GLIBC ... not found", questo Linux è più vecchio di quello su cui è
+[linux]   stato preparato il gioco. Aggiornalo, oppure gioca nel browser da un altro computer di casa.
+[linux] - Se gli altri computer non trovano il gioco, il firewall blocca la porta 8080. Per aprirla:
+[linux]      sudo firewall-cmd --add-port=8080/tcp     (Fedora, fino al prossimo riavvio)
+[linux]      sudo ufw allow 8080/tcp                   (Ubuntu)
+
+
+SE QUALCOSA NON VA
+
+- Il gioco va a scatti: nelle Opzioni imposta Priorità su Fluidità e abbassa la Qualità grafica.
+- Il gioco non parte: aggiorna il driver della scheda grafica. Nel browser deve essere attiva
+  l'accelerazione grafica.
+- La porta 8080 è occupata: il server prende la prossima libera e scrive quale. Per sceglierla tu,
+  modifica "config/thespade.toml", che nasce al primo avvio del server.
+
+
+LA PARTITA SALVATA
+
+C'è una sola partita salvata per ciascuno dei due modi di giocare.
+
+- Quella del browser sta sul computer del server, nella cartella "data" accanto al programma. Chi
+  gioca da un altro computer di casa trova la stessa partita.
+- Quella della finestra sta nella cartella dei tuoi dati:
+[windows]      %APPDATA%\TheSpade Adventures
+[macos]      Libreria/Application Support/TheSpade Adventures
+[linux]      ~/.local/share/thespade-adventures
+
+
+DIRITTI
+
+Le licenze delle parti libere del gioco sono nella cartella "licenze".

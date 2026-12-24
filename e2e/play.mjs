@@ -1,0 +1,150 @@
+// Plays the game with real keys and pointer events and says step by step what works (plan section 9 B, exit criterion 2).
+//
+//   node e2e/play.mjs --browser chrome|brave|firefox|edge|all [--desktop]
+//
+// Usually started by `cargo xtask e2e`, which builds what it needs. A picture and the state after every step, and one report.json,
+// go to artifacts/B/play/<browser>/. Assertions look only at the state of the game, never at pixels.
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { brief, readTexts } from './play/helpers.mjs'
+import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
+import { Player } from './play/player.mjs'
+import { STEPS } from './play/steps.mjs'
+import { BROWSERS, serveFolder } from './tools/browser.mjs'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const exe = process.platform === 'win32' ? '.exe' : ''
+const USAGE = `Usage: node e2e/play.mjs [options]
+  --browser NAME      ${BROWSERS.join(', ')} or all: chrome, brave and firefox (default: chrome)
+  --desktop           play the desktop program instead, started with --remote
+  --hero ID           ambra, toro, iara or zeno (default: another one for every browser)
+  --web FOLDER        website with the test hooks (default: dist/e2e)
+  --server PROGRAM    thespade-server; "none": a plain file server, where nothing can be saved (default: the release build)
+  --program PROGRAM   desktop program with the feature testhooks (default: target/debug/thespade)
+  --until STEP        stop after this step
+  --ending            play on to the ending as well
+  --patience N        every limit N times as long, for slow computers (default: 1)
+  --size WxH          size of the window (default: 1280x720)
+  --out FOLDER        default: artifacts/B/play`
+
+const { values: options } = parseArgs({
+  options: {
+    browser: { type: 'string', default: 'chrome' }, desktop: { type: 'boolean', default: false }, hero: { type: 'string' },
+    web: { type: 'string', default: join(ROOT, 'dist/e2e') },
+    server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
+    program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
+    until: { type: 'string' }, ending: { type: 'boolean', default: false }, patience: { type: 'string', default: '1' },
+    size: { type: 'string', default: '1280x720' }, out: { type: 'string', default: join(ROOT, 'artifacts/B/play') },
+    help: { type: 'boolean', default: false },
+  },
+})
+if (options.help) {
+  console.log(USAGE)
+  process.exit(0)
+}
+if (options.until && !STEPS.some(({ name }) => name === options.until)) {
+  throw new Error(`no step ${options.until}; there are ${STEPS.map(({ name }) => name).join(', ')}`)
+}
+const patience = Number(options.patience)
+if (!(patience > 0)) throw new Error(`--patience ${options.patience} is not a number above 0`)
+const [width, height] = options.size.split('x').map(Number)
+const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
+  .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
+
+/** Every hero gets played by somebody. */
+const HEROES = { chrome: 'ambra', brave: 'toro', firefox: 'iara', edge: 'ambra', desktop: 'zeno' }
+
+async function open(name, folder) {
+  if (name === 'desktop') return { driver: await playOnDesktop({ program: options.program, data: join(folder, 'data') }), stop: () => {} }
+  if (!existsSync(join(options.web, 'index.html'))) {
+    throw new Error(`${options.web} has no website. Build it: cargo xtask build-web --features testhooks --out dist/e2e`)
+  }
+  const window = { width, height }
+  if (options.server === 'none') {
+    const server = await serveFolder(options.web)
+    try {
+      return { driver: await playInBrowser({ name, url: `http://localhost:${server.address().port}/`, window }), stop: () => server.close() }
+    } catch (error) {
+      server.close()
+      throw error
+    }
+  }
+  const server = await startServer({ program: options.server, web: options.web, folder })
+  try {
+    return { driver: await playInBrowser({ name, url: server.url, window }), stop: server.stop }
+  } catch (error) {
+    await server.stop()
+    throw error
+  }
+}
+
+async function play(name) {
+  const folder = join(resolve(options.out), name)
+  rmSync(folder, { recursive: true, force: true })
+  mkdirSync(folder, { recursive: true })
+  const hero = options.hero ?? HEROES[name]
+  const report = { player: name, hero, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
+  console.log(`\n${name}, ${hero}`)
+  let opened = null
+  try {
+    opened = await open(name, folder)
+    const { driver } = opened
+    report.version = driver.version
+    const player = new Player(driver, texts, patience)
+    let isStopped = false
+    for (const [index, step] of STEPS.entries()) {
+      if (step.isExtra && !options.ending) continue
+      const entry = { name: step.name, about: step.about, result: 'not reached', seconds: null, reason: null, notes: [] }
+      report.steps.push(entry)
+      const state = isStopped ? null : await player.look().catch(() => null)
+      if (isStopped || (step.screen && !(state && step.screen(state)))) {
+        entry.reason = isStopped ? 'an earlier step did not get here' : `the game is not where this step begins: ${brief(state)}`
+        console.log(`  -  ${step.name.padEnd(9)} not reached. ${entry.reason}`)
+        continue
+      }
+      const start = Date.now()
+      player.notes = entry.notes
+      try {
+        await step.play(player, { hero })
+        entry.result = 'passed'
+      } catch (error) {
+        entry.result = 'failed'
+        entry.reason = error.message
+      }
+      entry.seconds = Number(((Date.now() - start) / 1000).toFixed(1))
+      await player.letGoOfEverything().catch(() => {})
+      const file = join(folder, `${String(index + 1).padStart(2, '0')}-${step.name}`)
+      await player.look().catch(() => {})
+      writeFileSync(`${file}.json`, JSON.stringify(player.state, null, 1))
+      await driver.picture(`${file}.png`).catch(error => entry.notes.push(`no picture: ${error.message}`))
+      const notes = entry.notes.length ? ` (${[...new Set(entry.notes)].join('; ')})` : ''
+      console.log(`  ${entry.result === 'passed' ? 'ok' : 'NO'} ${step.name.padEnd(9)} ${entry.seconds} s${entry.reason ? `. ${entry.reason}` : ''}${notes}`)
+      if (step.name === options.until) break
+      // Before the forest every step needs the one before it.
+      if (entry.result === 'failed' && !player.state?.hero) isStopped = true
+    }
+  } catch (error) {
+    report.steps.push({ name: 'start', about: 'the game opens', result: 'failed', reason: error.message, seconds: null, notes: [] })
+    console.log(`  NO start: ${error.message}`)
+  } finally {
+    await opened?.driver.close().catch(error => report.errors.push(`closing: ${error.message}`))
+    await opened?.stop()
+  }
+  report.errors.push(...(opened?.driver.errors ?? []))
+  report.messages = (opened?.driver.messages ?? []).slice(-200)
+  for (const error of report.errors.slice(0, 5)) console.log(`  error: ${String(error).slice(0, 300)}`)
+  // Not a reason to fail, but worth a look
+  const complaints = new Set(report.messages.filter(message => /^error:|\bERROR\b/.test(message)).map(message => message.replace(/^\S+Z\s+/, '')))
+  for (const complaint of [...complaints].slice(0, 5)) console.log(`  the game complains: ${complaint.slice(0, 300)}`)
+  report.ok = report.errors.length === 0 && report.steps.length > 0 && report.steps.every(({ result }) => result === 'passed')
+  writeFileSync(join(folder, 'report.json'), JSON.stringify(report, null, 2))
+  console.log(`  ${report.ok ? 'everything passed' : 'NOT everything passed'}: ${join(folder, 'report.json')}`)
+  return report.ok
+}
+
+const players = options.desktop ? ['desktop'] : options.browser === 'all' ? ['chrome', 'brave', 'firefox'] : [options.browser]
+let isEverythingFine = true
+for (const name of players) isEverythingFine = (await play(name)) && isEverythingFine
+process.exit(isEverythingFine ? 0 : 1)

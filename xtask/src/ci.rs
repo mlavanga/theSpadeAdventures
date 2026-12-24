@@ -9,15 +9,16 @@ use anyhow::{Context, Result, bail};
 use cargo_metadata::Message;
 
 use crate::deps::{GROUPS, Group};
+use crate::native::{GAME, SERVER, Target};
 use crate::proc::{self, Step};
-use crate::{denylist, deps, web};
+use crate::{denylist, deps, site, web};
 
 /// Test programs running at the same time. Each one is multi-threaded, so a few already fill the machine.
 const TEST_PROGRAMS: usize = 3;
 
 /// Packages of the native release, one cargo call each. In a common call the features of the server reach `serde_core` and
 /// `tracing` below the engine, and then no other release build, such as the benchmark of a spike, can reuse that engine.
-const SHIPPED: [&str; 2] = ["thespade", "thespade-server"];
+const SHIPPED: [&str; 2] = [GAME, SERVER];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -53,7 +54,8 @@ pub fn run(args: &Args) -> Result<()> {
         let mut steps = vec![Step::new("G5 web bundles", web_bundles)];
         steps.extend(SHIPPED.map(|package| {
             Step::new(format!("G5 native release {package}"), move || {
-                quiet(&mut release(package))
+                let target = Target::this_computer()?;
+                quiet(target.release(package).env("CARGO_TERM_QUIET", "true"))
             })
         }));
         let limit = steps.len();
@@ -80,24 +82,12 @@ fn test_build(group: Group) -> Result<Command> {
     Ok(cargo)
 }
 
-fn release(package: &str) -> Command {
-    let mut cargo = proc::cargo();
-    cargo.args(["build", "--release", "--quiet", "-p", package]);
-    cargo
-}
-
 fn quiet(command: &mut Command) -> Result<String> {
     proc::capture(command).map(|_| String::new())
 }
 
 fn web_bundles() -> Result<String> {
-    let args = web::Args {
-        package: "thespade".into(),
-        backend: web::Backend::Both,
-        features: Vec::new(),
-        out: "dist/web".into(),
-        opt: false,
-    };
+    let args = web::Args::game(site::FOLDER.into(), Vec::new(), false);
     let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let gl = web::build(&args, "gl")?;
     let gpu = web::build(&args, "gpu")?;
@@ -187,7 +177,8 @@ mod tests {
 
     #[test]
     fn the_game_and_the_server_are_released_by_separate_calls() {
-        let calls = SHIPPED.map(|package| selected(&release(package)));
+        let target = Target::this_computer().unwrap();
+        let calls = SHIPPED.map(|package| selected(&target.release(package)));
         assert_eq!(calls, [["thespade"], ["thespade-server"]]);
     }
 

@@ -1,0 +1,88 @@
+// What the player knows without looking at the game: directions, distances, the Italian words on the buttons. Pure functions, tested in
+// e2e/tests/helpers.test.mjs. Places are [x, y, z] in metres, y points up.
+
+export const minus = (a, b) => a.map((value, i) => value - b[i])
+export const plus = (a, b) => a.map((value, i) => value + b[i])
+export const times = (a, factor) => a.map(value => value * factor)
+
+/** Distance on the map: height does not count. */
+export const flatDistance = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2])
+
+/** Direction from `a` to `b` on the map, as long as 1. No direction is no direction: [0, 0, 0]. */
+export function heading(a, b) {
+  const length = flatDistance(a, b)
+  return length < 1e-6 ? [0, 0, 0] : [(b[0] - a[0]) / length, 0, (b[2] - a[2]) / length]
+}
+
+/** A direction on the map, turned to the left by an angle in degrees, seen from above. */
+export function turned([x, , z], degrees) {
+  const [sin, cos] = [Math.sin((degrees * Math.PI) / 180), Math.cos((degrees * Math.PI) / 180)]
+  return [x * cos + z * sin, 0, z * cos - x * sin]
+}
+
+/** The direction of a way on the map as an angle in degrees, the one that `turned` counts in. */
+export const angleOf = ([x, , z]) => (Math.atan2(x, z) * 180) / Math.PI
+
+/** The shortest turn from one angle to another, from -180 to 180 degrees. */
+export const turnBetween = (from, to) => ((((to - from + 180) % 360) + 360) % 360) - 180
+
+export const along = (a, direction) => a[0] * direction[0] + a[1] * direction[1] + a[2] * direction[2]
+
+/** Texts of the game by their names. Reads what the files need of the Fluent format: `name = text`, no selections, no `{ }`. */
+export function readTexts(...files) {
+  const entries = files.flatMap(file => [...file.matchAll(/^([a-z][\w-]*) = (.+)$/gm)])
+  return Object.fromEntries(entries.map(([, name, text]) => [name, text.trim()]))
+}
+
+/**
+ * Where the camera looks, as an angle, from the places on the canvas of points all around the hero. `marks` are `{ angle, x }`, with x
+ * from 0 to 1 across the canvas, or null for those that are not in the picture. Null if there are not enough of them.
+ */
+export function viewAngle(marks) {
+  const shown = marks.filter(({ x }) => x !== null).sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5))
+  if (!shown.length) return null
+  const [first, second] = shown
+  if (!second || Math.abs(second.x - first.x) < 1e-3) return first.angle
+  // Between the two points next to the middle
+  return first.angle + (turnBetween(first.angle, second.angle) * (0.5 - first.x)) / (second.x - first.x)
+}
+
+/**
+ * The next vine for somebody who stands at `feet` on a platform: one that hangs within reach, is no ladder and was not used yet.
+ * Behind it, as far as it is away, lies the next platform; the vine whose platform is nearest to `goal` wins.
+ */
+export function nextVine(vines, feet, goal, used) {
+  const reachable = vines.filter(({ index, is_ladder, tip }) =>
+    !is_ladder && !used.has(index) && flatDistance(tip, feet) < 14 && Math.abs(tip[1] - feet[1]) < 4)
+  const beyond = ({ anchor }) => flatDistance(plus(anchor, minus(anchor, feet)), goal)
+  return reachable.sort((a, b) => beyond(a) - beyond(b))[0] ?? null
+}
+
+/** What differs between the game that was saved and the game that goes on after a restart. Empty means that nothing is lost. */
+export function lostBetween(saved, hero, game) {
+  const lost = []
+  const same = (what, before, after) => before !== after && lost.push(`${what}: ${before} became ${after}`)
+  same('hero', saved.hero, hero.id)
+  for (const what of ['level', 'experience', 'seeds_found', 'difficulty', 'enemies_defeated']) same(what, saved[what], game[what])
+  if (saved.place) {
+    const distance = Math.hypot(...minus(hero.at, saved.place))
+    if (distance > 2) lost.push(`place: ${distance.toFixed(1)} m away from where the hero was`)
+  }
+  return lost
+}
+
+/** The state in one line, for messages. */
+export function brief(state) {
+  if (!state) return 'the game gives no state'
+  const { screen, phase, loading, hero, action, enemies = [], saving, failure } = state
+  const parts = [phase ? `${screen}/${phase}` : screen]
+  if (screen === 'Loading') parts.push(`${Math.round(loading * 100)} % loaded`)
+  if (hero) {
+    parts.push(`${hero.id} at ${hero.at.map(value => value.toFixed(1)).join(' ')}`, hero.way, `life ${Math.round(hero.life[0])}`)
+    parts.push(`Enter: ${action}`)
+  }
+  if (enemies.length) parts.push(`${enemies.length} enemies, nearest ${enemies[0].kind} at ${enemies[0].distance.toFixed(1)} m`)
+  if (saving && saving !== 'Idle') parts.push(`saving: ${saving}`)
+  if (failure) parts.push(`failure: ${failure}`)
+  return parts.join(', ')
+}

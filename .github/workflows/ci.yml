@@ -1,0 +1,88 @@
+# The quality gates and the package for players on Windows, macOS and Linux. All work is done by `cargo xtask`, so whatever happens here
+# can be repeated on any computer with the same commands.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Of no use for a build that starts from nothing, and it fills the disk.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  gates:
+    name: Gates (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, runner: ubuntu-latest }
+          - { system: windows, runner: windows-latest }
+          - { system: macos, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the libraries that a window, sound and game controllers need
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      # The version and its parts are in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: crates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo xtask ci --quick
+      - run: node --test "e2e/tests/*.test.mjs"
+
+  package:
+    name: Package (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, runner: ubuntu-latest, upload: dist/TheSpade-linux.tar.gz }
+          - { system: windows, runner: windows-latest, upload: dist/TheSpade-windows }
+          - { system: macos, runner: macos-latest, upload: dist/TheSpade-macos.tar.gz }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the libraries that a window, sound and game controllers need
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: crates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      # Without wasm-opt, which is not installed there, the web bundle is larger and otherwise the same.
+      - run: cargo xtask dist
+      # The upload forgets which files are programs. An archive remembers it; Windows does not need it.
+      - name: Pack the folder
+        if: runner.os != 'Windows'
+        run: tar -czf ${{ matrix.upload }} -C dist TheSpade-${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheSpade-${{ matrix.system }}
+          path: ${{ matrix.upload }}
+          if-no-files-found: error

@@ -1,0 +1,158 @@
+// The game from the title to the end, step by step (plan section 9 B, exit criterion 2). Each step does something and waits until the
+// game shows its effect; whatever does not happen ends the step with a message that says what was missing.
+//
+// The next step: an entry here. `screen` says where the game has to be before it; otherwise the step is not tried.
+import { flatDistance, lostBetween, nextVine, plus } from './helpers.mjs'
+
+const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
+const isRunning = isIn('InGame', 'Running')
+
+export const STEPS = [
+  {
+    name: 'title', about: 'the game loads and shows its title',
+    async play(player) {
+      const state = await player.until('the title', isIn('Title'), { seconds: 90 })
+      // The interface counts in units of its own. The title stands in the middle, so it tells how large one is.
+      const title = await player.until('the name of the game', state => player.find(state, 'titolo'))
+      player.scale = title.size[0] / 2 / player.find(title, 'titolo').at[0]
+      return state
+    },
+  },
+  {
+    name: 'menu', about: 'Enter leads to the menu', screen: isIn('Title'),
+    play: player => player.pressUntil('Enter', 'the menu', isIn('MainMenu')),
+  },
+  {
+    name: 'new-game', about: 'a click on "Nuova partita" leads to the heroes', screen: isIn('MainMenu'),
+    play: player => player.choose('menu-nuova', 'the choice of the hero', isIn('CharacterSelect')),
+  },
+  {
+    name: 'hero', about: 'choice of the hero and the difficulty', screen: isIn('CharacterSelect'),
+    async play(player, { hero }) {
+      // The list names everybody, the page beside it only the one that is chosen. When the difficulty is asked, the list is gone.
+      const isChosen = state =>
+        state.texts.filter(({ text }) => text === player.label(`eroe-${hero}`)).length > (player.find(state, 'prova-titolo') ? 0 : 1)
+      await player.choose(`eroe-${hero}`, `${hero} to be chosen`, isChosen)
+      await player.pressUntil('Enter', 'the choice of the difficulty', state => player.find(state, 'prova-titolo'))
+      const state = await player.pressUntil('Enter', 'the forest', isRunning, { seconds: 40 })
+      const arrived = await player.until('the hero in the forest', state => state.hero)
+      if (arrived.hero.id !== hero) throw new Error(`${arrived.hero.id} stands in the forest instead of ${hero}`)
+      if (arrived.game?.difficulty !== 'facile') throw new Error(`the difficulty is ${arrived.game?.difficulty} and not facile`)
+      return state
+    },
+  },
+  {
+    name: 'run', about: 'the hero runs after the pointer', screen: isRunning,
+    async play(player) {
+      const start = player.state.hero.at
+      const ladder = nearestLadder(player.state)
+      // To a place beside the ladder, where the way to it is free
+      const beside = plus(ladder.tip, [6 * Math.sign(start[0] - ladder.tip[0] || 1), 0, 3])
+      const state = await player.runTo(beside, { near: 2, seconds: 30 })
+      const distance = flatDistance(state.hero.at, start)
+      if (distance < 5) throw new Error(`the hero ran only ${distance.toFixed(1)} m`)
+      return state
+    },
+  },
+  {
+    name: 'climb', about: 'a click on a ladder leads up to a platform', screen: isRunning,
+    play: player => player.climb(nearestLadder(player.state)),
+  },
+  {
+    name: 'swing', about: 'at least four vines in a row without touching the ground', screen: isRunning,
+    async play(player) {
+      const level = player.state.hero.at[1]
+      const used = []
+      while (used.length < 4) {
+        const { hero, vines, places } = player.state
+        // Towards the seed on the platforms, so that the way goes on.
+        const vine = nextVine(vines, hero.at, places.seeds[1], new Set(used))
+        if (!vine) throw new Error(`no further vine near ${hero.at.map(value => value.toFixed(1))} after ${used.length} vines`)
+        await player.swing(vine, { isHidden: used.length > 0 })
+        used.push(vine.index)
+        const { hero: landed } = player.state
+        if (landed.at[1] < level - 5) throw new Error(`the hero fell to the ground after ${used.length} vines (${used.join(', ')})`)
+      }
+      player.note(`vines ${used.join(', ')} without touching the ground`)
+      return player.state
+    },
+  },
+  {
+    name: 'fight', about: 'the guards of an ancient seed are defeated', screen: isRunning,
+    async play(player) {
+      const seed = nearestSeed(player.state)
+      const before = player.state.game.enemies_defeated
+      await player.travel(player.state.places.seeds[seed], { near: 14, isEnough: state => nearestEnemy(state)?.distance < 12 })
+      await player.fight(state =>
+        state.game.enemies_defeated > before && !(nearestEnemy(state)?.distance < 20) && !state.hero.way.startsWith('Vine'))
+      player.note(`${player.state.game.enemies_defeated - before} enemies defeated`)
+      return player.state
+    },
+  },
+  {
+    name: 'seed', about: 'an ancient seed is found and taken with Enter', screen: isRunning,
+    async play(player) {
+      const seed = nearestSeed(player.state)
+      return player.takeSeed(seed)
+    },
+  },
+  {
+    name: 'save', about: '"Salva" in the pause menu saves the game', screen: isRunning,
+    async play(player) {
+      const { seeds_found, level } = player.state.game
+      await player.pressUntil('Escape', 'the pause', isIn('InGame', 'Paused'))
+      const state = await player.choose('pausa-salva', 'the saved game',
+        ({ saved, saving }) => saving === 'Idle' && saved?.seeds_found === seeds_found && saved.level === level && saved.place)
+      player.saved = { ...state.saved, place: state.saved.place }
+      return state
+    },
+  },
+  {
+    name: 'continue', about: 'after a restart "Continua" brings back place, level and seeds', screen: isIn('InGame'),
+    async play(player) {
+      const { saved } = player
+      if (!saved) throw new Error('nothing was saved')
+      player.state = null
+      await player.driver.restart()
+      await player.until('the title after the restart', isIn('Title'), { seconds: 90 })
+      await player.pressUntil('Enter', 'the menu', isIn('MainMenu'))
+      await player.choose('menu-continua', 'the forest', isRunning, { seconds: 40 })
+      const state = await player.until('the hero in the forest', state => state.hero && state.game)
+      const lost = lostBetween(saved, state.hero, state.game)
+      if (lost.length) throw new Error(`the saved game is not the same: ${lost.join('; ')}`)
+      return state
+    },
+  },
+  {
+    name: 'ending', about: 'all seeds, then the heart of the forest burns again', screen: isRunning, isExtra: true,
+    async play(player) {
+      const { seeds, heart } = player.state.places
+      for (let seed = 0; seed < seeds.length; seed++) {
+        if (hasSeed(player.state, seed)) continue
+        await player.appearAt(seeds[seed])
+        await player.fight(state => !(nearestEnemy(state)?.distance < 20))
+        await player.takeSeed(seed)
+      }
+      await player.appearAt(heart)
+      await player.fight(state => !(nearestEnemy(state)?.distance < 20))
+      await player.runTo(heart, { near: 4, seconds: 40, isEnough: state => state.action === 'Rekindle' })
+      return player.pressUntil('Enter', 'the ending', isIn('InGame', 'Won'), { seconds: 40 })
+    },
+  },
+]
+
+const hasSeed = ({ game }, seed) => Boolean(game.seeds_found & (1 << seed))
+export const nearestEnemy = ({ enemies }) => enemies.find(({ life }) => life[0] > 0) ?? null
+
+function nearestLadder({ vines, hero }) {
+  const ladders = vines.filter(({ is_ladder }) => is_ladder)
+  if (!ladders.length) throw new Error('no ladder nearby')
+  return ladders.sort((a, b) => flatDistance(a.tip, hero.at) - flatDistance(b.tip, hero.at))[0]
+}
+
+/** The nearest seed that has not been found yet. */
+function nearestSeed(state) {
+  const open = state.places.seeds.map((_, seed) => seed).filter(seed => !hasSeed(state, seed))
+  if (!open.length) throw new Error('no seed is left')
+  return open.sort((a, b) => flatDistance(state.places.seeds[a], state.hero.at) - flatDistance(state.places.seeds[b], state.hero.at))[0]
+}

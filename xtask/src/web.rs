@@ -1,14 +1,14 @@
 //! WebAssembly bundles. wasm-bindgen runs as a library, so its version always matches the lockfile and nothing has to be
-//! installed. `wasm-opt` is used for shipping builds when it is on the PATH.
+//! installed. `wasm-opt` and `gzip` are used for shipping builds when they are on the PATH.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::ValueEnum;
 use wasm_bindgen_cli_support::Bindgen;
 
-use crate::proc;
+use crate::{files, proc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum Backend {
@@ -33,9 +33,22 @@ pub struct Args {
     /// Output folder; each backend gets its own subfolder
     #[arg(long, default_value = "dist/web")]
     pub out: PathBuf,
-    /// Shipping build: drop names and run wasm-opt
+    /// Shipping build: drop names, run wasm-opt and compress for the network
     #[arg(long)]
     pub opt: bool,
+}
+
+impl Args {
+    /// The game for WebGL2, which runs in every browser.
+    pub fn game(out: PathBuf, features: Vec<String>, opt: bool) -> Self {
+        Self {
+            package: "thespade".into(),
+            backend: Backend::Gl,
+            features,
+            out,
+            opt,
+        }
+    }
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -51,7 +64,7 @@ pub fn run(args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Builds one bundle and returns the size of its WebAssembly file.
+/// Builds one bundle and returns the size of its WebAssembly file. Leaves the bundle alone if it is up to date.
 pub fn build(args: &Args, backend: &str) -> Result<u64> {
     let mut features = args.features.clone();
     if backend == "gpu" {
@@ -77,15 +90,51 @@ pub fn build(args: &Args, backend: &str) -> Result<u64> {
         .join("target/wasm32-unknown-unknown/web")
         .join(format!("{}.wasm", args.package));
     let out = root.join(&args.out).join(backend);
-    std::fs::create_dir_all(&out).with_context(|| format!("create {}", out.display()))?;
-    bind(&input, &out, args.opt).with_context(|| format!("wasm-bindgen on {}", input.display()))?;
     let wasm = out.join(format!("{}_bg.wasm", args.package));
-    if args.opt {
-        optimise(&wasm)?;
+    // Says what the bundle was made from. Hidden files are neither served nor packed.
+    let stamp = root.join(&args.out).join(format!(".{backend}"));
+    let made_from = describe(&input, args.opt)?;
+    if !wasm.exists() || std::fs::read_to_string(&stamp).ok().as_ref() != Some(&made_from) {
+        // Nothing old may stay beside the new bundle, above all no compressed copy.
+        if out.exists() {
+            std::fs::remove_dir_all(&out).with_context(|| format!("remove {}", out.display()))?;
+        }
+        files::create_folder(&out)?;
+        let mut bind = Command::new(std::env::current_exe()?);
+        bind.arg("bind").arg(&input).arg(&out).args(args.opt.then_some("--opt"));
+        proc::run(&mut bind)?;
+        if args.opt {
+            optimise(&wasm);
+            compress(&out)?;
+        }
+        files::write(&stamp, &made_from)?;
     }
     Ok(std::fs::metadata(&wasm)
         .with_context(|| wasm.display().to_string())?
         .len())
+}
+
+/// Tells one build of the program from the next one.
+fn describe(input: &Path, opt: bool) -> Result<String> {
+    let about = std::fs::metadata(input).with_context(|| input.display().to_string())?;
+    let (name, size, time) = (input.display(), about.len(), about.modified()?);
+    Ok(format!("{name}\n{size} bytes\n{time:?}\noptimised: {opt}\n"))
+}
+
+/// wasm-bindgen as a process of its own. It takes more than 3 GB for the game, and the system gets them back only when the process
+/// ends, while `cargo xtask play` goes on as long as somebody plays.
+#[derive(clap::Args)]
+pub struct Bind {
+    input: PathBuf,
+    out: PathBuf,
+    #[arg(long)]
+    opt: bool,
+}
+
+impl Bind {
+    pub fn run(&self) -> Result<()> {
+        bind(&self.input, &self.out, self.opt).with_context(|| format!("wasm-bindgen on {}", self.input.display()))
+    }
 }
 
 /// Turns a compiled program into a module and its JavaScript glue, both named after the program.
@@ -114,20 +163,32 @@ fn without_unused_references(mut wasm: Vec<u8>) -> Vec<u8> {
     wasm
 }
 
-fn optimise(wasm: &Path) -> Result<()> {
+/// Makes the program about a third of its size. An old wasm-opt may not know everything that rustc uses, and the game runs without it.
+fn optimise(wasm: &Path) {
+    println!("wasm-opt makes the bundle smaller: a few minutes");
     let result = Command::new("wasm-opt")
         .args(["-O2", "--all-features", "-o"])
         .arg(wasm)
         .arg(wasm)
         .status();
-    match result {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => bail!("wasm-opt failed with {status}"),
-        Err(error) => {
-            println!("warning: wasm-opt not available ({error}); the bundle is larger than it needs to be");
-            Ok(())
+    let problem = match result {
+        Ok(status) if status.success() => return,
+        Ok(status) => format!("wasm-opt failed with {status}"),
+        Err(error) => format!("wasm-opt is not available ({error})"),
+    };
+    println!("warning: {problem}; the bundle is larger than it needs to be");
+}
+
+/// Puts a compressed copy beside every file, which the server sends instead. Over plain http no browser takes more than gzip.
+fn compress(folder: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let file = entry?.path();
+        if let Err(error) = proc::capture(Command::new("gzip").args(["-9", "--keep", "--force"]).arg(&file)) {
+            println!("warning: no compressed copy, other devices load for longer: {error:#}");
+            break;
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -151,6 +212,18 @@ mod tests {
         for file in ["shell.js", "shell_bg.wasm"] {
             assert!(folder.path().join(file).exists(), "{file} is missing");
         }
+    }
+
+    #[test]
+    fn a_new_build_and_another_kind_of_bundle_are_noticed() {
+        let folder = tempfile::tempdir().unwrap();
+        let input = folder.path().join("shell.wasm");
+        std::fs::write(&input, "one").unwrap();
+        let first = describe(&input, false).unwrap();
+        assert_eq!(first, describe(&input, false).unwrap());
+        assert_ne!(first, describe(&input, true).unwrap());
+        std::fs::write(&input, "two and more").unwrap();
+        assert_ne!(first, describe(&input, false).unwrap());
     }
 
     #[test]
