@@ -68,6 +68,23 @@ Su un Mac il clic destro si fa con due dita, oppure con Ctrl e un clic. Alt è i
 | Esc o P | Pausa |
 | F | Schermo intero |
 
+### Con le dita
+
+Su telefoni e tablet con Android si gioca con l'app, tenendo il dispositivo in orizzontale. Lo stesso elenco si trova anche nel gioco, alla
+voce **Comandi**.
+
+| Dove | Che cosa fa |
+|---|---|
+| Trascini il pollice nella parte sinistra | Corri dove lo spingi |
+| Trascini nella parte destra | Giri la visuale. Con due dita la avvicini o la allontani |
+| Tocchi il terreno, una liana o una scala di liane | Corri fin lì, afferri la liana, sali fino in cima |
+| Tocchi un nemico o una persona | Lo prendi di mira, le parli |
+| Pulsante grande | Azione principale: attacchi, afferri una liana, ti lasci andare, raccogli un seme, parli. Il disegno mostra che cosa fa in quel momento |
+| Pulsanti attorno a quello grande | I due superpoteri, la schivata, l'altra arma e la Linfa |
+| Pulsanti in alto a destra | La scheda dell'eroe, la mappa e la pausa |
+
+Il tasto Indietro apre la pausa. Se esci dal gioco o arriva una chiamata, la partita si ferma e si salva da sola.
+
 ## La difficoltà
 
 | Livello | Per chi è |

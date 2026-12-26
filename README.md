@@ -312,8 +312,9 @@ Edge has not been tried either; it is built on the same engine as Chrome.
 with 45 to 55 pictures a second in a window of 1844 x 1016, the browser version with about 49 in Chrome 135, and the server answered 20 360 requests in
 40 seconds without a failure. That was a look of a few minutes and no play-through.
 
-**Android**, 26 December 2026: tried on a virtual phone with Android 16: new game by touch, home key, back key, the app ended by the system, *Continua*. No real
-phone yet.
+**Android**, 26 December 2026: on a Samsung Galaxy S26 Ultra with Android 17, 60 pictures a second standing, running, swinging and fighting, for seven and a half
+minutes without getting warm; new game by touch, home key, back key, the app ended by the system, *Continua*. The same by touch on a virtual phone with Android 16.
+[docs/PHONE.md](docs/PHONE.md) has the numbers. No tablet yet.
 
 ## Where things are
 

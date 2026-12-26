@@ -86,7 +86,8 @@ Se l'altro computer non trova il gioco:
 [linux]      sudo ufw allow 8080/tcp                   (Ubuntu)
 - Su un Mac il browser può chiedere il permesso di accedere alla rete locale. Consentilo.
 
-Telefoni e tablet non vanno bene: per giocare servono la tastiera e il puntatore.
+Per telefoni e tablet con Android c'è l'app, che si gioca con le dita: copia il file
+TheSpade-android.apk sul dispositivo e aprilo. Non ha bisogno del server né della rete.
 
 
 SE QUALCOSA NON VA

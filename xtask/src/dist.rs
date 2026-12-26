@@ -63,6 +63,11 @@ pub fn run(args: &Args) -> Result<()> {
     let folder = root.join(&args.out).join(format!("TheSpade-{}", target.system.name()));
     pack(&root, &built, target.system, &folder)?;
     shrink(&folder, &target);
+    if target.system == System::Linux && target.triple() == linux::TRIPLE {
+        for name in [GAME, SERVER] {
+            linux::silence(&folder.join(target.system.program(name)))?;
+        }
+    }
     if target.system == System::Macos {
         let app = folder.join(APP);
         link_assets(&app)?;

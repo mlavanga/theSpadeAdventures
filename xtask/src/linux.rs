@@ -28,7 +28,21 @@ type Version = (u32, u32);
 #[derive(Debug, PartialEq, Eq)]
 struct Program {
     libraries: Vec<String>,
+    needs: Vec<Need>,
     /// With an older C library it does not start.
+    glibc: Version,
+}
+
+/// A version of a library in which a program looks for functions.
+#[derive(Debug, PartialEq, Eq)]
+struct Need {
+    /// Where it stands in the file
+    at: usize,
+    /// Which of the libraries
+    library: usize,
+    /// The program looks for itself whether the functions are there.
+    is_weak: bool,
+    /// Of the C library, if it is one of them.
     glibc: Version,
 }
 
@@ -64,6 +78,39 @@ pub fn check(program: &Path) -> Result<String> {
     Ok(format!("glibc {major}.{minor} {}", found.libraries.join(" ")))
 }
 
+/// Rust uses two functions of the C library 2.39 where they exist, and an older library says at every start that it does not know this version. That
+/// looks like a fault and is none. So the program asks for them in the newest version that it needs anyway: they are not there either, and nobody says
+/// a word. Gives the number of versions that are named no more.
+pub fn silence(program: &Path) -> Result<usize> {
+    let place = || program.display().to_string();
+    let mut bytes = std::fs::read(program).with_context(place)?;
+    let count = hush(&mut bytes).with_context(|| format!("{} is no program for Linux", place()))?;
+    if count > 0 {
+        std::fs::write(program, bytes).with_context(place)?;
+    }
+    Ok(count)
+}
+
+fn hush(bytes: &mut [u8]) -> Option<usize> {
+    let found = read(bytes)?;
+    let mut count = 0;
+    for weak in found
+        .needs
+        .iter()
+        .filter(|need| need.is_weak && need.glibc > found.glibc)
+    {
+        let same = |need: &&Need| need.library == weak.library && !need.is_weak && need.glibc > (0, 0);
+        if let Some(known) = found.needs.iter().filter(same).max_by_key(|need| need.glibc) {
+            // The checksum of the name, and where the name stands
+            for part in [0, 8] {
+                bytes.copy_within(known.at + part..known.at + part + 4, weak.at + part);
+            }
+            count += 1;
+        }
+    }
+    Some(count)
+}
+
 /// The headers, segments and needs of the "executable and linkable format", for 64 bits.
 fn read(bytes: &[u8]) -> Option<Program> {
     const LOADED: usize = 1;
@@ -72,7 +119,6 @@ fn read(bytes: &[u8]) -> Option<Program> {
     const LIBRARY: usize = 1;
     const NAMES: usize = 5;
     const VERSIONS: usize = 0x6fff_fffe;
-    /// The program looks for itself whether the function is there.
     const WEAK: usize = 2;
 
     if bytes.get(..6)? != b"\x7fELF\x02\x01" {
@@ -104,22 +150,33 @@ fn read(bytes: &[u8]) -> Option<Program> {
 
     let mut libraries = entries(LIBRARY).map(text).collect::<Option<Vec<_>>>()?;
     libraries.sort();
-    let mut glibc = (0, 0);
+    let mut needs = Vec::new();
+    let mut count = 0;
     let mut library = entries(VERSIONS)
         .next()
         .map_or(Some(None), |at| in_file(at).map(Some))?;
     while let Some(at) = library {
         let mut version = at + u32(bytes, at + 8)?;
         for _ in 0..u16(bytes, at + 2)? {
-            if u16(bytes, version + 4)? & WEAK == 0 {
-                glibc = glibc.max(number(&text(u32(bytes, version + 8)?)?).unwrap_or_default());
-            }
+            needs.push(Need {
+                at: version,
+                library: count,
+                is_weak: u16(bytes, version + 4)? & WEAK != 0,
+                glibc: number(&text(u32(bytes, version + 8)?)?).unwrap_or_default(),
+            });
             version += u32(bytes, version + 12)?;
         }
+        count += 1;
         let next = u32(bytes, at + 12)?;
         library = (next > 0).then_some(at + next);
     }
-    Some(Program { libraries, glibc })
+    let strong = needs.iter().filter(|need| !need.is_weak).map(|need| need.glibc);
+    let glibc = strong.max().unwrap_or_default();
+    Some(Program {
+        libraries,
+        needs,
+        glibc,
+    })
 }
 
 /// `GLIBC_2.3.4` is 2.3.
@@ -179,6 +236,7 @@ mod tests {
         put(NEEDS + 8, &[16]);
         for (index, (version, is_weak)) in versions.iter().enumerate() {
             let at = NEEDS + 16 * (index + 1);
+            put(at, &[index as u8 + 1]);
             put(at + 4, &[u8::from(*is_weak) * 2]);
             put(at + 8, &name(version).to_le_bytes());
             put(at + 12, &[16]);
@@ -198,6 +256,37 @@ mod tests {
         let game = read(&program(&["libm.so.6", "libc.so.6"], &versions)).unwrap();
         assert_eq!(game.libraries, ["libc.so.6", "libm.so.6"]);
         assert_eq!(game.glibc, (2, 34), "what is weak may be missing");
+    }
+
+    #[test]
+    fn an_older_system_is_not_told_of_what_it_lacks() {
+        let versions = [
+            ("GLIBC_2.18", true),
+            ("GLIBC_2.39", true),
+            ("GLIBC_2.34", false),
+            ("GLIBC_2.41", true),
+            ("GLIBC_2.3.4", false),
+            ("GCC_3.0", false),
+        ];
+        let mut game = program(&["libc.so.6"], &versions);
+        let before = read(&game).unwrap();
+        assert_eq!(hush(&mut game), Some(2));
+        let after = read(&game).unwrap();
+        let all: Vec<_> = after.needs.iter().map(|need| need.glibc).collect();
+        assert_eq!(all, [(2, 18), (2, 34), (2, 34), (2, 34), (2, 3), (0, 0)]);
+        let sums: Vec<_> = after.needs.iter().map(|need| game[need.at]).collect();
+        assert_eq!(sums, [1, 3, 3, 3, 5, 6], "the checksum belongs to the name");
+        let is_same = |old: &Need, new: &Need| old.at == new.at && old.is_weak == new.is_weak;
+        assert!(
+            before
+                .needs
+                .iter()
+                .zip(&after.needs)
+                .all(|(old, new)| is_same(old, new))
+        );
+        assert_eq!(hush(&mut game), Some(0), "once is enough");
+        let mut lonely = program(&["libc.so.6"], &[("GLIBC_2.39", true)]);
+        assert_eq!(hush(&mut lonely), Some(0), "there is no other version to name");
     }
 
     #[test]
