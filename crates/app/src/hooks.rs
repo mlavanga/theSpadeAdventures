@@ -21,6 +21,7 @@
 //! | `{"slow":3}` | No frame moves the game on by more than so many milliseconds, for pictures of a quick moment. `0`: as always |
 //! | `{"measure":15}` | Measures the frames of the next 15 seconds; then `state().measured` has the result |
 //! | `{"frames":true}` | `"frames":[...]` are the times between the frames since the last such command, in milliseconds. `false` stops counting |
+//! | `{"holes":[[0,360,52,412]]}` | The screen has holes there, as phones have for the camera: left, top, right and bottom in pixels as pointer events count them. `[]`: none |
 //! | `{"state":true}` | Desktop: `"state"` is what `state()` returns in the browser |
 //! | `{"key":["Enter",true]}` | Desktop: presses (`true`) or releases a key, by the names of `KeyboardEvent.code` |
 //! | `{"pointer":[x,y]}` | Desktop: moves the pointer |
@@ -44,6 +45,7 @@ use ts_contracts::{
 use ts_core::{EnemyKind, Progress, Settings};
 
 use crate::clock::{self, Spent};
+use crate::hole::{Hidden, Holes};
 
 /// Frames between two looks at the game.
 const LOOK_EVERY: u32 = 3;
@@ -91,6 +93,10 @@ pub struct State {
     pub pixels: Option<[u32; 2]>,
     /// Every text that can be seen, with its middle and its size on the canvas: click there to press a button.
     pub texts: Vec<TextState>,
+    /// The holes of the screen: left, top, right and bottom, as `size` counts.
+    pub holes: Vec<[f32; 4]>,
+    /// What the player should read or press and lies under one of them.
+    pub hidden: Vec<String>,
     pub measured: Option<Measured>,
 }
 
@@ -179,6 +185,7 @@ enum Command {
     Slow(f32),
     Measure(f32),
     Frames(bool),
+    Holes(Vec<[f32; 4]>),
     State(bool),
     Key(String, bool),
     Pointer([f32; 2]),
@@ -380,6 +387,15 @@ fn carry_out(world: &mut World, order: Command) {
                 result: None,
             });
         }
+        Command::Holes(holes) => {
+            let mut windows = world.query_filtered::<&Window, With<PrimaryWindow>>();
+            let scale = windows.iter(world).next().map_or(1.0, Window::scale_factor);
+            let hole = |hole: [f32; 4]| {
+                let [left, top, right, bottom] = hole.map(|at| at * scale);
+                Rect::new(left, top, right, bottom)
+            };
+            world.insert_resource(Holes(holes.into_iter().map(hole).collect()));
+        }
         #[cfg(not(target_arch = "wasm32"))]
         order => desktop::obey(world, order),
         #[cfg(target_arch = "wasm32")]
@@ -467,6 +483,7 @@ struct Sight<'w, 's> {
             &'static InheritedVisibility,
         ),
     >,
+    hidden: Hidden<'w, 's>,
 }
 
 type State_<S> = bevy::state::state::State<S>;
@@ -498,11 +515,8 @@ fn look(mut frame: Local<u64>, mut wait: Local<u32>, sight: Sight) {
 
 fn describe(sight: &Sight) -> State {
     // Of the window alone: the factor of a node also holds the scale of the interface.
-    let per_pixel = sight
-        .window
-        .iter()
-        .next()
-        .map_or(1.0, |window| window.scale_factor().recip());
+    let window = sight.window.iter().next();
+    let per_pixel = window.map_or(1.0, |window| window.scale_factor().recip());
     let hero = sight.heroes.iter().next();
     let feet = hero.map(|(_, body, ..)| body.mover.feet);
     let mut enemies: Vec<(Entity, EnemyState)> = Vec::new();
@@ -588,6 +602,8 @@ fn describe(sight: &Sight) -> State {
             .iter()
             .filter_map(|text| visible_text(text, per_pixel))
             .collect(),
+        holes: window.map(|window| sight.hidden.holes(window)).unwrap_or_default(),
+        hidden: window.map(|window| sight.hidden.names(window)).unwrap_or_default(),
         measured: sight.measurement.result,
         ..State::default()
     }
@@ -847,6 +863,8 @@ mod tests {
             );
         }
         assert_eq!(read(r#"{"exit":true}"#), Some(Command::Exit(true)));
+        let holes = Command::Holes(vec![[0.0, 360.0, 52.0, 412.0]]);
+        assert_eq!(read(r#"{"holes":[[0,360,52,412]]}"#), Some(holes));
         let troll = Command::Summon(EnemyKind::TrollDiFango, 8.0);
         assert_eq!(read(r#"{"summon":["troll_di_fango",8]}"#), Some(troll));
         assert!(command(r#"{"summon":["drago",8]}"#).contains("\"ok\":false"));

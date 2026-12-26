@@ -2,7 +2,7 @@
 <!-- What Android knows about the app. `cargo xtask android` adds the version. There is no Java in it, and it asks for no permission. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thespade.adventures">
 
-    <!-- 34 keeps the window beside the hole for the camera, and the way back an ordinary key. -->
+    <!-- 34 keeps the way back an ordinary key. From 35 on the system also decides by itself how the window and its bars share the screen. -->
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- Vulkan 1.0: the engine draws with nothing else on Android. -->

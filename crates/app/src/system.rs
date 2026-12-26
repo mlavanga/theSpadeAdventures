@@ -1,5 +1,5 @@
 //! What the app asks Android for, because neither the engine nor `NativeActivity` offers it: a screen without the bars of the system and with an
-//! even pace, a message with a button, and whether the system has thrown the app away.
+//! even pace, where the camera looks through it, a message with a button, and whether the system has thrown the app away.
 //!
 //! All of that is Java. None of the crates that the game uses hands Java's native interface on, so its functions are taken out of its table by
 //! their places, which the specification fixes for ever: <https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html>. Nothing else in
@@ -9,11 +9,12 @@
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::null_mut;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use bevy::android::ANDROID_APP;
 use bevy::android::android_activity::AndroidApp;
 use bevy::log::warn;
+use bevy::math::Rect;
 
 /// An object, a class or a method of Java.
 type Object = *mut c_void;
@@ -32,8 +33,10 @@ const CLASS_OF: usize = 31;
 const METHOD: usize = 33;
 const CALL_FOR_OBJECT: usize = 36;
 const CALL_FOR_TRUTH: usize = 39;
+const CALL_FOR_NUMBER: usize = 51;
 const CALL: usize = 63;
 const FIELD: usize = 94;
+const NUMBER: usize = 100;
 const PUT_FRACTION: usize = 111;
 const STATIC_METHOD: usize = 113;
 const CALL_STATIC_FOR_NUMBER: usize = 131;
@@ -46,8 +49,10 @@ const THREAD: usize = 6;
 
 /// Version 1.6 of the interface, which every Android has.
 const VERSION: i32 = 0x0001_0006;
-/// Room for that many objects at once. The longest talk needs ten.
-const OBJECTS: i32 = 32;
+/// Room for that many objects at once. The longest talk, about four holes, needs thirty-five.
+const OBJECTS: i32 = 48;
+/// A screen has one at each side at most.
+const MOST_HOLES: i32 = 4;
 
 /// Android 11, the first one with a controller for the bars.
 const HAS_CONTROLLER: i32 = 30;
@@ -61,6 +66,8 @@ const PACE: f32 = 60.0;
 
 /// The message on the screen, `None` if Android could not show it.
 static MESSAGE: OnceLock<Option<usize>> = OnceLock::new();
+/// The last answer to [`ask_for_holes`].
+static HOLES: Mutex<Option<Vec<Rect>>> = Mutex::new(None);
 
 /// One argument of a method.
 #[derive(Clone, Copy)]
@@ -173,6 +180,15 @@ impl Java {
         self.unless_failed(())
     }
 
+    /// What a field holds that is a whole number.
+    fn number(&self, of: Object, name: &CStr) -> Option<i32> {
+        type Get = unsafe extern "system" fn(*mut Table, Object, Object) -> i32;
+        let field = self.method(FIELD, self.class_of(of)?, name, c"I")?;
+        // SAFETY: Java has found this field, of this type, in the class of the object.
+        let number = unsafe { function::<Get>(self.thread, NUMBER)(self.thread, of, field) };
+        self.unless_failed(number)
+    }
+
     fn object(&self, of: Object, name: &CStr, signature: &CStr, values: &[Value]) -> Option<Object> {
         self.ask(CALL_FOR_OBJECT, of, name, signature, values)
     }
@@ -261,6 +277,43 @@ pub fn take_the_screen() {
         java.order(controller, c"setSystemBarsBehavior", Some(BARS_COME_BY_SWIPE))?;
         java.order(controller, c"hide", Some(bars))
     });
+}
+
+/// Asks where the camera looks through the window. The answer comes a little later, see [`holes`].
+///
+/// Nobody tells the game when it changes: a phone that is turned round stays on its side, and the engine passes on nothing of what Android says
+/// about the edges of the window.
+pub fn ask_for_holes() {
+    on_the_screen("where the camera is", |java| {
+        const INSETS: &CStr = c"()Landroid/view/WindowInsets;";
+        const CUTOUT: &CStr = c"()Landroid/view/DisplayCutout;";
+        let window = java.object(java.activity, c"getWindow", c"()Landroid/view/Window;", &[])?;
+        let view = java.object(window, c"getDecorView", c"()Landroid/view/View;", &[])?;
+        // Nothing before the window is on the screen, and nothing if there is no hole in it.
+        let insets = java.object(view, c"getRootWindowInsets", INSETS, &[])?;
+        if insets.is_null() {
+            return Some(());
+        }
+        let cutout = java.object(insets, c"getDisplayCutout", CUTOUT, &[])?;
+        let mut holes = Vec::new();
+        if !cutout.is_null() {
+            let list = java.object(cutout, c"getBoundingRects", c"()Ljava/util/List;", &[])?;
+            let count: i32 = java.ask(CALL_FOR_NUMBER, list, c"size", c"()I", &[])?;
+            for number in 0..count.min(MOST_HOLES) {
+                let hole = java.object(list, c"get", c"(I)Ljava/lang/Object;", &[Value { number }])?;
+                let [left, top, right, bottom] =
+                    [c"left", c"top", c"right", c"bottom"].map(|side| java.number(hole, side));
+                holes.push(Rect::new(left? as f32, top? as f32, right? as f32, bottom? as f32));
+            }
+        }
+        *HOLES.lock().unwrap_or_else(PoisonError::into_inner) = Some(holes);
+        Some(())
+    });
+}
+
+/// The answer to [`ask_for_holes`], once: every hole in pixels of the window.
+pub fn holes() -> Option<Vec<Rect>> {
+    HOLES.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
 
 /// Shows a message with a button that closes it.

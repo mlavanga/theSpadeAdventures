@@ -24,6 +24,7 @@ mod platform;
 mod away;
 #[cfg(feature = "testhooks")]
 mod clock;
+mod hole;
 #[cfg(feature = "testhooks")]
 mod hooks;
 mod ready;
@@ -43,7 +44,7 @@ pub fn run(parts: impl PluginGroup) -> AppExit {
         // Before all parts, because they report to `Loading` while they are built.
         .add_plugins(ContractsPlugin)
         .add_plugins(parts)
-        .add_plugins(ready::ReadyPlugin)
+        .add_plugins((ready::ReadyPlugin, hole::HolePlugin))
         .insert_resource(RenderErrorHandler(stop_and_tell));
     #[cfg(feature = "testhooks")]
     app.add_plugins(hooks::HooksPlugin);

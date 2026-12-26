@@ -4,5 +4,6 @@
     <style name="Game" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/night</item>
         <item name="android:windowSplashScreenBackground">@color/night</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>

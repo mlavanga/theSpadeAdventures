@@ -571,6 +571,26 @@ mod tests {
         assert_eq!(PACKAGE.replace('-', "_"), library);
     }
 
+    /// Every system finds a look of its own, and on each of them the picture has to fill the screen, around the hole for the camera.
+    #[test]
+    fn the_window_goes_around_the_hole_for_the_camera_on_every_system() {
+        let looks = [
+            include_str!("../package/android/res/values/values.xml"),
+            include_str!("../package/android/res/values-v31/values.xml"),
+        ];
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("package/android/res");
+        let folders = std::fs::read_dir(folder).unwrap().flatten();
+        let own = folders.filter(|folder| folder.path().join("values.xml").exists());
+        assert_eq!(own.count(), looks.len(), "nobody looks at one of them");
+        for look in looks {
+            assert!(look.contains("<style name=\"Game\""), "{look}");
+            assert!(
+                look.contains("<item name=\"android:windowLayoutInDisplayCutoutMode\">shortEdges</item>"),
+                "{look}"
+            );
+        }
+    }
+
     #[test]
     fn the_app_holds_the_assets_and_names_nobody() {
         let folder = tempfile::tempdir().unwrap();

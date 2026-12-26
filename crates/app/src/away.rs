@@ -1,23 +1,43 @@
-//! What a phone does to a game that a computer never does: it puts the game out of sight in the middle of a fight, and it has a key for "back".
+//! What a phone does to a game that a computer never does: it puts the game out of sight in the middle of a fight, it gives it another window
+//! meanwhile, and it has a key for "back". (A message above the game takes the focus away. That pauses it on every computer, see `ts_ui`.)
 
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
-use bevy::window::{AppLifecycle, WindowEvent};
+use bevy::window::{AppLifecycle, PrimaryWindow, WindowEvent};
 use ts_contracts::{Keep, Phase};
 
-pub struct AwayPlugin;
+/// Tells how large the window is on the screen, in pixels. Nothing while there is none.
+pub struct AwayPlugin(pub fn() -> Option<UVec2>);
+
+#[derive(Resource)]
+struct RealSize(fn() -> Option<UVec2>);
 
 impl Plugin for AwayPlugin {
     fn build(&self, app: &mut App) {
         // Before anybody reads a key, and early enough for the hero to be stored in the same frame: there is no other one.
         app.add_message::<AppLifecycle>()
-            .add_systems(First, (back_is_escape, pause_and_keep));
+            .insert_resource(RealSize(self.0))
+            .add_systems(First, (back_is_escape, pause_and_keep, take_the_size));
     }
 }
 
 /// Whether the app goes out of sight. This frame is its last one, and in the background the system may end it without a word.
 fn is_leaving(change: &AppLifecycle) -> bool {
     matches!(change, AppLifecycle::WillSuspend | AppLifecycle::Suspended)
+}
+
+/// The engine hears of a new size only while the game is in front. Whoever comes back to half a screen, or from it, would get a squeezed picture
+/// and buttons beside the places where they listen.
+fn take_the_size(real: Res<RealSize>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    let Some(size) = (real.0)().filter(|size| size.min_element() > 0) else {
+        return;
+    };
+    for mut window in &mut windows {
+        if window.physical_size() != size {
+            // The engine tells the others, because it compares.
+            window.resolution.set_physical_resolution(size.x, size.y);
+        }
+    }
 }
 
 /// Whoever comes back finds the page of the pause, and *Continua* the same place if the system has ended the app meanwhile.
@@ -71,9 +91,16 @@ mod tests {
 
     use super::*;
 
+    /// The window as it is on the screen.
+    const REAL: UVec2 = UVec2::new(1160, 1080);
+
+    fn size() -> Option<UVec2> {
+        Some(REAL)
+    }
+
     fn app(phase: Option<Phase>) -> App {
         let mut app = App::new();
-        app.add_plugins((StatesPlugin, InputPlugin, ContractsPlugin, AwayPlugin));
+        app.add_plugins((StatesPlugin, InputPlugin, ContractsPlugin, AwayPlugin(size)));
         app.add_message::<WindowEvent>();
         if let Some(phase) = phase {
             app.world_mut()
@@ -110,6 +137,26 @@ mod tests {
         assert_eq!(leave(Some(Phase::Fallen)), (Some(Phase::Fallen), false));
         assert_eq!(leave(Some(Phase::Won)), (Some(Phase::Won), false));
         assert_eq!(leave(None), (None, false));
+    }
+
+    #[test]
+    fn a_window_that_has_changed_out_of_sight_gets_its_real_size() {
+        let mut app = app(None);
+        let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
+        app.update();
+        let looks = |app: &mut App| {
+            let window = app.world_mut().entity_mut(window).into_mut::<Window>();
+            window.expect("a window").into_inner().physical_size()
+        };
+        assert_eq!(looks(&mut app), REAL);
+        app.world_mut().clear_trackers();
+        app.update();
+        let changed = app
+            .world_mut()
+            .query_filtered::<(), Changed<Window>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(changed, 0, "the engine would work on it in every frame");
     }
 
     #[test]

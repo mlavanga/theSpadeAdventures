@@ -5,5 +5,8 @@
     <color name="night">#040806</color>
     <style name="Game" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/night</item>
+        <!-- The window fills the screen and goes around the hole for the camera. Otherwise a black strip stays beside it. What the player reads or
+             presses keeps away from the hole by itself (`crates/app/src/hole.rs`). -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>
