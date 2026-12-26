@@ -29,8 +29,8 @@ game that is fluid and nice to play, and for one that runs on many computers. Ju
 - **Limits.** Chrome on this laptop: 250 draw calls with shadows and 600 000 triangles for the forest, 60 more calls for figures, effects and display,
   3 ms of rules per step, 2 ms of building meshes per frame. Loading at most 20 s cold and 8 s warm; every part of the full game together may add
   1.5 s (world 1.0, all others 0.5). The program has 1 MB left (ADR-001, 20).
-  **There is no time left in the picture:** on 26 December Chrome reaches 54 to 55 pictures a second at full screen here, every tenth one late (33 ms); the limits are 55 and
-  95 % within 22 ms. Whoever adds something saves as much elsewhere. Nothing may be prepared after the loading screen that stops a picture.
+  **The picture has no reserve:** at noon on 26 December Chrome reaches 57.9 pictures a second at full screen here (limit 55), 95 % within 19.0 ms
+  (limit 22), but the adaptive quality already gives up 10 to 50 % of the reach for it, and on a hot laptop it is 55.0. Whoever adds something saves as much elsewhere. Nothing may be prepared after the loading screen that stops a picture.
   Timings while others work are indicative: say so, and spend no more than ten minutes on them.
 - **WebGL2 is the floor**, other devices use plain http, and Safari, Windows and macOS have to work as well (plan §0.3). WebGL2 promises only
   12 uniform buffers per shader stage and 16 textures: no material may need more than 11 and 15 in all, those of the engine included
