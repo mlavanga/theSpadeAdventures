@@ -4,7 +4,8 @@
 use bevy::prelude::*;
 use ts_collision::Shape;
 use ts_combat::CombatPlugin;
-use ts_contracts::{Body, Burst, CANVAS, Conditions, ContractsPlugin, Effect, Harm, Life, MainCamera};
+use ts_contracts::{Body, Burst, CANVAS, Conditions, ContractsPlugin, Effect, Enemy, Harm, Life, MainCamera};
+use ts_core::EnemyKind;
 
 /// Seconds after which everything begins anew.
 const ROUND: f32 = 1.8;
@@ -70,6 +71,10 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: R
         let middle = Transform::from_xyz(0.0, 0.9, 0.0);
         commands.spawn((
             Body::new(Shape::HERO, Vec3::new(x, 0.0, -1.0), 0.0),
+            // Robots, because lightning only runs over them.
+            Enemy {
+                kind: EnemyKind::DroneSegatore,
+            },
             Life { now: 1.0, full: 1.0 },
             children![(Mesh3d(mesh.clone()), color.clone(), middle)],
         ));
@@ -91,7 +96,7 @@ fn go_round(time: Res<Time>, mut bursts: MessageWriter<Burst>, mut bodies: Query
     let lasting: [fn(&mut Conditions); 4] = [
         |it| it.healing = 1.0,
         |it| it.guarded = 1.0,
-        |it| (it.stunned, it.exposed) = (1.0, 1.0),
+        |it| it.stunned = 1.0,
         |it| (it.slowed, it.is_eager) = (1.0, true),
     ];
     for (mut conditions, set) in bodies.iter_mut().zip(lasting) {

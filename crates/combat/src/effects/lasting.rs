@@ -19,6 +19,7 @@ pub(crate) struct Shown<'a> {
     pub radius: f32,
     pub height: f32,
     pub velocity: Vec3,
+    pub is_robot: bool,
     pub conditions: &'a Conditions,
 }
 
@@ -36,6 +37,7 @@ pub(crate) fn conditions(body: Shown, show: &mut Show, canvas: &mut Canvas, real
         place,
         radius,
         height,
+        is_robot,
         conditions,
         ..
     } = body;
@@ -184,20 +186,10 @@ pub(crate) fn conditions(body: Shown, show: &mut Show, canvas: &mut Canvas, real
             LIME.at(0.25 * share),
         );
     }
-    if conditions.exposed > 0.0 {
-        let share = ease(conditions.exposed);
+    // Lightning runs over a robot that cannot move. Whoever stands open for a harder blow, robot or not, has a star from `ts_enemies`.
+    if is_robot && conditions.stunned > 0.0 {
+        let share = ease(conditions.stunned);
         let middle = feet + Vec3::Y * 0.5 * height;
-        let beat = 0.6 + 0.4 * libm::sinf(now * 14.0);
-        let ink = Ink::light(2.6, 0.45, 1.3).at(share * beat);
-        canvas.facing(
-            Shape::Ring,
-            middle,
-            Vec2::splat(0.62 * height),
-            now * 2.0,
-            0.6,
-            0.1,
-            ink,
-        );
         for i in 0..2 {
             let from = middle + spin(now * 9.0 + 3.0 * i as f32) * radius - Vec3::Y * 0.3 * height;
             let to = middle + spin(now * 7.0 + 2.0 + 3.0 * i as f32) * radius + Vec3::Y * 0.4 * height;
@@ -541,4 +533,41 @@ pub(crate) fn dragged(middle: Vec3, show: &mut Show, realm: Option<&Realm>) {
 pub(crate) fn rope(from: Vec3, to: Vec3, canvas: &mut Canvas) {
     let ink = Ink::solid(0.62, 0.50, 0.30);
     canvas.line(Shape::Rope, from + Vec3::Y * 0.4, to, 0.035, 0.0, 0.0, ink);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_enemy_has_no_second_sign_and_a_stunned_robot_has_lightning() {
+        let place = Transform::from_xyz(0.0, 0.0, -5.0);
+        let sprites = |is_robot, conditions: Conditions| {
+            let (mut show, mut canvas) = (Show::default(), Canvas::default());
+            let body = Shown {
+                place: &place,
+                radius: 0.5,
+                height: 1.5,
+                velocity: Vec3::ZERO,
+                is_robot,
+                conditions: &conditions,
+            };
+            super::conditions(body, &mut show, &mut canvas, None);
+            let is_lightning = |sprite: &&_| -> bool {
+                let [[.., shape], ..]: &[[f32; 4]; 4] = sprite;
+                *shape == f32::from(Shape::Lightning as u8)
+            };
+            (canvas.sprites.len(), canvas.sprites.iter().filter(is_lightning).count())
+        };
+        let open = |stunned| Conditions {
+            stunned,
+            exposed: 1.0,
+            ..default()
+        };
+        for is_robot in [false, true] {
+            assert_eq!(sprites(is_robot, open(0.0)), (0, 0), "a robot: {is_robot}");
+        }
+        assert_eq!(sprites(true, open(1.0)).1, 2);
+        assert_eq!(sprites(false, open(1.0)).1, 0);
+    }
 }

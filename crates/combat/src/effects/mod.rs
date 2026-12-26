@@ -15,8 +15,10 @@ mod sprite;
 use bevy::prelude::*;
 use ts_arsenal::Look;
 use ts_contracts::{
-    Act, AppState, Body, Burst, Conditions, Detail, Effect, Hero, Loading, MainCamera, Phase, Realm, Shake, ShowSet,
+    Act, AppState, Body, Burst, Conditions, Detail, Effect, Enemy, Hero, Loading, MainCamera, Phase, Realm, Shake,
+    ShowSet,
 };
+use ts_core::Family;
 
 use super::shots::{Ropes, Shots};
 use draw::Drawn;
@@ -120,6 +122,7 @@ type Bodies<'a> = (
     &'a Conditions,
     &'a Act,
     Option<&'a Hero>,
+    Option<&'a Enemy>,
 );
 
 fn show_all(
@@ -151,7 +154,7 @@ fn show_all(
     show.flow = 1.0;
 
     let middle = |body: &Body, place: &Transform| place.translation + Vec3::Y * 0.5 * body.mover.shape.height;
-    let hero = bodies.iter().find(|(.., hero)| hero.is_some());
+    let hero = bodies.iter().find(|(.., hero, _)| hero.is_some());
     for burst in bursts.read() {
         if burst.effect == Effect::Leap {
             if let Some((who, place, body, ..)) = hero {
@@ -159,10 +162,8 @@ fn show_all(
             }
             continue;
         }
-        let is_near = |(who, place, ..): (Entity, &Transform, &Body, &Conditions, &Act, Option<&Hero>)| {
-            (place.translation.distance(burst.at) < 1.5).then_some(who)
-        };
-        show.burst(*burst, hero.and_then(is_near), realm);
+        let near = hero.filter(|(_, place, ..)| place.translation.distance(burst.at) < 1.5);
+        show.burst(*burst, near.map(|(who, ..)| who), realm);
         let strength = match burst.effect {
             Effect::Shockwave => 0.65,
             Effect::Pulse | Effect::Serpent => 0.3,
@@ -178,13 +179,14 @@ fn show_all(
     let place = |entity| bodies.get(entity).ok().map(|(_, place, body, ..)| middle(body, place));
     show.flow = (60.0 * step).min(3.0);
     show.go_on(step, canvas, realm, place);
-    for (_, place, body, conditions, act, hero) in &bodies {
+    for (_, place, body, conditions, act, hero, enemy) in &bodies {
         let shape = body.mover.shape;
         let shown = Shown {
             place,
             radius: shape.radius,
             height: shape.height,
             velocity: body.mover.velocity,
+            is_robot: enemy.is_some_and(|enemy| enemy.kind.family() == Family::Robot),
             conditions,
         };
         lasting::conditions(shown, show, canvas, realm);
