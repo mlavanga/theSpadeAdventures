@@ -1,5 +1,7 @@
 //! Things that stand or lie around: how large they are and what of them is solid. `props.rs` draws them.
 
+use std::f32::consts::PI;
+
 use glam::{Vec2, Vec3, vec2};
 use ts_collision::Capsule;
 use ts_core::Rng;
@@ -7,6 +9,12 @@ use ts_worldgen::{Kind, Size};
 
 /// How high the lower side of the tracks of an engine is above its middle.
 pub(crate) const TRACK: f32 = 0.045;
+
+/// Points from one end of a rib or a tusk to the other.
+pub(crate) const BENDS: usize = 7;
+
+/// A bent bone: where its middle is and how thick it is there, relative to the thing.
+pub(crate) type Bend = (Vec3, f32);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Thing {
@@ -41,7 +49,9 @@ impl Thing {
     /// Radius of the circle on the ground that it needs for itself.
     pub fn footprint(&self) -> f32 {
         match self.kind {
-            Kind::Log | Kind::Pile | Kind::Pipe | Kind::Engine => 0.5 * self.length + 0.5,
+            Kind::Log | Kind::Pile | Kind::Pipe | Kind::Engine | Kind::Ribs => 0.5 * self.length + 0.5,
+            Kind::Skull => 1.6 * self.size,
+            Kind::Bone => 0.5 * self.length,
             Kind::Stump => 1.4 * self.size,
             Kind::Web => 0.3,
             Kind::Mushroom => 0.4,
@@ -58,6 +68,8 @@ impl Thing {
             Kind::Pile => (0.5 * self.length, 3.0 * self.size),
             Kind::Engine => (0.5 * self.length, 1.8),
             Kind::Gear | Kind::Blade => (0.6 * self.size, 0.5),
+            Kind::Ribs => (0.5 * self.length, 0.45 * self.size),
+            Kind::Bone => (0.5 * self.length, 2.0 * self.size),
             _ => (0.0, self.footprint()),
         };
         let offset = from - self.place();
@@ -68,7 +80,10 @@ impl Thing {
 
     /// Whether somebody has to walk around it.
     pub fn is_solid(&self) -> bool {
-        !matches!(self.kind, Kind::Web | Kind::Mushroom | Kind::Shrub | Kind::Snag)
+        !matches!(
+            self.kind,
+            Kind::Web | Kind::Mushroom | Kind::Shrub | Kind::Snag | Kind::Bone
+        )
     }
 
     /// To the right of `ahead`.
@@ -109,6 +124,46 @@ impl Thing {
     pub fn arm(&self) -> [Vec3; 2] {
         let start = self.ahead * (0.28 * self.length) + self.up * 2.3;
         [start, start + self.ahead * 4.2 + self.aside() * 0.8 + self.up * 1.6]
+    }
+
+    /// The ribs of a chest that lies on its back, from the spine in the ground to their tips, left and right in turn. Some have broken off.
+    pub(crate) fn ribs(&self) -> impl Iterator<Item = [Bend; BENDS]> + use<> {
+        const PAIRS: usize = 6;
+        /// Directions in the round of a rib at which it begins, below the ground, and at which it ends.
+        const ROUND: (f32, f32) = (-1.35, 1.15);
+        let mut rng = Rng::new(self.seed, "ribs");
+        let (thing, aside) = (*self, self.aside());
+        (0..2 * PAIRS).map(move |index| {
+            let share = ((index / 2) as f32 + 0.5) / PAIRS as f32;
+            let side = if index % 2 == 0 { 1.0 } else { -1.0 };
+            let high = thing.size * libm::sinf(PI * (0.2 + 0.62 * share)) * rng.range(0.88, 1.0);
+            let end = if rng.chance(0.25) {
+                rng.range(-0.3, 0.3)
+            } else {
+                ROUND.1
+            };
+            let lean = rng.range(0.16, 0.32);
+            let foot = thing.ahead * ((0.5 - share) * thing.length);
+            std::array::from_fn(|bend| {
+                let way = bend as f32 / (BENDS - 1) as f32;
+                let (sin, cos) = libm::sincosf(ROUND.0 + (end - ROUND.0) * way);
+                let up = high * (0.44 + 0.56 * sin);
+                let place = foot + aside * (side * 0.42 * high * cos) + Vec3::Y * up - thing.ahead * (lean * up);
+                (place, high * (0.052 - 0.027 * way))
+            })
+        })
+    }
+
+    /// Both tusks of a skull, from its jaw to their tips.
+    pub(crate) fn tusks(&self) -> [[Bend; BENDS]; 2] {
+        [-1.0, 1.0].map(|side| {
+            std::array::from_fn(|bend| {
+                let way = bend as f32 / (BENDS - 1) as f32;
+                let out = side * (0.20 + 0.38 * libm::sinf(0.75 * PI * way));
+                let place = self.ahead * (0.70 + 1.55 * way) + self.aside() * out + Vec3::Y * (0.10 + 0.95 * way * way);
+                (place * self.size, self.size * (0.105 - 0.075 * way))
+            })
+        })
     }
 
     /// Lines on which something heavy lies on the ground, relative to `at`: the lower edges of both tracks of an engine, and the lower sides of
@@ -180,6 +235,22 @@ impl Thing {
             }
             Kind::Cocoon => add(Vec3::ZERO, Vec3::Y * (1.1 * self.size), 0.85 * self.size),
             Kind::TreeFern => add(Vec3::NEG_Y * 0.4, Vec3::Y * self.size, 0.15),
+            // Two straight pieces for each rib and one for each tusk: whoever comes close stops at the bone, not beside it.
+            Kind::Ribs => {
+                for rib in self.ribs() {
+                    let [from, middle, to] = [0, BENDS / 2, BENDS - 1].map(|bend| rib[bend]);
+                    add(from.0, middle.0, 1.6 * middle.1);
+                    add(middle.0, to.0, 1.6 * middle.1);
+                }
+            }
+            Kind::Skull => {
+                let along = self.ahead * self.size;
+                let up = Vec3::Y * (0.20 * self.size);
+                add(up - along * 0.45, up + along * 0.55, 0.40 * self.size);
+                for tusk in self.tusks() {
+                    add(tusk[0].0, tusk[BENDS - 1].0, 1.6 * tusk[BENDS / 2].1);
+                }
+            }
             // As thick as it is nearly up to its end. Whoever could get up there finds a round top.
             Kind::Pillar => add(Vec3::NEG_Y * 0.6, Vec3::Y * (self.length - 0.3 * self.size), self.size),
             _ => {}

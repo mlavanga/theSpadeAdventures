@@ -251,3 +251,39 @@ fn a_piece_that_has_no_room_is_left_out() {
             .any(|thing| thing.kind == Kind::Log && flat(thing.at).distance(middle + vec2(-9.0, -12.0)) < 0.01)
     );
 }
+
+/// Ribs are thin and stand close together. Whoever runs into a chest or a skull stops at the bone, and gets away again from everywhere.
+#[test]
+fn nobody_gets_caught_among_the_bones() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let solids = forest.solids();
+    let mut nearby = Nearby::default();
+    let is_bone = |thing: &&Thing| matches!(thing.kind, Kind::Ribs | Kind::Skull);
+    let bones: Vec<&Thing> = things(&forest).filter(is_bone).collect();
+    assert_eq!(bones.len(), 5);
+    let mut wrong = Vec::new();
+    for bone in bones {
+        let (at, kind) = (flat(bone.at), bone.kind);
+        for i in 0..24 {
+            let way = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 24.0);
+            let ahead = vec3(way.x, 0.0, way.y) * 6.0;
+            let mut hero = Mover::at(Shape::HERO, forest.land.on(at - way * 5.0) + Vec3::Y * 0.05);
+            (0..70).for_each(|_| hero.walk(&solids, &mut nearby, ahead));
+            let near = flat(hero.feet);
+            let past = (near - at).dot(way);
+            // Along the spine there is a way between the ribs.
+            let along = way.dot(flat(bone.ahead).normalize()).abs();
+            if along < 0.5 && past > 0.5 * bone.size {
+                wrong.push(format!("through the {kind:?} at {at} toward {way}, {past} m past it"));
+            }
+            (0..30).for_each(|_| hero.walk(&solids, &mut nearby, -ahead));
+            let gone = (near - flat(hero.feet)).dot(way);
+            if gone < 2.0 {
+                wrong.push(format!(
+                    "caught in the {kind:?} at {at} toward {way}: {gone} m in half a second"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
