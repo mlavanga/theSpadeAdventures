@@ -650,9 +650,10 @@ fn nobody_gets_a_server_without_a_window() {
     let note = place.path("notes");
     let terminal = format!("#!/bin/sh\necho \"$@\" > '{}'\n", note.display());
     write_script(&place.path("xdg-terminal-exec"), &terminal);
-    let server = env!("CARGO_BIN_EXE_thespade-server");
+    // The program names itself without links, and the build folder may be one.
+    let server = fs::canonicalize(env!("CARGO_BIN_EXE_thespade-server")).unwrap();
     let start = |words: &[&str]| {
-        let mut command = Command::new(server);
+        let mut command = Command::new(&server);
         command.args(words).env("PATH", place.0.path()).stdin(Stdio::null());
         command.output().unwrap()
     };
@@ -662,7 +663,7 @@ fn nobody_gets_a_server_without_a_window() {
         assert!(begin.elapsed().as_secs() < 10, "no terminal was opened");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert_eq!(fs::read_to_string(&note).unwrap(), format!("{server} --window\n"));
+    assert_eq!(fs::read_to_string(&note).unwrap(), format!("{} --window\n", server.display()));
 
     // That terminal shows nothing either. It must not open one after the other.
     let output = start(&["--window"]);

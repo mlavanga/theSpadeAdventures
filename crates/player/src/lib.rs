@@ -35,6 +35,7 @@ impl Plugin for PlayerPlugin {
                 )
                     .run_if(resource_exists::<motion::Paths>),
             )
+            .add_systems(FixedFirst, motion::rest)
             .add_systems(FixedUpdate, people::listen.run_if(in_state(Phase::Talking)))
             // In every state: the title is the best time for it.
             .add_systems(

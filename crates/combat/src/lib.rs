@@ -35,6 +35,7 @@ impl Plugin for CombatPlugin {
                     ropes.0.clear();
                 },
             )
+            .add_systems(FixedFirst, shots::rest)
             .add_systems(
                 FixedUpdate,
                 (

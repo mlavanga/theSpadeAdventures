@@ -235,4 +235,52 @@ mod tests {
         // The rope stays in the hands.
         assert_eq!(shown, Some(app.world().resource::<Vines>().0[0].shown().x));
     }
+
+    /// On a screen that shows more pictures than there are steps, whatever has just moved would tremble behind the page of the pause.
+    #[test]
+    fn whatever_has_just_moved_comes_to_rest_while_the_game_stands_still() {
+        for phase in [Phase::Paused, Phase::Talking, Phase::Fallen, Phase::Won] {
+            let mut app = game();
+            go(&mut app, AppState::InGame);
+            let body = app
+                .world_mut()
+                .spawn(Body::new(ts_collision::Shape::HERO, Vec3::ZERO, 0.0))
+                .id();
+            app.insert_resource(Vines(vec![Vine::new(Vec3::Y * 9.0, 9.0)]));
+            let run = |mut bodies: Query<&mut Body>, mut vines: ResMut<Vines>| {
+                bodies.iter_mut().for_each(|mut body| {
+                    body.mover.feet.x += 0.1;
+                    body.yaw += 0.1;
+                });
+                vines.0[0].tip.x += 0.1;
+            };
+            app.add_systems(FixedUpdate, run.in_set(SimSet::Movement))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(
+                    1.0 / 144.0,
+                )));
+            for _ in 0..20 {
+                app.update();
+            }
+            go(&mut app, phase);
+            // The next step comes within three pictures.
+            for _ in 0..3 {
+                app.update();
+            }
+            let seen: Vec<_> = (0..20)
+                .map(|_| {
+                    app.update();
+                    let shown = *app.world().get::<Transform>(body).expect("it is there");
+                    (shown, app.world().resource::<Vines>().0[0].shown())
+                })
+                .collect();
+            let (body, tip) = seen[0];
+            assert!(body.translation.x > 0.1, "nothing has moved");
+            let is_at_rest = |(now, end): &(Transform, Vec3)| {
+                now.translation.distance(body.translation) < 1e-4
+                    && now.rotation.angle_between(body.rotation) < 1e-3
+                    && end.distance(tip) < 1e-4
+            };
+            assert!(seen.iter().all(is_at_rest), "trembles in {phase:?}: {seen:.3?}");
+        }
+    }
 }

@@ -54,8 +54,16 @@ pub fn leave(commands: &mut Commands, by: Entity, (kind, strength): (EnemyKind, 
 }
 
 pub fn build(app: &mut App) {
-    app.add_systems(FixedUpdate, fly.in_set(SimSet::Attack))
+    app.add_systems(FixedFirst, rest)
+        .add_systems(FixedUpdate, fly.in_set(SimSet::Attack))
         .add_systems(PostUpdate, clear.run_if(on_message::<Respawn>));
+}
+
+/// Before every step, also while the game stands still: whatever no longer flies is shown where it is.
+fn rest(mut missiles: Query<&mut Missile>) {
+    for mut missile in &mut missiles {
+        missile.before = missile.shot.at;
+    }
 }
 
 fn fly(
@@ -69,7 +77,6 @@ fn fly(
 ) {
     let mut hero = heroes.iter_mut().find(|(_, _, life, _)| life.now > 0.0);
     for (entity, mut missile) in &mut missiles {
-        missile.before = missile.shot.at;
         let prey = hero.as_ref().map(|(_, body, ..)| &body.mover);
         let Some(landing) = missile.shot.step(&realm.solids, &mut arena.nearby, prey) else {
             continue;

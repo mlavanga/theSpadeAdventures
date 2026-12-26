@@ -4,8 +4,6 @@ use bevy::prelude::*;
 use ts_collision::Solids;
 use ts_core::SEEDS;
 
-use crate::Phase;
-
 /// The solid world and its important places. It exists before `ts_world` reports to [`Loading`](crate::Loading) that it is done.
 #[derive(Resource)]
 pub struct Realm {
@@ -198,7 +196,8 @@ pub(crate) fn build(app: &mut App) {
         .init_resource::<Detail>()
         .init_resource::<Surroundings>()
         .init_resource::<Offers>()
-        .add_systems(FixedFirst, remember.run_if(in_state(Phase::Running)))
+        // Also in a pause, as with the bodies.
+        .add_systems(FixedFirst, remember)
         .add_systems(
             RunFixedMainLoop,
             show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),

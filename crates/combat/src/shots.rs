@@ -45,6 +45,13 @@ impl Shot {
     pub const PIERCES: usize = 4;
 }
 
+/// Before every step, also in a pause: a shot that no longer flies is shown where it is, and does not tremble between its last two places.
+pub(crate) fn rest(mut shots: ResMut<Shots>) {
+    for shot in &mut shots.0 {
+        shot.before = shot.at;
+    }
+}
+
 /// Ropes that pull somebody light to the hero.
 #[derive(Resource, Debug)]
 pub(crate) struct Ropes(pub Vec<Rope>);

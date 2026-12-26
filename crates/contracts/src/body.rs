@@ -171,21 +171,18 @@ impl Act {
 }
 
 pub(crate) fn build(app: &mut App) {
-    // While somebody talks everything stands still. Without this it would be shown between the last two steps over and over again.
-    app.add_systems(
-        FixedFirst,
-        remember.run_if(in_state(Phase::Running).or_else(in_state(Phase::Talking))),
-    )
-    .add_systems(
-        FixedUpdate,
-        (sink, glide).after(SimSet::Movement).run_if(in_state(Phase::Running)),
-    )
-    // The defeated hero still falls down while everything else stands still.
-    .add_systems(FixedUpdate, continue_deeds.before(SimSet::Intent).run_if(is_not_paused))
-    .add_systems(
-        RunFixedMainLoop,
-        show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
-    );
+    // Also in a pause and whenever else everything stands still. Without this it would be shown between the last two steps over and over again.
+    app.add_systems(FixedFirst, remember)
+        .add_systems(
+            FixedUpdate,
+            (sink, glide).after(SimSet::Movement).run_if(in_state(Phase::Running)),
+        )
+        // The defeated hero still falls down while everything else stands still.
+        .add_systems(FixedUpdate, continue_deeds.before(SimSet::Intent).run_if(is_not_paused))
+        .add_systems(
+            RunFixedMainLoop,
+            show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
+        );
 }
 
 fn is_not_paused(phase: Option<Res<State<Phase>>>) -> bool {

@@ -528,6 +528,13 @@ pub fn advance(
     way.set_if_neq(next);
 }
 
+/// Before every step, also while the game stands still: a glide over a root is over then.
+pub fn rest(mut heroes: Query<&mut Motion>) {
+    for mut motion in &mut heroes {
+        motion.soles[0] = motion.soles[1];
+    }
+}
+
 /// Shows the hero where his soles glide to, and not where the last step has put the body. `ts_contracts` has written the place of
 /// the body itself just before.
 pub fn show_soles(fixed: Res<Time<Fixed>>, mut heroes: Query<(&Motion, &Body, &mut Transform), With<Hero>>) {

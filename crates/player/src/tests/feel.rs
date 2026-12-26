@@ -183,6 +183,41 @@ fn a_dodge_during_a_rush_begins_as_soon_as_that_ends() {
     }
 }
 
+/// A glide over a root or a stone stands still as well when the player pauses in the middle of it.
+#[test]
+fn whoever_pauses_on_a_root_does_not_tremble() {
+    let root = Capsule::new(Vec3::NEG_X * 6.0, Vec3::X * 6.0, 0.3);
+    let mut glides = 0;
+    for steps in 10..50 {
+        let mut play = plain(vec![root], vec![]);
+        put(&mut play, Vec3::Z * 3.0, Vec3::NEG_Z);
+        for _ in 0..steps {
+            play.step(Intent {
+                go: Vec3::NEG_Z,
+                ..default()
+            });
+        }
+        play.0
+            .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(
+                1.0 / 144.0,
+            )));
+        play.0.world_mut().resource_mut::<NextState<Phase>>().set(Phase::Paused);
+        play.steps(4);
+        let seen: Vec<Vec3> = (0..12)
+            .map(|_| {
+                play.steps(1);
+                shown(&mut play)
+            })
+            .collect();
+        assert!(
+            seen.iter().all(|now| now.distance(seen[0]) < 1e-4),
+            "trembles when he pauses after {steps} steps: {seen:.3?}"
+        );
+        glides += i32::from((seen[0].y - play.feet().y).abs() > 0.03);
+    }
+    assert!(glides > 2, "he has never glided");
+}
+
 /// `hero-5`: between a trunk and its root nobody gets on straight ahead. Whoever keeps the key pressed is led around.
 #[test]
 fn a_held_key_leads_out_of_the_pocket_between_a_trunk_and_its_root() {
