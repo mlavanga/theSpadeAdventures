@@ -19,6 +19,10 @@ use crate::tale::TALE;
 pub const HEIGHT: f32 = 1.25;
 /// Metres of the beam.
 const BEAM: f32 = 26.0;
+/// How far away the camera can be and still sees the light of an altar, in metres. The mist hides the forest there. The light would shine
+/// through it, and that of a dozen altars costs draw calls for nothing. The last metres before that make it narrower and narrower.
+const SEEN: f32 = 120.0;
+const LAST: f32 = 30.0;
 
 /// The name under which this part reports to [`Loading`], and the frames in which it shows itself behind the loading screen.
 const PART: &str = "story";
@@ -42,9 +46,18 @@ pub struct Waiting(u8);
 #[derive(Component)]
 struct Kernel;
 
-/// Turns towards the camera. The number says how wide it is for somebody who is far away.
+/// Turns towards the camera.
 #[derive(Component)]
-struct Light(f32);
+struct Light {
+    /// How wide it is for somebody who is far away
+    wide: f32,
+    /// How many metres away nobody sees it any more
+    seen: f32,
+}
+
+/// The light at an altar.
+#[derive(Component)]
+struct Altar;
 
 /// The light at the foot of the great Ceiba.
 #[derive(Component)]
@@ -131,14 +144,20 @@ fn seed(looks: &Looks, meshes: &mut Assets<Mesh>, place: Vec3, below: Option<Bel
                 // It is a light itself. A shadow would also need a program of its own, made in the middle of the game.
                 bevy::light::NotShadowCaster,
             ),
-            (Light(1.0), glow(&upright, &looks.light.1, Vec3::ONE)),
+            (
+                Light {
+                    wide: 1.0,
+                    seen: f32::INFINITY,
+                },
+                glow(&upright, &looks.light.1, Vec3::ONE),
+            ),
             glow(&flat, &looks.light.1, Vec3::ONE),
         ],
     )
 }
 
-fn light(looks: &Looks, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle {
-    (Light(scale.x), glow(&looks.light.0, material, scale))
+fn light(looks: &Looks, material: &Handle<StandardMaterial>, scale: Vec3, seen: f32) -> impl Bundle {
+    (Light { wide: scale.x, seen }, glow(&looks.light.0, material, scale))
 }
 
 fn pool(looks: &Looks, material: &Handle<StandardMaterial>, scale: Vec3) -> impl Bundle {
@@ -212,18 +231,19 @@ fn scatter(
         Visibility::Hidden,
         DespawnOnExit(AppState::InGame),
         children![
-            light(&looks, &looks.light.1, Vec3::splat(1.6)),
+            light(&looks, &looks.light.1, Vec3::splat(1.6), f32::INFINITY),
             pool(&looks, &looks.light.1, Vec3::new(1.6, 1.0, 1.6)),
         ],
     ));
     // A low light that is seen from the next clearing.
     for altar in &realm.places.altars {
         commands.spawn((
+            Altar,
             Transform::from_translation(*altar),
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
             children![
-                light(&looks, &looks.altar, Vec3::new(2.4, 0.42, 2.4)),
+                light(&looks, &looks.altar, Vec3::new(2.4, 0.42, 2.4), SEEN),
                 pool(&looks, &looks.altar, Vec3::new(2.4, 0.42, 2.4)),
             ],
         ));
@@ -261,6 +281,7 @@ fn move_lights(
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     mut kernels: Query<&mut Transform, (With<Kernel>, Without<Light>, Without<Heart>)>,
     mut lights: Query<(&Light, &mut Transform, &GlobalTransform), Without<Heart>>,
+    mut altars: Query<(&mut Visibility, &GlobalTransform), With<Altar>>,
     mut hearts: Query<&mut Transform, With<Heart>>,
 ) {
     let seconds = time.elapsed_secs();
@@ -270,10 +291,18 @@ fn move_lights(
         kernel.rotation = Quat::from_rotation_y(seconds * 1.1) * Quat::from_rotation_z(0.22);
     }
     if let Some(camera) = cameras.iter().next() {
-        for (wide, mut light, place) in &mut lights {
+        for (Light { wide, seen }, mut light, place) in &mut lights {
             let way = camera.translation() - place.translation();
             light.rotation = Quat::from_rotation_y(f32::atan2(way.x, way.z));
-            light.scale.x = wide.0 * width(way.with_y(0.0).length());
+            light.scale.x = wide * width(way.with_y(0.0).length(), *seen);
+        }
+        for (mut altar, place) in &mut altars {
+            let far = (camera.translation() - place.translation()).with_y(0.0).length();
+            altar.set_if_neq(if far < SEEN {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
         }
     }
     let scale = match (course.ending, game) {
@@ -289,12 +318,13 @@ fn move_lights(
     }
 }
 
-/// The share of its width that a light shows from so many metres away. Whoever stands in front of an altar wants to see the forest and his
-/// hero, not a curtain of light.
-fn width(far: f32) -> f32 {
+/// The share of its width that a light shows from so many metres away, if it is `seen` from so far. Whoever stands in front of an altar wants
+/// to see the forest and his hero, not a curtain of light.
+fn width(far: f32, seen: f32) -> f32 {
     let share = ((far - 2.0) / 10.0).clamp(0.0, 1.0);
     // Right beside it, it would still be a flat curtain at the edge of the picture.
-    (0.25 + 0.75 * share * share * (3.0 - 2.0 * share)) * (far / 1.5).clamp(0.05, 1.0)
+    let near = (0.25 + 0.75 * share * share * (3.0 - 2.0 * share)) * (far / 1.5).clamp(0.05, 1.0);
+    near * ((seen - far) / LAST).clamp(0.0, 1.0)
 }
 
 /// How large the light at the great Ceiba is so many seconds after the seeds have been planted. It gets wider and never higher: its glow has
@@ -518,10 +548,19 @@ mod tests {
 
     #[test]
     fn a_light_steps_back_when_the_camera_comes_close() {
-        let widths: Vec<f32> = (0..30).map(|meters| width(meters as f32)).collect();
+        let widths: Vec<f32> = (0..30).map(|meters| width(meters as f32, SEEN)).collect();
         assert!(widths.is_sorted(), "{widths:?}");
         assert!(widths[3] < 0.4, "in front of an altar the hero is seen: {widths:?}");
         assert_eq!(widths[15], 1.0, "from afar it shows the way");
+    }
+
+    #[test]
+    fn the_light_of_an_altar_fades_away_and_that_of_a_seed_does_not() {
+        let widths: Vec<f32> = (90..=125).map(|meters| width(meters as f32, SEEN)).collect();
+        assert!(widths[0] == 1.0 && widths.iter().rev().is_sorted(), "{widths:?}");
+        assert!(widths[29] < 0.04, "it vanishes without a jump: {widths:?}");
+        assert_eq!(widths[30], 0.0);
+        assert_eq!(width(400.0, f32::INFINITY), 1.0);
     }
 
     #[test]

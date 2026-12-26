@@ -18,5 +18,19 @@ bevy::app::plugin_group! {
         ts_story:::StoryPlugin,
         ts_ui:::UiPlugin,
         ts_world:::WorldPlugin,
+        #[cfg(feature = "testhooks")]
+        :ToolsPlugin,
+    }
+}
+
+/// What the test hooks can do only with a part of the game.
+#[cfg(feature = "testhooks")]
+#[derive(Default)]
+pub struct ToolsPlugin;
+
+#[cfg(feature = "testhooks")]
+impl bevy::app::Plugin for ToolsPlugin {
+    fn build(&self, app: &mut bevy::app::App) {
+        app.insert_resource(ts_app::Summon(ts_enemies::summon));
     }
 }

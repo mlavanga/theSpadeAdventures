@@ -28,6 +28,9 @@ mod clock;
 mod hooks;
 mod ready;
 
+#[cfg(feature = "testhooks")]
+pub use hooks::Summon;
+
 pub const TITLE: &str = "TheSpade Adventures";
 
 /// Plays the game until the player closes it. `parts` is every part of the game (`thespade::Parts`).

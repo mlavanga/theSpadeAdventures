@@ -16,6 +16,8 @@
 //! | `{"teleport":[x,y,z]}` | The hero stands there (soles) |
 //! | `{"strike":30}` | The nearest enemy takes this damage |
 //! | `{"hurt":30}` | The hero takes this damage |
+//! | `{"level":3}` | The hero has this level (1 to 20), as if he had just reached it. Who comes in an ambush depends on it |
+//! | `{"summon":["troll_di_fango",8]}` | This enemy appears so many metres before the hero, on the ground of the forest, and hunts him |
 //! | `{"slow":3}` | No frame moves the game on by more than so many milliseconds, for pictures of a quick moment. `0`: as always |
 //! | `{"measure":15}` | Measures the frames of the next 15 seconds; then `state().measured` has the result |
 //! | `{"frames":true}` | `"frames":[...]` are the times between the frames since the last such command, in milliseconds. `false` stops counting |
@@ -39,12 +41,14 @@ use ts_contracts::{
     Act, AppState, Body, Detail, Enemy, Energy, Game, Harm, Hero, ImageSize, LONGEST_FRAME, Life, Loading, MainAction,
     MainCamera, Options, Person, Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines, Way,
 };
-use ts_core::{Progress, Settings};
+use ts_core::{EnemyKind, Progress, Settings};
 
 use crate::clock::{self, Spent};
 
 /// Frames between two looks at the game.
 const LOOK_EVERY: u32 = 3;
+/// The last level of `ts_rules`.
+const HIGHEST: u32 = 20;
 /// Only the vines around the hero are listed.
 const VINES: usize = 12;
 
@@ -170,6 +174,8 @@ enum Command {
     Teleport([f32; 3]),
     Strike(f32),
     Hurt(f32),
+    Level(u32),
+    Summon(EnemyKind, f32),
     Slow(f32),
     Measure(f32),
     Frames(bool),
@@ -273,6 +279,11 @@ fn project(clip_from_world: Mat4, size: Vec2, point: Vec3) -> Option<Vec2> {
 
 pub struct HooksPlugin;
 
+/// Lets an enemy appear with its soles there. It looks along the last vector and hunts the hero. This crate knows none of the parts of the
+/// game, so `thespade` hands it over.
+#[derive(Resource, Clone, Copy)]
+pub struct Summon(pub fn(&mut World, EnemyKind, Vec3, Vec3) -> Entity);
+
 #[derive(Resource, Default)]
 struct Measurement {
     seconds_left: f32,
@@ -321,49 +332,58 @@ fn summary(times: &[f32], spent: Spent) -> Option<Measured> {
 fn obey(world: &mut World) {
     let orders = std::mem::take(&mut exchange().orders);
     for order in orders {
-        match order {
-            Command::Teleport(at) => {
-                let mut heroes = world.query_filtered::<&mut Body, With<Hero>>();
-                for mut body in heroes.iter_mut(world) {
-                    let yaw = body.yaw;
-                    body.teleport(at.into(), yaw);
-                }
+        carry_out(world, order);
+    }
+}
+
+fn carry_out(world: &mut World, order: Command) {
+    match order {
+        Command::Teleport(at) => {
+            let mut heroes = world.query_filtered::<&mut Body, With<Hero>>();
+            for mut body in heroes.iter_mut(world) {
+                let yaw = body.yaw;
+                body.teleport(at.into(), yaw);
             }
-            Command::Strike(damage) => {
-                let hero = place_of_hero(world).unwrap_or_default();
-                let mut enemies = world.query_filtered::<(Entity, &Body), (With<Enemy>, With<Life>)>();
-                let distance = |body: &Body| body.mover.feet.distance_squared(hero);
-                let nearest = enemies
-                    .iter(world)
-                    .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
-                let nearest = nearest.map(|(enemy, body)| (enemy, body.mover.feet));
-                strike(world, nearest, damage);
-            }
-            Command::Hurt(damage) => {
-                let mut heroes = world.query_filtered::<(Entity, &Body), With<Hero>>();
-                let hero = heroes.iter(world).next().map(|(hero, body)| (hero, body.mover.feet));
-                strike(world, hero, damage);
-            }
-            Command::Slow(milliseconds) => {
-                let longest = match milliseconds {
-                    0.0 => LONGEST_FRAME,
-                    longest => Duration::from_secs_f32(longest.max(0.1) / 1000.0),
-                };
-                world.resource_mut::<Time<Virtual>>().set_max_delta(longest);
-            }
-            Command::Measure(seconds) => {
-                clock::restart();
-                world.insert_resource(Measurement {
-                    seconds_left: seconds,
-                    times: Vec::with_capacity(20_000),
-                    result: None,
-                });
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            order => desktop::obey(world, order),
-            #[cfg(target_arch = "wasm32")]
-            order => warn!("only for the desktop program: {order:?}"),
         }
+        Command::Strike(damage) => {
+            let hero = place_of_hero(world).unwrap_or_default();
+            let mut enemies = world.query_filtered::<(Entity, &Body), (With<Enemy>, With<Life>)>();
+            let distance = |body: &Body| body.mover.feet.distance_squared(hero);
+            let nearest = enemies
+                .iter(world)
+                .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
+            let nearest = nearest.map(|(enemy, body)| (enemy, body.mover.feet));
+            strike(world, nearest, damage);
+        }
+        Command::Hurt(damage) => {
+            let mut heroes = world.query_filtered::<(Entity, &Body), With<Hero>>();
+            let hero = heroes.iter(world).next().map(|(hero, body)| (hero, body.mover.feet));
+            strike(world, hero, damage);
+        }
+        Command::Level(level) => match world.get_resource_mut::<Game>() {
+            Some(mut game) => (game.0.level, game.0.experience) = (level.clamp(1, HIGHEST), 0),
+            None => warn!("no game is running"),
+        },
+        Command::Summon(kind, far) => summon(world, kind, far),
+        Command::Slow(milliseconds) => {
+            let longest = match milliseconds {
+                0.0 => LONGEST_FRAME,
+                longest => Duration::from_secs_f32(longest.max(0.1) / 1000.0),
+            };
+            world.resource_mut::<Time<Virtual>>().set_max_delta(longest);
+        }
+        Command::Measure(seconds) => {
+            clock::restart();
+            world.insert_resource(Measurement {
+                seconds_left: seconds,
+                times: Vec::with_capacity(20_000),
+                result: None,
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        order => desktop::obey(world, order),
+        #[cfg(target_arch = "wasm32")]
+        order => warn!("only for the desktop program: {order:?}"),
     }
 }
 
@@ -373,6 +393,19 @@ fn place_of_hero(world: &mut World) -> Option<Vec3> {
         .iter(world)
         .next()
         .map(|body| body.mover.feet)
+}
+
+fn summon(world: &mut World, kind: EnemyKind, far: f32) {
+    let mut heroes = world.query_filtered::<&Body, With<Hero>>();
+    let hero = heroes.iter(world).next().map(|body| (body.mover.feet, body.forward()));
+    let (Some((feet, forward)), Some(realm), Some(&Summon(summon))) =
+        (hero, world.get_resource::<Realm>(), world.get_resource::<Summon>())
+    else {
+        return warn!("no game is running");
+    };
+    let at = feet + forward * far;
+    let at = at.with_y(realm.solids.ground(at.x, at.z));
+    summon(world, kind, at, -forward);
 }
 
 fn strike(world: &mut World, to: Option<(Entity, Vec3)>, damage: f32) {
@@ -806,7 +839,23 @@ mod tests {
             );
         }
         assert_eq!(read(r#"{"exit":true}"#), Some(Command::Exit(true)));
+        let troll = Command::Summon(EnemyKind::TrollDiFango, 8.0);
+        assert_eq!(read(r#"{"summon":["troll_di_fango",8]}"#), Some(troll));
+        assert!(command(r#"{"summon":["drago",8]}"#).contains("\"ok\":false"));
         assert!(command(r#"{"fly":1}"#).contains("\"ok\":false"));
+    }
+
+    #[test]
+    fn a_script_gives_the_hero_a_level() {
+        let mut world = World::new();
+        let mut progress = Progress::new(ts_core::HeroId::Toro, ts_core::Difficulty::Medio, 1);
+        progress.experience = 7;
+        world.insert_resource(Game(progress));
+        for (asked, level) in [(3, 3), (0, 1), (99, HIGHEST)] {
+            carry_out(&mut world, Command::Level(asked));
+            let game = &world.resource::<Game>().0;
+            assert_eq!((game.level, game.experience), (level, 0));
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
