@@ -1137,6 +1137,8 @@ pub struct Jaguar {
     paw: usize,
     raise: f32,
     was_striking: bool,
+    /// It has leapt, and since then it has not got up. The rules may let it stand open because of a leap after a stagger: it stays on its feet then.
+    has_leapt: bool,
     /// Swing of the tail, and how far it is left behind in a turn.
     wag: f32,
     yaw: Option<f32>,
@@ -1162,6 +1164,7 @@ impl Default for Jaguar {
             paw: 1,
             raise: 0.0,
             was_striking: false,
+            has_leapt: false,
             wag: 0.0,
             yaw: None,
             lag: 0.0,
@@ -1301,6 +1304,13 @@ impl Jaguar {
             self.rise = 0.0;
         }
         self.was_striking = is_striking;
+        // It lies on its chest, and gets up shortly before the time is over.
+        self.has_leapt = match now.mood {
+            Mood::Strike(_) => is_leap,
+            Mood::Recover => self.has_leapt && has_missed && now.share < 0.80,
+            _ => false,
+        };
+        let lies = self.has_leapt && !is_striking;
         let mut raise = 0.0;
         let (mut goal, mut rate) = match now.mood {
             Mood::Guard | Mood::Return => (STANDS.mix(RUNS, run), 6.0),
@@ -1329,8 +1339,7 @@ impl Jaguar {
                     _ => (HISSES, 9.0),
                 }
             }
-            // It lies on its chest, and gets up shortly before the time is over.
-            Mood::Recover if has_missed && now.share < 0.80 => {
+            Mood::Recover if lies => {
                 signs.glow = 0.55;
                 (SPRAWLS, 17.0)
             }
@@ -1348,7 +1357,8 @@ impl Jaguar {
             signs.glow = 3.4;
         }
         if now.is_stunned {
-            goal = DAZED;
+            // No shock lifts it from the ground.
+            goal = if lies { SPRAWLS } else { DAZED };
             goal.nod += 0.10 * (now.age * 3.1).sin();
             (rate, raise) = (8.0, 0.0);
             signs.glow = 0.35 + 0.35 * (now.age * 11.0).sin().abs() * (now.age * 2.3).sin().abs();
@@ -1766,10 +1776,16 @@ fn lie(bones: &mut [Transform], side: f32, down: f32) {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
     use ts_ai::species;
+    use ts_contracts::{Body, Conditions, Harm, Realm, Strike};
     use ts_core::EnemyKind;
 
     use super::*;
+    use crate::foes::Foe;
+    use crate::trials::{conditions, fair_game, hero};
 
     const KIND: EnemyKind = EnemyKind::GiaguaroDOmbra;
 
@@ -1940,6 +1956,102 @@ mod tests {
             assert!((-0.03..0.05).contains(&missed), "{missed} m above the ground");
             assert!(met > 0.25, "{met} m above the ground although the leap met somebody");
         }
+    }
+
+    /// The height of its chest in every picture from the moment on in which a leap has met nobody until it goes for the next one, by the real
+    /// rules, on a screen with so many pictures a second. So many seconds later a blow strikes it, with this damage and this stun.
+    fn struck_while_open(rate: f32, (after, damage, stun): (f32, f32, f32)) -> Vec<(Mood, f32, f32)> {
+        let mut app = fair_game();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / rate)));
+        let solids = &app.world().resource::<Realm>().solids;
+        let [here, there] = [14.0, 21.0].map(|z| vec3(0.0, solids.ground(0.0, z) + 0.05, z));
+        let prey = hero(&mut app, here, 1e6);
+        conditions(&mut app, prey).untouchable = 1e6;
+        let foe = crate::summon(app.world_mut(), KIND, there, here - there);
+        let (mut cat, mut bones) = (Jaguar::default(), bind());
+        let mut seen = Vec::new();
+        for frame in 0..(25.0 * rate) as i32 {
+            app.update();
+            // What `looks::animate` tells it for every picture.
+            let world = app.world();
+            let (who, body, conditions, place) =
+                world.entity(foe).components::<(&Foe, &Body, &Conditions, &Transform)>();
+            let mood = who.brain.mood();
+            let index = match mood {
+                Mood::Windup(index) | Mood::Strike(index) => Some(index),
+                Mood::Recover if conditions.exposed > 0.0 => who.missed,
+                _ => None,
+            };
+            let now = Now {
+                delta: 1.0 / rate,
+                velocity: body.mover.velocity,
+                is_grounded: body.mover.ground.is_some(),
+                mood,
+                share: who.brain.share(),
+                attack: index.map(|index| (index, &species(KIND).attacks[usize::from(index)])),
+                hurt: who.hurt,
+                blow: place.rotation.inverse() * who.blow,
+                is_stunned: who.is_dazed(conditions),
+                ..Now::calm(*place, frame as f32 / rate)
+            };
+            cat.pose(&now, &mut bones);
+            if seen.is_empty() && (conditions.exposed <= 0.0 || index != Some(0)) {
+                continue;
+            }
+            if !matches!(mood, Mood::Recover | Mood::Reel) || seen.len() as f32 > 4.0 * rate {
+                break;
+            }
+            seen.push((mood, now.share, bones[CHEST].translation.y));
+            if seen.len() == 1 + (after * rate) as usize {
+                app.world_mut().write_message(Strike {
+                    to: foe,
+                    by: None,
+                    damage,
+                    harm: Harm::Blade,
+                    at: Vec3::Y,
+                    push: Vec3::ZERO,
+                    stun,
+                });
+            }
+        }
+        seen
+    }
+
+    /// No shock lifts it from its chest only to lay it down again. A blow that is too hard for it does lift it, and then it stays on its feet.
+    #[test]
+    fn whatever_strikes_it_on_its_chest_it_gets_up_once() {
+        // Damage and stun: nothing, Guanto Voltaico, Balestra a Rampino, the last blow of the Lame Gemelle, Martello Sismico, a Terremoto.
+        const BLOWS: [(f32, f32); 6] = [
+            (0.0, 0.0),
+            (7.2, 0.06),
+            (17.5, 0.35),
+            (15.0, 0.4),
+            (26.0, 0.7),
+            (34.0, 1.5),
+        ];
+        let (mut all, mut lay) = (Vec::new(), 0);
+        for (part, after) in [0.25, 0.4, 0.6].into_iter().enumerate() {
+            for (number, (damage, stun)) in BLOWS.into_iter().enumerate() {
+                let rate = [30.0, 45.0, 60.0, 90.0, 120.0, 144.0][(part + number) % 6];
+                let seen = struck_while_open(rate, (after, damage, stun));
+                let (mut lies, mut is_up) = (false, false);
+                for (mood, share, chest) in &seen {
+                    lies |= *chest < 0.48;
+                    let rises = lies && *chest > 0.56;
+                    if rises && !is_up && *mood == Mood::Recover && *share < 0.80 {
+                        all.push(format!("{rate}, {stun} s after {after}: gets up at {share:.2}"));
+                    }
+                    is_up |= rises;
+                    if is_up && *chest < 0.48 {
+                        all.push(format!("{rate}, {stun} s after {after}: lies down again at {share:.2}"));
+                        break;
+                    }
+                }
+                lay += i32::from(lies);
+            }
+        }
+        assert_eq!(lay, 18, "it has to lie on its chest after every leap");
+        assert!(all.is_empty(), "{}", all.join("\n"));
     }
 
     /// The time since its defeat goes on in steps of a sixtieth of a second, however many pictures a screen shows.
