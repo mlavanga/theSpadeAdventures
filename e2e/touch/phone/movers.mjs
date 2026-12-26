@@ -1,6 +1,6 @@
 // Who moves the hero through the forest while the script counts pictures. Pages are not their business: a real finger touches those (hand.mjs).
 //
-// The next one is an entry in MOVERS (T4: somebody who plays by touch alone), chosen with `--mover <name>`. A mover is a class:
+// The next one is an entry in MOVERS, chosen with `--mover <name>`. A mover is a class:
 //
 //   constructor(player)   `player` is a Player of e2e/play/player.mjs: `look()`, `until()`, `state`; `player.driver.send(...)` speaks to the game
 //   run(seconds)          runs through the forest for so long
@@ -12,6 +12,7 @@
 //
 // Whatever goes wrong is an error with a sentence that says what.
 import { flatDistance, heading, nextVine, plus, times } from '../../play/helpers.mjs'
+import { byTouch } from '../../play/touch.mjs'
 
 const isRunning = state => state?.screen === 'InGame' && state.phase === 'Running' && state.hero
 const isAlive = ({ life }) => life[0] > 0
@@ -123,4 +124,11 @@ class Keys {
   }
 }
 
-export const MOVERS = { keys: Keys }
+/** By touch alone, several fingers at once, as whoever holds the phone. The display shows the buttons for fingers meanwhile. */
+class Touch extends Keys {
+  constructor(player) {
+    super(byTouch(player))
+  }
+}
+
+export const MOVERS = { keys: Keys, touch: Touch }

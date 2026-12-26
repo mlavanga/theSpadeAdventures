@@ -116,7 +116,7 @@ async function play(name) {
     const { driver } = opened
     report.version = driver.version
     if (options.lan && (await driver.isSecure?.())) throw new Error('--lan: the browser trusts this address, so this run proves nothing')
-    const player = new Player(driver, texts, patience)
+    const player = new (driver.Player ?? Player)(driver, texts, patience)
     let isStopped = false
     for (const [index, step] of steps.entries()) {
       if ((step.isExtra && !options.ending) || (step.needsServer && !opened.saveElsewhere)) continue

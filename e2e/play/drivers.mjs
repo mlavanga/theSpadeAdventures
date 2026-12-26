@@ -52,6 +52,7 @@ function watch() {
 
 export async function playInBrowser({ name, url, window }) {
   if (name === 'webkit') return playInWebKit({ url, window, watch })
+  if (name === 'touch') return (await import('./touch.mjs')).playByTouch({ url, window, watch })
   // Sound has to wait for a key or a click of the player, as it does for everybody.
   const { page, isFirefox, version, close } = await openBrowser(name, { ...window, isSoundFree: false })
   await (isFirefox ? page.evaluateOnNewDocument(watch) : page.addInitScript(watch))

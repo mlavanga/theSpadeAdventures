@@ -86,9 +86,10 @@ export class Phone {
         return { fault: 'no adb', isFinal: true, say: `There is no adb: install the "platform-tools" of Android Studio, or name the program with --adb (tried ${this.program}).` }
       }
       const found = chooseDevice({ devices: devicesOf(answer.out ?? ''), usb: this.usb(), wanted: this.wanted })
-      // The daemon of adb sometimes misses a phone that was plugged in while it slept. Nobody else is disturbed: there is no other device.
+      // The daemon of adb sometimes misses a phone that was plugged in while it slept. Nobody else is disturbed: there is no other device. A
+      // virtual one needs no cable, and its daemon may serve somebody else.
       unseen = ['unseen', 'offline'].includes(found.fault) ? unseen + 1 : 0
-      if (unseen > 8 && restarts < 2 && devicesOf(answer.out ?? '').length <= 1) {
+      if (unseen > 8 && restarts < 2 && !/^emulator-/.test(this.wanted ?? '') && devicesOf(answer.out ?? '').length <= 1) {
         restarts++
         unseen = 0
         await this.adb(['kill-server'])
