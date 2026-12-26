@@ -17,6 +17,7 @@ use crate::brush::Brush;
 use crate::form::{Form, Only, Shapes};
 use crate::hands::{Says, in_words, is_welcome, says};
 use crate::look::{Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, blend, dark, rim, strong, symbol};
+use crate::ranks::Dots;
 
 const COUNT: usize = 9;
 /// The one for the weapons does what the hero does not hold.
@@ -90,6 +91,8 @@ struct Clock {
 pub struct Pads {
     buttons: [Button; COUNT],
     clocks: [Clock; 2],
+    /// Of the rank of each power
+    dots: [Dots; 2],
     /// How many flasks of Linfa are left: the disc, and the number
     badge: Entity,
     flasks: Entity,
@@ -253,6 +256,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         let symbol = commands.spawn((symbol(Symbol::Emblem, 40.0, IVORY), ChildOf(pad))).id();
         Button { pad, symbol }
     });
+    let dots = [0, 1].map(|slot| Dots::hang(commands, buttons[POWERS + slot].pad));
     let badge = commands.spawn((round(NIGHT, GOLD), ChildOf(glass))).id();
     let rings = [0, 1].map(|_| {
         let ring = Gradient::Conic(ConicGradient::new(UiPosition::CENTER, ring_stops(0.6)));
@@ -274,6 +278,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     commands.insert_resource(Pads {
         buttons,
         clocks,
+        dots,
         badge,
         flasks,
         place,
@@ -308,6 +313,9 @@ pub fn arrange(form: Res<Form>, pads: Res<Pads>, mut shapes: Shapes) {
         shapes.node(clock.ring, place.node(false, form.by_hand(RING)));
         shapes.node(clock.holder, place.node(false, 0.0));
         shapes.letters(clock.seconds, form.by_hand(SECONDS));
+    }
+    for (dots, place) in pads.dots.iter().zip(&places[POWERS..]) {
+        dots.arrange(place.size, &mut shapes);
     }
     let flask = places[FLASK];
     let badge = Place {
@@ -414,6 +422,7 @@ pub struct Shown {
     /// How far what the big button does has come out, from 0 to 1
     comes: f32,
     seconds: [u32; 2],
+    ranks: [usize; 2],
     flasks: u8,
     /// From 1 to 0 after a finger has left it, and after something has happened to it
     lit: [f32; COUNT],
@@ -461,6 +470,7 @@ pub fn show(
         brush.tint(pads.sign, main.ink);
     }
 
+    let level = game.as_ref().map_or(1, |game| game.0.level);
     let powers = [0, 1].map(|slot| {
         let id = hero.power(slot as u8);
         let (left, whole) = (recharge.left[slot], recharge.whole[slot]);
@@ -490,7 +500,13 @@ pub fn show(
             }
         }
         let can_pay = energy.now >= ts_arsenal::power(id).energy as f32;
-        Look::power(Symbol::Power(id), can_pay, is_ready)
+        let look = Look::power(Symbol::Power(id), can_pay, is_ready);
+        let rank = pads.dots[slot].show(id, level, look.ink, &mut brush);
+        // It has grown.
+        if std::mem::replace(&mut shown.ranks[slot], rank) < rank {
+            shown.news[POWERS + slot] = 1.0;
+        }
+        look
     });
 
     let flasks = game.map_or(0, |game| game.0.sap);
@@ -588,6 +604,10 @@ impl Pads {
 
     pub fn ring(&self, slot: usize) -> Entity {
         self.clocks[slot].ring
+    }
+
+    pub fn dots(&self, power: usize) -> [Entity; 3] {
+        self.dots[power].all()
     }
 
     /// The picture on the button of this control.

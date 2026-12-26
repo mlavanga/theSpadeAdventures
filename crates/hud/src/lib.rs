@@ -24,8 +24,10 @@ mod hands;
 mod hints;
 #[path = "../../ui/src/look/mod.rs"]
 pub mod look;
+mod lord;
 mod notes;
 mod pads;
+mod ranks;
 mod task;
 mod vitals;
 
@@ -66,7 +68,9 @@ impl Plugin for HudPlugin {
                 form::choose,
                 vitals::arrange,
                 pads::arrange,
+                hands::arrange,
                 compass::arrange,
+                lord::arrange,
                 task::arrange,
                 notes::arrange,
                 hints::arrange,
@@ -75,7 +79,7 @@ impl Plugin for HudPlugin {
             (form::fit, arrange).chain()
         };
         let show = (
-            (vitals::show, vitals::redden).chain(),
+            (vitals::show, vitals::redden, lord::show).chain(),
             (
                 hands::show_powers,
                 hands::show_weapons,
@@ -127,7 +131,8 @@ fn hang(mut commands: Commands) {
     vitals::hang(&mut commands, root);
     hands::hang(&mut commands, root);
     pads::hang(&mut commands, root);
-    compass::hang(&mut commands, root);
+    let board = compass::hang(&mut commands, root);
+    lord::hang(&mut commands, board);
     task::hang(&mut commands, root);
     notes::hang(&mut commands, root);
     hints::hang(&mut commands, root);

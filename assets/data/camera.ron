@@ -78,6 +78,26 @@
         // Seconds in which it rises and comes down again.
         up: 0.4, down: 1.4,
     ),
+    // The fight with the lord of a zone, who is nearly three times as high as the hero and wide as a tree.
+    lord: (
+        // It stands this many times as far away as usual. Most of the way there and back takes a little more than twice so many seconds, about as
+        // long as he roars.
+        farther: 1.35, blend: 0.45,
+        // It keeps him ahead of the hero, or he would stand between the two. As soon as he is more than `free` degrees beside the middle of
+        // the picture it turns after him: `haste` times what is too much in every second, and never by more than `turn` radians. What counts
+        // is where he will be in `soon` seconds: some of them leap over the hero.
+        free: 24.0, haste: 3.0, turn: 2.2, soon: 0.25,
+        // It does so again this soon after the player has turned it, and `hurry` times as soon if the lord hides the hero. With 0.75 the lord
+        // hides a hero whose player often turns the view for more than 3 % of the time.
+        rest: 0.6, hurry: 3.0,
+        // Steepest view over his head and the seconds in which it rises, instead of those of `crowd`: it is sooner around him than above him.
+        steepest: 36.0, up: 0.16,
+        // It goes around a trunk that has been between it and the hero for this long. Others only pass by.
+        glimpse: 0.15,
+        // Whoever runs away from him farther than this sees where he runs, and not the lord. So does whoever has turned the view away from the
+        // lord. That holds until he has stood for `halts` seconds or wants to go back: a blow stuns him for up to 0.8, a roll takes 0.4.
+        leaves: 12.0, halts: 1.0,
+    ),
     // On a vine and in the air: wider and calmer. `blend` seconds from one to the other.
     swing: (
         wider: 1.25, lag: 0.12, lag_up: 0.3, turn: 0.8, blend: 0.45,
@@ -85,6 +105,10 @@
         // speeds, and both take `open` seconds.
         ahead: (0.22, 1.6), fast: (5.0, 11.0), open: 0.3,
     ),
+    // "Visuale calma" in the options, for whoever feels sick when the view moves much. By itself it never turns faster than `turn` radians per
+    // second, whatever happens. The others are shares of what it does otherwise: how far it looks `ahead` on a vine, how much the angle of
+    // view gets `wider`, how strongly it shakes, how fast it flies in the title.
+    calm: (turn: 0.8, ahead: 0.2, wider: 0.0, shake: 0.0, flight: 0.0),
     // A conversation, over the shoulder of the hero: so far behind him, beside him and above his soles it stands. It looks at the `face` of
     // whoever talks, which is `above` the middle of the picture by so many degrees, because the page covers the lower part.
     talk: (behind: 1.7, beside: 1.35, height: 1.7, face: 1.55, above: 11.0, radius: 0.25),

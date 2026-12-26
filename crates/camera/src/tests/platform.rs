@@ -83,11 +83,13 @@ impl Hand {
             ..default()
         };
         self.asked -= orbit;
-        let Tuning {
-            follow, swing, crowd, ..
-        } = &self.shot.tuning;
-        let (rig, solids) = (&mut self.shot.rig, &self.shot.solids);
-        self.last = rig.step(solids, &self.hero, &input, self.frame, follow, swing, crowd);
+        let Shot {
+            rig,
+            solids,
+            tuning,
+            is_calm,
+        } = &mut self.shot;
+        self.last = rig.step(solids, &self.hero, &input, self.frame, tuning, *is_calm);
         self.look();
     }
 

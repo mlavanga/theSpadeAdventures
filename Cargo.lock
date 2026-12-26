@@ -6791,6 +6791,7 @@ name = "ts_hud"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ts_ai",
  "ts_arsenal",
  "ts_collision",
  "ts_contracts",

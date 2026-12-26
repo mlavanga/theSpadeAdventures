@@ -21,6 +21,8 @@ use ts_quests::{LESSON, What};
 use super::*;
 
 mod fingers;
+mod lord;
+mod review;
 
 struct Test(App);
 
@@ -643,7 +645,7 @@ fn an_altar_promises_only_what_it_can_do() {
 
 const RUN: &str = "sul terreno per correre fin lì";
 const GOAL: &str = "Clic sul segno dorato in alto:\nl'eroe va da solo alla prossima meta.";
-const DODGE: &str = "per schivare,\nquando sul nemico brilla una stella";
+const DODGE: &str = "per schivare,\nquando sul nemico brilla una stella gialla";
 const LET_GO: &str = "per lasciarti andare,\nquando la liana ti porta in avanti";
 const CLIMB: &str = "su una scala di liane per salire";
 const ALTAR: &str = "La luce verde segnala un Altare: ti cura,\nriempie le fiale di Linfa e salva la partita.";
@@ -666,6 +668,27 @@ fn it_says_first_how_to_run_and_never_again() {
     test.go(AppState::InGame);
     test.play(3.0);
     assert_eq!(test.hint(), None);
+}
+
+/// The row "Mostra di nuovo" of the options empties the list, and the game that is running goes on.
+#[test]
+fn whoever_wants_to_hear_the_hints_again_does_so_in_the_running_game() {
+    let mut test = Test::new();
+    test.play(1.5);
+    test.teaches("Clic", RUN);
+    for _ in 0..40 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    test.play(0.5);
+    assert_eq!(test.hint(), None);
+    let learnt = |test: &Test| test.0.world().resource::<Options>().0.learnt.clone();
+    assert_eq!(learnt(&test), ["impara-corri"]);
+    test.go(Phase::Paused);
+    test.0.world_mut().resource_mut::<Options>().0.learnt.clear();
+    test.go(Phase::Running);
+    test.play(1.5);
+    assert!(learnt(&test).is_empty(), "written back at once: {:?}", learnt(&test));
+    test.teaches("Clic", RUN);
 }
 
 #[test]
@@ -857,6 +880,58 @@ fn a_fight_teaches_every_hero_to_strike_to_dodge_and_to_use_both_powers() {
         }
         assert_eq!(test.hint(), None, "{id:?} knows everything");
     }
+}
+
+/// The yellow star and the azure one mean the opposite: the second one comes when a blow has missed, and whoever rolls away then gives the
+/// best moment of the fight away.
+#[test]
+fn an_enemy_who_stands_open_teaches_to_strike_until_it_has_been_read() {
+    const OPEN: &str = "per colpire con forza doppia,\nquando sul nemico brilla una stella azzurra";
+    let mut test = Test::of(HeroId::Toro);
+    let place = Vec3::new(50.0, 0.0, 25.0);
+    test.stand(place, 0.1);
+    let enemy = Enemy {
+        kind: EnemyKind::GiaguaroDOmbra,
+    };
+    let life = Life { now: 50.0, full: 50.0 };
+    let place = Transform::from_translation(place + Vec3::X * 4.0);
+    let state = (acting(Some(Deed::Windup)), Conditions::default());
+    let enemy = test.0.world_mut().spawn((enemy, life, state, place)).id();
+    let is_open = |test: &mut Test, seconds: f32| {
+        let mut enemy = test.0.world_mut().entity_mut(enemy);
+        enemy.get_mut::<Conditions>().expect("it has them").exposed = seconds;
+        *enemy.get_mut::<Act>().expect("it acts") = acting(None);
+    };
+    test.play(0.7);
+    test.teaches("Spazio", DODGE);
+    // It has missed. Whoever strikes just then may do so by chance, so the words stay until they can have been read.
+    is_open(&mut test, 1.0);
+    test.play(0.9);
+    test.teaches("Invio", OPEN);
+    test.act(Some(Deed::Attack(0)), 0.3);
+    is_open(&mut test, 0.0);
+    test.act(None, 2.5);
+    test.teaches("Invio", OPEN);
+    test.play(3.0);
+    assert_ne!(
+        test.hint().map(|(_, words)| words).as_deref(),
+        Some(OPEN),
+        "it stays for ever"
+    );
+    // Once more, and then never again.
+    is_open(&mut test, 1.0);
+    test.play(0.9);
+    test.teaches("Invio", OPEN);
+    test.play(12.0);
+    is_open(&mut test, 0.0);
+    test.play(1.0);
+    is_open(&mut test, 1.0);
+    test.play(1.5);
+    assert_ne!(
+        test.hint().map(|(_, words)| words).as_deref(),
+        Some(OPEN),
+        "he has read it twice"
+    );
 }
 
 /// A drone gets ready with its saw 13 metres away.

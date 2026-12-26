@@ -11,11 +11,11 @@ use ts_core::SEEDS;
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
-use crate::eye::Eye;
+use crate::eye::{Eye, size};
 use crate::form::{Form, Shapes};
 use crate::goal::Goal;
 use crate::look::{Dark, GOLD, IVORY, LIFE, NIGHT, Symbol, dark, rim, strong, symbol, words};
-use crate::{pads, task, vitals};
+use crate::{lord, pads, task, vitals};
 
 /// Width of the compass. It shows a little more than half a turn, so that east and west are there while the camera looks north. With fingers
 /// the life stands beside it, and it shows less.
@@ -61,7 +61,8 @@ pub struct Compass {
     seeds: [Entity; SEEDS as usize],
 }
 
-pub fn hang(commands: &mut Commands, root: Entity) {
+/// Gives back its ground, for whatever hangs below it.
+pub fn hang(commands: &mut Commands, root: Entity) -> Entity {
     let place = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(root))).id();
     let ground = dark(Dark::Middle, 0.88);
     let board = (Node::default(), ground, Pickable::IGNORE, ChildOf(place));
@@ -218,6 +219,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         row,
         seeds,
     });
+    board
 }
 
 fn width(form: Form) -> f32 {
@@ -466,7 +468,7 @@ fn metres(metres: u32) -> String {
 pub fn show(
     compass: Res<Compass>,
     (goal, at): (Res<Goal>, Res<GoalAt>),
-    (journey, target): (Res<Journey>, Res<Target>),
+    (journey, target, rival): (Res<Journey>, Res<Target>, Res<lord::Rival>),
     realm: Option<Res<Realm>>,
     form: Res<Form>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
@@ -493,7 +495,7 @@ pub fn show(
         goal: *goal,
         journey: match &*journey {
             Journey { to: None, .. } => Under::Nothing,
-            _ if target.0.is_some() => Under::Nothing,
+            _ if target.0.is_some() || rival.0.is_some() => Under::Nothing,
             Journey { is_looking: true, .. } => Under::Looks,
             Journey { metres, .. } => Under::Way(rounded(*metres)),
         },
@@ -542,17 +544,20 @@ struct Taken {
     below: f32,
     /// From this corner to here stand the seeds and the task, and with fingers the life.
     upper_left: Vec2,
+    /// The compass with whatever hangs below it: so far to both sides of the middle, and so far down.
+    upper_middle: Vec2,
     /// And so far from these two corners the buttons for fingers.
     upper_right: Vec2,
     lower_right: Vec2,
 }
 
 impl Taken {
-    fn by(form: Form, upper_left: Vec2) -> Self {
+    fn by(form: Form, upper_left: Vec2, upper_middle: Vec2) -> Self {
         let [upper_right, lower_right] = pads::taken(form);
         Self {
             below: form.pick(130.0, 76.0),
             upper_left,
+            upper_middle,
             upper_right,
             lower_right,
         }
@@ -560,17 +565,22 @@ impl Taken {
 }
 
 /// Where the arrow of an enemy stands, and how far it is turned. Over his head it points down. If he is out of the picture, or as good as,
-/// it stays at the edge and points to him. `aside` is the angle from where the camera looks to him, for the one behind it.
-fn held(head: Option<Vec2>, aside: f32, screen: Vec2, taken: Taken) -> (Vec2, f32) {
+/// it stays at the edge and points to him: to his waist, because his head may be behind the compass while he stands below it. `aside` is the
+/// angle from where the camera looks to him, for the one behind it.
+fn held(head: Option<Vec2>, waist: Option<Vec2>, aside: f32, screen: Vec2, taken: Taken) -> (Vec2, f32) {
     let (first, last) = (Vec2::new(30.0, 48.0), screen - Vec2::new(30.0, taken.below));
     // From the side to the middle of the lower edge while he goes behind the camera
     let behind = || screen * Vec2::new(0.5 + 1.5 * aside.sin(), 0.5 - 1.5 * aside.cos());
     let head = head.unwrap_or_else(behind);
     let mut place = head.clamp(first, last.max(first));
     // Below or above of what stands in the corners, not on it
-    let near = Vec2::new(0.5 * POINTER, POINTER);
+    let near = Vec2::new(0.5 * POINTER, POINTER + BOBS);
     let free = taken.upper_left + near;
     if place.x < free.x && place.y < free.y {
+        place.y = free.y;
+    }
+    let free = taken.upper_middle + near;
+    if (place.x - 0.5 * screen.x).abs() < free.x && place.y < free.y {
         place.y = free.y;
     }
     let from_right = screen.x - place.x;
@@ -582,23 +592,20 @@ fn held(head: Option<Vec2>, aside: f32, screen: Vec2, taken: Taken) -> (Vec2, f3
     if from_right < free.x && place.y > free.y {
         place.y = free.y;
     }
-    let way = head - place;
-    let turn = if way == Vec2::ZERO {
-        0.0
-    } else {
-        f32::atan2(-way.x, way.y)
-    };
+    let way = waist.unwrap_or(head) - place;
+    let turn = if head == place { 0.0 } else { f32::atan2(-way.x, way.y) };
     (place, turn)
 }
 
-/// Size of the arrow above the enemy, and its distance from the head in metres.
+/// Size of the arrow above the enemy, by how much it goes up and down, and its distance from the head in metres.
 const POINTER: f32 = 36.0;
+const BOBS: f32 = 4.0;
 const ABOVE: f32 = 0.35;
 
 pub fn show_target(
     time: Res<Time>,
-    compass: Res<Compass>,
-    target: Res<Target>,
+    (compass, plate): (Res<Compass>, Res<lord::Plate>),
+    (target, rival): (Res<Target>, Res<lord::Rival>),
     enemies: Query<(&Enemy, &Life, Option<&Body>, Option<&Transform>)>,
     (form, line, task): (Res<Form>, Res<task::Line>, Res<task::Shown>),
     nodes: Query<&ComputedNode>,
@@ -607,7 +614,9 @@ pub fn show_target(
     mut shown: Local<Option<Entity>>,
 ) {
     let aimed = target.0.and_then(|entity| Some((entity, enemies.get(entity).ok()?)));
-    brush.show(compass.target, aimed.is_some());
+    // Beside the bar of a lord nobody else has one.
+    let is_named = aimed.is_some() && rival.0.is_none();
+    brush.show(compass.target, is_named);
     let mut place = None;
     if let Some((entity, (enemy, life, body, transform))) = aimed {
         if shown.replace(entity) != Some(entity) {
@@ -615,12 +624,27 @@ pub fn show_target(
         }
         brush.fill(compass.target_life, life.share());
         if let (Some(body), Some(transform)) = (body, transform) {
-            let head = transform.translation + Vec3::Y * (body.mover.shape.height + ABOVE);
+            let height = body.mover.shape.height;
+            let head = transform.translation + Vec3::Y * (height + ABOVE);
             let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
-            let taken = Taken::by(*form, line.room(*form, &task, &nodes));
+            let part = |node: Entity| nodes.get(node).map(size).unwrap_or_default();
+            // Hidden ones have a size as well.
+            let below = match rival.0 {
+                Some(_) => part(plate.ground()),
+                None => part(compass.target),
+            };
+            let board = part(compass.board);
+            let middle = Vec2::new(0.5 * board.x.max(below.x), form.pick(28.0, 13.0) + board.y + below.y);
+            let taken = Taken::by(*form, line.room(*form, &task, &nodes), middle);
+            let waist = eye.see(transform.translation + Vec3::Y * 0.5 * height);
+            // A lord is as large as a tree and has his name above him: who sees him needs no arrow.
+            let is_plain = |screen: Vec2| {
+                let is_seen = waist.is_some_and(|at| Rect::from_corners(Vec2::ZERO, screen).contains(at));
+                rival.0 == Some(entity) && is_seen
+            };
             place = aside
-                .zip(eye.screen())
-                .map(|(aside, screen)| held(eye.see(head), aside, screen, taken));
+                .zip(eye.screen().filter(|screen| !is_plain(*screen)))
+                .map(|(aside, screen)| held(eye.see(head), waist, aside, screen, taken));
         }
     }
     brush.show(compass.pointer, place.is_some());
@@ -628,7 +652,7 @@ pub fn show_target(
         brush.shift(
             compass.pointer,
             place.x,
-            place.y - 4.0 * (time.elapsed_secs() * 5.0).sin().abs(),
+            place.y - BOBS * (time.elapsed_secs() * 5.0).sin().abs(),
         );
         brush.turn(compass.pointer, turn);
     }
@@ -670,6 +694,11 @@ impl Compass {
         self.pointer
     }
 
+    /// The bar of whoever the hero aims at
+    pub fn target(&self) -> Entity {
+        self.target
+    }
+
     pub fn strip(&self) -> Entity {
         self.strip
     }
@@ -691,9 +720,20 @@ mod tests {
         let screen = Vec2::new(1280.0, 720.0);
         // The longest line of a quest, in two rows
         let taken = Vec2::new(412.0, 130.0);
-        let held = |head: Option<Vec2>, aside: f32| held(head, aside, screen, Taken::by(Form::default(), taken));
+        let middle = Vec2::new(230.0, 156.0);
+        let taken_by = Taken::by(Form::default(), taken, middle);
+        let held = |head: Option<Vec2>, aside: f32| held(head, head, aside, screen, taken_by);
         let over = Vec2::new(500.0, 300.0);
         assert_eq!(held(Some(over), 0.0), (over, 0.0));
+        // His head is behind the compass, and he stands below it.
+        let (place, turn) = super::held(
+            Some(Vec2::new(500.0, 120.0)),
+            Some(Vec2::new(510.0, 330.0)),
+            0.0,
+            screen,
+            taken_by,
+        );
+        assert!(place.y > middle.y + POINTER && turn.abs() < 0.2, "{place}, {turn}");
         let inner = Rect::new(20.0, 40.0, 1260.0, 600.0);
         for (head, aside, way) in [
             (Some(Vec2::new(2000.0, 300.0)), 0.9, Vec2::X),
@@ -739,8 +779,13 @@ mod tests {
                 lift: if screen.y > 500.0 { 60.0 * dp } else { 0.0 },
             };
             let upper_left = Vec2::new(320.0, 112.0);
-            let taken = Taken::by(form, upper_left);
+            let middle = Vec2::new(160.0, 128.0);
+            let taken = Taken::by(form, upper_left, middle);
             let corners = [
+                Rect::from_corners(
+                    Vec2::new(0.5 * screen.x - middle.x, 0.0),
+                    Vec2::new(0.5 * screen.x + middle.x, middle.y),
+                ),
                 Rect::from_corners(Vec2::ZERO, upper_left),
                 Rect::from_corners(
                     Vec2::X * screen,
@@ -751,7 +796,7 @@ mod tests {
             for step in 0..200 {
                 let aside = PI * (step as f32 / 100.0 - 1.0);
                 for head in [None, Some(screen * (0.5 + 0.8 * Vec2::new(aside.sin(), -aside.cos())))] {
-                    let (place, _) = held(head, aside, screen, taken);
+                    let (place, _) = held(head, head, aside, screen, taken);
                     let arrow = Rect::from_corners(place - Vec2::new(17.0, 35.0), place + Vec2::X * 17.0);
                     for corner in corners {
                         assert!(arrow.intersect(corner).is_empty(), "{place} on {screen}: {corner:?}");

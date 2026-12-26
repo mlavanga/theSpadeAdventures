@@ -26,11 +26,14 @@ use crate::compass;
 use crate::form::{Form, Shapes};
 use crate::goal::Goal;
 use crate::look::{GOLD, IVORY, KEY, KEY_EDGE, NIGHT, Symbol, approach, blank_cap, cap_node, keys, symbol, words};
+use crate::lord::Rival;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hint {
     /// Linfa
     Drink,
+    /// An enemy who has missed stands open for a moment, and every blow counts double.
+    Opening,
     Strike,
     Dodge,
     /// The first or the second superpower
@@ -50,10 +53,11 @@ enum Hint {
     Map,
 }
 
-const COUNT: usize = 16;
+const COUNT: usize = 17;
 /// If several are needed, the first one is shown, and an urgent one before the others ([`Scene::is_urgent`]).
 const ALL: [Hint; COUNT] = [
     Hint::Drink,
+    Hint::Opening,
     Hint::Strike,
     Hint::Dodge,
     Hint::Power(0),
@@ -110,6 +114,8 @@ impl Hint {
         let click = Sign::Pointer(keys::CLICK);
         match self {
             Self::Drink => about(Sign::Key(Control::Cura), key!("impara-linfa"), 2.0, 14.0),
+            // The moment itself is too short for reading.
+            Self::Opening => about(main, key!("impara-apertura"), 4.0, 9.0),
             Self::Strike => about(main, key!("impara-attacca"), 1.5, 20.0),
             Self::Dodge => about(Sign::Key(Control::Schiva), key!("impara-schiva"), 3.5, 20.0),
             Self::Power(0) => about(Sign::Key(Control::PotereUno), key!("impara-potere-uno"), 1.5, 14.0),
@@ -136,6 +142,7 @@ impl Hint {
         let button = |symbol| Sign::Button(symbol, GOLD);
         Some(match self {
             Self::Drink => (button(Symbol::Flask), key!("tocca-linfa")),
+            Self::Opening => (button(Symbol::Weapon(hero.weapon())), key!("tocca-apertura")),
             Self::Strike => (button(Symbol::Weapon(hero.weapon())), key!("tocca-attacca")),
             Self::Dodge => (button(Symbol::Dodge), key!("tocca-schiva")),
             Self::Power(slot) => (button(Symbol::Power(hero.power(slot))), key!("tocca-potere")),
@@ -240,6 +247,8 @@ struct Trail {
 #[derive(Resource, Debug, Default)]
 pub struct Hints {
     known: [bool; COUNT],
+    /// Whether the options have kept any of them. If they are empty after that, the player wants to hear everything again.
+    has_kept: bool,
     /// Seconds for which each of them has been there, and until it may come again
     spent: [f32; COUNT],
     pauses: [f32; COUNT],
@@ -428,10 +437,11 @@ struct Scene {
     /// Whether a ladder, or a vine to swing on, ends so near that a click on it leads there
     by_a_ladder: bool,
     by_a_vine: bool,
-    /// Metres to the nearest altar, enemy, enemy that gets ready to strike, and to the goal
+    /// Metres to the nearest altar, enemy, enemy that gets ready to strike, enemy that stands open, and to the goal
     altar: f32,
     enemy: f32,
     striker: f32,
+    opening: f32,
     goal: Option<f32>,
     /// Radians from the middle of the picture to the goal
     aside: f32,
@@ -465,7 +475,8 @@ impl Scene {
     /// Cannot wait until a calmer one has been read. A wounded hero needs an altar more than a ladder or a view.
     fn is_urgent(&self, hint: Hint) -> bool {
         match hint {
-            Hint::Drink | Hint::Strike | Hint::Dodge | Hint::Power(_) | Hint::LetGo | Hint::Catch | Hint::Talk => true,
+            Hint::Drink | Hint::Opening | Hint::Strike | Hint::Dodge | Hint::Power(_) => true,
+            Hint::LetGo | Hint::Catch | Hint::Talk => true,
             Hint::Altar => self.life < WEAK,
             _ => self.is_asked(hint),
         }
@@ -477,6 +488,7 @@ impl Scene {
         let is_asked = self.is_asked(hint);
         match hint {
             Hint::Drink => self.trail.sap > 0 && (f32::EPSILON..WEAK).contains(&self.life) && !self.is_healing,
+            Hint::Opening => is_on_foot && self.opening < SEEN,
             Hint::Strike => is_on_foot && self.enemy < SEEN && self.has_target,
             Hint::Dodge => is_on_foot && self.striker < AIMED,
             Hint::Power(slot) => {
@@ -503,6 +515,8 @@ impl Scene {
     fn shows(&self, hint: Hint) -> bool {
         match hint {
             Hint::Drink => self.trail.has_drunk,
+            // Whoever strikes in that moment may do so by chance. It is over when it has been read.
+            Hint::Opening => false,
             Hint::Strike => matches!(self.deed, Some(Deed::Attack(_))),
             Hint::Dodge => self.deed == Some(Deed::Dodge),
             Hint::Power(slot) => self.deed == Some(Deed::Cast(slot)),
@@ -545,6 +559,11 @@ impl Trail {
 impl Hints {
     /// What the player knows now is kept with the options, and what they have kept he still knows.
     fn remember(&mut self, options: &mut ResMut<Options>) {
+        if self.has_kept && options.0.learnt.is_empty() {
+            (self.known, self.spent, self.pauses) = Default::default();
+            // Or else it would count that he has run already.
+            self.trail = Trail::default();
+        }
         for (hint, known) in ALL.iter().zip(&mut self.known) {
             let name = hint.about().text.name();
             if options.0.learnt.iter().any(|learnt| learnt == name) {
@@ -553,6 +572,7 @@ impl Hints {
                 options.0.learnt.push(name.into());
             }
         }
+        self.has_kept = !options.0.learnt.is_empty();
     }
 
     /// Shows what is needed most, and lets it go when it is known. Says which one has to be written on the plate.
@@ -618,7 +638,7 @@ pub fn show(
     (time, plate, trouble): (Res<Time>, Res<Plate>, Res<SaveTrouble>),
     (game, realm, vines): (Option<Res<Game>>, Option<Res<Realm>>, Res<Vines>),
     (input, target, action): (Res<FrameInput>, Res<Target>, Res<MainAction>),
-    (goal, goal_at, form): (Res<Goal>, Res<GoalAt>, Res<Form>),
+    (goal, goal_at, form, rival): (Res<Goal>, Res<GoalAt>, Res<Form>, Res<Rival>),
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<(
         &Hero,
@@ -631,7 +651,7 @@ pub fn show(
         &Way,
         &Act,
     )>,
-    enemies: Query<(&Transform, &Life, Option<&Act>), With<Enemy>>,
+    enemies: Query<(&Transform, &Life, Option<&Act>, Option<&Conditions>), With<Enemy>>,
     mut options: ResMut<Options>,
     mut hints: ResMut<Hints>,
     mut brush: Brush,
@@ -652,12 +672,15 @@ pub fn show(
     hints.trail.turned += input.orbit.length();
     let powers = [0, 1].map(|slot| ts_arsenal::power(hero.power(slot)));
     let lesson = ts_quests::open(game).find(|open| open.quest.name == LESSON);
-    let (mut enemy, mut striker) = (f32::INFINITY, f32::INFINITY);
-    for (at, _, act) in enemies.iter().filter(|(_, life, _)| life.now > 0.0) {
+    let [mut enemy, mut striker, mut opening] = [f32::INFINITY; 3];
+    for (at, _, act, conditions) in enemies.iter().filter(|(_, life, ..)| life.now > 0.0) {
         let away = at.translation.distance(soles);
         enemy = enemy.min(away);
         if act.is_some_and(|act| act.deed == Some(Deed::Windup)) {
             striker = striker.min(away);
+        }
+        if conditions.is_some_and(|conditions| conditions.exposed > 0.0) {
+            opening = opening.min(away);
         }
     }
     let way_to_goal = goal_at.0.map(|goal| goal - soles);
@@ -686,6 +709,7 @@ pub fn show(
         altar: altars.fold(f32::INFINITY, f32::min),
         enemy,
         striker,
+        opening,
         goal: way_to_goal.map(Vec3::length),
         aside,
         trail: hints.trail,
@@ -726,10 +750,18 @@ pub fn show(
             hints.ink = ink;
         }
     }
-    draw(&hints, &plate, &mut brush);
+    let lower = if form.is_touch() && rival.0.is_some() {
+        LOWER
+    } else {
+        0.0
+    };
+    draw(&hints, &plate, lower, &mut brush);
 }
 
-fn draw(hints: &Hints, plate: &Plate, brush: &mut Brush) {
+/// Pixels by which the hints stand lower with fingers in the fight with a lord: what is told of him needs the whole width of a phone.
+const LOWER: f32 = 32.0;
+
+fn draw(hints: &Hints, plate: &Plate, lower: f32, brush: &mut Brush) {
     brush.show(plate.plate, hints.share > 0.0);
     if hints.shown.is_none() || hints.share <= 0.0 {
         return;
@@ -745,5 +777,5 @@ fn draw(hints: &Hints, plate: &Plate, brush: &mut Brush) {
     brush.letters(plate.letters, fade(IVORY));
     brush.letters(plate.text, fade(words));
     brush.tint(plate.picture, fade(hints.ink));
-    brush.shift(plate.plate, -20.0 * (1.0 - share).powi(2), 0.0);
+    brush.shift(plate.plate, -20.0 * (1.0 - share).powi(2), lower);
 }

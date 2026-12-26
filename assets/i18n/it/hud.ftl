@@ -42,7 +42,10 @@ impara-ancora = in volo per afferrare un'altra liana
 impara-attacca = per attaccare il nemico
 impara-schiva =
     per schivare,
-    quando sul nemico brilla una stella
+    quando sul nemico brilla una stella gialla
+impara-apertura =
+    per colpire con forza doppia,
+    quando sul nemico brilla una stella azzurra
 impara-potere-uno = per il superpotere { $potere }
 impara-potere-due = per il superpotere { $potere }
 impara-linfa = per bere la Linfa e curarti
@@ -77,7 +80,10 @@ tocca-ancora = Tocca in volo per afferrare un'altra liana
 tocca-attacca = Tocca per attaccare il nemico
 tocca-schiva =
     Tocca per schivare,
-    quando sul nemico brilla una stella
+    quando sul nemico brilla una stella gialla
+tocca-apertura =
+    Tocca per colpire con forza doppia,
+    quando sul nemico brilla una stella azzurra
 tocca-potere = Tocca per il superpotere { $potere }
 tocca-linfa = Tocca per bere la Linfa e curarti
 tocca-parla = Tocca per parlare con chi ti sta davanti

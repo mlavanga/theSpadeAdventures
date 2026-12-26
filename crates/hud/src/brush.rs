@@ -76,6 +76,13 @@ impl Brush<'_, '_> {
         self.transform(node, |transform| transform.translation = Val2::percent(gap, 0.0));
     }
 
+    /// To the right by this share of its own width.
+    pub fn slide(&mut self, node: Entity, share: f32) {
+        self.transform(node, |transform| {
+            transform.translation = Val2::percent(100.0 * share, 0.0)
+        });
+    }
+
     pub fn shift(&mut self, node: Entity, x: f32, y: f32) {
         self.transform(node, |transform| transform.translation = Val2::px(x, y));
     }

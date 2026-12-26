@@ -16,6 +16,7 @@ use ts_quests::LESSON;
 use crate::brush::Brush;
 use crate::form::{Form, Shapes};
 use crate::look::{DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol, words};
+use crate::lord::Rival;
 
 /// Seconds to come and to go.
 const COMES: f32 = 0.3;
@@ -23,6 +24,8 @@ const GOES: f32 = 0.5;
 /// Seconds that every note stays, and more for every letter.
 const STAYS: f32 = 1.9;
 const PER_LETTER: f32 = 0.038;
+/// So many times as fast its time runs out while another one is waiting. What it has left then is enough to read it.
+const HASTE: f32 = 1.6;
 /// Metres to the enemy from which on it is a fight. Whoever shoots aims at him long before, and is still on the way.
 const FIGHT: f32 = 10.0;
 /// Seconds that a note waits for the end of a fight. After them it comes all the same.
@@ -30,12 +33,15 @@ const PATIENCE: f32 = 15.0;
 /// Seconds without a target after which a fight is over: when one enemy falls the next one may be there, and whoever runs away from one does
 /// not aim at him meanwhile.
 const CALM: f32 = 1.5;
-/// What happens right now, and would be old after a fight.
-const NOW: [Key; 7] = [
+/// What happens right now, and would be old after a fight or after the notes that have waited for its end.
+const NOW: [Key; 10] = [
     key!("avviso-imboscata"),
     key!("capo-mapinguari-inizio"),
+    key!("capo-mapinguari-fine"),
     key!("capo-colosso_disboscatore-inizio"),
+    key!("capo-colosso_disboscatore-fine"),
     key!("capo-re_della_fangaia-inizio"),
+    key!("capo-re_della_fangaia-fine"),
     key!("storia-cuore"),
     key!("viaggio-interrotto"),
     key!("viaggio-fermo"),
@@ -52,14 +58,43 @@ struct Note {
     text: Cow<'static, str>,
     /// Seconds for which it still lets a fight go first
     patience: f32,
+    /// It is about this very moment, and the others make way for it.
+    is_now: bool,
+}
+
+impl Note {
+    /// Seconds for which it stays
+    fn lasts(&self) -> f32 {
+        STAYS + PER_LETTER * self.text.chars().count() as f32
+    }
+
+    fn may_come(&self, moment: Moment) -> bool {
+        match moment {
+            Moment::Calm => true,
+            Moment::Fight => self.is_now || self.patience <= 0.0,
+            Moment::Duel => self.is_now,
+        }
+    }
+}
+
+/// What goes on while the notes come.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    Calm,
+    Fight,
+    /// With the lord of a zone. That lasts for minutes, and whatever is not about it comes afterwards.
+    Duel,
 }
 
 /// The notes that come one after the other at the same place: those that are waiting, and the one that is shown.
 #[derive(Default)]
 struct Row {
     waiting: VecDeque<Note>,
-    /// How many seconds it is still there
+    /// `None` as soon as it goes
+    shown: Option<Note>,
+    /// How many seconds it is still there, and for how many it has been there
     left: f32,
+    seen: f32,
     /// How clearly it is seen
     share: f32,
 }
@@ -251,6 +286,7 @@ pub fn name_places(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
             above: Some(key!("scoperta")),
             text: text(name),
             patience: PATIENCE,
+            is_now: false,
         });
     }
 }
@@ -276,6 +312,7 @@ pub fn name_quests(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
                     above: Some(above),
                     text: text(name),
                     patience: PATIENCE,
+                    is_now: false,
                 });
             }
         };
@@ -300,7 +337,7 @@ pub fn show_banners(
     game: Option<Res<Game>>,
     trouble: Res<SaveTrouble>,
     form: Res<Form>,
-    target: Res<Target>,
+    (target, rival): (Res<Target>, Res<Rival>),
     enemies: Query<&Transform, With<Enemy>>,
     heroes: Query<&Body, With<Hero>>,
     mut banners: MessageReader<Banner>,
@@ -326,10 +363,12 @@ pub fn show_banners(
             &mut notes.story
         };
         if row.waiting.back().is_none_or(|last| last.text != text) {
+            let is_now = NOW.contains(&key);
             row.waiting.push_back(Note {
                 above: None,
                 text: text.into(),
-                patience: if NOW.contains(&key) { 0.0 } else { PATIENCE },
+                patience: if is_now { 0.0 } else { PATIENCE },
+                is_now,
             });
         }
     }
@@ -340,42 +379,59 @@ pub fn show_banners(
             .iter()
             .any(|hero| hero.mover.feet.distance(enemy.translation) < FIGHT)
     };
-    notes.fight = if enemy.is_some_and(is_close) {
+    // Wherever he is, the fight with a lord goes on until one of the two has fallen.
+    let is_duel = rival.0.is_some();
+    notes.fight = if is_duel || enemy.is_some_and(is_close) {
         CALM
     } else {
         notes.fight - delta
     };
-    let is_fight = notes.fight > 0.0;
-    let wanted = if form.is_touch() && enemy.is_some() { 1.0 } else { 0.0 };
+    let moment = match notes.fight > 0.0 {
+        _ if is_duel => Moment::Duel,
+        true => Moment::Fight,
+        false => Moment::Calm,
+    };
+    let is_named = is_duel || enemy.is_some();
+    let wanted = if form.is_touch() && is_named { 1.0 } else { 0.0 };
     notes.aside = approach(notes.aside, wanted, delta, COMES);
     brush.shift(board.place, 0.0, (ASIDE * notes.aside).round());
-    notes.story.show(board.story, is_fight, delta, &mut brush);
+    notes.story.show(board.story, moment, delta, &mut brush);
     // Nothing is in its way there.
-    notes.level.show(board.level, false, delta, &mut brush);
+    notes.level.show(board.level, Moment::Calm, delta, &mut brush);
 }
 
 impl Row {
-    fn show(&mut self, plate: Plate, is_fight: bool, delta: f32, brush: &mut Brush) {
-        for note in &mut self.waiting {
-            note.patience -= delta;
+    fn show(&mut self, plate: Plate, moment: Moment, delta: f32, brush: &mut Brush) {
+        if moment != Moment::Duel {
+            for note in &mut self.waiting {
+                note.patience -= delta;
+            }
+        }
+        if self.waiting.iter().any(|note| note.is_now) {
+            self.make_way();
         }
         if self.left <= 0.0 && self.share <= 0.0 {
-            let mut waiting = self.waiting.iter();
-            let next = waiting.position(|note| !is_fight || note.patience <= 0.0);
+            let find = |is_next: &dyn Fn(&Note) -> bool| self.waiting.iter().position(is_next);
+            let next = find(&|note| note.is_now).or_else(|| find(&|note| note.may_come(moment)));
             let Some(note) = next.and_then(|next| self.waiting.remove(next)) else {
                 // The specimen of the loading screen may still be there, or the note that the player saw when leaving the last game.
                 brush.show(plate.ground, false);
                 return;
             };
-            self.left = STAYS + PER_LETTER * note.text.chars().count() as f32;
+            (self.left, self.seen) = (note.lasts(), 0.0);
             brush.write(plate.above, note.above.map(text).unwrap_or_default());
-            brush.write(plate.text, note.text);
+            brush.write(plate.text, note.text.clone());
+            self.shown = Some(note);
         }
         let goal = if self.left > 0.0 { 1.0 } else { 0.0 };
-        // It stays shorter if others are waiting.
-        let haste = if self.waiting.is_empty() { 1.0 } else { 1.6 };
+        // It stays shorter if others are waiting that may come.
+        let is_awaited = self.waiting.iter().any(|note| note.may_come(moment));
         if self.share >= 1.0 || goal == 0.0 {
-            self.left -= delta * haste;
+            self.left -= delta * if is_awaited { HASTE } else { 1.0 };
+            self.seen += delta;
+        }
+        if self.left <= 0.0 {
+            self.shown = None;
         }
         let share = approach(self.share, goal, delta, if goal > 0.0 { COMES } else { GOES });
         if share == self.share {
@@ -387,6 +443,20 @@ impl Row {
         brush.letters(plate.above, GOLD.with_alpha(share));
         brush.shift(plate.ground, 0.0, -14.0 * (1.0 - share).powi(2));
         brush.tint(plate.ground, NIGHT.with_alpha(GROUND * share));
+    }
+
+    /// What is shown goes for something that happens right now. If nobody can have read it yet, it is the first one to come afterwards.
+    fn make_way(&mut self) {
+        let Some(note) = self.shown.take_if(|note| !note.is_now) else {
+            return;
+        };
+        self.left = 0.0;
+        if self.seen * HASTE < note.lasts() {
+            self.waiting.push_front(Note {
+                patience: PATIENCE,
+                ..note
+            });
+        }
     }
 }
 

@@ -6,7 +6,10 @@ use ts_contracts::course;
 use super::crowd::{View, over};
 use super::*;
 
+mod flight;
+mod lord;
 mod platform;
+mod review;
 mod talk;
 
 /// Like the drone and the troll in `assets/data/enemies.ron`.
@@ -42,9 +45,11 @@ fn standing(soles: Vec3) -> Seen {
         soles,
         yaw: 0.0,
         velocity: Vec3::ZERO,
+        wish: Vec3::ZERO,
         is_on_ground: true,
         way: Way::Free,
         is_over: false,
+        lord: None,
     }
 }
 
@@ -52,6 +57,7 @@ struct Shot {
     rig: Rig,
     solids: Solids,
     tuning: Tuning,
+    is_calm: bool,
 }
 
 impl Shot {
@@ -61,15 +67,13 @@ impl Shot {
             rig: Rig::behind(&solids, hero, &tuning.follow),
             solids,
             tuning,
+            is_calm: false,
         }
     }
 
     fn step(&mut self, hero: &Seen, input: &FrameInput) -> Transform {
-        let Tuning {
-            follow, swing, crowd, ..
-        } = &self.tuning;
         self.rig
-            .step(&self.solids, hero, input, STEP_SECONDS, follow, swing, crowd)
+            .step(&self.solids, hero, input, STEP_SECONDS, &self.tuning, self.is_calm)
     }
 
     fn rest(&mut self, hero: &Seen, seconds: f32) -> Transform {

@@ -9,8 +9,8 @@ use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
 use serde::Deserialize;
 use ts_contracts::{
-    AppState, Body, Enemy, FrameInput, Hero, Loading, MainCamera, Options, Person, Phase, Realm, Shake, ShowSet, Talk,
-    Vines, Way,
+    AppState, Body, BossFight, Enemy, FrameInput, Hero, Intent, Loading, MainCamera, Options, Person, Phase, Realm,
+    Shake, ShowSet, Talk, Vines, Way,
 };
 
 mod crowd;
@@ -19,7 +19,7 @@ mod scenes;
 mod talk;
 
 use crowd::{Crowd, Foe};
-use rig::{Follow, Rig, Seen, Swing};
+use rig::{Calm, Duel, Follow, Rig, Seen, Swing};
 use scenes::Scenes;
 use talk::{TalkTuning, over_the_shoulder};
 
@@ -63,7 +63,9 @@ struct Tuning {
     lens: Lens,
     follow: Follow,
     crowd: Crowd,
+    lord: Duel,
     swing: Swing,
+    calm: Calm,
     talk: TalkTuning,
     shake: Shaking,
     flight: scenes::FlightTuning,
@@ -165,8 +167,8 @@ fn look(
     phase: Option<Res<State<Phase>>>,
     (scenes, beams, talk): (Res<Scenes>, Res<Beams>, Res<Talk>),
     realm: Res<Realm>,
-    tuning: Res<Tuning>,
-    input: Res<FrameInput>,
+    (tuning, options): (Res<Tuning>, Res<Options>),
+    (input, intent, fight): (Res<FrameInput>, Res<Intent>, Res<BossFight>),
     mut rush: ResMut<Rush>,
     heroes: Query<ShownHero, (With<Hero>, Without<MainCamera>)>,
     enemies: Query<(&Transform, &Body), IsEnemy>,
@@ -177,10 +179,12 @@ fn look(
     mut flown: Local<f32>,
 ) {
     let seconds = time.delta_secs();
+    let is_calm = options.0.is_calm;
     let place = match state.get() {
         AppState::Loading => scenes.flight.at(0.0),
         AppState::Title | AppState::MainMenu => {
-            *flown += seconds * tuning.flight.speed;
+            let share = if is_calm { tuning.calm.flight } else { 1.0 };
+            *flown += seconds * tuning.flight.speed * share;
             scenes.flight.at(*flown)
         }
         AppState::CharacterSelect => scenes.stand,
@@ -188,16 +192,19 @@ fn look(
             let Ok((entity, shown, body, way)) = heroes.single() else {
                 return;
             };
+            let lord = fight.0.and_then(|lord| enemies.get(lord).ok());
             let seen = Seen {
                 soles: shown.translation,
                 yaw: body.yaw,
                 velocity: body.mover.velocity,
+                wish: intent.go,
                 is_on_ground: body.mover.ground.is_some(),
                 way: *way,
                 // Somebody who has nothing left to do sees the forest around the hero.
                 is_over: phase
                     .as_ref()
                     .is_some_and(|phase| matches!(phase.get(), Phase::Fallen | Phase::Won)),
+                lord: lord.map(|(shown, body)| (shown.translation, body.mover.velocity)),
             };
             let (known, rig) = rig.get_or_insert_with(|| (entity, Rig::behind(&realm.solids, &seen, &tuning.follow)));
             // A new hero, or one that has been put somewhere else
@@ -214,10 +221,7 @@ fn look(
                     velocity: (enemy.mover.velocity - seen.velocity).with_y(0.0),
                 }
             }));
-            let Tuning {
-                follow, swing, crowd, ..
-            } = &*tuning;
-            let place = rig.step(&realm.solids, &seen, &input, seconds, follow, swing, crowd);
+            let place = rig.step(&realm.solids, &seen, &input, seconds, &tuning, is_calm);
             rush.0 = rig.rush;
             // Behind his back it would not see who talks to him. It cuts there and back, as films do: a way around the two could lead through a
             // trunk.
@@ -268,7 +272,11 @@ fn shake(
         return;
     }
     shaken.seconds += time.delta_secs();
-    let most = tuning.shake.turn.to_radians() * shaken.left * shaken.left * options.0.camera_shake;
+    let share = options.0.camera_shake * if options.0.is_calm { tuning.calm.shake } else { 1.0 };
+    let most = tuning.shake.turn.to_radians() * shaken.left * shaken.left * share;
+    if most == 0.0 {
+        return;
+    }
     let at = shaken.seconds * tuning.shake.rate * std::f32::consts::TAU;
     // Three waves that never meet at the same place again feel like chance.
     let wave = |rate: f32, phase: f32| (at * rate + phase).sin() * 0.6 + (at * rate * 1.73 + phase * 2.0).sin() * 0.4;
@@ -288,6 +296,7 @@ fn shake(
 /// speed on the vines everybody sees more.
 fn fit_lens(
     tuning: Res<Tuning>,
+    options: Res<Options>,
     rush: Res<Rush>,
     mut known: Local<Option<f32>>,
     mut cameras: Query<(&Camera, &mut Projection), With<MainCamera>>,
@@ -297,7 +306,8 @@ fn fit_lens(
         let size = camera.logical_viewport_size().filter(|size| size.min_element() > 0.0);
         *known = size.map(|size| size.x / size.y).or(*known);
         let aspect = known.unwrap_or(16.0 / 9.0);
-        let fov = (angle_of_view(&tuning.lens, aspect) + tuning.lens.wider.to_radians() * rush.0).min(WIDEST);
+        let wider = tuning.lens.wider.to_radians() * rush.0 * if options.0.is_calm { tuning.calm.wider } else { 1.0 };
+        let fov = (angle_of_view(&tuning.lens, aspect) + wider).min(WIDEST);
         // So small a change nobody sees, and the forest need not be sorted anew for it.
         let is_new = matches!(&*projection, Projection::Perspective(lens) if (lens.fov - fov).abs() > 2e-3);
         if let (true, Projection::Perspective(lens)) = (is_new, &mut *projection) {

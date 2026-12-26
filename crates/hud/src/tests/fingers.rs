@@ -1,5 +1,7 @@
 //! The display for fingers: where its buttons are when the engine has laid them out, what they say, and that nothing of it stays behind.
 
+use std::f32::consts::PI;
+
 // `ts_i18n` looks for words in the code as far as this line.
 #[cfg(test)]
 use bevy::audio::AudioPlugin;
@@ -217,41 +219,145 @@ fn no_word_and_no_bar_lies_below_a_button() {
                 "{action:?} on {}: {beside:?}",
                 glass.size
             );
-            let numbers = glass.test.0.world().resource::<Pads>().numbers();
-            let pads = glass.pads();
-            let mut others = glass.seen::<Text>();
-            others.retain(|(text, _)| !numbers.contains(text));
-            assert!(others.len() > 8, "there is much to read: {}", others.len());
-            others.extend(glass.seen::<crate::vitals::Track>());
-            let world = glass.test.0.world();
-            for (entity, rect) in &others {
-                let words = world.get::<Text>(*entity).map(|text| text.0.clone());
-                let inside = Rect::from_corners(Vec2::ZERO, glass.size);
-                assert!(
-                    inside.contains(rect.min) && inside.contains(rect.max),
-                    "{words:?}: {rect:?}"
-                );
-                let is_free = glass.holes().iter().all(|hole| hole.intersect(*rect).is_empty());
-                assert!(is_free, "{words:?} lies on the camera of {}", glass.size);
-                for (control, pad) in &pads {
-                    let apart = from_box(*pad, *rect);
-                    assert!(apart > 0.0, "{words:?} lies below {control:?} on {}", glass.size);
-                }
+            glass.nothing_is_covered(9);
+        }
+    }
+}
+
+/// His name is the longest of all, and his banner comes at the same moment.
+#[test]
+fn the_bar_of_a_lord_has_its_place_on_every_screen() {
+    let screens = SCREENS.map(|screen| (screen, Means::Touch));
+    let screens = screens.into_iter().chain([((1280, 720, 1.0), Means::Keys)]);
+    for (screen, means) in screens {
+        let mut glass = Glass::new(screen);
+        if means == Means::Keys {
+            glass.test.set(UiScale(1.0));
+            glass.test.set(means);
+        }
+        glass.busy();
+        glass.test.play(4.0);
+        glass.test.set(Saving::Busy);
+        glass.test.rise(EnemyKind::ColossoDisboscatore, 9.0);
+        glass.test.banner("capo-colosso_disboscatore-inizio");
+        glass.test.play(1.2);
+        glass.nothing_is_covered(6);
+        let plate = glass.test.0.world().resource::<crate::lord::Plate>();
+        let (ground, track) = (plate.ground(), plate.track());
+        let (ground, track) = (glass.place(ground), glass.place(track));
+        let (ground, track) = (ground.expect("it is there"), track.expect("it is there"));
+        let share = track.width() / glass.size.x;
+        assert!(share > 0.33, "a wide bar: {share} of {}", glass.size);
+        assert!((track.center().x - 0.5 * glass.size.x).abs() < 1.0, "{track:?}");
+        // No other bar and no word lies on its ground, and none of its own is beside it.
+        let own = glass.test.0.world().resource::<crate::lord::Plate>().name();
+        let mut others = glass.seen::<Text>();
+        others.extend(glass.seen::<crate::vitals::Track>());
+        for (entity, rect) in others {
+            let words = glass.test.0.world().get::<Text>(entity).map(|text| text.0.clone());
+            let is_own = entity == own || rect == track;
+            let both = ground.intersect(rect);
+            assert!(
+                both.is_empty() != is_own || rect.is_empty(),
+                "{words:?} at {rect:?} on {ground:?} of {}",
+                glass.size
+            );
+        }
+        // The arrow says where he is only if nobody sees it.
+        glass.turn_to(EnemyKind::ColossoDisboscatore, 0.0);
+        assert_eq!(glass.arrow(), None, "nobody needs an arrow to find him");
+        glass.turn_to(EnemyKind::ColossoDisboscatore, PI);
+        assert!(glass.arrow().is_some(), "he is behind the hero");
+    }
+}
+
+/// It lay on the compass and on the name as soon as the head of the enemy was there.
+#[test]
+fn the_arrow_of_an_enemy_leaves_the_compass_and_his_name_free() {
+    for means in [Means::Keys, Means::Touch] {
+        let mut glass = Glass::new((2379, 1071, 2.6));
+        glass.test.set(means);
+        glass.turn_to(EnemyKind::DroneSegatore, 0.0);
+        let compass = glass.test.0.world().resource::<compass::Compass>();
+        let (board, target) = (compass.ground(), compass.target());
+        let taken = [board, target].map(|part| glass.place(part).expect("it is there"));
+        let arrow = glass.arrow().expect("he is far above the hero");
+        for rect in taken {
+            assert!(rect.intersect(arrow).is_empty(), "{means:?}: {arrow:?} on {rect:?}");
+        }
+    }
+}
+
+impl Glass {
+    /// An enemy of this kind stands before the hero, higher than the picture if he is small, and the camera looks so far beside him.
+    fn turn_to(&mut self, kind: EnemyKind, aside: f32) {
+        let world = self.test.0.world_mut();
+        let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
+        let mut camera = cameras.single_mut(world).expect("there is a camera");
+        camera.rotation = Quat::from_rotation_y(aside);
+        let is_tall = kind == EnemyKind::ColossoDisboscatore;
+        let place = camera.translation
+            + if is_tall {
+                Vec3::new(0.0, -3.0, -10.0)
+            } else {
+                Vec3::new(0.0, 5.0, -8.0)
+            };
+        let shape = Shape {
+            radius: 0.5,
+            height: if is_tall { 5.2 } else { 0.8 },
+            ..Shape::HERO
+        };
+        let target = world.resource::<Target>().0;
+        let target = target.unwrap_or_else(|| world.spawn(Enemy { kind }).id());
+        let life = Life { now: 40.0, full: 50.0 };
+        world
+            .entity_mut(target)
+            .insert((life, Transform::from_translation(place), Body::new(shape, place, 0.0)));
+        self.test.set(Target(Some(target)));
+        self.test.play(0.1);
+    }
+
+    fn arrow(&mut self) -> Option<Rect> {
+        let pointer = self.test.0.world().resource::<compass::Compass>().pointer();
+        self.place(pointer)
+    }
+
+    /// Every word and every bar is on the screen, away from its camera, from the buttons and from all other words.
+    fn nothing_is_covered(&mut self, least: usize) {
+        let numbers = self.test.0.world().resource::<Pads>().numbers();
+        let pads = self.pads();
+        let mut others = self.seen::<Text>();
+        others.retain(|(text, _)| !numbers.contains(text));
+        assert!(others.len() >= least, "there is much to read: {}", others.len());
+        others.extend(self.seen::<crate::vitals::Track>());
+        let world = self.test.0.world();
+        for (entity, rect) in &others {
+            let words = world.get::<Text>(*entity).map(|text| text.0.clone());
+            let inside = Rect::from_corners(Vec2::ZERO, self.size);
+            assert!(
+                inside.contains(rect.min) && inside.contains(rect.max),
+                "{words:?}: {rect:?}"
+            );
+            let is_free = self.holes().iter().all(|hole| hole.intersect(*rect).is_empty());
+            assert!(is_free, "{words:?} lies on the camera of {}", self.size);
+            for (control, pad) in &pads {
+                let apart = from_box(*pad, *rect);
+                assert!(apart > 0.0, "{words:?} lies below {control:?} on {}", self.size);
             }
-            // And no word on another one.
-            let is_word = |entity: &Entity| world.get::<Text>(*entity).is_some_and(|text| !text.0.is_empty());
-            let words: Vec<_> = others.iter().filter(|(entity, _)| is_word(entity)).collect();
-            for (index, (one, rect)) in words.iter().enumerate() {
-                for (other, its) in &words[index + 1..] {
-                    let both = rect.intersect(*its);
-                    let names = [*one, *other].map(|entity| world.get::<Text>(entity).map(|text| text.0.clone()));
-                    // The letters on the strip of the compass are cut off by its window.
-                    assert!(
-                        both.is_empty() || names.iter().flatten().any(|name| name.len() == 1),
-                        "{names:?} on {}",
-                        glass.size
-                    );
-                }
+        }
+        // And no word on another one.
+        let is_word = |entity: &Entity| world.get::<Text>(*entity).is_some_and(|text| !text.0.is_empty());
+        let words: Vec<_> = others.iter().filter(|(entity, _)| is_word(entity)).collect();
+        for (index, (one, rect)) in words.iter().enumerate() {
+            for (other, its) in &words[index + 1..] {
+                let both = rect.intersect(*its);
+                let names = [*one, *other].map(|entity| world.get::<Text>(entity).map(|text| text.0.clone()));
+                // The letters on the strip of the compass are cut off by its window.
+                assert!(
+                    both.is_empty() || names.iter().flatten().any(|name| name.len() == 1),
+                    "{names:?} on {}",
+                    self.size
+                );
             }
         }
     }
@@ -638,13 +744,20 @@ fn at_rest_nothing_is_written() {
     fn count(mut written: ResMut<Written>, nodes: Query<(), Anything>) {
         written.0 = nodes.iter().count();
     }
-    for means in [Means::Keys, Means::Touch] {
+    for (means, lord) in [Means::Keys, Means::Touch]
+        .into_iter()
+        .flat_map(|means| [None, Some(EnemyKind::Mapinguari)].map(|lord| (means, lord)))
+    {
         let mut test = Test::of(HeroId::Ambra);
         test.0.init_resource::<Written>().add_systems(Last, count);
         test.game(|game| game.sap = 2);
         test.set(means);
+        if let Some(lord) = lord {
+            test.rise(lord, 9.0);
+        }
         test.play(4.0);
-        assert_eq!(test.0.world().resource::<Written>().0, 0, "{means:?}");
+        let written = test.0.world().resource::<Written>().0;
+        assert_eq!(written, 0, "{means:?}, {lord:?}");
     }
 }
 

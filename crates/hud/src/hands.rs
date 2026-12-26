@@ -12,8 +12,9 @@ use ts_i18n::{Key, fill, key, names, text};
 use crate::brush::Brush;
 use crate::caps::cap;
 use crate::eye::{Eye, size};
-use crate::form::Only;
+use crate::form::{Only, Shapes};
 use crate::look::{Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol};
+use crate::ranks::Dots;
 
 /// One weapon, one power, or the Linfa.
 #[derive(Clone, Copy)]
@@ -27,6 +28,8 @@ struct Slot {
 #[derive(Clone, Copy)]
 struct PowerSlot {
     slot: Slot,
+    /// Of its rank
+    dots: Dots,
     /// Dark part of the circle that is still recharging
     clock: Entity,
     seconds: Entity,
@@ -48,6 +51,8 @@ pub struct Hands {
 /// What the keys of the weapons and of the superpowers do, in the order of the hero's own.
 const WEAPONS: [Control; 2] = [Control::ArmaUno, Control::ArmaDue];
 const POWERS: [Control; 2] = [Control::PotereUno, Control::PotereDue];
+/// Size of the frame of a power.
+const POWER: f32 = 72.0;
 
 fn slot(commands: &mut Commands, row: Entity, size: f32, control: Control) -> Slot {
     let column = Node {
@@ -129,7 +134,9 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     };
     commands.spawn((gap, Pickable::IGNORE, ChildOf(row)));
     let powers = POWERS.map(|control| {
-        let slot = slot(commands, row, 72.0, control);
+        let slot = slot(commands, row, POWER, control);
+        // Below the clock, as the symbol
+        let dots = Dots::hang(commands, slot.frame);
         let cover = Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -149,7 +156,12 @@ pub fn hang(commands: &mut Commands, root: Entity) {
             ))
             .id();
         let seconds = commands.spawn((strong("", 25.0, IVORY), rim(), ChildOf(clock))).id();
-        PowerSlot { slot, clock, seconds }
+        PowerSlot {
+            slot,
+            dots,
+            clock,
+            seconds,
+        }
     });
     let (flask, flasks) = hang_flask(commands, root);
 
@@ -195,6 +207,12 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     });
 }
 
+pub fn arrange(hands: Res<Hands>, mut shapes: Shapes) {
+    for power in hands.powers {
+        power.dots.arrange(POWER, &mut shapes);
+    }
+}
+
 /// Covers the share of the circle that is still recharging. It opens clockwise from the top.
 fn clock_stops(left: f32) -> Vec<AngularColorStop> {
     let open = (1.0 - left.clamp(0.0, 1.0)) * TAU;
@@ -211,6 +229,7 @@ fn clock_stops(left: f32) -> Vec<AngularColorStop> {
 #[derive(Default, Clone, Copy)]
 pub struct Shown {
     seconds: u32,
+    rank: usize,
     /// From 1 to 0 after it has become ready
     flash: f32,
 }
@@ -218,6 +237,7 @@ pub struct Shown {
 pub fn show_powers(
     time: Res<Time<Real>>,
     hands: Res<Hands>,
+    game: Option<Res<Game>>,
     heroes: Query<(&Hero, &Energy, &Recharge)>,
     mut brush: Brush,
     mut gradients: Query<&mut BackgroundGradient>,
@@ -226,6 +246,7 @@ pub fn show_powers(
     let Some((hero, energy, recharge)) = heroes.iter().next() else {
         return;
     };
+    let level = game.map_or(1, |game| game.0.level);
     for (index, power) in hands.powers.iter().enumerate() {
         let id = hero.power(index as u8);
         let shown = &mut shown[index];
@@ -254,7 +275,13 @@ pub fn show_powers(
         let can_pay = energy.now >= ts_arsenal::power(id).energy as f32;
         let slot = power.slot;
         brush.image(slot.symbol, Some(Symbol::Power(id).area()));
-        brush.tint(slot.symbol, if can_pay { GOLD } else { MIST.with_alpha(0.35) });
+        let ink = if can_pay { GOLD } else { MIST.with_alpha(0.35) };
+        brush.tint(slot.symbol, ink);
+        let rank = power.dots.show(id, level, ink, &mut brush);
+        // It has grown.
+        if std::mem::replace(&mut shown.rank, rank) < rank {
+            shown.flash = 1.0;
+        }
         brush.edge(
             slot.frame,
             match (is_ready, can_pay) {
@@ -432,6 +459,11 @@ impl Hands {
     /// The flask with its key, and the number of those that are left.
     pub fn flask(&self) -> (Entity, Entity) {
         (self.flask.column, self.flasks)
+    }
+
+    /// Those of the rank of this power
+    pub fn dots(&self, power: usize) -> [Entity; 3] {
+        self.powers[power].dots.all()
     }
 }
 

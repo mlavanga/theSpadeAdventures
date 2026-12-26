@@ -10,6 +10,7 @@ use crate::caps::say;
 use crate::eye::size;
 use crate::form::{Form, Shapes};
 use crate::look::{GOLD, IVORY, NIGHT, Symbol, approach, blend, symbol, words};
+use crate::lord::Rival;
 use crate::vitals;
 
 /// Seconds for which the line shines after something of it has been done.
@@ -75,7 +76,7 @@ impl Line {
     /// What is above it and this line, if it is there, from the upper left corner to here: nothing else may lie on them.
     pub fn room(&self, form: Form, shown: &Shown, nodes: &Query<&ComputedNode>) -> Vec2 {
         let [corner, above] = corners(form);
-        let node = nodes.get(self.plate).ok().filter(|_| shown.task.is_some());
+        let node = nodes.get(self.plate).ok().filter(|_| shown.is_there);
         node.map_or(above, |node| above.max(corner + size(node)))
     }
 }
@@ -130,6 +131,7 @@ fn sign(person: PersonId) -> Symbol {
 #[derive(Resource, Default)]
 pub struct Shown {
     task: Option<Task>,
+    is_there: bool,
     /// From 1 to 0 after it has gone on
     shine: f32,
 }
@@ -149,12 +151,15 @@ pub fn show(
     game: Option<Res<Game>>,
     options: Res<Options>,
     form: Res<Form>,
+    rival: Res<Rival>,
     mut brush: Brush,
     mut shown: ResMut<Shown>,
 ) {
     let found = game.and_then(|game| Some((task(&game.0)?, game.0.hero)));
     let before = std::mem::replace(&mut shown.task, found.map(|(task, _)| task));
-    brush.show(line.plate, found.is_some());
+    // Whoever fights a lord knows what to do, and the bar of that one needs the room.
+    shown.is_there = found.is_some() && rival.0.is_none();
+    brush.show(line.plate, shown.is_there);
     let Some((task, hero)) = found else { return };
     if before != Some(task) || options.is_changed() || form.is_changed() {
         let values = [("fatti", task.count.into()), ("tutti", task.of.into())];

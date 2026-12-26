@@ -1,6 +1,7 @@
 //! Pictures of the display during the game: `cargo run -p ts_hud --example display -- [folder] [width] [height] [density]`, by default
 //! 1280 x 720 in `artifacts/full/A8`. First every hint in the order of a first game, then the village and its quests, a fight, a wound and a
-//! fall. With a density, such as `915 412 2.6` for a phone, it is the display for fingers, and there are fewer pictures.
+//! fall. With a density, such as `915 412 2.6` for a phone, it is the display for fingers, and there are fewer pictures. Last comes the fight with
+//! a lord; `lord` behind the density (0 for keys) takes only that one.
 //!
 //! Beside the name of every picture stands how many draw calls the display needs, and for fingers how many it would need with keys at the
 //! same moment.
@@ -20,9 +21,9 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui_render::TransparentUi;
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    Act, AppState, Banner, Body, Course, Deed, Does, Enemy, Energy, Fingers, FrameInput, Game, Harm, Hero, Landmark,
-    Life, MainAction, MainCamera, Means, Person, Realm, Recharge, Saving, Stage, Strike, TOUCH_DESIGN, Target, Vines,
-    Way, Wound,
+    Act, AppState, Banner, Body, BossFight, Course, Deed, Does, Enemy, Energy, Fingers, FrameInput, Game, Harm, Hero,
+    Landmark, Life, MainAction, MainCamera, Means, Person, Realm, Recharge, Saving, Stage, Strike, TOUCH_DESIGN,
+    Target, Vines, Way, Wound,
 };
 use ts_core::{Control, EnemyKind, Errand, HeroId, PersonId, Progress};
 use ts_hud::HudPlugin;
@@ -58,6 +59,7 @@ fn main() {
     let mut number = |or: f32| arguments.next().and_then(|text| text.parse().ok()).unwrap_or(or);
     let size = Vec2::new(number(1280.0), number(720.0));
     let density = number(0.0);
+    let is_only_the_lord = std::env::args().next_back().is_some_and(|last| last == "lord");
     let is_touch = density > 0.0;
     let mut stage = Stage::new(|app| {
         app.add_plugins((Course(HeroId::Ambra), HudPlugin))
@@ -103,13 +105,17 @@ fn main() {
         hero: hero.expect("there is a hero"),
         enemy: enemy.expect("there is an enemy"),
     };
-    if is_touch {
+    if is_only_the_lord {
+        // The notes of the first minutes come and go.
+        show.stage.play(6.0);
+    } else if is_touch {
         show.fingers(size);
     } else {
         show.first_minutes();
         show.village();
         show.fight();
     }
+    show.lord(size);
 }
 
 /// A quest at one of its tasks.
@@ -205,6 +211,135 @@ impl Show {
         }
         self.stage.play(6.0);
         self.picture("9-goal-behind");
+    }
+
+    /// The fight with a lord: he stands up, is struck, calls for help, and is nearly done. By then the powers have grown twice. The camera
+    /// stands farther away.
+    fn lord(&mut self, size: Vec2) {
+        let shape = Shape {
+            radius: 1.5,
+            height: 5.2,
+            ..Shape::HERO
+        };
+        let world = self.stage.world();
+        let start = world.resource::<Realm>().places.start;
+        let kind = EnemyKind::ColossoDisboscatore;
+        let looks = capsule(world, Color::srgb(0.25, 0.27, 0.25), 1.3, 2.6);
+        let life = Life {
+            now: 1800.0,
+            full: 1800.0,
+        };
+        let body = Body::new(shape, start + Vec3::new(0.8, 0.0, -5.5), 0.0);
+        let lord = world
+            .spawn((Enemy { kind }, Act::default(), life, body, children![looks]))
+            .id();
+        let (hero, helper) = (self.hero, self.enemy);
+        world.entity_mut(hero).insert((
+            Life { now: 87.0, full: 100.0 },
+            Energy { now: 80.0, full: 100.0 },
+            Recharge::default(),
+        ));
+        *world.resource_mut::<Saving>() = Saving::Idle;
+        *world.resource_mut::<Fingers>() = Fingers::default();
+        *world.resource_mut::<MainAction>() = MainAction::Attack;
+        *world.resource_mut::<Target>() = Target(Some(lord));
+        self.game(|game| {
+            game.level = 5;
+            game.sap = 3;
+            game.errands = vec![errand("passi", Errand::DONE, 0), errand("rami", 0, 0)];
+        });
+        self.stand(start, 3.0);
+        let world = self.stage.world();
+        let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
+        for mut camera in cameras.iter_mut(world) {
+            *camera = Transform::from_translation(start + 1.35 * EYE).looking_at(start + AHEAD, Vec3::Y);
+        }
+        *world.resource_mut::<BossFight>() = BossFight(Some(lord));
+        world.write_message(Banner {
+            text: "capo-colosso_disboscatore-inizio",
+        });
+        self.stage.play(1.4);
+        self.of_the_fight("70-lord-rises", lord);
+
+        // A series of blows, while a thumb runs and the first power recharges.
+        let world = self.stage.world();
+        if *world.resource::<Means>() == Means::Touch {
+            let middle = size * Vec2::new(0.16, 0.70);
+            *world.resource_mut::<Fingers>() = Fingers {
+                stick: Some([middle, middle + Vec2::new(26.0, -30.0)]),
+                pads: vec![Control::Azione],
+            };
+        }
+        world.entity_mut(hero).insert(Recharge {
+            left: [7.4, 0.0],
+            whole: [12.0, 8.0],
+        });
+        self.stage.play(4.0);
+        let mut lives = [1500.0, 1430.0, 1360.0].into_iter();
+        let mut strike = |show: &mut Self, seconds: f32| {
+            let now = lives.next().expect("three blows");
+            show.stage.world().entity_mut(lord).insert(Life { now, full: 1800.0 });
+            show.stage.play(seconds);
+        };
+        strike(self, 2.5);
+        strike(self, 0.3);
+        strike(self, 0.2);
+        self.of_the_fight("71-lord-struck", lord);
+
+        // In his second part he has called for help, and the hero turns to that one. At level 10 both powers are at their best.
+        self.game(|game| game.level = 10);
+        let world = self.stage.world();
+        *world.resource_mut::<Fingers>() = Fingers::default();
+        world.entity_mut(lord).insert(Life {
+            now: 900.0,
+            full: 1800.0,
+        });
+        world.entity_mut(helper).insert(Life { now: 41.0, full: 60.0 });
+        let place = start + Vec3::new(-3.0, 0.0, -2.5);
+        world.get_mut::<Body>(helper).expect("it has one").teleport(place, 0.0);
+        *world.resource_mut::<Target>() = Target(Some(helper));
+        self.stage.play(4.0);
+        self.of_the_fight("72-lord-helper", lord);
+
+        // The last part, and the hero is weak: he is told to drink.
+        let world = self.stage.world();
+        world.entity_mut(lord).insert(Life {
+            now: 260.0,
+            full: 1800.0,
+        });
+        *world.resource_mut::<Target>() = Target(Some(lord));
+        world
+            .get_mut::<Body>(helper)
+            .expect("it has one")
+            .teleport(start + Vec3::X * 60.0, 0.0);
+        world.entity_mut(hero).insert(Life { now: 24.0, full: 100.0 });
+        self.stage.play(3.0);
+        self.of_the_fight("73-lord-last-part", lord);
+
+        // He has fallen.
+        let world = self.stage.world();
+        world.entity_mut(lord).despawn();
+        *world.resource_mut::<BossFight>() = BossFight(None);
+        *world.resource_mut::<Target>() = Target(None);
+        world.write_message(Banner {
+            text: "capo-colosso_disboscatore-fine",
+        });
+        // His last words wait until the fight is over.
+        self.stage.play(2.4);
+        self.picture("74-lord-gone");
+    }
+
+    /// A picture, and what the same moment costs with the small bar instead of that of the lord.
+    fn of_the_fight(&mut self, name: &str, lord: Entity) {
+        self.picture(name);
+        let mut calls = |fight: Option<Entity>| {
+            *self.stage.world().resource_mut::<BossFight>() = BossFight(fight);
+            self.stage.play(0.1);
+            CALLS.load(Ordering::Relaxed)
+        };
+        let (without, with) = (calls(None), calls(Some(lord)));
+        println!("    {without} without the bar of the lord, {with} with it");
+        self.stage.play(1.0);
     }
 
     /// Every hint, as soon as it is needed.
@@ -496,6 +631,17 @@ impl Show {
         self.stage.play(0.1);
         CALLS.load(Ordering::Relaxed)
     }
+}
+
+/// Stands in for somebody.
+fn capsule(world: &mut World, color: Color, radius: f32, length: f32) -> impl Bundle {
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Capsule3d::new(radius, length));
+    let material = world.resource_mut::<Assets<StandardMaterial>>().add(color);
+    (
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::from_xyz(0.0, 0.5 * length + radius, 0.0),
+    )
 }
 
 fn people(

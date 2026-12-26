@@ -1,7 +1,7 @@
 //! Life, energy and level at the lower left, with fingers at the upper left, and the red edge of the screen.
 
 use bevy::prelude::*;
-use ts_contracts::{Energy, Game, Hero, Life, Wound};
+use ts_contracts::{Energy, Game, Hero, Life, Options, Wound};
 use ts_rules::next_level;
 
 use crate::brush::Brush;
@@ -11,7 +11,8 @@ use crate::look::{ENERGY, GOLD, IVORY, LIFE, NIGHT, Symbol, approach, strong, sy
 /// Below this share of life the edge glows until the hero has recovered.
 const LOW: f32 = 0.3;
 /// Seconds until the light bar behind the life has followed it, and until the edge is clear after a blow.
-const GHOST: f32 = 1.4;
+pub const GHOST: f32 = 1.4;
+pub const BEHIND: Color = Color::srgb(0.95, 0.80, 0.62);
 const FADES: f32 = 0.6;
 
 #[derive(Resource)]
@@ -33,12 +34,12 @@ pub struct Vitals {
 #[derive(Component)]
 pub struct Edge;
 
-/// One of the three bars
+/// One of the three bars, or that of a lord
 #[derive(Component)]
 pub struct Track;
 
 /// A track with a filling, each `Brush::fill`ed on its own. Returns the track and the fillings.
-fn bar<const N: usize>(commands: &mut Commands, parent: Entity, fillings: [Color; N]) -> (Entity, [Entity; N]) {
+pub fn bar<const N: usize>(commands: &mut Commands, parent: Entity, fillings: [Color; N]) -> (Entity, [Entity; N]) {
     let track = commands
         .spawn((
             Track,
@@ -93,7 +94,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     let badge = commands.spawn((golden(NIGHT), ChildOf(medal))).id();
     let level = commands.spawn((strong("", 15.0, GOLD), ChildOf(badge))).id();
     let bars = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(place))).id();
-    let (first, [ghost, life]) = bar(commands, bars, [Color::srgb(0.95, 0.80, 0.62), LIFE]);
+    let (first, [ghost, life]) = bar(commands, bars, [BEHIND, LIFE]);
     let (second, [energy]) = bar(commands, bars, [ENERGY]);
     let (third, [experience]) = bar(commands, bars, [GOLD]);
     commands.insert_resource(Vitals {
@@ -240,9 +241,10 @@ fn flash(share: f32) -> f32 {
     (0.30 + 1.2 * share).min(0.70)
 }
 
-/// The rim flashes red with every wound and glows while life is short.
+/// The rim flashes red with every wound and glows while life is short. It beats like a heart then, but not in the calm view.
 pub fn redden(
     time: Res<Time<Real>>,
+    options: Res<Options>,
     heroes: Query<(Entity, &Life), With<Hero>>,
     mut wounds: MessageReader<Wound>,
     mut strength: Local<f32>,
@@ -253,7 +255,8 @@ pub fn redden(
     };
     let mut goal = 0.0;
     if life.now > 0.0 && life.share() < LOW {
-        goal = 0.28 + 0.08 * (time.elapsed_secs() * 4.0).sin();
+        let beat = if options.0.is_calm { 0.0 } else { 0.08 };
+        goal = 0.28 + beat * (time.elapsed_secs() * 4.0).sin();
     }
     *strength = approach(*strength, goal, time.delta_secs(), FADES);
     // Who is only pushed is not hurt.
