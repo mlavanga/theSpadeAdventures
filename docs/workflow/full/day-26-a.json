@@ -1,0 +1,199 @@
+{
+ "milestone": "DAY-26-A",
+ "buildOnly": true,
+ "recheck": false,
+ "maxFixRounds": 1,
+ "maxParallel": 4,
+ "note": "Today is Saturday, 26 December 2026. A usage limit stopped everybody in the middle of the work on the evening of 24 December, and the laptop was started anew since then (/tmp is empty). The owner's order for today: the app for Android comes first, tested in the emulator and then on their phone, which they hand over as soon as they are awake; then the rest of the full game. Before anything else read docs/workflow/full/README.md and docs/design/README.md: they say where you work (the git worktree artifacts/wt of the project, never the folder above it), what already exists, which design is yours and how to build without holding up the others. What is older there than today: at most four people work at the same moment now, and the dates. Where docs/design/README.md and a design disagree, the README wins; where a design and the code disagree, the code wins; what your brief says wins over both.\n**You go on with the work of a predecessor.** Their files lie in your paths already, not committed: `git status --short -- <paths>` and `git diff -- <paths>` show them, artifacts/full/<item>/ holds their pictures and logs, and `python3 -I artifacts/full/tools/steps.py <transcript> 60` prints their last steps. Do not start again: read the diff, keep what is good, finish what is missing. Whatever they had proven need not be proven again unless you change it.\nTime limits: 60 minutes to build, 15 to review, 30 to repair. Do first what a player notices most, hand over what works when the time is up, and say what is missing. The game is also played on phones and tablets (docs/design/touch-and-android.md): `Means` in crates/contracts says whether the player uses keys or fingers. Pictures and play-throughs run through tools/invisible.sh. Write pictures and logs to artifacts/full/<item>/, never to /tmp, which lies in memory. ",
+ "plan": [
+  {
+   "id": "P1",
+   "dependsOn": [],
+   "first": 9,
+   "title": "The hour with the owner's phone: one command, and one page for the owner",
+   "owns": [
+    "e2e/touch/phone.mjs",
+    "the folder e2e/touch/phone",
+    "docs/PHONE.md"
+   ],
+   "brief": "You need no cargo. Nobody had begun this item. The owner lends us a **Samsung Galaxy S26 Ultra** for one hour at most, once, **today, as soon as they are awake: that can be in half an hour.** So have a first version after 25 minutes that installs, measures the most important and writes a report, tell yourself what it still lacks, and then make it better. Read section 6 of docs/design/touch-and-android.md, artifacts/full/android/NOTES.md and the scripts that the builder of the app (N1) left behind: artifacts/full/N1/{phone,trial,pace}.py; the trial passed again this morning on the quiet laptop (artifacts/full/app/trial-old/trial.txt with pictures), so take over what works. The app with test hooks answers lines of JSON on the socket `localabstract:thespade` (crates/app/src/hooks.rs). adb is in ~/Android/Sdk/platform-tools. App with test hooks for the emulator: dist/TheSpade-android-emulator.apk (a newer one comes soon in artifacts/full/app/tree/dist/). For the phone the integrator builds dist/TheSpade-android-test.apk (with hooks) and dist/TheSpade-android.apk (for players); take the paths as options with these as defaults.\n\n1. `node e2e/touch/phone.mjs` (Node 22, nothing to install): finds the phone (one device by cable, by Wi-Fi, or the emulator), says in one sentence what is wrong and what to press if there is none, if the question on the phone has not been answered (`unauthorized`), if Samsung's Auto Blocker refuses, if the screen is locked, if there is no room; and goes on by itself as soon as it is right. Installs the app with test hooks. Then it plays by itself and writes everything into one folder artifacts/phone/<time>: model, version of Android, size and density of the screen and its rates, graphics chip; seconds to the title, the first time and the second time; pictures per second with the 95 % and the longest while standing, running, swinging and fighting at *Automatica* (which step it comes to rest at), then *Basso*, *Medio*, *Alto*, each long enough for a reliable number; memory; temperature at the beginning, after five minutes and at the end (`dumpsys battery`, `dumpsys thermalservice`); pictures of the title, the choice of the hero, the forest, a fight, the map, the pause; home key and back, back key, end of the process and Continua; the log with every error; one readable report.txt (at most two pages, the worst things first) that somebody can read while the phone is still there. It never waits longer than a minute for one thing: it notes what failed and goes on with the next. `--minutes 10` limits everything, the most important comes first. At the end it installs the app for players over it, so that the owner can play at once with the same saved game, and it leaves every setting of the phone as it was (awake, brightness, rotation).\n2. To move through the forest it may drive the hero as e2e/play does with the desktop program (the same lines of JSON, now over `adb forward`; look at e2e/play/drivers.mjs and player.mjs, which others own): a driver of your own in e2e/touch/phone/. Pages it operates by real touches (`adb shell input`, or `Touch` on the socket). T4 writes a driver that plays by touch alone later and plugs it in: leave a clear place for it.\n3. docs/PHONE.md exists: the integrator has written how to install the app with adb and without. Leave these parts as they are unless you find a mistake, and add one short part *The hour together* in plain English: what the owner prepares (battery at least 60 %, cable), the one command, what it does in which minute, what the owner tries with their thumbs afterwards and what they tell us, how everything is undone.\n4. Try it from start to end in the emulator, once with the size of the phone (`wm size 1440x3120; wm density 560`) and once with that of the tablet (`2136x3200`, `400`), with these faults provoked: no device, `unauthorized` (a fake adb in front is enough), a locked screen, the app killed in the middle. One emulator at a time for everybody: `flock artifacts/full/android/emulator.lock` (it boots in 15 seconds; artifacts/full/android/phone.sh shows how); the integrator uses it now and then for a few minutes. Start nothing else that is heavy: three others build at the same moment.",
+   "acceptance": [
+    "`node e2e/touch/phone.mjs --minutes 10` runs from start to end on the emulator in at most 15 minutes and writes one readable report with all numbers and pictures; the app for players is on the device afterwards and Continua goes on with the same game",
+    "Each provoked fault is named in one sentence that tells the owner what to do, and the script goes on when it is solved",
+    "docs/PHONE.md has the part The hour together; nothing in it depends on something that nobody has tried, except what only the real phone has, and that is marked",
+    "npm --prefix e2e test passes"
+   ]
+  },
+  {
+   "id": "T2",
+   "dependsOn": [],
+   "title": "The display for fingers: big button, powers, dodge, stick, hints",
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_969a0751-65a/agent-a1076170751e8c72b.jsonl): the new modules form.rs, pads.rs and tests/fingers.rs, the display arranged for both forms, new symbols in crates/ui/src/look, all tests of the crate written and once run; they were making the first pictures for a phone (artifacts/full/T2) when they were stopped. The whole works in the real app: look at artifacts/full/app/trial-old/a.jpg and b.jpg, made this morning at 2400 x 1080 with density 2.625. What I (the integrator) see there: the names of the big button stand far from it at the left of the power (`Attacca` with a small second symbol), check whether a thumb covers them; the golden sign of the compass lies on the bars of life at the left end. Also yours, from the review of A8: `caps::write` (which key a hint names) runs only outside of loading, so right after loading the old key can show for a moment: let it run while loading as well. **Your build folder is `target`**, without any variable. If it is locked by somebody for longer than two minutes, give the same command to `.target-2` (`export CARGO_TARGET_DIR=$PWD/.target-2`). You own crates/ui/src/look alone; T3 works in the rest of crates/ui at the same moment.\n**The brief they had:** Item T2 of docs/design/touch-and-android.md (sections 1 and 2). With `Means::Keys` nothing changes. With `Means::Touch` the display becomes the one of a phone: every button carries `Pad(Control)` and lights up while `Fingers.pads` names it, the stick is drawn where `Fingers.stick` says, no key is shown anywhere, hints speak of fingers. T1 (crates/input) works at the same moment and presses whatever carries a `Pad`; T3 (the rest of crates/ui) sets the scale from `TOUCH_DESIGN` while the game runs. You alone change crates/ui/src/look in this time (crates/ui compiles it too): new symbols there, for example hands for the hints, in the style of the others. Switching between keys and fingers happens in the middle of the game and must not leave anything behind.",
+   "owns": [
+    "crates/hud",
+    "crates/ui/src/look",
+    "assets/i18n/it/hud.ftl"
+   ],
+   "acceptance": [
+    "Pictures of the display at 740 x 360, 915 x 412 (density 2.6) and 1280 x 800 (density 2) in artifacts/full/T2: at rest, in a fight with a power recharging, at a vine, in front of a person, with a hint; and one at 1280 x 720 with keys that looks as before",
+    "A test measures all pads on the three screens: at least 44 x 44, at least 8 apart, at least 16 from the edge, within 230 of the lower right corner except those above; no word and no bar below one of them",
+    "The display costs no more draw calls than with keys plus 6; no allocation per frame",
+    "cargo clippy and cargo test for ts_hud pass, cargo clippy -p ts_ui --all-targets passes"
+   ],
+   "first": 8
+  },
+  {
+   "id": "T3",
+   "dependsOn": [],
+   "title": "The pages on a phone and a tablet",
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_363b0f88-1f0/agent-a32ea7017c80e4bb2.jsonl): all pages written for fingers (fingers.rs, tests/), tests run, the example `screens` makes the three sizes; they had just started the final pictures with keys and on the three touch screens (artifacts/full/T3). The first pictures at 891 x 411 with density 3.5 were all black because the example rendered to a window without a handle; they changed `screen.rs` for it: check that this is right in the game too. In the real app the pages work: artifacts/full/app/trial-old/a.jpg and b.jpg, made this morning on a virtual phone. **Your build folder is `.target-2`**: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;` (the one exception to rule 3 of CLAUDE.md). A bundle for the browser and checks for wasm32 still use `target`. T2 owns crates/ui/src/look at the same moment: leave that folder alone.\n**The brief they had:** Item T3 of docs/design/touch-and-android.md (section 3). Every page, from the title to the map, the sheet and the talk, has to be read and used with a finger on a phone, and looks as before with keys and a large screen. T2 changes crates/ui/src/look at the same moment (new symbols): leave that folder alone. The example `screens` of this crate makes the pictures; give it the three sizes with their densities. Look at every picture as somebody who holds the phone.",
+   "owns": [
+    "crates/ui",
+    "assets/i18n/it/ui.ftl"
+   ],
+   "acceptance": [
+    "Pictures of every page at 740 x 360, 891 x 411 (density 3.5), 1280 x 854 (density 2.5) with fingers and at 1280 x 720 with keys in artifacts/full/T3: nothing cut off, nothing on top of something else",
+    "A test measures every page on the three screens: everything to press at least 44 x 44 logical pixels, every line of text at least 12 high, everything reachable by scrolling",
+    "Without a window: a finger scrolls the options and does not press what it began on; a slider follows; the map moves with one finger and grows with two; a tap on a place travels there; Esc closes the page on top",
+    "cargo clippy and cargo test for ts_ui pass, clippy for wasm32 (profile web) passes"
+   ],
+   "first": 8
+  },
+  {
+   "id": "W7",
+   "title": "The new map: five zones, 22 places, flood and stream",
+   "owns": [
+    "crates/worldgen",
+    "crates/routes",
+    "crates/flora",
+    "crates/world",
+    "assets/data/world.ron",
+    "assets/data/flora.ron",
+    "the file bins/thespade/tests/routes.rs",
+    "the constant MAP in crates/core/src/progress.rs",
+    "the names of places in assets/i18n/it/gioco.ftl"
+   ],
+   "dependsOn": [],
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_969a0751-65a/agent-aef06b86b2052248d.jsonl): the new map in assets/data/world.ron, MAP = 2, the zones and places with their names, pictures of the places in artifacts/full/W7/places, the start with every hero, the tests adapted. The whole game runs on it (I walked there this morning in the app for Android). When they were stopped: `cargo test -p thespade --test routes` had 7 passed and 1 failed, `every_ladder_leads_onto_its_platform`, and they were trying 24 seeds on the final map with its forest. The test of old saved games in crates/save failed after MAP became 2, and they had tried a one-line fix on a copy: put it in (you may change that one line in crates/save). `ts_i18n` fails as long as crates/worldgen/src/data.rs builds the keys of the small world with `format!(\"luogo-{name}\")`: that test wants every key written out (`\"luogo-villaggio\"` and so on). Everybody else builds on this map: finish these three first (20 minutes), say so in a file artifacts/full/W7/ready.txt, then the rest of the acceptance: draw calls and triangles from everywhere, the pictures of all 22 places looked at in full size. **Your build folder is `target`**, without any variable. If it is locked by somebody for longer than two minutes, give the same command to `.target-2` (`export CARGO_TARGET_DIR=$PWD/.target-2`). \n**The brief they had:** Item W7 of docs/design/world.md (all of it, above all sections 3, 7, 8 and 11). This is the step in which the world of the game grows to 700 m: switch world.ron to the new map, look for the seed with the example `seeds`, move a place by 5 to 10 m where that helps, set MAP to 2, put in the names of the zones and places in Italian, and adapt the tests that name places. Two hours at most; if some rule still fails then, places 17 to 22 go (they carry nothing of the story). You may change crates/core only for MAP. The three arenas are there, nobody wakes up in them yet (E10). From W2: the new map lies in crates/worldgen/large.ron. Move it over assets/data/world.ron, point `const LARGE` in crates/worldgen/src/data.rs there (or drop it and use the game's map in those tests), store the new numbers that crates/worldgen/tests/today.rs names when it fails (colours no longer matter to it), and empty zones, floods and streams in tests that build their own places from `WorldData::of_the_game()`. An altar in any place is `Role::Altar`; hand-placed things are a map by place name in the world data. From the review of W2: the stream runs along a chain of platforms, so trees with platforms stand in it on 57 of 60 seeds (the reviewer got 0 trunks in running water on all 60 seeds with (-198, -134) and (-159, -80) in place of (-196, -150) and (-150, -100)); the island of the first seed is a circle as if drawn with a compass (give its shore the noise of the ground); ponds below 10 m radius have a surface that ends in the air. From K1: the only way into a closed ring of trunks or things has to be at least 2.4 m wide, or the far map calls the place inside unreachable. From the review of W4: nothing keeps thin branches out of the air above an arena; if `an_arena_has_five_strong_pillars_and_nothing_else` fails on your seed because of one at 7.7 m, keep branches below 8 m out of arenas by a rule, and do not reject the seed for it. The ladders, the way finder (crates/nav) and the enemies read the map only through the shared types, so look at one whole way through the forest without a window at the end (cargo test -p thespade --test routes).",
+   "acceptance": [
+    "All tests of world.md section 8 that belong to worldgen, routes, flora and world pass; cargo test -p thespade --test routes passes",
+    "From everywhere the forest costs at most 250 draw calls and 600 000 triangles",
+    "One picture of each of the 22 places in artifacts/full/W7, looked at in full size: nothing floats, no trunk stands in water that should be a way, every arena is free and flat",
+    "The hero of a game of the base version wakes at an altar of the new map"
+   ],
+   "first": 7
+  },
+  {
+   "id": "N1",
+   "dependsOn": [
+    "P1"
+   ],
+   "first": 6,
+   "title": "The app for Android: the last look and the loose ends",
+   "owns": [
+    "bins/thespade-android",
+    "xtask",
+    "the folder crates/app",
+    "crates/net",
+    "crates/save/src/folder.rs",
+    "a file of its own for silence in the background: crates/audio/src/asleep.rs",
+    ".gitignore"
+   ],
+   "brief": "**Your build folder is `target`**, without any variable. If it is locked by somebody for longer than two minutes, give the same command to `.target-2` (`export CARGO_TARGET_DIR=$PWD/.target-2`). Your predecessor (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_a71733f7-5f0/agent-a947a29ccd678f8c9.jsonl) has built the app: `cargo xtask android` makes it, it installs, plays, sleeps, comes back and saves on the virtual phone (artifacts/full/app/trial-old/trial.txt of this morning), and clippy and the tests of their crates passed. They were stopped before the report. The integrator has built and tried the app since; look at artifacts/full/app/*.txt. What is left for you:\n1. Read the whole difference of your paths once with fresh eyes (`git diff -- crates/app crates/net crates/save xtask`, bins/thespade-android, xtask/package/android) against section 4 of docs/design/touch-and-android.md and repair what is really wrong; `unsafe` only where JNI needs it, with its reason.\n2. Try on the emulator (one at a time: `flock artifacts/full/android/emulator.lock`, boots in 15 s) what a phone does to an app and nobody has tried: a call or an alarm over it, screen off and on, turned by 180 degrees, two apps side by side, another size of letters in the system, no sound device, little memory (`am send-trim-memory`), started twice, updated over an older version with a saved game. The game goes on with the same place and never shows a black picture.\n3. On Ubuntu 22.04 every start of our Linux programs prints ``weak version `GLIBC_2.39' not found``. Harmless (the standard library asks for `pidfd_spawnp` weakly), but it looks like an error to the owner. Take this one need out of the copies in the package (xtask/src/dist.rs or a file beside it): the weak entries above 2.34 of `.gnu.version_r` go and their symbols become unversioned in `.gnu.version`; a test over a small made-up table, `readelf -V` on the result, and the program still starts here.\n4. What the next people have to know about the app goes into your report as finished lines for the table in docs/workflow/full/README.md; the integrator puts them in.",
+   "acceptance": [
+    "cargo clippy and cargo test pass for ts_app, ts_net, ts_save, ts_audio and xtask, one after the other; clippy for wasm32 (profile web) passes for ts_app and ts_net",
+    "Every point of 2 is tried and noted with its result in artifacts/full/N1/life.txt, with pictures where something shows",
+    "`readelf -V` of the packaged thespade and thespade-server names no version above GLIBC_2.34, and both start"
+   ]
+  },
+  {
+   "id": "E9",
+   "title": "Stalking, rising, phases, and who is sent where",
+   "owns": [
+    "crates/ai",
+    "assets/data/encounters.ron",
+    "assets/data/enemies.ron"
+   ],
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_3e9acc9e-bc6/agent-a73023b4691f1d00e.jsonl): the item was built, reviewed and is in repair. The two major findings of the review: the jaguar struck from the front in most attacks when several enemies are there (starvation of the turn), and a lord that is healed on its way home keeps its old phase. The repairer had put a kept turn and a rule by experience into the sources, with tests that fail on the old code, and was at the end: the last whole fights and the last table of the three old kinds (with COUNT=30 as before) were running. Look at that difference in the table, finish, run clippy and all tests of the crate, and hand in. 30 minutes should do. **Your build folder is `.target-2`**: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;` (the one exception to rule 3 of CLAUDE.md). A bundle for the browser and checks for wasm32 still use `target`. \n**The brief they had:** Item E9 of docs/design/enemies.md (sections 3 to 5 and 10) with lines 6 and 7 of docs/design/README.md section 1: at home is within the radius of the landmark, but at least 65 m; no ambush inside `luogo-villaggio`. The jaguar circles where he does not look (`stalks`, `Scene.gaze`) and strikes from behind; `Mood::Rise` and `Mood::Roar` get their life; a boss goes through its phases by `Scene.life`. crates/enemies calls the director: if it needs a new field in `Moment`, keep the crate compiling or describe the line in contractRequests.",
+   "acceptance": [
+    "Over 10 000 draws the shares fit the table of the design; at level 1 and 2 the director draws as today; `wanted` of a quest works",
+    "The jaguar strikes from behind in most of its attacks; a boss goes through each phase exactly once",
+    "crates/ai/tests/balance.rs keeps the results of the three old kinds; cargo clippy and cargo test for ts_ai pass"
+   ],
+   "dependsOn": [],
+   "first": 5
+  },
+  {
+   "id": "K6",
+   "title": "Weight on the ground, hands on the rungs",
+   "owns": [
+    "crates/animation",
+    "assets/data/looks.ron"
+   ],
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_3e9acc9e-bc6/agent-aede8b1dcf9d7778a.jsonl): starts, stops, turns on the spot and ladders are built (weight.rs, ladder.rs, gait, motion, vine, pose); the final test run was going. They had just found one more fault while reading: the change of scene at the end of a dodge sets `since` to 0, which starts the first step again; they wrote the test and were running it against the unrepaired code. Finish that, run clippy and tests, look at the films once. 30 minutes should do. **Your build folder is `target`**, without any variable. If it is locked by somebody for longer than two minutes, give the same command to `.target-2` (`export CARGO_TARGET_DIR=$PWD/.target-2`). \n**The brief they had:** Item K6 of docs/design/movement-and-shipping.md (sections 6 and 11). Starts, stops, turns on the spot, ladders. `Vine.rungs` says where the rungs are.",
+   "acceptance": [
+    "In a full turn on the spot one foot always rests within 2 cm; hands and feet are within 2 cm of a rung for all four heroes",
+    "Films `corsa`, `giro` and `scala` made with e2e/play.mjs or the example of the crate and looked at (artifacts/full/K6)",
+    "cargo clippy and cargo test for ts_animation pass"
+   ],
+   "dependsOn": [],
+   "first": 4
+  },
+  {
+   "id": "E5",
+   "title": "Giaguaro d'Ombra",
+   "owns": [
+    "crates/enemies/src/kinds",
+    "crates/enemies/examples/jaguar.rs",
+    "assets/enemies"
+   ],
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_b3671dc1-b5b/agent-a0e4af40a42885e84.jsonl): the body, the gaits, the leap, the blow, the fall and the new head of the jaguar; pictures in artifacts/full/E5/work (3/sheet.jpg is the newest). Missing: the last look, `cargo run -p ts_enemies --example bake -- <key>`, its entry in `kinds::BODIES`, the shared tests of bodies, the whole fights with it. **Your build folder is `.target-2`**: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;` (the one exception to rule 3 of CLAUDE.md). A bundle for the browser and checks for wasm32 still use `target`. \n**The brief they had:** Item E5 of docs/design/enemies.md (sections 3 and 10): the body of the jaguar, its motion, baked into assets/enemies/, registered in `kinds::BODIES` and its arms, so that the director sends it from level 3 on. Build it like an animal: look at the pictures beside those of the spider and make it at least as good. Own shape, no copy of anything (plan section 5.1). Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
+   "acceptance": [
+    "Size as in enemies.ron, 3 000 to 8 000 triangles, lies on the ground when beaten",
+    "Pictures at 4 m and 12 m from three sides, in the leap and in the walk, in artifacts/full/E5",
+    "The whole fights of the crate also run with the jaguar; cargo clippy and cargo test for ts_enemies pass"
+   ],
+   "dependsOn": [],
+   "first": 3
+  },
+  {
+   "id": "E17",
+   "title": "Signs and arrivals: veil, azure star, ring, ray, out of the ground",
+   "owns": [
+    "crates/enemies/src/gleam.rs",
+    "crates/enemies/src/looks.rs",
+    "crates/enemies/src/foes.rs",
+    "crates/enemies/src/ambush.rs",
+    "crates/enemies/src/shots.rs",
+    "crates/enemies/src/trials.rs",
+    "crates/enemies/examples/enemies.rs"
+   ],
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_b3671dc1-b5b/agent-a1b03d33a31de2827.jsonl): all signs are built (star, ring, ray, veil, out of the ground) and were photographed at 4 m and 12 m (artifacts/full/E17/pictures, sheets); they had made small corrections after looking and were compiling again. Missing: the pictures after these corrections, the film, clippy and tests. The jaguar wears its own body now (E5). **Your build folder is `.target-2`**: begin every cargo command with `. ~/.cargo/env; export CARGO_TARGET_DIR=$PWD/.target-2;` (the one exception to rule 3 of CLAUDE.md). A bundle for the browser and checks for wasm32 still use `target`. \n**The brief they had:** Item E17 of docs/design/enemies.md (sections 2 to 5 and 10). `Plan.{opens, fades}` and `Brain::mark()` are there: raise `exposed` and `guarded`, show the star over whoever stands open, ring and ray where the brain has its mark, the veil of the jaguar, the way out of the ground (`comes: Rises`). The player must see in time where not to stand and when to strike. Somebody else works in other files of this crate at the same moment: save only what compiles, check with `cargo clippy -p ts_enemies --lib --example <yours>` while you work, and wait a minute if a neighbour's file is broken.",
+   "acceptance": [
+    "A missed attack doubles the next blow for as long as the star is seen; ring and ray lie where the brain has its mark",
+    "Pictures of each sign at 4 m and 12 m and one film, in artifacts/full/E17",
+    "cargo clippy and cargo test for ts_enemies pass"
+   ],
+   "dependsOn": [
+    "E5"
+   ],
+   "first": 3
+  },
+  {
+   "id": "M3",
+   "title": "Leaves and wind",
+   "owns": [
+    "crates/materials",
+    "assets/data/surfaces.ron"
+   ],
+   "dependsOn": [],
+   "brief": "**What your predecessor left** (transcript: /home/mea/.claude/projects/-home-mea-Documents-amazing-game/27715076-3931-4e4c-a2ac-c48f4011d18d/subagents/workflows/wf_969a0751-65a/agent-ae8299bf6fc164f5f.jsonl): leaves.rs and leaves.wesl, wind, light through leaves, the limit of coverage for far crowns; they were at the last step, a finer map for the shafts of light in beams.rs, and had begun to measure what it costs while loading. The app of this morning contains this state. If the finer map costs more than 0.2 s of loading, go back to the old size. Then tests, clippy, wasm32, and hand in. **Your build folder is `target`**, without any variable. If it is locked by somebody for longer than two minutes, give the same command to `.target-2` (`export CARGO_TARGET_DIR=$PWD/.target-2`). \n**The brief they had:** Item M3 of docs/design/picture.md (sections 2, 3 and 6) with line 26 of docs/design/README.md section 1. Gusts run through the forest, light shines through leaves. From F1: `turned()` in surface.wesl multiplies the coverage of leaves by more than 1 beyond 40 m (`square / 1200.0 - 0.33` has no upper limit), so faint rims of the smallest picture sizes are drawn there: decide by looking at far crowns whether to limit it.",
+   "acceptance": [
+    "Picture and shadow use the same `sway`; the foot of a card does not move, no tip moves more than 17 cm",
+    "A short film and pictures before and after in artifacts/full/M3; the time of the chip before and after is in the report (indicative)",
+    "cargo test -p ts_materials, clippy natively and for wasm32 (profile web) pass"
+   ],
+   "first": 2
+  }
+ ]
+}

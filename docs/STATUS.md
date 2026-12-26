@@ -3,34 +3,34 @@
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
 **Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`, packages in `dist/` of the main folder). The plan
-is `docs/design/README.md` with its five designs; what builders have to know is `docs/workflow/full/README.md`. The work happens in the git
+is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is `docs/workflow/full/README.md`. The work happens in the git
 worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the gates, and goes to
 `git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** see the next section.
 
-## The last day of the full game
+## The full game: 26 December
 
-On 24 December at 19:00 the owner asked for the finished game **on 25 December in the evening, with an app for Android**, and offers an Android phone for
-one hour. So the rounds of `docs/workflow/full/round-*.json` are given up: whatever is ready to start starts, and extras are left out.
+The owner asked on 24 December for the finished game with an app for Android on the evening of 25 December. **That was missed**: ten helpers at once
+overloaded the laptop and used up the weekly limit of the account, and nothing ran from 24 December 23:56 to 26 December 01:00. Since then at most
+four work at the same moment. On 26 December in the morning the owner set this order:
 
-| Run | Content | State |
+| # | Task | State |
 |---|---|---|
-| Ground | Everything that several parts need (`docs/design/README.md` §2) | done 24 December, 15:05 |
-| Round 1 | W2, W4 the generator of the large world · F1 leaves · R1, R2, M1, M2 light and ground · H1 heroes · A1, A4, A5, A6, A7 people, quests, dialogue, map · K1 far ways, K3 keys · E2, E3, E4 enemies and powers · K10 packages | done but for the repair of E4 |
-| `last-day-a.json` | W3, W5, W6, F2, **W7 the new map**, K2 journeys · M4, M3, **M5 water** · A8, T2, E14 the display, also for fingers | W3, W6, F2 done, W5 in review, M4 and A8 in work |
-| `last-day-b.json` | **N1 the app for Android** · E15 voices, music of the lords, three volumes | E15 done; the app starts on the virtual phone and shows its loading page |
-| `last-day-c.json`, `last-day-f.json`, `last-day-h.json` | T1 fingers · T3 and K4 pages · A2 murmurs of the people and sounds of quests | T1 done, T3 and A2 in work since 22:39 |
-| `last-day-d.json` | A9 **people talk and give quests** · E9 minds of the new enemies · K6 weight on the ground | A9 done, E9 in repair, K6 in work |
-| `last-day-g.json` | E17 signs · E5 Giaguaro · E6 Trivella · E7 Troll delle Radici · **E10 the three lords**, A12 their quest · E16 fair fights | when E4 of round 1 is done |
-| `last-day-e.json` | T4 the trial by touch, in Chrome and in the emulator, and everything for the hour with the phone · Q1 the whole way, the guide | after the others |
-| End | Judges and repairs (morning of the 25th) · the owner's phone (20 minutes at noon, 40 at about 17:00) · packages, final report | |
+| 1 | Copy the packages to the second laptop (Ubuntu 22.04, in the home network, clone of this repository) and see quickly whether they run | done 10:05: `dist/TheSpade-linux` there, unpacked. Window: 45 to 55 pictures a second at 1844 x 1016 on its HD 630; server: 20 360 answers in 40 s without a failure, 13 MB; Chrome 135: 49 pictures a second, no message. Its firewall (`ufw`) keeps other devices out until `sudo ufw allow 8080/tcp` |
+| 2 | The app for Android at once, tried on the virtual phone; a short guide for adb (`docs/PHONE.md`); then the owner's phone, one hour at most | the trial passes on the virtual phone; the display and the pages for fingers are being finished (T2, T3), the script for the phone too (P1) |
+| 3 | The plan in a folder of its own, with the original beside it | done: `plan/videogame_plan.md`, `plan/videogame_plan_original.md` |
+| 4 | Everything else | below |
+
+| Run (`docs/workflow/full/`) | Content | State |
+|---|---|---|
+| Round 1 and `last-day-a` to `last-day-h` | Ground, generator, light, heroes, people, quests, dialogue, map, keys, far ways, enemies and powers from files, packages; ways, streaming, waking up, crowns (W3, W5, W6, F2), light of the heroes (M4), display (A8), fingers (T1), voices and music (E15), people talk (A9), murmurs (A2), the app (N1) | done, on `full-game` |
+| `day-26-a.json` | P1 script for the phone, T2, T3, **W7 the new map**, N1's loose ends, E9 minds, K6 weight, E5 Giaguaro, E17 signs, M3 leaves | in work since 10:08 |
+| `day-26-b.json` | T4 the trial by touch, **M5 water**, **E10 the three lords**, K2 journeys, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, A12 their quest, E16 fair fights, Q1 the whole way and the guide | when the parts they build on are ready |
+| End | Judges and repairs, packages for all systems, final report | |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
 Carnivora and Torretta Laser (E7, E8), things worth finding and bridges (W8, W9, W10), Mirta's own body (A3), hair and cloth that move (H2), litter, roots and vines (F3,
 F4), music by place (the rest of A2), what the quests change in the village (A10), living prompts (K5), weight in the air (K7), more about lost connections (K9), light from effects (L1),
 T2 and T3 (M6, R3), WebGPU and https (G1, K11).
-
-From 20:29 to 21:31 everything stood still, because the usage limit of the account was reached. It may happen again, about once in five hours; the workflows go on
-by themselves afterwards.
 
 ## Milestones
 
@@ -39,7 +39,7 @@ by themselves afterwards.
 | M0 Fondamenta | closed early by the owner's decision (plan §0.6) | `m0` | `cargo xtask ci --quick` green | ADR-001 |
 | **B Il Gioco Base** | **done, 24 December 2026** | `base` | `cargo xtask ci` green | the table below |
 | M1 Scheletro | is part of the base game | | | |
-| M2 to M7 | in work, see "Rounds of the full game" | | | |
+| M2 to M7 | in work, see above | | | |
 
 ## Stages of the base game
 
