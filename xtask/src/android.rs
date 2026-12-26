@@ -1,6 +1,7 @@
 //! The app for Android as one file to pass on: `dist/TheSpade-android.apk`, for phones and tablets with a 64-bit ARM processor and Android 9 or
 //! newer. There is no Java in it and no Gradle behind it: the tools of the Android SDK put the library, the assets and the description of the app
-//! in `package/android` together, and sign it with the key that the SDK makes for every computer.
+//! in `package/android` together, and sign it with the key of the game, which only its owner has, or with the one that the SDK makes for every
+//! computer.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -121,7 +122,7 @@ fn make(tools: &Tools, args: &Args, out: &Path) -> Result<()> {
     println!("licences of {count} libraries");
     let named = anonymous::whatever_names(&stage, &root)?;
     ensure!(named.is_empty(), "these name a folder of this computer: {named:?}");
-    let key = key()?;
+    let key = Key::of_this_computer()?;
     for mut step in tools.pack(&root, &stage, args.is_for_scripts(), &key, &app) {
         proc::capture(&mut step)?;
     }
@@ -130,7 +131,11 @@ fn make(tools: &Tools, args: &Args, out: &Path) -> Result<()> {
         .with_context(|| app.display().to_string())?
         .len() as f64
         / 1e6;
-    println!("ready to be copied to a phone: {} ({size:.0} MB)", app.display());
+    println!(
+        "ready to be copied to a phone: {} ({size:.0} MB), signed with {}",
+        app.display(),
+        key.name()
+    );
     Ok(())
 }
 
@@ -280,7 +285,7 @@ impl Tools {
     }
 
     /// The steps from the folder `stage` to the finished and tested app, one after another.
-    fn pack(&self, root: &Path, stage: &Path, is_test: bool, key: &Path, app: &Path) -> Vec<Command> {
+    fn pack(&self, root: &Path, stage: &Path, is_test: bool, key: &Key, app: &Path) -> Vec<Command> {
         let package = root.join("xtask").join("package").join("android");
         let [pictures, raw, straight] = ["pictures.zip", "raw.apk", "straight.apk"].map(|name| stage.join(name));
         let program = |name: &str| Command::new(self.build_tools.join(tool(name)));
@@ -315,10 +320,8 @@ impl Tools {
         let mut align = program("zipalign");
         align.args(pages).args(["-f", "4"]).arg(&raw).arg(&straight);
         let mut sign = program("apksigner");
-        sign.arg("sign")
-            .arg("--ks")
-            .arg(key)
-            .args(["--ks-pass", "pass:android", "--key-pass", "pass:android"]);
+        sign.arg("sign").arg("--ks").arg(&key.store);
+        sign.arg("--ks-pass").arg(key.password());
         // It would lie beside the app as a file of its own, which nobody passes on.
         sign.args(["--v4-signing-enabled", "false"]);
         sign.arg("--out").arg(app).arg(&straight);
@@ -362,17 +365,75 @@ fn code(version: &str) -> String {
     numbers.fold(0, |code, number| code * 100 + number).to_string()
 }
 
-/// The key that the tools of Android make for whoever tries out apps. It belongs to nobody by name, and phones accept it. A phone replaces the
-/// app only by one with the same key, so it has to be kept.
-fn key() -> Result<PathBuf> {
-    let home = std::env::home_dir().context("this system names no home folder")?;
-    let key = home.join(".android").join("debug.keystore");
-    if !key.exists() {
-        println!("a new key to sign apps with: {}", key.display());
-        files::create_folder(&home.join(".android"))?;
-        proc::capture(&mut new_key(&key))?;
+/// File with the key of the game. Only its owner has it, and it lies outside of git.
+const KEY: &str = "THESPADE_KEY";
+/// File with the password for it.
+const PASSWORD: &str = "THESPADE_KEY_PASSWORD_FILE";
+
+/// What an app is signed with. A phone replaces an app only by one with the same key, so it has to be kept.
+#[derive(Debug)]
+struct Key {
+    store: PathBuf,
+    /// None: the key that the tools of Android make for whoever tries out apps. It belongs to nobody by name, phones accept it, and every
+    /// store refuses it. Its password is known to everybody.
+    password_file: Option<PathBuf>,
+}
+
+impl Key {
+    fn of_this_computer() -> Result<Self> {
+        match Self::named(|name| std::env::var_os(name).map(PathBuf::from))? {
+            Some(key) => Ok(key),
+            None => Self::for_trials(),
+        }
     }
-    Ok(key)
+
+    /// The key of the game, if somebody names it. A name that leads nowhere is a mistake: nobody shall pass on an app with another key than
+    /// the one he believes in.
+    fn named(variable: impl Fn(&str) -> Option<PathBuf>) -> Result<Option<Self>> {
+        let (store, password_file) = match (variable(KEY), variable(PASSWORD)) {
+            (None, None) => return Ok(None),
+            (Some(store), Some(password_file)) => (store, password_file),
+            _ => bail!("{KEY} names the file with the key, {PASSWORD} the file with its password: both or none"),
+        };
+        for file in [&store, &password_file] {
+            ensure!(file.is_file(), "there is no file {}", file.display());
+        }
+        Ok(Some(Self {
+            store,
+            password_file: Some(password_file),
+        }))
+    }
+
+    fn for_trials() -> Result<Self> {
+        let home = std::env::home_dir().context("this system names no home folder")?;
+        let store = home.join(".android").join("debug.keystore");
+        if !store.exists() {
+            println!("a new key to sign apps with: {}", store.display());
+            files::create_folder(&home.join(".android"))?;
+            proc::capture(&mut new_key(&store))?;
+        }
+        Ok(Self {
+            store,
+            password_file: None,
+        })
+    }
+
+    /// For `apksigner`. It reads the file itself, so nobody sees the password in the list of programs.
+    fn password(&self) -> std::ffi::OsString {
+        let Some(file) = &self.password_file else {
+            return "pass:android".into();
+        };
+        let mut words = std::ffi::OsString::from("file:");
+        words.push(file);
+        words
+    }
+
+    fn name(&self) -> &'static str {
+        match self.password_file {
+            Some(_) => "the key of the game",
+            None => "the key for trials of this computer, which every store refuses",
+        }
+    }
 }
 
 fn new_key(key: &Path) -> Command {
@@ -523,17 +584,21 @@ mod tests {
     /// not begin at a page of 16 KB.
     #[test]
     fn an_app_is_signed_last_and_then_tested() {
-        let steps = |is_test| {
+        let steps = |is_test, key: &Key| {
             let steps = tools(PHONE).pack(
                 Path::new("root"),
                 Path::new("stage"),
                 is_test,
-                Path::new("key"),
+                key,
                 Path::new("game.apk"),
             );
             steps.iter().map(words).collect::<Vec<_>>()
         };
-        let list = steps(false);
+        let mut key = Key {
+            store: "key".into(),
+            password_file: None,
+        };
+        let list = steps(false, &key);
         let begins: Vec<_> = list.iter().filter_map(|step| step.split(' ').next()).collect();
         assert_eq!(
             begins,
@@ -546,7 +611,41 @@ mod tests {
             !list[1].contains("--debug-mode"),
             "nobody shall look into the app of a player"
         );
-        assert!(steps(true)[1].contains("--debug-mode"));
+        assert!(steps(true, &key)[1].contains("--debug-mode"));
+        assert!(
+            list[4].starts_with("sign --ks key --ks-pass pass:android "),
+            "{}",
+            list[4]
+        );
+        key.password_file = Some("secret.txt".into());
+        let sign = &steps(false, &key)[4];
+        assert!(sign.starts_with("sign --ks key --ks-pass file:secret.txt "), "{sign}");
+    }
+
+    #[test]
+    fn the_key_of_the_game_is_taken_only_if_it_is_there_with_its_password() {
+        let folder = tempfile::tempdir().unwrap();
+        let [store, password, lost] = ["game.jks", "password.txt", "lost"].map(|name| folder.path().join(name));
+        for file in [&store, &password] {
+            std::fs::write(file, "x").unwrap();
+        }
+        let named = |key: Option<&PathBuf>, secret: Option<&PathBuf>| {
+            Key::named(|name| if name == KEY { key.cloned() } else { secret.cloned() })
+        };
+        assert!(
+            named(None, None).unwrap().is_none(),
+            "whoever names no key gets the one for trials"
+        );
+        let key = named(Some(&store), Some(&password)).unwrap().unwrap();
+        assert_eq!((&key.store, key.password_file.as_ref()), (&store, Some(&password)));
+        for (key, secret) in [
+            (Some(&store), None),
+            (None, Some(&password)),
+            (Some(&lost), Some(&password)),
+            (Some(&store), Some(&lost)),
+        ] {
+            assert!(named(key, secret).is_err(), "{key:?} with {secret:?}");
+        }
     }
 
     #[test]
@@ -633,16 +732,19 @@ mod tests {
             Err(missing) => return eprintln!("SKIPPED, {missing:#}"),
         };
         let folder = tempfile::tempdir().unwrap();
-        let (stage, app, key) = (
-            folder.path().join("stage"),
-            folder.path().join("game.apk"),
-            folder.path().join("key"),
-        );
+        let [stage, app, store] = ["stage", "game.apk", "key"].map(|name| folder.path().join(name));
         files::create_folder(&stage.join(PHONE.1)).unwrap();
         files::create_folder(&stage.join("assets/data")).unwrap();
         files::write(&stage.join(PHONE.1).join(LIBRARY), [0; 100]).unwrap();
         files::write(&stage.join("assets/data/hero.ron"), "()").unwrap();
-        proc::capture(&mut new_key(&key)).unwrap();
+        proc::capture(&mut new_key(&store)).unwrap();
+        // The same password as that of the key for trials, but out of a file, as for the key of the game.
+        let password_file = folder.path().join("password.txt");
+        files::write(&password_file, "android\n").unwrap();
+        let key = Key {
+            store,
+            password_file: Some(password_file),
+        };
         for mut step in tools.pack(&proc::root(), &stage, false, &key, &app) {
             proc::capture(&mut step).unwrap();
         }
