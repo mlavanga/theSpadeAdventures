@@ -8,6 +8,7 @@
 //   key(code, isDown)  a key by its position: Enter, Tab, ShiftLeft, KeyW ...
 //   pointer(x, y), button('left' | 'right', isDown), wheel(notches)
 //   picture(file), restart(), close(), version, errors
+//   loseGraphics()     takes the graphics card away from the page. Only in browsers
 import { spawn } from 'node:child_process'
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -77,6 +78,9 @@ export async function playInBrowser({ name, url, window }) {
     button: (button, isDown) => page.mouse[isDown ? 'down' : 'up']({ button }),
     wheel: notches => (isFirefox ? page.mouse.wheel({ deltaY: notches * -100 }) : page.mouse.wheel(0, notches * -100)),
     picture: file => page.screenshot({ path: file }),
+    // As after a new driver or a long sleep of the computer.
+    loseGraphics: () => page.evaluate(
+      () => document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()),
     restart: () => page.reload({ timeout: 60_000 }),
     close,
   }

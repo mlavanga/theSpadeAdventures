@@ -1,6 +1,9 @@
 //! Plays the real forest with the real camera, without pictures and without enemies: what the pointer means comes from what the
 //! camera shows. One click leads over every vine, and nobody ever gets stuck.
 
+use std::f32::consts::TAU;
+use std::thread;
+
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
@@ -127,6 +130,20 @@ impl Play {
         Some((ray.origin + ray.direction * FAR * hit.time, hit.capsule.is_some()))
     }
 
+    /// Whether this beam is between his chest and the camera, and whether something solid is.
+    fn hides(&mut self, [from, to]: [Vec3; 2]) -> [bool; 2] {
+        /// Half as thick as it is
+        const BEAM: f32 = 0.12;
+        let (chest, eye) = (self.feet() + Vec3::Y * 1.3, self.eye().translation);
+        let is_behind_beam = (0..100).map(|part| chest.lerp(eye, part as f32 / 100.0)).any(|place| {
+            let along = (place - from).dot(to - from) / from.distance_squared(to);
+            place.distance(from.lerp(to, along.clamp(0.0, 1.0))) < BEAM
+        });
+        let solids = &self.app.world().resource::<Realm>().solids;
+        let hit = solids.cast(&mut self.nearby, chest, eye - chest, 0.0);
+        [is_behind_beam, hit.is_some()]
+    }
+
     /// A place of the picture that shows a platform, as close to its middle as possible.
     fn sight(&mut self, floor: Floor) -> Option<Vec2> {
         const RINGS: u32 = 8;
@@ -175,6 +192,70 @@ impl Play {
         let ahead = flat(*self.eye().forward()).normalize_or(Vec3::NEG_Z);
         (ahead * y + ahead.cross(Vec3::Y) * x).normalize_or_zero()
     }
+}
+
+/// Seconds for which nothing may stand between the camera and the hero who has just come up a ladder: the wood that holds the ladder, and
+/// everything that is solid.
+const BEHIND_BEAM: f32 = 0.31;
+const BEHIND_TRUNK: f32 = 1.3;
+
+/// Whoever has climbed a ladder looks around for the next vine. The beam that holds the ladder is right above his head then, and the trunk of
+/// the platform beside him.
+#[test]
+fn on_top_of_every_ladder_he_is_seen_from_all_sides() {
+    let faults: Vec<String> = thread::scope(|scope| {
+        let sides = [1.0, -1.0].map(|side| scope.spawn(move || looks_around_on_every_ladder(side)));
+        sides
+            .into_iter()
+            .flat_map(|side| side.join().expect("a thread that ends"))
+            .collect()
+    });
+    assert!(faults.is_empty(), "{} fail: {faults:#?}", faults.len());
+}
+
+/// Turns the view once around to one side at the top of every ladder. Returns where the hero was hidden for too long.
+fn looks_around_on_every_ladder(side: f32) -> Vec<String> {
+    const ROUND: u32 = 3 * SECOND;
+    let mut play = Play::new(Difficulty::Facile);
+    let ladders: Vec<Vine> = play.vines.iter().copied().filter(|vine| vine.is_ladder).collect();
+    assert!(ladders.len() > 90, "only {} ladders", ladders.len());
+    let (mut worst, mut faults) = ([0.0_f32; 2], vec![]);
+    for ladder in &ladders {
+        let beam = ladder.beam.expect("a ladder hangs from a beam");
+        let far = |floor: &&Floor| floor.center.distance(ladder.anchor);
+        let floor = play.floors.iter().min_by(|one, other| far(one).total_cmp(&far(other)));
+        let floor = *floor.expect("a platform");
+        let top = ladder.anchor.with_y(floor.center.y + 0.05);
+        play.begin(top, flat(floor.center - top));
+        let feet = play.feet();
+        assert!(
+            play.is_on_ground() && feet.distance(top) < 0.6,
+            "nobody can stand at {top:.1}: {feet:.1}"
+        );
+        let mut hidden = [0.0_f32; 2];
+        // Then he looks for a while where the view has come to.
+        for step in 0..ROUND + 2 * SECOND {
+            let turn = if step < ROUND { side * TAU / ROUND as f32 } else { 0.0 };
+            play.app.insert_resource(FrameInput {
+                orbit: Vec2::new(turn, 0.0),
+                ..default()
+            });
+            play.step(Intent::default());
+            for (seconds, is_hidden) in hidden.iter_mut().zip(play.hides(beam)) {
+                *seconds = if is_hidden { *seconds + 1.0 / SECOND as f32 } else { 0.0 };
+            }
+            worst = [0, 1].map(|index| worst[index].max(hidden[index]));
+            if hidden[0] > BEHIND_BEAM || hidden[1] > BEHIND_TRUNK {
+                faults.push(format!("{top:.1}, side {side}, step {step}: {hidden:.2?} s"));
+                break;
+            }
+        }
+    }
+    let (count, [beam, solid]) = (ladders.len(), worst);
+    println!(
+        "{count} ladders, side {side}: at most {beam:.2} s behind the beam and {solid:.2} s behind something solid"
+    );
+    faults
 }
 
 /// Every platform that can be seen from the one on the other side of a vine is reached by one click.

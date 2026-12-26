@@ -174,6 +174,7 @@ vale per i nemici che incontrerai da quel momento in poi.
   salvare quando vuoi, dalla pausa.
 - Esiste **una sola** partita salvata. Prima di sovrascriverla, il gioco ti chiede conferma.
 - Se cadi, riparti dall'ultimo Altare con la Vita e l'Energia al massimo. Livello, esperienza, semi e doni restano con te.
+- Se nel browser compare la pagina «Il gioco si è fermato», premi **Ricarica** e poi **Continua**: ritrovi il tuo eroe dove l'avevi lasciato.
 
 ## Le opzioni
 
