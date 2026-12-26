@@ -66,10 +66,33 @@ impl Watch {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct Pace {
     pub director: Director,
     is_loading: bool,
+}
+
+/// Whether this is a phone or a tablet: its browser says that the player points with his fingers.
+#[cfg(target_arch = "wasm32")]
+fn is_handheld() -> bool {
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    // What `web_sys` offers only with a feature that would compile the engine again
+    #[wasm_bindgen]
+    extern "C" {
+        type MediaQuery;
+        #[wasm_bindgen(js_name = matchMedia)]
+        fn match_media(query: &str) -> MediaQuery;
+        #[wasm_bindgen(method, getter)]
+        fn matches(this: &MediaQuery) -> bool;
+    }
+
+    match_media("(pointer: coarse)").matches()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_handheld() -> bool {
+    cfg!(target_os = "android")
 }
 
 impl Pace {
@@ -81,7 +104,11 @@ impl Pace {
 
 pub fn plugin(app: &mut App) {
     let watch = Watch::new();
-    app.init_resource::<Pace>()
+    let pace = Pace {
+        director: Director::new(is_handheld()),
+        is_loading: false,
+    };
+    app.insert_resource(pace)
         .init_resource::<Detail>()
         .init_resource::<ImageSize>()
         .insert_resource(watch.clone())

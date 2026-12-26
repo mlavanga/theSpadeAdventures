@@ -35,11 +35,29 @@ pub fn run(args: &Args) -> Result<()> {
         (_, true) => Game::Desktop("debug"),
         _ => Game::Web(web::Care::Plain),
     };
+    if matches!(game, Game::Web(_)) {
+        compare_the_ends()?;
+    }
     let screen = if has(VISIBLE) { None } else { screen::invisible() };
     if screen.is_some() {
         println!("the game will run on a screen that nobody sees; {VISIBLE} shows it");
     }
     game.play(screen, "play.mjs", &options)
+}
+
+/// In the browser and on phones a picture ends straight in the window, on most computers in one more copy. An example draws the same picture in
+/// both ways and compares them. It needs a graphics card, but no window.
+fn compare_the_ends() -> Result<()> {
+    let example = [
+        "run",
+        "-p",
+        "ts_render",
+        "--example",
+        "straight",
+        "--",
+        "artifacts/straight",
+    ];
+    proc::run(proc::cargo().args(example))
 }
 
 fn without(option: &str, options: &[String]) -> Vec<String> {

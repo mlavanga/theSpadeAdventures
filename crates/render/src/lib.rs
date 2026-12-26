@@ -20,6 +20,7 @@ use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::mesh::allocator::MeshAllocatorSettings;
 
+pub use finish::Straight;
 pub use order::Rings;
 
 /// Largest block of memory for the shapes of the forest, in bytes. A full block grows by half, and while the graphics chip copies it the old and the

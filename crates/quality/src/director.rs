@@ -2,7 +2,7 @@
 
 use ts_core::Quality;
 
-use crate::{Dial, Frame, Governor, Graphics, Level, Range, Step, graphics, rhythm};
+use crate::{Dial, Frame, Governor, Graphics, Level, Range, Step, graphics, handheld, rhythm};
 
 /// What is drawn in this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,6 +14,8 @@ pub struct Picture {
 
 #[derive(Debug)]
 pub struct Director {
+    /// What this device may draw.
+    graphics: &'static Graphics,
     window: (u32, u32),
     quality: Quality,
     is_smooth: bool,
@@ -26,11 +28,19 @@ pub struct Director {
 
 impl Default for Director {
     fn default() -> Self {
-        let graphics = graphics();
+        Self::new(false)
+    }
+}
+
+impl Director {
+    /// On a phone or a tablet nothing is drawn larger or farther than [`crate::Handheld`] says.
+    pub fn new(is_handheld: bool) -> Self {
+        let graphics = if is_handheld { handheld() } else { graphics() };
         let window = (1920, 1080);
         let range = Range::of(window, graphics);
         let start = dial_of(graphics, graphics.start, window, range);
         Self {
+            graphics,
             window,
             quality: Quality::Auto,
             is_smooth: true,
@@ -39,9 +49,7 @@ impl Default for Director {
             governor: Governor::new(graphics, range, graphics.smooth, start),
         }
     }
-}
 
-impl Director {
     /// Applies the options and the window. It may be called in every frame.
     pub fn set(&mut self, window: (u32, u32), quality: Quality, is_smooth: bool) {
         let window = if window.0 == 0 || window.1 == 0 {
@@ -53,7 +61,7 @@ impl Director {
         // Coming back to the automatic level begins where the fixed one was.
         let left = (quality == Quality::Auto && self.quality != quality).then(|| self.dial());
         (self.window, self.quality, self.is_smooth) = (window, quality, is_smooth);
-        let graphics = graphics();
+        let graphics = self.graphics;
         if window != before {
             // The image keeps its pixels, not its share of the window: a large screen does not make the machine faster.
             let lines = self.governor.dial().scale * before.1 as f32;
@@ -94,16 +102,16 @@ impl Director {
         if self.is_smooth {
             1
         } else {
-            rhythm::count(graphics().sharp, self.refresh)
+            rhythm::count(self.graphics.sharp, self.refresh)
         }
     }
 
     /// Milliseconds that a frame should take. Without "60 frames per second" every picture stays for whole refreshes of the screen.
     pub fn goal(&self) -> f32 {
         if self.is_smooth {
-            graphics().smooth
+            self.graphics.smooth
         } else {
-            rhythm::stay(graphics().sharp, self.refresh)
+            rhythm::stay(self.graphics.sharp, self.refresh)
         }
     }
 
@@ -115,7 +123,7 @@ impl Director {
 
     /// Takes the last frame, and how much of the forest around the camera is there, from 0 to 1.
     pub fn frame(&mut self, frame: Frame, built: f32) {
-        let change = &graphics().change;
+        let change = &self.graphics.change;
         if self.since < change.hurry {
             self.since += frame.interval;
             if built < change.built {
@@ -138,14 +146,14 @@ impl Director {
         };
         let step = match self.quality {
             // On its way from one row to another.
-            Quality::Auto => graphics().at(self.governor.reach()),
-            _ => graphics().steps[step],
+            Quality::Auto => self.graphics.at(self.governor.reach()),
+            _ => self.graphics.steps[step],
         };
         Picture { size, step }
     }
 
     fn dial(&self) -> Dial {
-        let graphics = graphics();
+        let graphics = self.graphics;
         let level = match self.quality {
             Quality::Auto => return self.governor.dial(),
             Quality::Basso => graphics.basso,
@@ -224,6 +232,29 @@ mod tests {
             director.frame(frame, 1.0);
         }
         assert!(director.picture().size.0 < 1700, "{:?}", director.picture());
+    }
+
+    /// Nobody sees more on so small a screen, and it costs memory, battery and heat: on the first real phone the graphics took 1.4 GB.
+    #[test]
+    fn a_fast_phone_stops_where_nobody_sees_more() {
+        let ten_minutes_on = |is_handheld: bool| {
+            let mut director = Director::new(is_handheld);
+            director.set((3120, 1440), Quality::Auto, true);
+            let fast = Frame {
+                interval: 16.667,
+                busy: 3.0,
+            };
+            (0..36_000).for_each(|_| director.frame(fast, 1.0));
+            director.picture()
+        };
+        let (phone, computer) = (ten_minutes_on(true), ten_minutes_on(false));
+        assert_eq!((phone.size, phone.step.reach), ((2340, 1080), 1.6));
+        assert_eq!((computer.size, computer.step.reach), ((2560, 1182), 3.0));
+        for quality in [Quality::Alto, Quality::Ultra] {
+            let mut phone = Director::new(true);
+            phone.set((3200, 2136), quality, false);
+            assert_eq!((phone.picture().size.1, phone.picture().step.reach), (1080, 1.6));
+        }
     }
 
     #[test]

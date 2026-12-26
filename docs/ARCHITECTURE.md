@@ -94,7 +94,7 @@ forest with its shadows, up to 60 more for everybody in it, and 3 ms of rules pe
 | Sound, music | `audio.ron`; everything is synthesised in `ts_audio` |
 | Text, language | `assets/i18n/<language>/*.ftl` |
 | Thing to save | the type in `ts_core`, a step in `ts_save/schema.rs`, a sample; `ts_save::Slot` for something separate |
-| Quality step, level, effect | a row or a column in `graphics.ron`, `pace::apply`; after the picture: `finish.wesl` |
+| Quality step, level, effect | a row or a column in `graphics.ron`, `pace::apply`; after the picture: `finish.wesl`. In the browser and in the app it ends straight in the window, so a pass after it has to hold back `Shorten` (`finish.rs`) and be looked at in the browser: on a computer the engine makes one more copy, and a mistake looks right there. `cargo run -p ts_render --example straight` compares both ways |
 | Platform | `ts_app/browser.rs` or `native.rs`, `ts_save::Medium`, `ts_net`, `xtask/src/platforms.rs` |
 
 Most rows need no code outside their crate. If one does, the place is a message or a component in `ts_contracts`.

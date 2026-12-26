@@ -41,7 +41,7 @@ pub struct Graphics {
     pub light: Light,
 }
 
-/// Where the app on a phone or a tablet stops.
+/// Where a phone or a tablet stops.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Handheld {
@@ -271,22 +271,26 @@ impl Graphics {
     }
 }
 
-/// Everything in `assets/data/graphics.ron` that this device may use.
+/// Everything in `assets/data/graphics.ron`.
 pub fn graphics() -> &'static Graphics {
-    static GRAPHICS: LazyLock<Graphics> = LazyLock::new(|| {
-        let text = include_str!("../../../assets/data/graphics.ron");
-        let mut graphics: Graphics =
-            ron::from_str(text).unwrap_or_else(|error| panic!("assets/data/graphics.ron: {error}"));
-        let sun = &mut graphics.light.to_sun;
-        let length = sun.iter().map(|part| part * part).sum::<f32>().sqrt();
-        sun.iter_mut().for_each(|part| *part /= length);
-        if cfg!(target_os = "android") {
-            graphics.in_the_hand()
-        } else {
-            graphics
-        }
-    });
+    static GRAPHICS: LazyLock<Graphics> = LazyLock::new(read);
     &GRAPHICS
+}
+
+/// The same for a phone or a tablet.
+fn handheld() -> &'static Graphics {
+    static HANDHELD: LazyLock<Graphics> = LazyLock::new(|| read().in_the_hand());
+    &HANDHELD
+}
+
+fn read() -> Graphics {
+    let text = include_str!("../../../assets/data/graphics.ron");
+    let mut graphics: Graphics =
+        ron::from_str(text).unwrap_or_else(|error| panic!("assets/data/graphics.ron: {error}"));
+    let sun = &mut graphics.light.to_sun;
+    let length = sun.iter().map(|part| part * part).sum::<f32>().sqrt();
+    sun.iter_mut().for_each(|part| *part /= length);
+    graphics
 }
 
 #[cfg(test)]
@@ -334,18 +338,17 @@ mod tests {
 
     #[test]
     fn a_phone_draws_no_more_than_alto() {
-        let whole = || ron::from_str::<Graphics>(include_str!("../../../assets/data/graphics.ron")).unwrap();
-        let phone = whole().in_the_hand();
+        let (whole, phone) = (graphics(), handheld());
         let last = phone.steps[phone.steps.len() - 1];
-        assert_eq!(phone.steps, whole().steps[..phone.steps.len()]);
-        assert_eq!((last.reach, last.shadow_size), (whole().alto.reach, 2048));
+        assert_eq!(phone.steps, whole.steps[..phone.steps.len()]);
+        assert_eq!((last.reach, last.shadow_size), (whole.alto.reach, 2048));
         assert_eq!(phone.at(9.0), last, "nothing leads beyond it");
         for (window, size) in [
             ((2340, 1080), (2340.0, 1080.0)),
             ((3120, 1440), (2340.0, 1080.0)),
             ((3200, 2136), (1618.0, 1080.0)),
         ] {
-            let most = Range::of(window, &phone).most;
+            let most = Range::of(window, phone).most;
             let drawn = (window.0 as f32 * most, window.1 as f32 * most);
             assert!(
                 (drawn.0 - size.0).abs() < 1.0 && (drawn.1 - size.1).abs() < 1.0,

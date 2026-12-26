@@ -4,17 +4,24 @@
 //! changes. What has to be known by whoever adds effects: smoothing edges works only on the pixels as they were drawn; what looks at the
 //! whole target has to ask only for the part that was drawn, as `pick` in `finish.wesl` does; below full size nothing may read the depth
 //! buffer after the main pass.
+//!
+//! The engine lets the last effect draw into a second texture, draws the interface over it, and then copies all of it into the window. In Chrome on
+//! the laptop this copy takes more than 1 of 16 ms. Where window and texture have the same format, as with WebGL2 and on Android, [`shorten`] lets
+//! the last pass draw straight into the window, with the interface over it in the same pass. Windows of most desktops have another format.
 
 use bevy::asset::embedded_asset;
-use bevy::camera::MainPassResolutionOverride;
+use bevy::camera::{CameraOutputMode, MainPassResolutionOverride};
 use bevy::core_pipeline::{Core3dSystems, FullscreenShader, schedule::Core3d};
 use bevy::diagnostic::FrameCount;
 use bevy::ecs::query::QueryItem;
 use bevy::prelude::*;
+use bevy::render::camera::{ExtractedCamera, SortedCameras};
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{
     ComponentUniforms, DynamicUniformIndex, ExtractComponent, ExtractComponentPlugin, UniformComponentPlugin,
 };
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
+use bevy::render::render_phase::ViewSortedRenderPhases;
 use bevy::render::render_resource::binding_types::{sampler, texture_2d, uniform_buffer};
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
@@ -22,6 +29,7 @@ use bevy::render::sync_component::SyncComponent;
 use bevy::render::texture::FallbackImageZero;
 use bevy::render::view::{ExtractedView, PostProcessBindGroupCache, PostProcessBindGroupCacheBuilder, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
+use bevy::ui_render::{TransparentUi, UiCameraView};
 use ts_quality::graphics;
 
 use crate::glow::{self, Small};
@@ -29,6 +37,15 @@ use crate::glow::{self, Small};
 /// On the camera: the main pass draws this many pixels, or all of the target as long as this is 0.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct MainPassSize(pub UVec2);
+
+/// Whether the last pass draws straight into the window where that is possible. Only whoever measures or compares switches it off.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, ExtractResource)]
+#[extract_app(RenderApp)]
+pub struct Straight(pub bool);
+
+/// Holds [`shorten`], so that others can hold it back: whoever still needs the finished picture in the texture of the engine.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Shorten;
 
 /// See `finish.wesl`.
 #[derive(Clone, Component, Copy, ShaderType)]
@@ -107,7 +124,8 @@ impl ExtractComponent<RenderApp> for MainPassSize {
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "finish.wesl");
-    app.add_plugins((
+    app.insert_resource(Straight(true)).add_plugins((
+        ExtractResourcePlugin::<Straight>::default(),
         ExtractComponentPlugin::<MainPassSize>::default(),
         UniformComponentPlugin::<Finish>::default(),
     ));
@@ -119,7 +137,13 @@ pub fn plugin(app: &mut App) {
             .add_systems(Render, follow.in_set(RenderSystems::Queue))
             .add_systems(Render, glow::prepare.in_set(RenderSystems::PrepareResources))
             .add_systems(Render, prepare_bind_groups.in_set(RenderSystems::PrepareBindGroups))
-            .add_systems(Core3d, draw.in_set(Core3dSystems::PostProcess));
+            .configure_sets(Core3d, Shorten.run_if(|straight: Res<Straight>| straight.0))
+            .add_systems(
+                Core3d,
+                (shorten.in_set(Shorten), draw)
+                    .chain()
+                    .in_set(Core3dSystems::PostProcess),
+            );
     }
 }
 
@@ -229,12 +253,33 @@ fn prepare_pipeline(
     });
 }
 
-/// The pipelines for this view.
+/// The pipelines for this view, and where the last one draws.
 #[derive(Component)]
 struct Chosen {
     /// Picks what is bright, and blurs it.
     small: Option<[CachedRenderPipelineId; 2]>,
     finish: CachedRenderPipelineId,
+    goal: Goal,
+}
+
+#[derive(Clone, Copy)]
+enum Goal {
+    /// The other texture of the engine, which draws the interface over it and copies both into the window.
+    Texture,
+    /// The window itself. The last pass also draws the interface that this view sees.
+    Window(Option<Entity>),
+}
+
+impl Chosen {
+    /// The pipelines, once all of them are made. Without the small images the last pass would take the picture for a very dark one.
+    fn ready<'a>(&self, cache: &'a PipelineCache) -> Option<(Option<[&'a RenderPipeline; 2]>, &'a RenderPipeline)> {
+        let ready = |pipeline| cache.get_render_pipeline(pipeline);
+        let small = match self.small {
+            Some([pick, blur]) => Some([ready(pick)?, ready(blur)?]),
+            None => None,
+        };
+        Some((small, ready(self.finish)?))
+    }
 }
 
 fn choose_pipelines(
@@ -252,6 +297,7 @@ fn choose_pipelines(
         commands.entity(entity).insert(Chosen {
             small: glow::is_on().then(|| [Step::Pick, Step::Blur].map(&mut choose)),
             finish: choose(Step::Finish(view.target_format)),
+            goal: Goal::Texture,
         });
     }
 }
@@ -299,6 +345,39 @@ fn prepare_bind_groups(
     }
 }
 
+/// Whether the engine would do nothing at the end but copy its texture, pixel by pixel, into a window where nobody else draws.
+fn is_only_copied(
+    camera: &ExtractedCamera,
+    cameras: &SortedCameras,
+    texture: TextureFormat,
+    window: Option<TextureFormat>,
+) -> bool {
+    let is_as_it_is = matches!(camera.output_mode, CameraOutputMode::Write { blend_state: None, .. });
+    let shares = cameras.0.iter().filter(|other| other.target == camera.target);
+    is_as_it_is && window == Some(texture) && camera.viewport.is_none() && shares.count() == 1
+}
+
+type Shortened = (
+    &'static mut Chosen,
+    &'static mut ExtractedCamera,
+    Option<&'static mut UiCameraView>,
+    &'static ViewTarget,
+);
+/// What [`draw`] needs besides. Without it nobody would draw into the window at all.
+type IsPrepared = (With<Finish>, With<DynamicUniformIndex<Finish>>, With<FinishBindGroups>);
+
+/// Sends the last pass straight into the window if it can go there, and lets the engine neither draw the interface nor copy anything. The engine
+/// writes both components again for every frame.
+fn shorten(view: ViewQuery<Shortened, IsPrepared>, cameras: Res<SortedCameras>, cache: Res<PipelineCache>) {
+    let (mut chosen, mut camera, interface, target) = view.into_inner();
+    let (texture, window) = (target.main_texture_format(), target.out_texture_view_format());
+    if chosen.ready(&cache).is_some() && is_only_copied(&camera, &cameras, texture, window) {
+        let interface = interface.map(|mut view| std::mem::replace(&mut view.0, Entity::PLACEHOLDER));
+        chosen.goal = Goal::Window(interface);
+        camera.output_mode = CameraOutputMode::Skip;
+    }
+}
+
 type Prepared = (
     &'static ViewTarget,
     &'static Finish,
@@ -308,53 +387,157 @@ type Prepared = (
     Option<&'static Small>,
 );
 
-fn draw(view: ViewQuery<Prepared>, cache: Res<PipelineCache>, mut context: RenderContext) {
+/// Draws over the whole of this texture.
+fn onto(view: &TextureView) -> RenderPassColorAttachment<'_> {
+    RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: Operations::default(),
+    }
+}
+
+fn draw(world: &World, view: ViewQuery<Prepared>, cache: Res<PipelineCache>, mut context: RenderContext) {
     let (target, numbers, uniform, groups, chosen, small) = view.into_inner();
-    let ready = |pipeline| cache.get_render_pipeline(pipeline);
-    let Some(finish) = ready(chosen.finish) else {
+    let Some((both, finish)) = chosen.ready(&cache) else {
         return;
     };
-    let both = chosen.small.map(|both| both.map(ready));
-    // Without the small images the last pass would take the picture for a very dark one.
-    if both.is_some_and(|both| both.iter().any(Option::is_none)) {
-        return;
-    }
     let diagnostics = context.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
-    let mut pass = |name: &'static str, pipeline: &RenderPipeline, group: &BindGroup, into: &TextureView, load| {
-        let mut pass = context.command_encoder().begin_render_pass(&RenderPassDescriptor {
-            label: Some(name),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: into,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations {
-                    load,
-                    store: StoreOp::Store,
-                },
-            })],
-            ..default()
-        });
-        let span = diagnostics.pass_span(&mut pass, name);
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, group, &[uniform.index()]);
-        pass.set_blend_constant(LinearRgba::gray(numbers.step).with_alpha(numbers.step).into());
-        pass.draw(0..3, 0..1);
-        span.end(&mut pass);
-    };
-    if let (Some(small), Some(blurring), Some([Some(pick), Some(blur)])) = (small, &groups.blur, both) {
+    if let (Some(small), Some(blurring), Some([pick, blur])) = (small, &groups.blur, both) {
         let picture = groups.picture.get_current_bind_group(target.main_texture_view());
-        pass("pick", pick, picture, &small.picked, LoadOp::default());
-        pass("blur", blur, blurring, &small.blurred, LoadOp::Load);
+        let mut into = |name: &'static str, pipeline: &RenderPipeline, group: &BindGroup, image: &TextureView, load| {
+            let mut attachment = onto(image);
+            attachment.ops.load = load;
+            let mut pass = context.command_encoder().begin_render_pass(&RenderPassDescriptor {
+                label: Some(name),
+                color_attachments: &[Some(attachment)],
+                ..default()
+            });
+            let span = diagnostics.pass_span(&mut pass, name);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[uniform.index()]);
+            pass.set_blend_constant(LinearRgba::gray(numbers.step).with_alpha(numbers.step).into());
+            pass.draw(0..3, 0..1);
+            span.end(&mut pass);
+        };
+        into("pick", pick, picture, &small.picked, LoadOp::default());
+        into("blur", blur, blurring, &small.blurred, LoadOp::Load);
     }
-    let write = target.post_process_write();
-    let picture = groups.picture.get_current_bind_group(write.source);
-    pass("finish", finish, picture, write.destination, LoadOp::default());
+    let (picture, goal) = match chosen.goal {
+        Goal::Texture => {
+            let write = target.post_process_write();
+            (write.source, Some(onto(write.destination)))
+        }
+        Goal::Window(_) => {
+            let window = target.out_texture_color_attachment(Some(LinearRgba::BLACK));
+            (target.main_texture_view(), window)
+        }
+    };
+    let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("finish"),
+        color_attachments: &[goal],
+        ..default()
+    });
+    let span = diagnostics.pass_span(&mut pass, "finish");
+    pass.set_render_pipeline(finish);
+    pass.set_bind_group(0, groups.picture.get_current_bind_group(picture), &[uniform.index()]);
+    pass.draw(0..3, 0..1);
+    span.end(&mut pass);
+    // As `ui_pass` of the engine does it. The interface has no depth either, so it needs no pass of its own.
+    if let Goal::Window(Some(interface)) = chosen.goal
+        && let Some(view) = world.get::<ExtractedView>(interface)
+        && let Some(phases) = world.get_resource::<ViewSortedRenderPhases<TransparentUi>>()
+        && let Some(phase) = phases.get(&view.retained_view_entity)
+    {
+        let span = diagnostics.pass_span(&mut pass, "ui");
+        if let Err(error) = phase.render(&mut pass, world, interface) {
+            error!("the interface cannot be drawn: {error:?}");
+        }
+        span.end(&mut pass);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::camera::{MsaaWriteback, NormalizedRenderTarget, Viewport};
+    use bevy::ecs::schedule::ScheduleLabel;
+    use bevy::render::camera::SortedCamera;
+
+    const TEXTURE: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+
+    /// Targets are told apart by their size here.
+    fn target(height: u32) -> Option<NormalizedRenderTarget> {
+        Some(NormalizedRenderTarget::None { width: 1920, height })
+    }
+
+    fn camera() -> ExtractedCamera {
+        ExtractedCamera {
+            target: target(1080),
+            physical_viewport_size: Some(uvec2(1920, 1080)),
+            physical_target_size: Some(uvec2(1920, 1080)),
+            viewport: None,
+            schedule: Core3d.intern(),
+            order: 0,
+            output_mode: CameraOutputMode::default(),
+            msaa_writeback: MsaaWriteback::default(),
+            clear_color: ClearColorConfig::Default,
+            sorted_camera_index_for_target: 0,
+            exposure: 1.0,
+            hdr: false,
+        }
+    }
+
+    /// The camera of the game, and others that draw into targets of this height.
+    fn cameras(others: &[u32]) -> SortedCameras {
+        let all = std::iter::once(&1080).chain(others);
+        let all = all.map(|height| SortedCamera {
+            entity: Entity::PLACEHOLDER,
+            order: 0,
+            target: target(*height),
+            output_mode: CameraOutputMode::default(),
+        });
+        SortedCameras(all.collect())
+    }
+
+    /// Otherwise the window would stay black, or show half of the picture.
+    #[test]
+    fn nothing_is_left_out_but_a_plain_copy() {
+        let alone = cameras(&[]);
+        assert!(is_only_copied(&camera(), &alone, TEXTURE, Some(TEXTURE)));
+        // A camera that films something for a picture in the interface is in nobody's way.
+        assert!(is_only_copied(&camera(), &cameras(&[256]), TEXTURE, Some(TEXTURE)));
+        assert!(!is_only_copied(
+            &camera(),
+            &cameras(&[256, 1080]),
+            TEXTURE,
+            Some(TEXTURE)
+        ));
+        // Windows of most desktops have blue first, and one that is covered has no texture.
+        for window in [
+            Some(TextureFormat::Bgra8UnormSrgb),
+            Some(TextureFormat::Rgba8Unorm),
+            None,
+        ] {
+            assert!(!is_only_copied(&camera(), &alone, TEXTURE, window), "{window:?}");
+        }
+        let half = ExtractedCamera {
+            viewport: Some(Viewport::default()),
+            ..camera()
+        };
+        let mixed = CameraOutputMode::Write {
+            blend_state: Some(BlendState::ALPHA_BLENDING),
+            clear_color: ClearColorConfig::Default,
+        };
+        let [mixed, skipped] = [mixed, CameraOutputMode::Skip].map(|output_mode| ExtractedCamera {
+            output_mode,
+            ..camera()
+        });
+        for other in [half, mixed, skipped] {
+            assert!(!is_only_copied(&other, &alone, TEXTURE, Some(TEXTURE)), "{other:?}");
+        }
+    }
 
     /// The names of the fields between this beginning and the next closing brace.
     fn fields(text: &str, beginning: &str) -> Vec<String> {

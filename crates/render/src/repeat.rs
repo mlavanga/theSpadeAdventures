@@ -4,13 +4,12 @@
 //! often as it should stay, and the game waits for free places, as it always does. A clock beside the screen would drift against it, and
 //! pictures would stay for one refresh or for three.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use bevy::camera::NormalizedRenderTarget;
+use bevy::core_pipeline::Core3d;
 use bevy::core_pipeline::blit::{BlitPipeline, BlitPipelineKey};
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::sync_world::MainEntity;
@@ -18,26 +17,29 @@ use bevy::render::view::{ExtractedWindow, ResolvedCompositingSpace, ViewTarget, 
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{Monitor, OnMonitor, PrimaryMonitor, PrimaryWindow};
 
+use crate::finish::Shorten;
 use crate::pace::{Pace, apply};
 
-/// For how many refreshes a picture stays. The game writes it, the renderer reads it.
-#[derive(Resource, Clone)]
-struct Stay(Arc<AtomicU32>);
+/// For how many refreshes a picture stays.
+#[derive(Resource, Clone, Copy, PartialEq, ExtractResource)]
+#[extract_app(RenderApp)]
+struct Stay(u32);
 
 pub fn plugin(app: &mut App) {
-    let stay = Stay(Arc::new(AtomicU32::new(1)));
-    app.insert_resource(stay.clone())
+    app.insert_resource(Stay(1))
+        .add_plugins(ExtractResourcePlugin::<Stay>::default())
         .add_systems(PreUpdate, follow.after(apply));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
-            .insert_resource(stay)
+            // A picture that went straight into the window is gone with it and cannot be sent again.
+            .configure_sets(Core3d, Shorten.run_if(|stay: Res<Stay>| stay.0 == 1))
             .add_systems(Render, repeat.after(RenderSystems::PostCleanup));
     }
 }
 
 fn follow(
     mut pace: ResMut<Pace>,
-    stay: Res<Stay>,
+    mut stay: ResMut<Stay>,
     windows: Query<&OnMonitor, With<PrimaryWindow>>,
     monitors: Query<(&Monitor, Has<PrimaryMonitor>)>,
 ) {
@@ -49,12 +51,12 @@ fn follow(
         .filter(|rate| *rate > 0);
     pace.director.set_refresh(1.0e6 / rate.unwrap_or(60_000) as f32);
     let times = if pace.is_even() { pace.director.stay() } else { 1 };
-    stay.0.store(times, Ordering::Relaxed);
+    stay.set_if_neq(Stay(times));
 }
 
 /// The picture is on its way to the screen. Sends it again.
 fn repeat(world: &mut World) {
-    let stay = world.resource::<Stay>().0.load(Ordering::Relaxed);
+    let stay = world.resource::<Stay>().0;
     for _ in 1..stay {
         // Waits for a free place in the queue.
         if world.run_system_cached(prepare_windows).is_err() || world.run_system_cached(show).is_err() {
