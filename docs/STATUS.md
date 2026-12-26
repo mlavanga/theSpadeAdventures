@@ -2,10 +2,12 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`, packages in `dist/` of the main folder). The plan
-is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is `docs/workflow/full/README.md`. The work happens in the git
-worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the gates, and goes to
-`git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** see the next section.
+**Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`). `main` holds the state of 26 December 2026, noon: the large forest,
+the new minds and signs of the enemies, the display and pages for fingers, the app for Android. App, desktop program and server in `dist/` of both laptops are built from it.
+The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is
+`docs/workflow/full/README.md`. The work happens in the git worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the
+gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** the owner decides when the
+large run goes on: `day-26-a.json`, then `day-26-b.json` (below).
 
 ## The full game: 26 December
 
@@ -16,14 +18,14 @@ four work at the same moment. On 26 December in the morning the owner set this o
 | # | Task | State |
 |---|---|---|
 | 1 | Copy the packages to the second laptop (Ubuntu 22.04, in the home network, clone of this repository) and see quickly whether they run | done 10:05: `dist/TheSpade-linux` there, unpacked. Window: 45 to 55 pictures a second at 1844 x 1016 on its HD 630; server: 20 360 answers in 40 s without a failure, 13 MB; Chrome 135: 49 pictures a second, no message. Its firewall (`ufw`) keeps other devices out until `sudo ufw allow 8080/tcp` |
-| 2 | The app for Android at once, tried on the virtual phone; a short guide for adb (`docs/PHONE.md`); then the owner's phone, one hour at most | the trial passes on the virtual phone; the display and the pages for fingers are being finished (T2, T3), the script for the phone too (P1) |
+| 2 | The app for Android at once, tried on the virtual phone; a short guide for adb (`docs/PHONE.md`); then the owner's phone, one hour at most | done 11:29: 60 pictures a second on a Galaxy S26 Ultra, everything by touch, two defects repaired; numbers in `docs/PHONE.md`. Open: a tablet (the owner tries it), a phone with another graphics chip |
 | 3 | The plan in a folder of its own, with the original beside it | done: `plan/videogame_plan.md`, `plan/videogame_plan_original.md` |
 | 4 | Everything else | below |
 
 | Run (`docs/workflow/full/`) | Content | State |
 |---|---|---|
 | Round 1 and `last-day-a` to `last-day-h` | Ground, generator, light, heroes, people, quests, dialogue, map, keys, far ways, enemies and powers from files, packages; ways, streaming, waking up, crowns (W3, W5, W6, F2), light of the heroes (M4), display (A8), fingers (T1), voices and music (E15), people talk (A9), murmurs (A2), the app (N1) | done, on `full-game` |
-| `day-26-a.json` | P1 script for the phone, T2, T3, **W7 the new map**, N1's loose ends, E9 minds, K6 weight, E5 Giaguaro, E17 signs, M3 leaves | in work since 10:08 |
+| `day-26-a.json` | P1 script for the phone, T2, T3, **W7 the new map**, N1's loose ends, E9 minds, K6 weight, E5 Giaguaro, E17 signs, M3 leaves | **paused at 10:45 on the owner's wish**. E9 is finished and reviewed. What the others had written is completed, passes all gates and is in `main`, but nobody else has reviewed it: the run starts with that |
 | `day-26-b.json` | T4 the trial by touch, **M5 water**, **E10 the three lords**, K2 journeys, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, A12 their quest, E16 fair fights, Q1 the whole way and the guide | when the parts they build on are ready |
 | End | Judges and repairs, packages for all systems, final report | |
 
@@ -109,8 +111,9 @@ what it needs; decisions are in `docs/adr/ADR-001-base-game.md`.
 ## Known issues
 
 - Small things for later, sorted by crate: `docs/BACKLOG.md`.
-- Two working copies (`artifacts/wt` is a git worktree) must never share a build folder: cargo picks `target/` by the current folder, not by
-  `--manifest-path`. Set `CARGO_TARGET_DIR` for the second one.
+- Two copies of the project must never share a build folder without `artifacts/full/tools/own.sh`. Cargo picks `target/` by the current folder, not by `--manifest-path`; it
+  compares only times; and it keeps files outside of a crate's own folder (`assets/i18n`, `assets/data`, fonts) by absolute path. A second copy then gets old
+  pieces, texts and data without a word. `own.sh` makes everything count as changed when the owner of the folder changes; `newest.py` beside it shows what is foreign.
 - Cargo's unused-dependency lint is off while the crates are shells. Turn it back on when the parts are joined (root `Cargo.toml`).
 - Chrome 155 crashes when a script closes it while the game still runs. Players are not affected. `e2e/tools/run-page.mjs` closes the page first; since
   then one crash in 45 starts. Each crash also upsets KDE's crash notifier, a fault that was on this laptop before the project. The dumps of
