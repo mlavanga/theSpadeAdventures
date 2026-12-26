@@ -6,7 +6,8 @@
 //! swinging, fighting and falling, and `worn` what they wear from behind: with either weapon in hand, and with both on the body on
 //! a vine and on a ladder. `people` shows the village: everybody standing, talking and dancing, and how each of them turns to a hero
 //! who comes from behind. `films` shows as rows of pictures how heavy the bodies are: `corsa` starts, runs and stops, `giro` turns on
-//! the spot, and `scala` climbs a ladder. `moves:iara` shows one of them only.
+//! the spot, `scala` climbs a ladder, `colpi` strikes with either weapon, and `schivata` rolls out of a blow. `moves:iara` shows one of
+//! them only.
 
 use std::f32::consts::PI;
 use std::sync::OnceLock;
@@ -680,6 +681,30 @@ fn films(hero: HeroId) {
         film.stage.play(0.3);
         film.shoot_at(&format!("3hands_{i}"), from, 1.5);
         film.shoot_at(&format!("3feet_{i}"), from, 0.35);
+    }
+    // The first blow of both weapons, and a roll that breaks it off while he goes the other way.
+    for (slot, lasts) in [(0, 1.0), (1, 0.7)] {
+        film.folder = "colpi";
+        film.put(start, 0.0);
+        film.hold(slot);
+        film.stage.play(0.4);
+        film.act(Deed::Attack(0), lasts);
+        for i in 0..14 {
+            film.shoot_at(&format!("{slot}_{i:02}"), Vec3::new(2.2, 0.6, -3.0), 1.1);
+            film.stage.play(lasts / 14.0);
+        }
+        film.folder = "schivata";
+        film.put(start, 0.0);
+        film.script(|script| script.wish = Vec3::NEG_Z * 2.0);
+        film.stage.play(0.4);
+        film.act(Deed::Attack(0), lasts);
+        film.stage.play(0.2);
+        film.act(Deed::Dodge, 0.42);
+        film.script(|script| script.wish = Vec3::X * 9.0);
+        for i in 0..14 {
+            film.shoot_at(&format!("{slot}_{i:02}"), Vec3::new(2.2, 0.6, -3.0), 0.8);
+            film.stage.play(0.03);
+        }
     }
 }
 

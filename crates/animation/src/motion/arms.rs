@@ -182,10 +182,11 @@ impl Motion {
     }
 
     /// The left hand takes its place on the weapon. If its arm is too short, the right hand brings the weapon closer.
-    pub(super) fn take_with_both(&mut self, rig: &Rig, handling: &Handling, pose: &mut Pose) {
+    pub(super) fn take_with_both(&mut self, rig: &Rig, handling: &Handling, pose: &mut Pose, dt: f32) {
         let share = smooth(self.second.share);
         let Some(second) = handling.second.as_ref().filter(|_| share > 0.0) else {
             self.rounds[SECOND] = Round::default();
+            self.elbow = None;
             return;
         };
         // Nobody gets behind the own head with both hands.
@@ -200,10 +201,53 @@ impl Motion {
             }
             shift(rig, pose, -missing, share);
         }
+        self.swing_the_elbow(rig, pose, dt);
         let mut both = *pose;
         grasp(rig, second, &mut both);
         rig.close(&mut both, Side::Left, 1.0);
         self.rounds[SECOND].blend(pose, &both, Side::Left, share);
+    }
+
+    /// While the right hand passes close before its shoulder, the elbow belongs on one side of the arm now and on the other one a moment
+    /// later. It swings there, and the hand stays where it is.
+    fn swing_the_elbow(&mut self, rig: &Rig, pose: &mut Pose, dt: f32) {
+        /// Radians per second.
+        const SWINGS: f32 = 30.0;
+        let side = Side::Right;
+        let chest = rig.way_from_rest(pose, SPINE[2]);
+        let [shoulder, elbow, hand] =
+            [side.shoulder(), side.elbow(), side.hand()].map(|joint| rig.place_of(pose, joint));
+        let (Ok(along), Ok(goal)) = (Dir3::new(chest.inverse() * (hand - shoulder)), {
+            let way = hand - shoulder;
+            let out = elbow - shoulder;
+            Dir3::new(chest.inverse() * (out - way * (out.dot(way) / way.length_squared().max(1e-9))))
+        }) else {
+            return;
+        };
+        let mut aside = goal;
+        if let Some((before, last)) = self.elbow {
+            // Where it would be if it had only gone along with the arm.
+            let last = Quat::from_rotation_arc(*before, *along) * *last;
+            let left = last.cross(*goal).dot(*along).atan2(last.dot(*goal));
+            let most = SWINGS * dt;
+            if left.abs() > most
+                && let Ok(way) = Dir3::new(Quat::from_axis_angle(*along, left.signum() * most) * last)
+            {
+                aside = way;
+                let place = Vec3::from(rig.grip_of(pose, side).translation);
+                let turn = rig.way_from_rest(pose, side.hand());
+                rig.reach(
+                    pose,
+                    side,
+                    place,
+                    turn * Vec3::Z,
+                    turn * Vec3::X * side.sign(),
+                    chest * *aside,
+                    1.0,
+                );
+            }
+        }
+        self.elbow = Some((along, aside));
     }
 
     /// The hands go over the shoulders to the weapon that is wanted, and come back with it. One that only has to put its own away

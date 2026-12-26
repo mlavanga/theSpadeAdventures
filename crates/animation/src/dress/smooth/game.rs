@@ -1,6 +1,8 @@
 //! What the harness above leaves out: he runs with the speeds of the game itself, looks where he runs already instead of where he wants to
 //! go, and strikes on the way.
 
+use std::f32::consts::TAU;
+
 use super::*;
 
 /// Seconds after which he strikes or turns back, at six moments of a round of his steps.
@@ -326,6 +328,85 @@ fn legs_do_not_hop_when_he_strikes_or_leaps_in_mid_step() {
                 });
                 wrong.extend(worst(leaps).map(|worst| format!("{hero:?} {does} and leaps after {after} s: {worst}")));
             }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// A roll breaks off whatever he does, in any direction, and goes on from there. Its clip turns the hips once around, so the short way from
+/// the pose before is on the other side a moment later.
+#[test]
+fn whoever_rolls_out_of_a_blow_does_not_flip_over() {
+    /// Metres from one picture to the next. The clip of the roll itself needs 0.12 for a hand.
+    const MOST: f32 = 0.2;
+    const BEGINS: f32 = 0.7;
+    let mut wrong = Vec::new();
+    for (hero, held, blows) in BLOWS {
+        let model = Model::load(hero);
+        for (does, deed, lasts) in [
+            ("a blow", Deed::Attack(0), blows[0]),
+            ("the first power", Deed::Cast(0), 0.6),
+            ("the second power", Deed::Cast(1), 0.6),
+        ] {
+            let plays = (0..48).map(|i| {
+                let after = BEGINS + lasts * [0.2, 0.45, 0.7][i / 16];
+                let way = Vec2::from_angle(i as f32 * TAU / 8.0);
+                // Towards the enemy, or away from him, so that the hips look elsewhere than the chest.
+                let runs = Vec2::new(0.3, if i / 8 % 2 == 0 { -6.0 } else { 5.9 });
+                let worst = hops(
+                    &model,
+                    held,
+                    (after, after + ROLLS + 0.3),
+                    |_| MOST,
+                    |s, rules| {
+                        if s < after {
+                            runs_on(rules, runs, Vec3::NEG_Z, None);
+                            if once(s, BEGINS) {
+                                rules.act.begin(deed, lasts);
+                            }
+                        } else {
+                            rules.step(&Wish {
+                                dodge: once(s, after).then_some(way),
+                                run: 6.0 * way,
+                                ..default()
+                            });
+                        }
+                    },
+                );
+                worst.map(|(far, what)| {
+                    (
+                        far,
+                        format!(
+                            "{what}, {:.2} s into it, runs {runs:.1}, rolls {way:.1}",
+                            after - BEGINS
+                        ),
+                    )
+                })
+            });
+            wrong.extend(worst(plays).map(|worst| format!("{hero:?} with weapon {held}, {does}: {worst}")));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Whoever holds a weapon with both hands bends his elbows in a blow, and they do not change sides from one picture to the next.
+#[test]
+fn elbows_do_not_snap_in_a_blow() {
+    /// Metres from one picture to the next.
+    const MOST: f32 = 0.2;
+    let most = |what: &str| if what.contains("elbow") { MOST } else { f32::MAX };
+    let mut wrong = Vec::new();
+    for (hero, held, blows) in BLOWS {
+        let model = Model::load(hero);
+        let lasts: f32 = blows.iter().sum();
+        for (walks, before, after) in WAYS {
+            let plays = [BEGINS[0], BEGINS[3]].into_iter().map(|begins| {
+                hops(&model, held, (begins, begins + lasts + 0.4), most, |s, rules| {
+                    let way = way_at(s, begins, before, after);
+                    runs_on(rules, way, Vec3::NEG_Z, next_blow(blows, begins, s));
+                })
+            });
+            wrong.extend(worst(plays).map(|worst| format!("{hero:?} with weapon {held}, {walks}: {worst}")));
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));

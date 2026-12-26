@@ -12,7 +12,7 @@ use ts_core::{HeroId, PersonId};
 
 use crate::clips::{Clip, Clips};
 use crate::looks::{Blow, Handling, Style, looks};
-use crate::pose::{HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, Stand, between};
+use crate::pose::{COUNT, HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, Stand, between};
 
 mod arms;
 mod dance;
@@ -106,12 +106,6 @@ pub struct Shown {
 }
 
 impl Shown {
-    fn blend(&mut self, other: &Self, share: f32) {
-        self.pose.blend(&other.pose, share);
-        self.place = self.place.lerp(other.place, share);
-        self.turn = between(self.turn, other.turn, share);
-    }
-
     /// The same place seen from the shifted model.
     fn inside(&self, place: Vec3) -> Vec3 {
         self.turn.inverse() * (place - self.place)
@@ -241,9 +235,13 @@ pub struct Motion {
     /// The left hand on a weapon for both hands, and the weapon on its place in front of the body.
     second: Grasp,
     carried: Grasp,
-    /// Which way round both hands go to where the weapon is carried, the left one to its place on it, both of them up to aim, and both from
-    /// the movement before into this one.
-    rounds: [Round; 7],
+    /// Which way round both hands go to where the weapon is carried, the left one to its place on it, and both of them up to aim.
+    rounds: [Round; 5],
+    /// The same for all of him, from the movement before into this one.
+    passage: Passage,
+    /// While both hands hold a weapon: the way from the right shoulder to the hand, and to which side of it the elbow points, seen from the
+    /// chest.
+    elbow: Option<(Dir3, Dir3)>,
     /// How far the right hand is at the string of the bow, and how far behind it: 1 is as far as the string goes.
     nocks: f32,
     pulls: f32,
@@ -292,49 +290,86 @@ const DRAWS: f32 = 0.09;
 /// The places in `Motion::rounds` behind the two of the hands that carry something.
 const SECOND: usize = 2;
 const AIMS: usize = 3;
-const FADES: usize = 5;
 
-/// Which way round an arm goes to another pose. The short way may be on the other side as soon as both poses have moved, and nobody can
-/// change sides in the middle of a movement.
+/// Which way round a joint goes from one turn to another. Both turns move on while it is on its way, so the short way may be on the other
+/// side a moment later, and nobody can change sides in the middle of a movement.
 #[derive(Clone, Copy, Debug, Default)]
-struct Round {
-    /// How its joints were turned last in both poses, as long as it is between them.
-    last: Option<[[Quat; 2]; 4]>,
+struct Way {
+    /// Both turns as they were last, as long as the joint is between them.
+    last: Option<[Quat; 2]>,
 }
+
+impl Way {
+    /// Where the joint is after a share of the way from its own turn to the one `there`.
+    fn between(&mut self, own: Quat, there: Quat, share: f32) -> Quat {
+        if share <= 0.0 || share >= 1.0 {
+            self.last = None;
+            return between(own, there, share);
+        }
+        let same = |turn: Quat, last: Quat| if turn.dot(last) < 0.0 { -turn } else { turn };
+        let (own, there) = match self.last {
+            None => (own, same(there, own)),
+            Some([before, after]) => {
+                let (own, there) = (same(own, before), same(there, after));
+                // Almost a whole turn apart is almost the same.
+                (own, if own.dot(there) < -0.9 { -there } else { there })
+            }
+        };
+        self.last = Some([own, there]);
+        let angle = own.dot(there).clamp(-1.0, 1.0).acos();
+        if angle < 0.01 {
+            return between(own, there, share);
+        }
+        (own * ((1.0 - share) * angle).sin() + there * (share * angle).sin()).normalize()
+    }
+}
+
+/// An arm goes to another pose: collar, shoulder, elbow, hand.
+#[derive(Clone, Copy, Debug, Default)]
+struct Round([Way; 4]);
 
 impl Round {
     /// The arm goes a share of the way.
     fn blend(&mut self, pose: &mut Pose, other: &Pose, side: Side, share: f32) {
         let joints = [side.collar(), side.shoulder(), side.elbow(), side.hand()];
         let own = joints.map(|joint| pose.turns[joint]);
+        // The fingers take the short way.
         pose.blend_arm(other, side, share);
-        if share <= 0.0 || share >= 1.0 {
-            self.last = None;
-            return;
+        for ((way, joint), own) in self.0.iter_mut().zip(joints).zip(own) {
+            pose.turns[joint] = way.between(own, other.turns[joint], share);
         }
-        let same = |turn: Quat, last: Quat| if turn.dot(last) < 0.0 { -turn } else { turn };
-        let last = self.last;
-        let ways = std::array::from_fn(|i| {
-            let there = other.turns[joints[i]];
-            let Some([before, after]) = last.map(|last| last[i]) else {
-                return [own[i], same(there, own[i])];
-            };
-            let (own, there) = (same(own[i], before), same(there, after));
-            // Almost a whole turn apart is almost the same.
-            if own.dot(there) < -0.9 {
-                [own, -there]
-            } else {
-                [own, there]
-            }
-        });
-        for (joint, [own, there]) in joints.into_iter().zip(ways) {
-            let angle = own.dot(there).clamp(-1.0, 1.0).acos();
-            if angle > 0.01 {
-                let turn = own * ((1.0 - share) * angle).sin() + there * (share * angle).sin();
-                pose.turns[joint] = turn.normalize();
-            }
+    }
+}
+
+/// The whole body goes over from one movement into the next.
+#[derive(Clone, Copy, Debug)]
+struct Passage {
+    joints: [Way; COUNT],
+    body: Way,
+}
+
+impl Default for Passage {
+    fn default() -> Self {
+        Self {
+            joints: [Way::default(); COUNT],
+            body: Way::default(),
         }
-        self.last = Some(ways);
+    }
+}
+
+impl Passage {
+    /// A share of what is shown still comes `from` the movement before.
+    fn blend(&mut self, shown: &mut Shown, from: &Shown, share: f32) {
+        shown.pose.hips = shown.pose.hips.lerp(from.pose.hips, share);
+        for (way, (turn, from)) in self
+            .joints
+            .iter_mut()
+            .zip(shown.pose.turns.iter_mut().zip(&from.pose.turns))
+        {
+            *turn = way.between(*turn, *from, share);
+        }
+        shown.place = shown.place.lerp(from.place, share);
+        shown.turn = self.body.between(shown.turn, from.turn, share);
     }
 }
 
@@ -469,6 +504,8 @@ impl Motion {
             second: Grasp::default(),
             carried: Grasp::WHOLE,
             rounds: Default::default(),
+            passage: Passage::default(),
+            elbow: None,
             nocks: 0.0,
             pulls: 0.0,
             fetching: None,
@@ -576,14 +613,7 @@ impl Motion {
         let stand = is_planted.then(|| self.standing(rig, now, &next));
         if self.since < self.fade {
             let share = 1.0 - smooth(self.since / self.fade);
-            let mut arms = next.pose;
-            for side in Side::BOTH {
-                self.rounds[FADES + side as usize].blend(&mut arms, &self.from.pose, side, share);
-            }
-            next.blend(&self.from, share);
-            for side in Side::BOTH {
-                next.pose.blend_arm(&arms, side, 1.0);
-            }
+            self.passage.blend(&mut next, &self.from, share);
         }
         let fade = looks().blend.usual;
         if self.legs_since < fade {
@@ -595,7 +625,7 @@ impl Motion {
             Some(stand) => self.plant(rig, now, &stand, &mut next),
             None => self.lift_feet(rig, now, &next),
         }
-        self.take_with_both(rig, handling, &mut next.pose);
+        self.take_with_both(rig, handling, &mut next.pose, now.dt);
         self.shown = next;
         self.sway(rig, now);
     }
@@ -663,6 +693,7 @@ impl Motion {
             self.since = 0.0;
             self.has_changed = true;
             self.rounds = Default::default();
+            self.passage = Passage::default();
             self.fade = match (scene.deed, self.scene.deed) {
                 _ if scene.does != self.scene.does => looks().people.calm,
                 (Some(Deed::Down), _) => blend.usual,
