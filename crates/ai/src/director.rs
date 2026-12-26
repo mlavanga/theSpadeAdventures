@@ -46,6 +46,7 @@ pub struct Encounters {
     /// Farther away than this, guards may also appear in sight of the player.
     pub unnoticed: f32,
     pub guards: Vec<Guard>,
+    pub lords: Lords,
 }
 
 /// How often a kind takes part in an ambush.
@@ -80,7 +81,7 @@ fn yes() -> bool {
 pub struct Guard {
     pub seed: usize,
     pub kind: EnemyKind,
-    /// Who takes the place of one of them on Medio and Difficile: see [`Guard::who`].
+    /// Who takes the place of one of them on Medio and Difficile: see [`Guard::who_at`].
     #[serde(default)]
     pub leader: Option<EnemyKind>,
     /// Distance from the seed.
@@ -89,6 +90,26 @@ pub struct Guard {
     facile: (u32, u32),
     medio: (u32, u32),
     difficile: (u32, u32),
+}
+
+/// What is the same for all lords of the zones. The rest is in their entries in `enemies.ron`. Metres and seconds.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lords {
+    /// He is there as soon as the hero is so near to the rim of his arena, and gone when the hero is so much farther away.
+    pub comes: f32,
+    pub goes: f32,
+    /// His roar throws back whoever is so near, with this velocity away from him and upwards.
+    pub roars: f32,
+    pub throws: (f32, f32),
+    /// Most helpers at the same time, and how far before or behind the rim of the arena they come in.
+    pub helpers: usize,
+    pub rim: (f32, f32),
+    /// The hero has got away when the lord has turned back for so long. From then on he heals this share of his life every second.
+    pub calms: f32,
+    pub heals: f32,
+    /// After his fall there is peace for so many times as long as usual between two ambushes.
+    pub rests: f32,
 }
 
 static ENCOUNTERS: LazyLock<Encounters> = LazyLock::new(|| {
@@ -115,12 +136,8 @@ impl Guard {
         fewest + rng.below((most - fewest + 1) as usize) as u32
     }
 
-    /// Of which kind the guard with this number is. The first one, number 0, is the leader if there is one and he can be shown.
-    pub fn who(&self, number: u32, difficulty: Difficulty, ready: &[EnemyKind]) -> EnemyKind {
-        self.who_at(number, (difficulty, ts_rules::MAX_LEVEL), ready)
-    }
-
-    /// The same for a hero of this level: nobody leads the guards before his kind also attacks in the forest.
+    /// Of which kind the guard with this number is for a hero of this level. The first one, number 0, is the leader if there is one and he can
+    /// be shown. Nobody leads the guards before his kind also attacks in the forest.
     pub fn who_at(&self, number: u32, (difficulty, level): (Difficulty, u32), ready: &[EnemyKind]) -> EnemyKind {
         let attacks = |one: &Attacker, leader: &EnemyKind| one.kind == *leader && level >= one.from_level;
         let leads = |leader: &EnemyKind| {
@@ -430,8 +447,8 @@ mod tests {
         (EnemyKind::DroneSegatore, 2.2, 6.0, 3, true, 1),
         (EnemyKind::TrollDiFango, 1.2, 8.0, 2, true, 1),
         (EnemyKind::GiaguaroDOmbra, 1.5, 4.5, 2, true, 3),
-        (EnemyKind::SentinellaTrivella, 1.0, 3.0, 2, true, 3),
-        (EnemyKind::TrollDelleRadici, 0.8, 2.4, 1, true, 4),
+        (EnemyKind::SentinellaTrivella, 1.5, 4.5, 2, true, 3),
+        (EnemyKind::TrollDelleRadici, 1.3, 3.9, 1, true, 4),
         (EnemyKind::PiantaCarnivora, 0.6, 1.8, 1, false, 3),
         (EnemyKind::TorrettaLaser, 0.3, 1.5, 2, false, 4),
         (EnemyKind::TrollDiPietra, 0.4, 1.2, 1, true, 6),
@@ -666,7 +683,7 @@ mod tests {
             ready: EnemyKind::ALL,
             ..moment(trial)
         };
-        // Weights at level 3 for the first of a group, new ones times three: 3, 2.2, 1.2, 4.5, 3.
+        // Weights at level 3 for the first of a group, new ones times three: 3, 2.2, 1.2, 4.5, 4.5.
         let share = |meets: &[EnemyKind], kind: EnemyKind| {
             let mut count = 0.0;
             for seed in 0..10_000 {
@@ -679,11 +696,11 @@ mod tests {
         };
         let (jaguar, drill) = (EnemyKind::GiaguaroDOmbra, EnemyKind::SentinellaTrivella);
         for (meets, kind, wanted) in [
-            (&[][..], jaguar, 4.5 / 13.9),
-            (&[], EnemyKind::RagnoTessitore, 3.0 / 13.9),
-            (&[jaguar], jaguar, 1.5 / 10.9),
-            (&[jaguar], drill, 3.0 / 10.9),
-            (&[jaguar, drill], drill, 1.0 / 8.9),
+            (&[][..], jaguar, 4.5 / 15.4),
+            (&[], EnemyKind::RagnoTessitore, 3.0 / 15.4),
+            (&[jaguar], jaguar, 1.5 / 12.4),
+            (&[jaguar], drill, 4.5 / 12.4),
+            (&[jaguar, drill], drill, 1.5 / 9.4),
         ] {
             let share = share(meets, kind);
             assert!(
@@ -763,14 +780,13 @@ mod tests {
                 for number in 0..3 {
                     let is_new = number == 0 && *difficulty != Difficulty::Facile;
                     let wanted = leader.filter(|_| is_new).unwrap_or(usual);
-                    assert_eq!(guard.who(number, *difficulty, EnemyKind::ALL), wanted, "{difficulty:?}");
-                    // Whoever cannot be shown yet stays at home.
-                    assert_eq!(guard.who(number, *difficulty, &TRIED), usual);
-                    // Nor does anybody new come to a beginner: the first two levels are those of the base game.
-                    for level in 1..=20 {
+                    // Nobody new comes to a beginner: the first two levels are those of the base game.
+                    for level in 1..=ts_rules::MAX_LEVEL {
                         let wanted = if level < 3 { usual } else { wanted };
                         let who = guard.who_at(number, (*difficulty, level), EnemyKind::ALL);
                         assert_eq!(who, wanted, "{difficulty:?}, level {level}");
+                        // Whoever cannot be shown yet stays at home.
+                        assert_eq!(guard.who_at(number, (*difficulty, level), &TRIED), usual);
                     }
                 }
             }

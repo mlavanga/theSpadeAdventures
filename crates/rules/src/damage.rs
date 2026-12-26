@@ -168,9 +168,10 @@ mod tests {
         };
         let table = [
             (Difficulty::Facile, 0.75, 12.0, 0.0),
-            (Difficulty::Medio, 1.15, 20.0, 10.0),
-            // Plan 5.6 began with 1.5 for the blows. The enemies of Medio have become so much stronger since then that this was too much.
-            (Difficulty::Difficile, 1.4, 26.0, 20.0),
+            (Difficulty::Medio, 1.3, 20.0, 10.0),
+            // Plan 5.6 began with 1.5 for the blows, the base game had 1.3 and a life of 1.4. The enemies of Medio have become so much
+            // stronger since then, and the three lords strike so often, that this was too much.
+            (Difficulty::Difficile, 1.35, 21.6, 20.0),
         ];
         for (difficulty, life, by_enemy, by_fall) in table {
             assert_eq!(trial(difficulty).enemy_life, life);

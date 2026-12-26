@@ -4,7 +4,7 @@
 //! An arena is a landmark of the forest. Where it is missing nothing happens, and the same holds for a lord who has no body yet.
 
 use bevy::prelude::*;
-use ts_ai::{Comes, Form, Harm as Nature, LANDS, Mood, beside, encounters, is_at_altar, species};
+use ts_ai::{Comes, Form, Harm as Nature, LANDS, Lords, Mood, beside, encounters, is_at_altar, species};
 use ts_collision::STEP_SECONDS;
 use ts_contracts::{
     Act, AppState, Banner, Body, BossFight, Burst, Conditions, Effect, Game, Harm, Hero, Keep, Life, MainCamera,
@@ -17,28 +17,19 @@ use crate::ambush::{LOOKS, below, hiding, rise};
 use crate::foes::{ARMOUR, Arena, Foe, Role, appear, fall, suffer};
 use crate::kinds::Ready;
 
-/// He is there as soon as the hero is so near to the rim of his arena, and gone when the hero is so much farther away, in metres.
-const COMES: f32 = 60.0;
-const GOES: f32 = 20.0;
 /// Whoever goes on with a game inside the arena wakes him up with his first steps: after so many metres.
 const STIRS: f32 = 1.5;
-/// The hero has got away when the lord has turned back for so long, in seconds. From then on he heals this share of his life every second.
-const CALMS: f32 = 0.8;
-const HEALS: f32 = 0.10;
-/// His roar throws back whoever is so near, in metres, and gives him this velocity away from the lord and upwards.
-const ROARS: f32 = 6.0;
-const THROWS: (f32, f32) = (9.0, 3.5);
-/// At most so many help him at the same time. They come in at the rim of the arena, so many metres before or behind it.
-const HELPERS: usize = 3;
-const RIM: (f32, f32) = (-3.0, 5.0);
-/// For so many steps they look for a place which the player does not see.
+/// For so many steps his helpers look for a place which the player does not see.
 const SHY: u32 = 30;
-/// No ambush comes nearer to the rim of an arena than this, in metres. After the fall of the lord there is peace around the arena and at the home
-/// of his family for so many times as long as usual between two ambushes.
+/// No ambush comes nearer to the rim of an arena than this, in metres.
 const SPARES: f32 = 15.0;
-const RESTS: f32 = 2.0;
 /// The radius of an arena that somebody has made in the middle of the forest to try a lord out.
 const MAKESHIFT: f32 = 18.0;
+
+/// What is the same for all of them.
+fn lords() -> &'static Lords {
+    &encounters().lords
+}
 
 /// Which landmark belongs to a lord, and what is said when he wakes up and when he has fallen.
 struct Court {
@@ -118,7 +109,7 @@ impl Throne {
         let reigns = |lord: &Lord| is_within(lord.middle, lord.radius + SPARES);
         let rests = |(family, (middle, radius), _): (Family, (Vec3, f32), f32)| {
             let home = homes[family as usize];
-            is_within(middle, radius + COMES)
+            is_within(middle, radius + lords().comes)
                 || home.is_some_and(|(middle, radius)| is_within(middle, radius.max(encounters().home_reach)))
         };
         self.lord.as_ref().is_some_and(reigns) || self.rest.is_some_and(rests)
@@ -215,7 +206,7 @@ fn attend(
             throne.lord = None;
             return;
         };
-        let is_left = flat(feet - lord.middle).length() > lord.radius + COMES + GOES;
+        let is_left = flat(feet - lord.middle).length() > lord.radius + lords().comes + lords().goes;
         if is_left && matches!(foe.brain.mood(), Mood::Guard) {
             commands.entity(lord.own).despawn();
             throne.lord = None;
@@ -225,7 +216,7 @@ fn attend(
     let landmarks = &realm.places.landmarks;
     let near = COURTS.iter().find_map(|court| {
         let arena = landmarks.iter().find(|landmark| landmark.name == court.arena)?;
-        let is_near = flat(feet - arena.center).length() < arena.radius + COMES;
+        let is_near = flat(feet - arena.center).length() < arena.radius + lords().comes;
         let is_due = is_near && !game.0.has_beaten(court.lord) && ready.0.contains(&court.lord);
         is_due.then_some((court, arena))
     });
@@ -304,12 +295,12 @@ fn reign(
         news.bursts.write(Burst {
             effect: Effect::Shockwave,
             at,
-            toward: Vec3::X * ROARS,
+            toward: Vec3::X * lords().roars,
         });
         if let Some((prey, feet)) = hero {
             let away = flat(feet - at);
             news.shakes.write(Shake(0.6 * (1.0 - away.length() / 40.0).max(0.0)));
-            if away.length() < ROARS {
+            if away.length() < lords().roars {
                 let away = away.normalize_or(body.forward());
                 news.strikes.write(Strike {
                     to: prey,
@@ -317,7 +308,7 @@ fn reign(
                     damage: 0.0,
                     harm: Harm::Blunt,
                     at: feet + Vec3::Y,
-                    push: away * THROWS.0 + Vec3::Y * THROWS.1,
+                    push: away * lords().throws.0 + Vec3::Y * lords().throws.1,
                     stun: 0.0,
                 });
             }
@@ -330,11 +321,11 @@ fn reign(
     }
     let is_calm = matches!(foe.brain.mood(), Mood::Guard | Mood::Return);
     lord.calm = if is_calm { lord.calm + STEP_SECONDS } else { 0.0 };
-    let has_ended = is_calm && (fight.0.is_none() || lord.calm > CALMS);
+    let has_ended = is_calm && (fight.0.is_none() || lord.calm > lords().calms);
     if has_ended && life.now < life.full {
         // `ts_combat` counts this down once before it looks, as it does with the armour.
         conditions.healing = conditions.healing.max(ARMOUR);
-        conditions.healing_rate = conditions.healing_rate.max(HEALS);
+        conditions.healing_rate = conditions.healing_rate.max(lords().heals);
     }
     let now = (!has_ended).then_some(lord.own);
     if fight.0 == now {
@@ -440,7 +431,7 @@ fn call(
     lord.steps += 1;
     let alive = || foes.iter().filter(|foe| !foe.is_down());
     let helpers = alive().filter(|foe| foe.role == Role::Helps).count();
-    if lord.steps % LOOKS != 1 || helpers >= HELPERS || alive().count() >= encounters().most {
+    if lord.steps % LOOKS != 1 || helpers >= lords().helpers || alive().count() >= encounters().most {
         return;
     }
     // Whoever has no body yet sends the eldest of the family.
@@ -452,7 +443,7 @@ fn call(
     let place = if let Comes::Rises { ring, .. } = body.comes {
         below(&realm, (field, nearby), rng, &hiding, (body, ring))
     } else {
-        let ring = (lord.radius + RIM.0, lord.radius + RIM.1);
+        let ring = (lord.radius + lords().rim.0, lord.radius + lords().rim.1);
         let mut find = |will_do: bool| {
             beside(&realm.solids, field, rng, lord.middle, ring, body.radius, |place| {
                 !is_at_altar(place, &realm.places.altars)
@@ -500,7 +491,7 @@ fn succeed(
     news.banners.write(Banner { text: lord.court.falls });
     news.keep.write(Keep);
     let place = (lord.middle, lord.radius);
-    throne.rest = Some((kind.family(), place, RESTS * trial(game.0.difficulty).calm));
+    throne.rest = Some((kind.family(), place, lords().rests * trial(game.0.difficulty).calm));
     throne.lord = None;
     fight.0 = None;
     dismiss(&mut commands, &mut arena, foes.iter_mut());
@@ -614,7 +605,7 @@ mod tests {
     fn a_lord_waits_until_the_hero_crosses_the_rim() {
         for court in &COURTS {
             let mut app = arena(court.arena, Difficulty::Facile);
-            let prey = guest(&mut app, RADIUS + COMES + 3.0);
+            let prey = guest(&mut app, RADIUS + lords().comes + 3.0);
             seconds(&mut app, 0.5);
             assert_eq!(lord(&mut app), None);
             put(&mut app, prey, Vec3::Z * (RADIUS + 30.0));
@@ -755,7 +746,7 @@ mod tests {
             assert!((0.55..0.66).contains(&before), "{before}");
             seconds(&mut app, 1.0);
             let healed = share(&app, own) - before;
-            assert!((healed - HEALS).abs() < 0.01, "{healed} in a second");
+            assert!((healed - lords().heals).abs() < 0.01, "{healed} in a second");
             // Whoever comes back at once finds him as he has left him, more or less.
             seconds(&mut app, 0.5);
             put(&mut app, prey, Vec3::Z * 15.0);
@@ -772,7 +763,7 @@ mod tests {
             assert_eq!((fights(&app), mood(&app, own)), (Some(own), Mood::Roar(0)));
             assert_eq!(banners(&mut app), [COURTS[0].wakes], "a new fight");
             // Far away nobody pays for him.
-            put(&mut app, prey, Vec3::Z * (RADIUS + COMES + GOES + 1.0));
+            put(&mut app, prey, Vec3::Z * (RADIUS + lords().comes + lords().goes + 1.0));
             seconds(&mut app, 40.0);
             assert_eq!(lord(&mut app), None);
         }
@@ -946,7 +937,7 @@ mod tests {
                     let longest = fought.open.get(index).copied().unwrap_or(0.0);
                     attack.exposes == 0.0 || longest > attack.exposes.max(crash) - 0.1
                 });
-                let is_here = fought.called.len() == calls || here >= HELPERS;
+                let is_here = fought.called.len() == calls || here >= lords().helpers;
                 if again.len() == due.len() && is_open_after_all && is_here {
                     break;
                 }
@@ -981,9 +972,9 @@ mod tests {
                             .flat_map(|phase| species.helpers(phase, *difficulty))
                             .collect();
                         // With three beside him already he has to wait for the next.
-                        called.truncate(HELPERS);
+                        called.truncate(lords().helpers);
                         assert_eq!(fought.called, called, "{what}");
-                        assert!(fought.most <= HELPERS, "{what}: {} helpers", fought.most);
+                        assert!(fought.most <= lords().helpers, "{what}: {} helpers", fought.most);
                         let attacks = (0..).zip(&species.attacks);
                         let rings =
                             attacks.filter(|(_, attack)| matches!(attack.form, Form::Swipe { arc } if arc > 2.0));
@@ -1032,7 +1023,7 @@ mod tests {
         banners(&mut app);
         // Now the guards of the seed come, but no ambush for two times as long as usual.
         put(&mut app, prey, Vec3::Z * 25.0);
-        seconds(&mut app, RESTS * calm - 5.0);
+        seconds(&mut app, lords().rests * calm - 5.0);
         assert!(!banners(&mut app).contains(&"avviso-imboscata"));
     }
 
