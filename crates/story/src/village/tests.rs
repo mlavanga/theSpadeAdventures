@@ -631,9 +631,15 @@ fn the_compass_follows_what_the_player_chooses_even_while_the_game_is_paused() {
 
 #[test]
 fn the_village_dances_when_the_heart_burns_again() {
-    let mut test = Test::new(learnt(HeroId::Ambra));
-    test.talk_to(PersonId::Toro);
-    test.read(0);
+    let mut progress = learnt(HeroId::Ambra);
+    progress.seeds_found = 0b1;
+    let mut test = Test::new(progress);
+    // Mirta has asked for the lords, and they still live when he plants the seeds.
+    for who in [PersonId::Toro, PersonId::Mirta] {
+        test.talk_to(who);
+        test.read(0);
+    }
+    assert_eq!(test.errand("signori"), Some((0, 0)));
     test.0.world_mut().resource_mut::<Game>().0.seeds_found = 0b111;
     let heart = test.places().heart;
     test.stand(heart);
@@ -661,10 +667,83 @@ fn the_village_dances_when_the_heart_burns_again() {
     );
     assert_eq!(does(&mut test, PersonId::Iara), Does::Dances);
     assert_eq!(test.read(0), ["dialogo-mirta-fine-1", "dialogo-mirta-fine-2"]);
+    test.talk_to(PersonId::Mirta);
+    assert_eq!(
+        test.read(3),
+        ["dialogo-mirta-signori-attesa"],
+        "she still waits for them"
+    );
     // Nobody attacks any more, so what is left of a quest needs no fight.
     test.talk_to(PersonId::Toro);
     test.read(0);
     assert!(test.game().has_finished("campana"));
+}
+
+/// The acceptance of the quest of the lords: talk, accept, defeat one after the other, return, thanks, with a saved game in the middle.
+#[test]
+fn the_quest_of_the_lords_from_the_first_word_to_the_feast() {
+    // As `ts_enemies` does it: it writes down who has fallen, and `ts_combat` reports the defeat.
+    let fall = |test: &mut Test, lord: EnemyKind| {
+        test.0.world_mut().resource_mut::<Game>().0.beat(lord);
+        test.defeat(lord);
+    };
+    let mut progress = learnt(HeroId::Toro);
+    progress.seeds_found = 0b1;
+    let mut test = Test::new(progress);
+    test.talk_to(PersonId::Mirta);
+    let said = test.read(0);
+    assert_eq!(
+        (said[0], *said.last().unwrap()),
+        ("dialogo-mirta-un-seme", "dialogo-mirta-signori-3")
+    );
+    assert_eq!(test.errand("signori"), Some((0, 0)));
+    assert_eq!(test.game().follows.as_deref(), Some("signori"), "the compass shows it");
+    assert!(test.heard().sounds.contains(&Sound::ErrandNew));
+
+    // She has something to say about whom he wants to know more of.
+    test.talk_to(PersonId::Mirta);
+    let page = test.page().unwrap();
+    assert_eq!((page.text, page.answers.len()), ("dialogo-mirta-signori-attesa", 4));
+    test.answer(Answer(1));
+    assert_eq!(test.page().unwrap().text, "dialogo-mirta-colosso-1");
+    assert_eq!(test.read(0), ["dialogo-mirta-colosso-1", "dialogo-mirta-colosso-2"]);
+
+    let first = EnemyKind::ColossoDisboscatore;
+    fall(&mut test, first);
+    let mut test = test.again();
+    test.talk_to(PersonId::Mirta);
+    assert_eq!(
+        test.read(0),
+        ["dialogo-mirta-colosso-dopo-1", "dialogo-mirta-colosso-dopo-2"]
+    );
+    test.talk_to(PersonId::Mirta);
+    assert_eq!(test.page().unwrap().answers.len(), 3, "nobody asks about him any more");
+    test.read(2);
+    fall(&mut test, EnemyKind::ReDellaFangaia);
+    assert!(ts_quests::open(test.game()).any(|open| (open.count, open.of) == (2, 3)));
+    fall(&mut test, EnemyKind::Mapinguari);
+    assert_eq!(test.errand("signori").unwrap().0, 1, "back to Mirta");
+
+    let before = test.game().clone();
+    let does = |test: &mut Test| test.person(PersonId::Iara).0.does;
+    test.talk_to(PersonId::Mirta);
+    assert_eq!(
+        test.read(0),
+        ["dialogo-mirta-signori-grazie-1", "dialogo-mirta-signori-grazie-2"]
+    );
+    assert!(test.game().has_finished("signori"));
+    let mut expected = before;
+    ts_rules::learn(&mut expected, quest("signori").worth);
+    let got = |progress: &Progress| (progress.level, progress.experience);
+    assert_eq!(got(test.game()), got(&expected));
+    // They dance as she has said, until he goes away again.
+    test.play(1.0);
+    assert_eq!(does(&mut test), Does::Dances);
+    let start = test.places().start;
+    test.stand(start + Vec3::X * 100.0);
+    test.stand(start);
+    assert_eq!(does(&mut test), Does::Stands);
+    assert_eq!(does(&mut test.again()), Does::Stands);
 }
 
 #[test]

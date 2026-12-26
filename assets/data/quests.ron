@@ -3,9 +3,40 @@
 (
     // Where the compass leads whoever has to defeat a family: there it comes most often. The same places as in encounters.ron.
     homes: { mostro: "luogo-tana", robot: "luogo-cantiere", troll: "luogo-fangaia" },
-    // The arenas of the lords, in the order of their bits in the saved game (`EnemyKind::lord`). The compass leads to the nearest one
-    // whose lord still lives. Empty until the arenas are in world.ron.
-    arenas: [],
+    // The lords of the zones, in the order of their bits in the saved game (`EnemyKind::lord`): the landmark of their arena, where the compass
+    // leads as long as they live, and what the forest itself says before and after the fight, whether somebody has asked for them or not.
+    // These lines are in assets/i18n/it/story.ftl.
+    lords: (
+        // Metres from the edge of an arena at which the hero hears of its lord for the first time, and from which on he hears nothing more:
+        // there he has a lord to look at. Whoever has been in the arena knows what waits there. Between the two there is time for two lines,
+        // and on the rest of the way for reading the last one, also for whoever comes over the vines (8 m/s).
+        near: 75.0, silent: 30.0,
+        // Seconds from one line to the next, and from the end of a fight, from the first seed, or from the start of a game with a seed, to the first
+        // line about it.
+        apart: 5.5, pause: 4.5,
+        each: [
+            (
+                arena: "luogo-radura",
+                before: ["storia-mapinguari-prima-1", "storia-mapinguari-prima-2"],
+                after: ["storia-mapinguari-dopo-1", "storia-mapinguari-dopo-2"],
+            ),
+            (
+                arena: "luogo-piazzale",
+                before: ["storia-colosso-prima-1", "storia-colosso-prima-2"],
+                after: ["storia-colosso-dopo-1", "storia-colosso-dopo-2"],
+            ),
+            (
+                arena: "luogo-trono",
+                before: ["storia-re-prima-1", "storia-re-prima-2"],
+                after: ["storia-re-dopo-1", "storia-re-dopo-2"],
+            ),
+        ],
+        // Mirta wants to speak of them: when the hero has found the first seed far away from her, when he goes on with a game in which he has one,
+        // and when he stays after the ending.
+        mirta_asks: "storia-signori-mirta",
+        // The last one has fallen.
+        none_left: "storia-signori-caduti",
+    ),
 
     // name: how the saved game calls it, so nobody ever changes it. worth: experience. A quest that a guardian gives does not exist while
     // this guardian is played.
@@ -55,6 +86,14 @@
                 (what: Defeat(robot, 3), says: "incarico-ferri-robot"),
                 (what: Reach("luogo-cantiere"), says: "incarico-ferri-cantiere"),
                 (what: Talk, says: "incarico-ferri-torna"),
+            ],
+        ),
+        // Only for whoever wants it: the ending does not need it, and she still asks for it afterwards.
+        (
+            name: "signori", giver: mirta, title: "incarico-signori", worth: 160,
+            tasks: [
+                (what: Lords(3), says: "incarico-signori-sfida"),
+                (what: Talk, says: "incarico-signori-torna"),
             ],
         ),
     ],

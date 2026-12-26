@@ -3,10 +3,13 @@
 //
 // away, turn: metres from the place where a new game begins, and degrees to the right of the way that the hero looks there.
 // scenes: the first one is played whose conditions all hold, so the last one has none.
-//   when: Step(quest, n): this quest is open at task n, counted from 0 · Done(quest) · Seeds(n): so many were found, or more · Won
+//   when: Step(quest, n): this quest is open at task n, counted from 0 · Done(quest) · New(quest): neither of the two, he has never taken it on ·
+//     Seeds(n): the hero carries so many, or more · Won ·
+//     JustWon: and Mirta has not talked to him since · Lords(n): so many lords of the zones have fallen, or more · Lives(lord) ·
+//     Fell(lord): and nobody has spoken of it here yet, though the hero was asked to defeat the lords.
 //   says: its lines, one page each.
 //   answers: what the player can choose below the last line, the usual one first. Without any he says goodbye.
-//     does: Accept(quest) or Finish(quest). then: what is said to this answer.
+//     when: as above, for this answer alone; the last one has none. does: Accept(quest) or Finish(quest). then: what is said to this answer.
 //   esc: the answer of somebody who presses Esc and skips the rest. Without it the last one.
 // Whoever has heard a scene to its end, or skipped it, has talked to this person: a quest of his that waits for that goes on.
 [
@@ -31,10 +34,85 @@
             (when: [Step("passi", 3)], says: ["dialogo-mirta-magia"]),
             (when: [Step("passi", 4)], says: ["dialogo-mirta-magia"]),
             (when: [Step("passi", 5)], says: ["dialogo-mirta-pronto", "dialogo-mirta-linfa", "dialogo-mirta-parti"]),
-            (when: [Won], says: ["dialogo-mirta-fine-1", "dialogo-mirta-fine-2"]),
+            // Whoever has woken the heart of the forest hears her thanks in the first talk after it, whatever has become of the lords.
+            (when: [JustWon, Step("signori", 0)], says: ["dialogo-mirta-fine-1", "dialogo-mirta-fine-2"]),
+            (
+                when: [JustWon, Step("signori", 1)],
+                says: [
+                    "dialogo-mirta-signori-grazie-1", "dialogo-mirta-signori-grazie-2", "dialogo-mirta-fine-1", "dialogo-mirta-fine-2",
+                ],
+            ),
+            (when: [Step("signori", 1)], says: ["dialogo-mirta-signori-grazie-1", "dialogo-mirta-signori-grazie-2"]),
+            // All of them have fallen before she could ask. The forest has sent him to her with this news, so it comes before the seeds in his hands.
+            (
+                when: [New("signori"), JustWon, Lords(3)],
+                says: [
+                    "dialogo-mirta-signori-da-te", "dialogo-mirta-signori-grazie-1", "dialogo-mirta-signori-grazie-2",
+                    "dialogo-mirta-fine-1", "dialogo-mirta-fine-2",
+                ],
+                answers: [(says: "risposta-ciao", does: Finish("signori"))],
+            ),
+            (
+                when: [New("signori"), Lords(3)],
+                says: ["dialogo-mirta-signori-da-te", "dialogo-mirta-signori-grazie-1", "dialogo-mirta-signori-grazie-2"],
+                answers: [(says: "risposta-ciao", does: Finish("signori"))],
+            ),
             (when: [Seeds(3)], says: ["dialogo-mirta-tre-semi"]),
-            (when: [Seeds(2)], says: ["dialogo-mirta-due-semi"]),
-            (when: [Seeds(1)], says: ["dialogo-mirta-un-seme"]),
+            // As long as she waits for the lords she knows something about each of them, before and, once, after.
+            (when: [Fell(mapinguari)], says: ["dialogo-mirta-mapinguari-dopo-1", "dialogo-mirta-mapinguari-dopo-2"]),
+            (when: [Fell(colosso_disboscatore)], says: ["dialogo-mirta-colosso-dopo-1", "dialogo-mirta-colosso-dopo-2"]),
+            (when: [Fell(re_della_fangaia)], says: ["dialogo-mirta-re-dopo-1", "dialogo-mirta-re-dopo-2"]),
+            (
+                when: [Step("signori", 0)],
+                says: ["dialogo-mirta-signori-attesa"],
+                answers: [
+                    (
+                        when: [Lives(mapinguari)], says: "risposta-mapinguari",
+                        then: ["dialogo-mirta-mapinguari-1", "dialogo-mirta-mapinguari-2"],
+                    ),
+                    (
+                        when: [Lives(colosso_disboscatore)], says: "risposta-colosso",
+                        then: ["dialogo-mirta-colosso-1", "dialogo-mirta-colosso-2"],
+                    ),
+                    (when: [Lives(re_della_fangaia)], says: "risposta-re", then: ["dialogo-mirta-re-1", "dialogo-mirta-re-2"]),
+                    (says: "risposta-ciao"),
+                ],
+            ),
+            (when: [Done("signori"), Won], says: ["dialogo-mirta-fine-1", "dialogo-mirta-fine-2"]),
+            (when: [Done("signori"), Seeds(2)], says: ["dialogo-mirta-due-semi"]),
+            (when: [Done("signori"), Seeds(1)], says: ["dialogo-mirta-un-seme"]),
+            (when: [Done("signori")], says: ["dialogo-mirta-cerca"]),
+            (
+                when: [Won],
+                says: [
+                    "dialogo-mirta-fine-1", "dialogo-mirta-fine-2",
+                    "dialogo-mirta-signori-1", "dialogo-mirta-signori-2", "dialogo-mirta-signori-ancora",
+                ],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("signori")),
+                    (says: "risposta-dopo", then: ["dialogo-mirta-signori-rinvio"]),
+                ],
+            ),
+            (
+                when: [Seeds(2)],
+                says: [
+                    "dialogo-mirta-due-semi", "dialogo-mirta-signori-1", "dialogo-mirta-signori-2", "dialogo-mirta-signori-3",
+                ],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("signori")),
+                    (says: "risposta-dopo", then: ["dialogo-mirta-signori-rinvio"]),
+                ],
+            ),
+            (
+                when: [Seeds(1)],
+                says: [
+                    "dialogo-mirta-un-seme", "dialogo-mirta-signori-1", "dialogo-mirta-signori-2", "dialogo-mirta-signori-3",
+                ],
+                answers: [
+                    (says: "risposta-accetto", does: Accept("signori")),
+                    (says: "risposta-dopo", then: ["dialogo-mirta-signori-rinvio"]),
+                ],
+            ),
             (when: [], says: ["dialogo-mirta-cerca"]),
         ],
     ),

@@ -5,12 +5,14 @@
 //! - The next thing that somebody can ask for: a value of [`What`], the [`Event`] that counts for it (`What::hears`), and where the compass
 //!   leads meanwhile ([`goal`]).
 //! - The next person: `ts_core::PersonId` and an entry in `people.ron`.
+//! - The next lord of a zone: his bit in `ts_core::EnemyKind::lord`, and at its place in [`Lords`] an entry in `quests.ron`.
 //!
 //! The state of every quest is in [`Progress`]: `errands` and `follows`. The main story, `semi`, is never written there: it follows
 //! from the seeds that were found. What this program does not know in a saved game is passed over and kept.
 //!
 //! For `ts_story`: [`begin`] whenever a game starts, [`happen`] for every [`Event`], a [`Conversation`] when the hero talks to somebody,
-//! and [`follow`] when the player chooses a quest. Experience, flasks, sounds and saving follow from the [`News`].
+//! and [`follow`] when the player chooses a quest. Experience, flasks, sounds and saving follow from the [`News`]. What the forest itself
+//! says about the [`Lords`] is in [`lords`].
 //!
 //! Whoever shows what is to be done asks [`open`], [`followed`] and [`goal`]. `follows` alone does not say what the compass shows: after the
 //! ending that is whatever is left.
@@ -22,15 +24,17 @@ mod talk;
 mod tests;
 
 use serde::Deserialize;
-use ts_core::{Errand, Family, PersonId, Progress};
+use ts_core::{EnemyKind, Errand, Family, PersonId, Progress};
 
-pub use data::{people, quests};
+pub use data::{lords, people, quests};
 pub use talk::{Conversation, Villager};
 
 /// The first lesson.
 pub const LESSON: &str = "passi";
 /// The main story.
 pub const SEEDS: &str = "semi";
+/// The one for whoever wants to fight the lords of the zones. The story does without it.
+pub const LORDS: &str = "signori";
 
 /// Something that somebody asks the hero to do. All names are names of texts, except the first one, which is stored.
 #[derive(Clone, Debug, Deserialize)]
@@ -72,8 +76,46 @@ pub enum What {
     Altars(u32),
     /// Get to the place with this name.
     Reach(#[serde(deserialize_with = "data::text")] &'static str),
-    /// Defeat so many lords of the zones, before or after it was asked.
+    /// Defeat so many lords of the zones, before or after it was asked. `Progress` knows who has fallen. The count of the quest keeps one bit
+    /// for each of them of whose end the giver has spoken ([`talk::When::Fell`]).
     Lords(u32),
+}
+
+/// The lords of the zones: where they are, and what the forest says about them, whether somebody has asked for them or not. All lines are names
+/// of texts, one said after the other.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lords {
+    /// Metres from the edge of an arena: from here on the hero is warned, and from here on no more, because he has no time to read.
+    pub near: f32,
+    pub silent: f32,
+    /// Seconds from one line to the next.
+    pub apart: f32,
+    /// Seconds from the fall of a lord, from the first seed, or from the start of a game with a seed, to the first line about it. Something
+    /// else is said at once.
+    pub pause: f32,
+    /// By the numbers of [`EnemyKind::lord`].
+    pub each: Vec<Lord>,
+    /// Mirta wants to speak of them: after the first seed, and after the ending.
+    #[serde(deserialize_with = "data::text")]
+    pub mirta_asks: &'static str,
+    /// The last one of them has fallen.
+    #[serde(deserialize_with = "data::text")]
+    pub none_left: &'static str,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lord {
+    /// The landmark where he waits.
+    #[serde(deserialize_with = "data::text")]
+    pub arena: &'static str,
+    /// To whoever comes near for the first time.
+    #[serde(deserialize_with = "data::texts")]
+    pub before: Vec<&'static str>,
+    /// When he has fallen.
+    #[serde(deserialize_with = "data::texts")]
+    pub after: Vec<&'static str>,
 }
 
 /// Something that the hero does. It counts for every open quest that is waiting for it.
@@ -230,17 +272,59 @@ fn now(progress: &Progress, quest: &'static Quest) -> Option<Now> {
     Some(now)
 }
 
+/// Whether the giver would ask the hero for this quest if they talked now.
+pub fn is_offered(progress: &Progress, quest: &str) -> bool {
+    let quest = quests().iter().find(|known| known.name == quest);
+    quest.is_some_and(|quest| Conversation::begin(progress, quest.giver).offers(quest))
+}
+
 /// Whether somebody has asked this hero to do it, and it is not finished yet.
 fn is_open(progress: &Progress, quest: &str) -> bool {
     open(progress).any(|open| open.quest.name == quest)
 }
 
-/// Writes down how far a quest is.
-fn note(progress: &mut Progress, quest: &Quest, step: u8, count: u32) {
-    match progress.errands.iter_mut().find(|errand| errand.name == quest.name) {
+/// The quest that asks for the lords of the zones at the moment.
+fn hunt(progress: &Progress) -> Option<(&'static Quest, Now)> {
+    quests().iter().find_map(|quest| {
+        let now = now(progress, quest)?;
+        matches!(now.task.what, What::Lords(_)).then_some((quest, now))
+    })
+}
+
+/// Whether this lord has fallen, somebody has asked the hero for all of them, and has not spoken of this one yet.
+fn is_news(progress: &Progress, lord: EnemyKind) -> bool {
+    let is_told = |(_, now): (_, Now)| lord.lord().is_some_and(|lord| now.count & (1 << lord) != 0);
+    progress.has_beaten(lord) && hunt(progress).is_some_and(|hunt| !is_told(hunt))
+}
+
+/// The giver has spoken of the end of this lord.
+fn tell(progress: &mut Progress, lord: EnemyKind) {
+    if let (Some((quest, now)), Some(lord)) = (hunt(progress), lord.lord()) {
+        note(progress, quest.name, now.step as u8, now.count | (1 << lord));
+    }
+}
+
+/// Whether the heart of the forest burns again and Mirta has not talked to the hero since.
+///
+/// The saved game has no place of its own for that. So the count of her lesson keeps it, which is over long before and counts nothing any more.
+fn is_just_won(progress: &Progress) -> bool {
+    let lesson = progress.errand(LESSON);
+    progress.is_won && lesson.is_some_and(|lesson| (lesson.step, lesson.count) == (Errand::DONE, 0))
+}
+
+/// Mirta has talked to the hero. From now on the ending is no news to her.
+fn welcome(progress: &mut Progress) {
+    if is_just_won(progress) {
+        note(progress, LESSON, Errand::DONE, 1);
+    }
+}
+
+/// Writes down how far the quest with this name is.
+fn note(progress: &mut Progress, quest: &str, step: u8, count: u32) {
+    match progress.errands.iter_mut().find(|errand| errand.name == quest) {
         Some(errand) => (errand.step, errand.count) = (step, count),
         None => progress.errands.push(Errand {
-            name: quest.name.into(),
+            name: quest.into(),
             step,
             count,
         }),
@@ -255,7 +339,7 @@ fn accept(progress: &mut Progress, quest: &'static Quest) -> Option<News> {
     if !is_open(progress, LESSON) {
         progress.follows = Some(quest.name.into());
     }
-    note(progress, quest, 0, 0);
+    note(progress, quest.name, 0, 0);
     Some(News::Begun(quest))
 }
 
@@ -263,7 +347,7 @@ fn finish(progress: &mut Progress, quest: &'static Quest) -> Option<News> {
     if progress.has_finished(quest.name) {
         return None;
     }
-    note(progress, quest, Errand::DONE, 0);
+    note(progress, quest.name, Errand::DONE, 0);
     // The compass goes back to the story. After the first lesson it always does: Mirta says that the golden sign leads to the first seed.
     if quest.name == LESSON || progress.follows.as_deref() == Some(quest.name) {
         progress.follows = None;
@@ -300,7 +384,7 @@ pub fn happen(progress: &mut Progress, event: Event) -> Vec<News> {
         // It may have moved by itself since the last event.
         let was = progress.errand(quest.name).map_or(0, |errand| errand.step);
         let step = step as u8;
-        note(progress, quest, step, count);
+        note(progress, quest.name, step, count);
         if step != was {
             news.push(News::Further(quest));
         }

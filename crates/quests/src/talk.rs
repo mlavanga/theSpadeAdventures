@@ -1,11 +1,11 @@
 //! What the people of the village say, page by page, and what the answers lead to.
 
 use serde::Deserialize;
-use ts_core::{PersonId, Progress};
+use ts_core::{EnemyKind, PersonId, Progress};
 use ts_i18n::key;
 
 use crate::data::{Known, Text};
-use crate::{Event, News, accept, finish, happen, now, people};
+use crate::{Event, News, Quest, accept, finish, happen, is_just_won, is_news, now, people, tell, welcome};
 
 /// Somebody of the village.
 #[derive(Debug, Deserialize)]
@@ -43,14 +43,27 @@ pub enum When {
     /// This quest is open at this task.
     Step(Known, u8),
     Done(Known),
-    /// So many ancient seeds have been found, or more.
+    /// Neither of the two: the hero has never taken it on.
+    New(Known),
+    /// The hero carries so many ancient seeds, or more. After the ending they are planted.
     Seeds(u8),
     Won,
+    /// The same, and Mirta has not talked to the hero since. What stands behind a scene with this is heard the next time.
+    JustWon,
+    /// So many lords of the zones have fallen, or more.
+    Lords(u8),
+    /// This lord has not fallen yet.
+    Lives(EnemyKind),
+    /// This lord has fallen, the hero was asked to defeat the lords, and nobody has spoken of it in a scene like this yet.
+    Fell(EnemyKind),
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Choice {
+    /// It is offered if all of them hold.
+    #[serde(default)]
+    pub when: Vec<When>,
     pub says: Text,
     #[serde(default)]
     pub does: Deed,
@@ -72,25 +85,29 @@ impl When {
         match self {
             Self::Step(quest, step) => now(progress, quest.0).is_some_and(|now| now.step == usize::from(step)),
             Self::Done(quest) => progress.has_finished(quest.0.name),
-            Self::Seeds(seeds) => progress.seed_count() >= seeds,
+            Self::New(quest) => now(progress, quest.0).is_none() && !progress.has_finished(quest.0.name),
+            Self::Seeds(seeds) => !progress.is_won && progress.seed_count() >= seeds,
             Self::Won => progress.is_won,
+            Self::JustWon => is_just_won(progress),
+            Self::Lords(lords) => progress.bosses_defeated.count_ones() >= lords.into(),
+            Self::Lives(lord) => !progress.has_beaten(lord),
+            Self::Fell(lord) => is_news(progress, lord),
         }
     }
 }
 
-impl Scene {
-    fn skipped(&self) -> Option<&Choice> {
-        let is_named = |choice: &&Choice| self.esc.is_some_and(|esc| esc.name() == choice.says.name());
-        self.answers.iter().find(is_named).or(self.answers.last())
-    }
+fn all_hold(when: &[When], progress: &Progress) -> bool {
+    when.iter().all(|when| when.holds(progress))
 }
 
 /// Somebody of the village talks to the hero. `ts_story` shows every page as a `ts_contracts::Speech` and passes the answers on. Nothing
 /// happens before it is over: whoever leaves the game in the middle hears it again.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Conversation {
     who: PersonId,
     scene: &'static Scene,
+    /// What there is to choose.
+    choices: Vec<&'static Choice>,
     /// The answer that was chosen: now its own lines are said.
     chosen: Option<&'static Choice>,
     line: usize,
@@ -103,10 +120,13 @@ impl Conversation {
             .iter()
             .filter(|person| person.id == who)
             .flat_map(|person| &person.scenes);
-        let scene = scenes.find(|scene| scene.when.iter().all(|when| when.holds(progress)));
+        let scene = scenes.find(|scene| all_hold(&scene.when, progress));
+        let scene = scene.expect("the last scene has no conditions");
+        let choices = scene.answers.iter().filter(|choice| all_hold(&choice.when, progress));
         Self {
             who,
-            scene: scene.expect("the last scene has no conditions"),
+            scene,
+            choices: choices.collect(),
             chosen: None,
             line: 0,
         }
@@ -114,6 +134,12 @@ impl Conversation {
 
     pub fn who(&self) -> PersonId {
         self.who
+    }
+
+    /// Whether the hero can accept this quest at the end.
+    pub(crate) fn offers(&self, quest: &Quest) -> bool {
+        let mut choices = self.choices.iter();
+        choices.any(|choice| matches!(choice.does, Deed::Accept(offered) if offered.0.name == quest.name))
     }
 
     fn lines(&self) -> &'static [Text] {
@@ -126,7 +152,14 @@ impl Conversation {
 
     /// Whether the player has to choose on this page.
     fn asks(&self) -> bool {
-        self.chosen.is_none() && self.is_last_line() && !self.scene.answers.is_empty()
+        self.chosen.is_none() && self.is_last_line() && !self.choices.is_empty()
+    }
+
+    /// The answer of whoever does not want to hear the rest.
+    fn skipped(&self) -> Option<&'static Choice> {
+        let esc = self.scene.esc.map(Text::name);
+        let named = self.choices.iter().find(|choice| Some(choice.says.name()) == esc);
+        named.or(self.choices.last()).copied()
     }
 
     /// Name of the text of this page.
@@ -137,7 +170,7 @@ impl Conversation {
     /// Names of the answers of this page, the usual one first. Never empty.
     pub fn answers(&self) -> Vec<&'static str> {
         if self.asks() {
-            self.scene.answers.iter().map(|choice| choice.says.name()).collect()
+            self.choices.iter().map(|choice| choice.says.name()).collect()
         } else if self.is_last_line() {
             vec![key!("risposta-ciao").name()]
         } else {
@@ -151,11 +184,11 @@ impl Conversation {
     /// it. Skipping loses only words: what the hero gets he gets, and nothing is accepted that he has not read.
     pub fn answer(&mut self, progress: &mut Progress, answer: u8) -> Option<Vec<News>> {
         if answer == u8::MAX {
-            self.chosen = self.chosen.or_else(|| self.scene.skipped());
+            self.chosen = self.chosen.or_else(|| self.skipped());
             return Some(self.end(progress));
         }
         if self.asks() {
-            let choice = self.scene.answers.get(usize::from(answer))?;
+            let choice = *self.choices.get(usize::from(answer))?;
             (self.chosen, self.line) = (Some(choice), 0);
             if !choice.then.is_empty() {
                 return None;
@@ -177,6 +210,14 @@ impl Conversation {
             news.extend(finish(progress, quest.0));
         }
         news.extend(happen(progress, Event::Talked(self.who)));
+        for when in &self.scene.when {
+            if let When::Fell(lord) = when {
+                tell(progress, *lord);
+            }
+        }
+        if self.who == PersonId::Mirta {
+            welcome(progress);
+        }
         if let Deed::Accept(quest) = does {
             news.extend(accept(progress, quest.0));
         }

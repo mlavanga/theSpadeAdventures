@@ -14,6 +14,7 @@ use ts_contracts::{
 use ts_core::PersonId;
 use ts_quests::{Conversation, Villager};
 
+use crate::lords::Rumours;
 use crate::tale::TALE;
 use crate::{Course, Reward};
 
@@ -248,12 +249,12 @@ fn follow(mut chosen: MessageReader<Follow>, mut game: ResMut<Game>) {
     }
 }
 
-fn behave(dialogue: Res<Dialogue>, game: Option<Res<Game>>, mut people: Query<&mut Person>) {
+fn behave(dialogue: Res<Dialogue>, game: Option<Res<Game>>, rumours: Res<Rumours>, mut people: Query<&mut Person>) {
     let partner = dialogue.0.as_ref().map(Conversation::who);
-    let is_won = game.is_some_and(|game| game.0.is_won);
+    let is_feast = rumours.is_feast || game.is_some_and(|game| game.0.is_won);
     for mut person in &mut people {
         let id = person.id;
-        let does = match is_won {
+        let does = match is_feast {
             _ if partner == Some(id) => Does::Talks,
             true => Does::Dances,
             false => Does::Stands,

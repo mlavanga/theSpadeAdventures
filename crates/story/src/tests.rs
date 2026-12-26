@@ -222,7 +222,7 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
     // It greets him as well when he comes back to it another day.
     let mut test = Test::new(test.game().clone());
     test.play(20.0);
-    assert_eq!((thanks(&test), test.heard().banners.len()), (1, 1));
+    assert_eq!(test.heard().banners, ["storia-grazie", ts_quests::lords().mirta_asks]);
 }
 
 /// A shadow of the seed needs a program of its own, which the browser would make in the middle of the game.
@@ -497,7 +497,8 @@ fn a_new_game_begins_with_the_story_and_an_old_one_does_not() {
     old.seeds_found = 0b101;
     let mut test = Test::new(old);
     test.play(12.0);
-    assert!(test.heard().banners.is_empty());
+    // Nobody knows whether he has heard this: `lords.rs`.
+    assert_eq!(test.heard().banners, [ts_quests::lords().mirta_asks]);
     assert_eq!(test.waiting(), 1, "only the missing seed waits");
 }
 

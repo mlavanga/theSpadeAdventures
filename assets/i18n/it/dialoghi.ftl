@@ -14,6 +14,9 @@ risposta-salgo = Va bene, salgo
 risposta-so-gia = So già cavarmela
 risposta-accetto = Ci penso io
 risposta-dopo = Più tardi
+risposta-mapinguari = Parlami del Mapinguari
+risposta-colosso = Parlami del Colosso
+risposta-re = Parlami del Re
 
 ## Mirta, la Custode dei Semi: asciutta, affettuosa, nemica della fretta
 
@@ -34,6 +37,29 @@ dialogo-mirta-due-semi = Due Semi! Le foglie della Grande Ceiba hanno ripreso co
 dialogo-mirta-tre-semi = Tutti e tre i Semi! Adesso sì che puoi correre: piantali tra le radici della Grande Ceiba. Noi ascolteremo da qui.
 dialogo-mirta-fine-1 = Lo senti? Batte di nuovo. Erano anni che non dormivo così bene. Grazie, { $nome }.
 dialogo-mirta-fine-2 = Resta quanto vuoi: qui c'è sempre una zuppa calda, e una storia da finire.
+
+# I tre Signori. La richiesta comincia dopo le battute sui Semi, o dopo quelle della fine. Queste battute contano al massimo 140 caratteri.
+dialogo-mirta-signori-1 = C'è dell'altro. Tre Signori si sono presi le terre più buie della foresta, e non le lasciano a nessuno.
+dialogo-mirta-signori-2 = Il Mapinguari sta nella Radura delle Ossa, il Colosso Disboscatore nel Piazzale dei Ceppi, il Re della Fangaia sul Trono di Fango.
+dialogo-mirta-signori-3 = Nessuno ti obbliga: il Cuore si riaccenderà anche se li lasci stare. Ma finché restano lì, la foresta dormirà sempre male.
+dialogo-mirta-signori-ancora = Il Cuore batte anche con loro in giro. Ma un Cuore che batte merita una foresta senza padroni.
+dialogo-mirta-signori-rinvio = Saggia risposta. Quelli non scappano: torna quando ti sentirai più forte.
+dialogo-mirta-signori-attesa = Un Signore non barcolla e non scappa. Ma prima di ogni colpo si prepara, e quel momento è tuo. Di chi vuoi sapere?
+dialogo-mirta-signori-da-te = Volevo chiederti di affrontare i tre Signori della foresta… e tu li hai già battuti, senza dire niente a nessuno!
+dialogo-mirta-signori-grazie-1 = Tutti e tre. E tu sei ancora qui! La racconteremo per cent'anni, e a ogni racconto saranno un po' più alti.
+dialogo-mirta-signori-grazie-2 = La foresta respira fin nei suoi angoli più bui. Stasera si balla, e non accetto scuse.
+dialogo-mirta-mapinguari-1 = Un occhio solo, due bocche, e un odore che arriva prima di lui. Fa salti lunghissimi, e dopo ognuno gli serve un attimo per riprendersi.
+dialogo-mirta-mapinguari-2 = Quando è ferito, la bocca sul ventre soffia veleno: spostati di lato, e colpiscilo mentre riprende fiato.
+dialogo-mirta-mapinguari-dopo-1 = Il Mapinguari è caduto! Stanotte il vento veniva dalla Tana, e per la prima volta non puzzava.
+dialogo-mirta-mapinguari-dopo-2 = Da bambina mi dicevano di non guardarlo mai nell'occhio. A te, vedo, non l'ha detto nessuno.
+dialogo-mirta-colosso-1 = Una macchina alta come una casa, con una sega al posto di una mano. Ha un difetto solo: non sa frenare.
+dialogo-mirta-colosso-2 = Mettiti davanti a un tronco, aspetta che carichi e scansati: il Colosso andrà a sbattere, e resterà stordito.
+dialogo-mirta-colosso-dopo-1 = Il Colosso è fermo: l'ho capito dal silenzio. Non sentivo crescere l'erba da anni.
+dialogo-mirta-colosso-dopo-2 = Nel Piazzale ci sono ceppi più vecchi di me. Andrò a salutarli, uno per uno.
+dialogo-mirta-re-1 = Il Re della Fangaia si crede il padrone di ogni pozzanghera. Quando alza le braccia la terra trema: tieniti a distanza.
+dialogo-mirta-re-2 = Dopo il colpo resta senza difese per un momento: corri da lui. E se il fango ribolle sotto i tuoi piedi, spostati subito.
+dialogo-mirta-re-dopo-1 = Il Re senza corona… Le rane hanno fatto festa tutta la notte. Non ho chiuso occhio, e per una volta non mi lamento.
+dialogo-mirta-re-dopo-2 = Togliti il fango di dosso, però. Qui abbiamo appena spazzato.
 
 ## Ambra, la Cacciatrice: poche parole, un po' di scherno, orecchie aperte
 
@@ -116,6 +142,10 @@ incarico-ferri = Cuori di rame
 incarico-ferri-robot = Abbatti i Robot: { $fatti } su { $tutti }
 incarico-ferri-cantiere = Raggiungi il Cantiere d'Acciaio
 incarico-ferri-torna = Torna da Zeno
+
+incarico-signori = I tre Signori
+incarico-signori-sfida = Sconfiggi i Signori della foresta: { $fatti } su { $tutti }
+incarico-signori-torna = Torna da Mirta
 
 ## Doni: il nome, e che cosa danno per sempre. { $parte } e { $fiale } vengono da assets/data/rules.ron.
 

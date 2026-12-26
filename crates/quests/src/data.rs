@@ -7,8 +7,8 @@ use serde::{Deserialize, Deserializer};
 use ts_core::{Family, PersonId};
 use ts_i18n::Key;
 
-use crate::Quest;
 use crate::talk::Villager;
+use crate::{Lords, Quest};
 
 /// The name of a text that exists.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -52,7 +52,7 @@ pub fn text_if_any<'de, D: Deserializer<'de>>(from: D) -> Result<Option<&'static
     Option::<Text>::deserialize(from).map(|text| text.map(Text::name))
 }
 
-fn texts<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<&'static str>, D::Error> {
+pub fn texts<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<&'static str>, D::Error> {
     Vec::<Text>::deserialize(from).map(|texts| texts.into_iter().map(Text::name).collect())
 }
 
@@ -61,8 +61,7 @@ fn texts<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<&'static str>, D::Err
 #[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
 struct Board {
     homes: BTreeMap<Family, Text>,
-    #[serde(deserialize_with = "texts")]
-    arenas: Vec<&'static str>,
+    lords: Lords,
     quests: Vec<Quest>,
 }
 
@@ -70,6 +69,8 @@ static BOARD: LazyLock<Board> = LazyLock::new(|| {
     let text = include_str!("../../../assets/data/quests.ron");
     ron::from_str(text).unwrap_or_else(|error| panic!("assets/data/quests.ron: {error}"))
 });
+
+static ARENAS: LazyLock<Vec<&'static str>> = LazyLock::new(|| lords().each.iter().map(|lord| lord.arena).collect());
 
 static PEOPLE: LazyLock<Vec<Villager>> = LazyLock::new(|| {
     let text = include_str!("../../../assets/data/people.ron");
@@ -99,7 +100,12 @@ pub fn home(family: Family) -> Option<&'static str> {
     BOARD.homes.get(&family).map(|home| home.name())
 }
 
+/// The lords of the zones, and what the forest says about them.
+pub fn lords() -> &'static Lords {
+    &BOARD.lords
+}
+
 /// Landmarks of the lords, by [`EnemyKind::lord`](ts_core::EnemyKind::lord).
 pub fn arenas() -> &'static [&'static str] {
-    &BOARD.arenas
+    &ARENAS
 }

@@ -6,10 +6,12 @@
 //!   count by themselves.
 //! - The next deed that is worth experience: a value in `ts_rules` and a call of [`Reward::learn`].
 //! - The next quest, person or thing to say: only data, see `crates/quests`. A new kind of [`Event`] is reported in `deeds.rs`.
+//! - The next lord of a zone: only data as well, `lords.rs` says it.
 
 mod deeds;
 mod glow;
 mod linfa;
+mod lords;
 mod tale;
 mod village;
 
@@ -27,6 +29,7 @@ use ts_quests::{Event, News};
 use ts_rules::{boon, learn, seed_worth, worth};
 
 use deeds::Deeds;
+use lords::Rumours;
 use tale::{Line, TALE};
 
 /// Registers everything this crate contributes to the game.
@@ -56,6 +59,7 @@ impl Plugin for StoryPlugin {
         village::build(app);
         app.init_resource::<Course>()
             .init_resource::<Deeds>()
+            .init_resource::<Rumours>()
             .add_systems(OnEnter(AppState::InGame), (begin, village::gather).chain())
             .add_systems(
                 OnTransition {
@@ -75,6 +79,7 @@ impl Plugin for StoryPlugin {
                     rest_at_altars,
                     linfa::drink,
                     deeds::report,
+                    lords::whisper,
                     village::greet,
                     rekindle,
                 )
@@ -84,9 +89,15 @@ impl Plugin for StoryPlugin {
     }
 }
 
-fn begin(mut game: Option<ResMut<Game>>, mut course: ResMut<Course>, mut deeds: ResMut<Deeds>) {
+fn begin(
+    mut game: Option<ResMut<Game>>,
+    mut course: ResMut<Course>,
+    mut deeds: ResMut<Deeds>,
+    mut rumours: ResMut<Rumours>,
+) {
     if let Some(game) = &mut game {
         ts_quests::begin(&mut game.0);
+        rumours.begin(&game.0);
     }
     deeds.forget();
     let lines: &[_] = match game.as_ref().map(|game| &game.0) {
@@ -103,9 +114,11 @@ fn begin(mut game: Option<ResMut<Game>>, mut course: ResMut<Course>, mut deeds: 
 }
 
 /// The player stays in the forest after the end.
-fn stay(mut course: ResMut<Course>) {
+fn stay(mut course: ResMut<Course>, mut rumours: ResMut<Rumours>) {
     course.lines = &TALE.ending.thanks;
     (course.said, course.seconds) = (0, 0.0);
+    // There is something left to do.
+    rumours.send_to_mirta();
 }
 
 /// After a defeat the hero stands at its altar.
