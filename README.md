@@ -1,7 +1,7 @@
 # TheSpade Adventures
 
-A third-person adventure across the canopy of a giant forest: swing from vine to vine, fight spiders, saw drones and mud trolls, and
-bring three ancient seeds back to the heart of the forest. The game speaks Italian. It is written in Rust with
+A third-person adventure across the canopy of a giant forest: swing from vine to vine, wade through the flooded wood, fight spiders, jaguars, robots
+and trolls, defeat the three lords of the forest, and bring three ancient seeds back to its heart. The game speaks Italian. It is written in Rust with
 [Bevy](https://bevy.org) and runs in the browser, on every device of the home network, as a desktop program, and as an app on phones and tablets
 with Android.
 
