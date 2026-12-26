@@ -6770,6 +6770,7 @@ dependencies = [
  "ts_collision",
  "ts_contracts",
  "ts_core",
+ "ts_quests",
  "ts_rules",
 ]
 

@@ -17,4 +17,5 @@ ts_ai.workspace = true
 ts_collision.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
+ts_quests.workspace = true
 ts_rules.workspace = true

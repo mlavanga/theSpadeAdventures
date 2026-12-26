@@ -43,6 +43,8 @@ const LINK: f32 = 0.18;
 const OPEN: f32 = 0.45;
 /// The outer corners of the eyes are higher.
 const SLANT: f32 = 0.30;
+/// A jaguar has a large head. It is modelled in the size of a leopard's and grows by this around the joint of the skull.
+const BROAD: f32 = 1.15;
 
 /// Joints of the right legs: top of the shoulder blade, shoulder, elbow, wrist and ball of the foot; hip, knee, heel and ball.
 const ARM: [Vec3; 5] = [
@@ -75,18 +77,29 @@ fn limb(from: Vec3, to: Vec3, aside: Vec3) -> Transform {
     bone(from, to, aside.cross(to - from))
 }
 
+/// Where a place of the head ends up when the head has grown. It begins gently in the neck.
+fn grown(at: Vec3) -> Vec3 {
+    let share = step(0.54, 0.74, -at.z);
+    SKULL + (at - SKULL) * (1.0 + (BROAD - 1.0) * share)
+}
+
+/// A joint of the head, seen from that of the skull.
+fn of_head(joint: Vec3) -> Vec3 {
+    (joint - SKULL) * BROAD
+}
+
 fn bind() -> Vec<Transform> {
     let mut bones = vec![Transform::IDENTITY; BONES];
     for (index, at) in [(LOIN, WAIST), (HIPS, CROUP), (CHEST, RIBS), (NECK, NAPE), (HEAD, SKULL)] {
         bones[index] = Transform::from_translation(at);
     }
-    bones[JAW] = Transform::from_translation(HINGE).with_rotation(about_x(-OPEN));
+    bones[JAW] = Transform::from_translation(SKULL + of_head(HINGE)).with_rotation(about_x(-OPEN));
     for link in 0..LINKS {
         bones[TAIL + link] = Transform::from_translation(RUMP + Vec3::Z * (LINK * link as f32));
     }
     for index in 0..2 {
         let s = sign(index);
-        bones[EARS[index]] = Transform::from_translation(on(s, EAR));
+        bones[EARS[index]] = Transform::from_translation(SKULL + of_head(on(s, EAR)));
         for (first, joints) in [(ARMS[index], &ARM[..]), (LEGS[index], &LEG[..])] {
             for (part, pair) in joints.windows(2).enumerate() {
                 bones[first + part] = limb(on(s, pair[0]), on(s, pair[1]), Vec3::X);
@@ -111,15 +124,16 @@ fn clay() -> Clay {
     let level = Quat::IDENTITY;
     // Trunk: a deep, narrow chest, a waist that is drawn up, and strong hips.
     clay.egg(CHEST, vec3(0.0, 0.735, -0.20), vec3(0.152, 0.215, 0.33), about_x(0.10))
-        .egg(CHEST, vec3(0.0, 0.705, -0.41), vec3(0.112, 0.140, 0.130), level)
+        .egg(CHEST, vec3(0.0, 0.725, -0.40), vec3(0.112, 0.130, 0.130), level)
         .limb(CHEST, vec3(0.0, 0.885, -0.34), vec3(0.0, 0.875, 0.0), 0.066, 0.072)
         .egg(LOIN, vec3(0.0, 0.775, 0.14), vec3(0.118, 0.135, 0.27), about_x(-0.10))
         .limb(LOIN, vec3(0.0, 0.875, 0.0), vec3(0.0, 0.885, 0.34), 0.068, 0.074)
         .egg(HIPS, vec3(0.0, 0.805, 0.43), vec3(0.122, 0.138, 0.20), level)
         .egg(HIPS, vec3(0.0, 0.820, 0.55), vec3(0.088, 0.100, 0.095), level);
-    clay.limb(HIPS, vec3(0.0, 0.86, 0.54), vec3(0.0, 0.875, 0.67), 0.066, 0.045);
-    clay.limb(NECK, vec3(0.0, 0.83, -0.36), vec3(0.0, 0.905, -0.69), 0.130, 0.098)
-        .limb(NECK, vec3(0.0, 0.73, -0.42), vec3(0.0, 0.835, -0.72), 0.100, 0.066);
+    // The rump falls off towards the tail, which begins inside of it.
+    clay.limb(HIPS, vec3(0.0, 0.855, 0.52), vec3(0.0, 0.862, 0.605), 0.066, 0.047);
+    clay.limb(NECK, vec3(0.0, 0.83, -0.36), vec3(0.0, 0.905, -0.69), 0.134, 0.106)
+        .limb(NECK, vec3(0.0, 0.735, -0.42), vec3(0.0, 0.835, -0.72), 0.104, 0.074);
     for index in 0..2 {
         let s = sign(index);
         let at = |x: f32, y: f32, z: f32| vec3(x * s, y, z);
@@ -282,7 +296,7 @@ fn paint(spot: &Spot) -> Look {
     let smoke = Look::new([74, 68, 70], 0.8, 0.0);
     let patches = layers(at * 5.0, 3);
     let mut look = black.mix(sheen, 0.25 + 0.7 * patches);
-    look = look.mix(smoke, 0.55 * step(0.25, 0.95, -spot.normal.y + 0.3 * patches));
+    look = look.mix(smoke, 0.22 * step(0.35, 0.95, -spot.normal.y + 0.3 * patches));
     if spot.bone == HEAD || spot.bone == JAW {
         // Lips and chin are paler, the nose is wet leather.
         let front = step(0.87, 0.95, -at.z) * step(-0.90, -0.86, -at.y);
@@ -325,25 +339,18 @@ pub fn model() -> Model {
     let mut shape = flesh(&clay);
     tail(&mut shape);
     let mut rng = Rng::new(9, "jaguar");
-    let mut told = 0;
-    let mut tell = |shape: &Shape, what: &str| {
-        eprintln!("{what} {}", shape.triangles.len() - told);
-        told = shape.triangles.len();
-    };
-    tell(&shape, "flesh and tail");
     let skin = shape.clone();
     fur(&mut shape, &mut rng);
-    tell(&shape, "fur");
     pattern(&mut shape, &skin, &mut rng);
-    tell(&shape, "pattern");
     face(&mut shape);
-    tell(&shape, "face");
     for index in 0..2 {
         ear(&mut shape, index);
         paw(&mut shape, on(sign(index), ARM[4]), 1.0, ARMS[index] + 4);
         paw(&mut shape, on(sign(index), LEG[3]), 0.9, LEGS[index] + 3);
     }
-    tell(&shape, "ears and paws");
+    for point in &mut shape.points {
+        point.at = grown(point.at);
+    }
     Model {
         shape,
         grain: 2.2,
@@ -453,6 +460,18 @@ fn face(shape: &mut Shape) {
     }
 }
 
+/// Adds a ball around the origin with a radius of 1 m, which its caller then puts into shape. It is made small: at the poles of a large one two
+/// points can be apart by the last digit of the computer, and on some of them that would be a triangle.
+fn round(shape: &mut Shape, sides: u32, hold: Hold, look: impl Fn(Vec3) -> Look) -> usize {
+    const SMALL: f32 = 0.05;
+    let first = shape.points.len();
+    shape.ball(Vec3::ZERO, SMALL, sides, hold, look);
+    for point in &mut shape.points[first..] {
+        point.at /= SMALL;
+    }
+    first
+}
+
 /// An almond with a glowing iris, dark at the lids, and a slit from the upper to the lower one.
 fn eye(shape: &mut Shape, center: Vec3, out: Vec3, side: f32) {
     let hold = Hold::by(HEAD);
@@ -462,8 +481,7 @@ fn eye(shape: &mut Shape, center: Vec3, out: Vec3, side: f32) {
     let (aside, up) = (level * cos + upright * sin, upright * cos - level * sin);
     let half = vec3(0.0255, 0.0165, 0.0205);
     let place = |x: f32, y: f32, z: f32| center + aside * (x * half.x) + up * (y * half.y) + out * (z * half.z);
-    let first = shape.points.len();
-    shape.ball(Vec3::ZERO, 1.0, 10, hold, |normal| {
+    let first = round(shape, 10, hold, |normal| {
         let iris = step(0.30, 0.72, normal.dot(out));
         Look::glowing([8, 22, 22], 0.02).mix(Look::glowing([120, 226, 204], 0.9), iris)
     });
@@ -495,11 +513,11 @@ fn ear(shape: &mut Shape, index: usize) {
     const ACROSS: usize = 5;
     /// Half width and height of each row, in metres.
     const ROWS: [(f32, f32); 5] = [
-        (0.038, -0.022),
-        (0.048, 0.010),
-        (0.046, 0.034),
-        (0.033, 0.052),
-        (0.012, 0.061),
+        (0.034, -0.022),
+        (0.043, 0.012),
+        (0.041, 0.040),
+        (0.030, 0.061),
+        (0.012, 0.071),
     ];
     let s = sign(index);
     let hold = Hold::by(EARS[index]);
@@ -558,8 +576,7 @@ fn paw(shape: &mut Shape, ball: Vec3, size: f32, bone: usize) {
     for (x, z) in [(-0.043, -0.026), (-0.0155, -0.049), (0.0155, -0.049), (0.043, -0.026)] {
         let center = ball + vec3(x, -0.018, z) * size;
         let half = vec3(0.0185, 0.023, 0.031) * size;
-        let first = shape.points.len();
-        shape.ball(Vec3::ZERO, 1.0, 6, hold, |out| {
+        let first = round(shape, 6, hold, |out| {
             let look = paint(&Spot {
                 at: center,
                 normal: out,
@@ -784,7 +801,8 @@ fn dot(shape: &mut Shape, skin: &Skin, frame: (Vec3, Vec3, Vec3), middle: Vec2, 
 /// The pattern of a jaguar: rings on the flanks, long spots on the spine, small ones on legs, neck and forehead, bands around the tail. It
 /// shines a little, more so where little light falls.
 fn pattern(shape: &mut Shape, skin: &Shape, rng: &mut Rng) {
-    let look = |glow: f32| Look::glowing([84, 112, 110], glow);
+    // By day it is only a shade brighter than the fur. Its light grows with that of the eyes, so it flares up in every warning.
+    let look = |glow: f32| Look::glowing([60, 76, 78], 0.42 * glow);
     let mut mark = |from: Vec3, way: Vec3, up: Vec3, size: f32, glow: f32, is_ring: bool, rng: &mut Rng| {
         let whole = Skin::around(skin, from + way * 0.35, 0.45);
         let Some((at, normal, _)) = whole.meets(from, way) else {
@@ -1109,6 +1127,7 @@ pub struct Jaguar {
     /// How much of a gallop it is, and how much its feet have left the ground in a leap.
     run: f32,
     air: f32,
+    was_flying: bool,
     /// Speed upwards with which the leap began.
     rise: f32,
     /// Height of the ground below its forefeet and its hind feet, against that below the middle.
@@ -1122,11 +1141,10 @@ pub struct Jaguar {
     wag: f32,
     yaw: Option<f32>,
     lag: f32,
-    /// How much of the recovery was over in the picture before, and whether it lies on its chest now.
-    recovered: f32,
-    is_open: bool,
     /// The side to which it falls: 1 is the right one.
     falls: f32,
+    /// Seconds since its defeat in the picture before.
+    down: f32,
 }
 
 impl Default for Jaguar {
@@ -1137,6 +1155,7 @@ impl Default for Jaguar {
             clock: 0.0,
             run: 0.0,
             air: 0.0,
+            was_flying: false,
             rise: 0.0,
             slope: Vec2::ZERO,
             gaze: Vec2::ZERO,
@@ -1146,9 +1165,8 @@ impl Default for Jaguar {
             wag: 0.0,
             yaw: None,
             lag: 0.0,
-            recovered: 0.0,
-            is_open: false,
             falls: 0.0,
+            down: 0.0,
         }
     }
 }
@@ -1185,7 +1203,7 @@ impl Motion for Jaguar {
         bones[HIPS] = trunk.hips;
         bones[CHEST] = trunk.chest;
         self.head(now, &trunk, bones);
-        signs.eyes = bones[HEAD] * (BROW - SKULL);
+        signs.eyes = bones[HEAD] * of_head(BROW);
         self.tail(&trunk, bones);
         self.walk(now, &gait, velocity, speed, is_flying);
         self.legs(now, &trunk, bones, is_flying);
@@ -1197,9 +1215,11 @@ impl Motion for Jaguar {
             }
             let limp = step(0.10, 0.62, down);
             signs.glow = 1.0 - step(0.2, 1.1, down);
-            if down >= 0.5 && down - delta < 0.5 {
+            // Once, however many pictures show this moment.
+            if down >= 0.5 && self.down < 0.5 {
                 signs.thud = Some((now.place.translation, 0.4));
             }
+            self.down = down;
             let mut lying = [Transform::IDENTITY; BONES];
             lie(&mut lying, self.falls, down);
             for (bone, lying) in bones.iter_mut().zip(&lying) {
@@ -1273,15 +1293,14 @@ impl Jaguar {
     /// What it wants to look like now, and how quickly.
     fn goal(&mut self, now: &Now, speed: f32, is_flying: bool, signs: &mut Signs) -> (Key, f32) {
         let is_leap = matches!(now.attack, Some((_, attack)) if matches!(attack.form, Form::Leap { .. }));
+        // During a recovery there is an attack only if it has met nobody, for as long as it stands open.
+        let has_missed = is_leap && now.mood == Mood::Recover;
         let run = step(3.2, 6.0, speed);
         let is_striking = matches!(now.mood, Mood::Strike(_));
         if is_striking && !self.was_striking && is_leap {
             self.rise = 0.0;
         }
         self.was_striking = is_striking;
-        if now.mood != Mood::Recover {
-            self.recovered = 0.0;
-        }
         let mut raise = 0.0;
         let (mut goal, mut rate) = match now.mood {
             Mood::Guard | Mood::Return => (STANDS.mix(RUNS, run), 6.0),
@@ -1310,20 +1329,12 @@ impl Jaguar {
                     _ => (HISSES, 9.0),
                 }
             }
-            Mood::Recover => {
-                // It lies there longer when nobody was where it landed.
-                let gain = now.share - self.recovered;
-                if self.recovered > 0.0 && gain > 1e-5 {
-                    self.is_open = now.delta / gain > 0.7;
-                }
-                self.recovered = now.share.max(1e-4);
-                if self.is_open && now.share < 0.80 {
-                    signs.glow = 0.55;
-                    (SPRAWLS, 17.0)
-                } else {
-                    (HISSES, 9.0)
-                }
+            // It lies on its chest, and gets up shortly before the time is over.
+            Mood::Recover if has_missed && now.share < 0.80 => {
+                signs.glow = 0.55;
+                (SPRAWLS, 17.0)
             }
+            Mood::Recover => (HISSES, 9.0),
             Mood::Retreat => (HISSES.mix(RUNS, 0.6 * run), 8.0),
             Mood::Reel => {
                 let twist = 0.45 * now.blow.x;
@@ -1345,7 +1356,7 @@ impl Jaguar {
         if now.down.is_some() {
             (goal, rate, raise) = (Key { low: 0.30, ..DAZED }, 9.0, 0.0);
         }
-        if is_flying && !is_leap && now.down.is_none() {
+        if is_flying && (!is_leap || has_missed) && now.down.is_none() {
             goal = goal.mix(FLIES, 0.4);
         }
         let quick = if raise > self.raise { 16.0 } else { 12.0 };
@@ -1490,7 +1501,7 @@ impl Jaguar {
         bones[HEAD] = head;
         let snarl = 0.03 * key.jaw * (now.age * 31.0).sin();
         bones[JAW] =
-            head * Transform::from_translation(HINGE - SKULL).with_rotation(Quat::from_rotation_x(-key.jaw - snarl));
+            head * Transform::from_translation(of_head(HINGE)).with_rotation(Quat::from_rotation_x(-key.jaw - snarl));
         for (index, ear) in EARS.into_iter().enumerate() {
             let s = sign(index);
             // Now and then one of them turns by itself.
@@ -1498,7 +1509,7 @@ impl Jaguar {
             let turn = Quat::from_rotation_z(-0.6 * s * key.ears)
                 * Quat::from_rotation_x(0.95 * key.ears)
                 * Quat::from_rotation_y(-0.8 * s * twitch);
-            bones[ear] = head * Transform::from_translation(on(s, EAR) - SKULL).with_rotation(turn);
+            bones[ear] = head * Transform::from_translation(of_head(on(s, EAR))).with_rotation(turn);
         }
     }
 
@@ -1539,8 +1550,24 @@ impl Jaguar {
     fn walk(&mut self, now: &Now, gait: &Gait, velocity: Vec3, speed: f32, is_flying: bool) {
         /// How far the body gets past a foot that stands before the leg is too short.
         const REACH: f32 = 0.70;
+        let has_landed = self.was_flying && !is_flying;
+        self.was_flying = is_flying;
+        if has_landed {
+            // The legs reach for the ground, and in the last picture in the air a paw was already below it. A foot stays where it is until its turn.
+            for foot in &mut self.feet {
+                foot.at.y = now.ground(foot.at);
+            }
+        }
         if is_flying {
             self.rise = self.rise.max(now.velocity.y);
+            // Whoever appears in the air has not set down any foot yet.
+            for foot in 0..4 {
+                let at = now.place * self.rest(foot, 0.0);
+                if self.feet[foot].at.distance_squared(at) > 9.0 {
+                    self.feet[foot] = Foot::default();
+                    self.feet[foot].at = at;
+                }
+            }
             return;
         }
         let is_going = speed > 0.25;
@@ -1685,20 +1712,20 @@ fn lie(bones: &mut [Transform], side: f32, down: f32) {
     let loin = Transform::from_xyz(0.12 * side, 0.155, WAIST.z).with_rotation(roll);
     let hips = loin * Transform::from_translation(CROUP - WAIST).with_rotation(Quat::from_rotation_x(0.18));
     let chest = loin * Transform::from_translation(RIBS - WAIST).with_rotation(Quat::from_rotation_x(-0.10));
-    // The side of the cat that lies below is that of `side`: so the neck sinks to there.
+    // The side of the cat that lies below is that of `side`. The head rests on its cheek, which is as wide as the breast.
     let neck = chest
         * Transform::from_translation(NAPE - RIBS)
-            .with_rotation(Quat::from_rotation_y(-0.17 * side) * Quat::from_rotation_x(-0.12));
+            .with_rotation(Quat::from_rotation_y(0.08 * side) * Quat::from_rotation_x(-0.12));
     let head = neck
         * Transform::from_translation(SKULL - NAPE)
-            .with_rotation(Quat::from_rotation_y(0.10 * side) * Quat::from_rotation_x(0.20));
+            .with_rotation(Quat::from_rotation_y(-0.08 * side) * Quat::from_rotation_x(0.20));
     (bones[LOIN], bones[HIPS], bones[CHEST]) = (loin, hips, chest);
     (bones[NECK], bones[HEAD]) = (neck, head);
-    bones[JAW] = head * Transform::from_translation(HINGE - SKULL).with_rotation(Quat::from_rotation_x(-0.30));
+    bones[JAW] = head * Transform::from_translation(of_head(HINGE)).with_rotation(Quat::from_rotation_x(-0.30));
     for (index, ear) in EARS.into_iter().enumerate() {
         let s = sign(index);
         let turn = Quat::from_rotation_z(-0.3 * s) * Quat::from_rotation_x(0.5);
-        bones[ear] = head * Transform::from_translation(on(s, EAR) - SKULL).with_rotation(turn);
+        bones[ear] = head * Transform::from_translation(of_head(on(s, EAR))).with_rotation(turn);
     }
     let mut at = hips * (RUMP - CROUP);
     for link in 0..LINKS {
@@ -1800,6 +1827,32 @@ mod tests {
         assert!(wide < species.radius, "{wide} m to the side");
     }
 
+    /// Everybody is put down from a little above the ground, so the first pictures show it in the air.
+    #[test]
+    fn whoever_appears_in_the_air_has_its_legs_under_it() {
+        for place in [Vec3::ZERO, vec3(300.0, 7.0, -250.0)] {
+            let (mut cat, mut bones) = (Jaguar::default(), bind());
+            for frame in 0..30 {
+                let is_grounded = frame >= 5;
+                let now = Now {
+                    is_grounded,
+                    velocity: if is_grounded { Vec3::ZERO } else { Vec3::NEG_Y },
+                    mood: Mood::Chase,
+                    ..Now::calm(Transform::from_translation(place), frame as f32 / 60.0)
+                };
+                cat.pose(&now, &mut bones);
+                for (index, bone) in bones.iter().enumerate() {
+                    let far = bone.translation.length();
+                    assert!(bone.is_finite() && far < 1.9, "bone {index} in frame {frame}: {bone:?}");
+                }
+                for foot in [ARMS[0] + 4, ARMS[1] + 4, LEGS[0] + 3, LEGS[1] + 3] {
+                    let high = bones[foot].translation.y;
+                    assert!((-0.1..0.6).contains(&high), "foot {foot} at {high} m in frame {frame}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn feet_that_stand_do_not_slide() {
         for (way, least) in [
@@ -1848,8 +1901,8 @@ mod tests {
         }
     }
 
-    /// The breast in the middle of the recovery after a leap: metres above the ground. It takes longer when the leap met nobody.
-    fn breast_after_a_leap(shape: &Shape, seconds: f32) -> f32 {
+    /// The breast in the middle of the recovery after a leap that has met nobody, or somebody: metres above the ground.
+    fn breast_after_a_leap(shape: &Shape, has_missed: bool, seconds: f32) -> f32 {
         const RISE: f32 = 4.4;
         let (mut cat, mut bones) = (Jaguar::default(), bind());
         let attack = &species(KIND).attacks[0];
@@ -1870,7 +1923,7 @@ mod tests {
                 is_grounded: frame >= flight,
                 mood: if frame < flight { Mood::Strike(0) } else { Mood::Recover },
                 share: if frame < flight { since } else { landed / seconds },
-                attack: (frame < flight).then_some((0, attack)),
+                attack: (frame < flight || has_missed).then_some((0, attack)),
                 ..Now::calm(place, since)
             };
             cat.pose(&now, &mut bones);
@@ -1881,9 +1934,39 @@ mod tests {
     #[test]
     fn a_leap_into_the_air_ends_on_the_chest() {
         let shape = model().shape;
-        let (missed, met) = (breast_after_a_leap(&shape, 0.9), breast_after_a_leap(&shape, 0.5));
-        assert!((-0.03..0.05).contains(&missed), "{missed} m above the ground");
-        assert!(met > 0.25, "{met} m above the ground although the leap met somebody");
+        // However long it takes: a shock can hold it up as well.
+        for seconds in [0.5, 0.9] {
+            let [missed, met] = [true, false].map(|has_missed| breast_after_a_leap(&shape, has_missed, seconds));
+            assert!((-0.03..0.05).contains(&missed), "{missed} m above the ground");
+            assert!(met > 0.25, "{met} m above the ground although the leap met somebody");
+        }
+    }
+
+    /// The time since its defeat goes on in steps of a sixtieth of a second, however many pictures a screen shows.
+    #[test]
+    fn its_fall_shakes_the_ground_once_on_every_screen() {
+        let thuds = [30.0, 45.0, 58.0, 60.0, 90.0, 120.0, 144.0].map(|rate: f32| {
+            let (mut cat, mut bones) = (Jaguar::default(), bind());
+            let (mut down, mut steps, mut thuds) = (0.0, 0, 0);
+            for frame in 1..=(1.5 * rate) as i32 {
+                let seconds = frame as f32 / rate;
+                while (steps + 1) as f32 / 60.0 <= seconds + 1e-5 {
+                    (down, steps) = (down + 1.0 / 60.0, steps + 1);
+                }
+                let now = Now {
+                    delta: 1.0 / rate,
+                    mood: Mood::Reel,
+                    down: Some(down),
+                    ..Now::calm(Transform::IDENTITY, seconds)
+                };
+                thuds += i32::from(cat.pose(&now, &mut bones).thud.is_some());
+            }
+            (rate, thuds)
+        });
+        assert!(
+            thuds.iter().all(|(_, thuds)| *thuds == 1),
+            "pictures a second, thuds: {thuds:?}"
+        );
     }
 
     #[test]

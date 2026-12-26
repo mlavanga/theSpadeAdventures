@@ -4,14 +4,15 @@
 //! makes now, before it is baked.
 //!
 //! The names that begin with `sign` show what tells a player what to do: the stars, ring and ray, the veil and the way out of the ground, from 4 m
-//! and from 12 m. `sign-film` is a fight as the player sees it. It also writes a list of its pictures, and this makes a film of them:
+//! and from 12 m. `sign-film` is a fight as the player sees it, and `ambush-film` an ambush with the jaguar as the director sends it. Both also
+//! write a list of their pictures, and this makes a film of them:
 //! `ffmpeg -f concat -i sign-film.txt -vf fps=30 -pix_fmt yuv420p sign-film.mp4`.
 
 use std::fmt::Write;
 
 use bevy::prelude::*;
 use ts_collision::STEP_SECONDS;
-use ts_contracts::{Act, Deed, Harm, Loading, SimSet};
+use ts_contracts::{Act, Deed, Harm, Loading, Respawn, SimSet};
 use ts_contracts::{AppState, Body, Conditions, Course, Enemy, Game, Hero, Life, MainCamera, Realm, Stage, Strike};
 use ts_core::{Difficulty, EnemyKind, Family, HeroId};
 use ts_enemies::EnemiesPlugin;
@@ -43,6 +44,9 @@ fn main() {
     }
     if is_wanted("sign-film") {
         sign_film("sign-film");
+    }
+    if is_wanted("ambush-film") {
+        ambush_film("ambush-film");
     }
     for kind in &BODIES {
         for far in [4.0, 12.0] {
@@ -202,6 +206,14 @@ fn duel(kind: EnemyKind, apart: f32) -> (Stage, Entity, Entity) {
         ts_enemies::try_on(world, kind, &model, move || kinds::motion(kind))
             .unwrap_or_else(|why| panic!("{kind:?}: {why}"));
     }
+    let hero = prey(&mut stage);
+    let foe = ts_enemies::summon(stage.world(), kind, center + Vec3::Y * 0.05, Vec3::Z);
+    (stage, hero, foe)
+}
+
+/// The hero, whom nothing can hurt now, with a figure.
+fn prey(stage: &mut Stage) -> Entity {
+    let world = stage.world();
     let figure = Mesh3d(world.resource_mut::<Assets<Mesh>>().add(Capsule3d::new(0.3, 1.1)));
     let cloth = StandardMaterial {
         base_color: Color::srgb(0.75, 0.72, 0.65),
@@ -215,8 +227,7 @@ fn duel(kind: EnemyKind, apart: f32) -> (Stage, Entity, Entity) {
     };
     conditions.untouchable = 1e9;
     world.spawn((figure, cloth, Transform::from_xyz(0.0, 0.85, 0.0), ChildOf(hero)));
-    let foe = ts_enemies::summon(world, kind, center + Vec3::Y * 0.05, Vec3::Z);
-    (stage, hero, foe)
+    hero
 }
 
 fn feet(stage: &mut Stage, who: Entity) -> Vec3 {
@@ -339,43 +350,25 @@ fn rises(far: f32, name: &str) {
 /// As the player sees it, from behind the hero: one comes out of the ground, the ring appears, he steps aside, the roots miss him, and he strikes
 /// while the star shines. The same with the ray of a turret, and with the jaguar.
 fn sign_film(name: &str) {
-    let mut list = String::from("ffconcat version 1.0\n");
-    let mut count = 0;
+    let mut film = Film::new(name);
     for (kind, apart, seconds) in [
         (EnemyKind::TrollDelleRadici, 8.0, 7.5),
         (EnemyKind::TorrettaLaser, 12.0, 4.5),
         (EnemyKind::GiaguaroDOmbra, 13.0, 6.0),
     ] {
         let (mut stage, hero, foe) = duel(kind, apart);
-        let now = |stage: &mut Stage| stage.world().resource::<Time<Virtual>>().elapsed_secs();
-        let start = now(&mut stage);
+        film.last = clock(&mut stage);
+        let start = film.last;
         let mut eye: Option<(Vec3, Vec3)> = None;
         let mut struck = 0.0;
-        let mut last = start;
-        while last - start < seconds {
-            let act = stage.world().get::<Act>(foe).copied().unwrap_or_default();
-            // As soon as the mark stands still he runs aside.
-            let flees = match act.deed {
-                Some(Deed::Windup) => act.share() > 0.82,
-                Some(Deed::Attack(_)) => act.share() < 0.4,
-                _ => false,
-            };
+        while film.last - start < seconds {
             let (his, its) = (feet(&mut stage, hero), feet(&mut stage, foe));
             let back = (his - its).with_y(0.0).normalize_or(Vec3::Z);
-            stage.world().resource_mut::<stand_in::Errand>().go =
-                if flees { Vec3::Y.cross(back) * 5.5 } else { Vec3::ZERO };
-            let open = stage.world().get::<Conditions>(foe).map_or(0.0, |now| now.exposed);
-            if open > 0.0 && last - struck > 0.45 {
-                struck = last;
-                stage.world().write_message(Strike {
-                    to: foe,
-                    by: Some(hero),
-                    damage: 12.0,
-                    harm: Harm::Blade,
-                    at: its + Vec3::Y,
-                    push: -back * 2.0,
-                    stun: 0.0,
-                });
+            let aside = is_time_to_flee(&mut stage, foe).then(|| Vec3::Y.cross(back) * 5.5);
+            stage.world().resource_mut::<stand_in::Errand>().go = aside.unwrap_or_default();
+            if is_open(&mut stage, foe) && film.last - struck > 0.45 {
+                struck = film.last;
+                hit(&mut stage, (hero, foe), 12.0);
             }
             // The camera follows softly.
             let wanted = (his + back * 4.4 + Vec3::Y * 2.3, his.lerp(its, 0.45) + Vec3::Y * 1.0);
@@ -383,16 +376,165 @@ fn sign_film(name: &str) {
             *eye = (eye.0.lerp(wanted.0, 0.18), eye.1.lerp(wanted.1, 0.18));
             let (from, to) = *eye;
             look(&mut stage, from, to);
-            stage.play(1.0 / 60.0);
-            picture(&mut stage, &format!("{name}-{count:03}"));
-            let next = now(&mut stage);
-            let _ = writeln!(list, "file {name}-{count:03}.png\nduration {:.4}", next - last);
-            last = next;
-            count += 1;
+            film.shoot(&mut stage);
         }
     }
-    let path = format!("{}/{name}.txt", folder());
-    std::fs::write(&path, list).unwrap_or_else(|why| panic!("{path}: {why}"));
+    film.write();
+}
+
+/// Pictures one after the other, and the list that says how long each of them is seen.
+struct Film {
+    name: String,
+    list: String,
+    count: usize,
+    last: f32,
+}
+
+impl Film {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            list: String::from("ffconcat version 1.0\n"),
+            count: 0,
+            last: 0.0,
+        }
+    }
+
+    fn shoot(&mut self, stage: &mut Stage) {
+        let file = format!("{}-{:03}", self.name, self.count);
+        stage.play(1.0 / 60.0);
+        picture(stage, &file);
+        let now = clock(stage);
+        let _ = writeln!(self.list, "file {file}.png\nduration {:.4}", now - self.last);
+        self.last = now;
+        self.count += 1;
+    }
+
+    fn write(&self) {
+        let path = format!("{}/{}.txt", folder(), self.name);
+        std::fs::write(&path, &self.list).unwrap_or_else(|why| panic!("{path}: {why}"));
+    }
+}
+
+/// Seconds for which the world has been going on.
+fn clock(stage: &mut Stage) -> f32 {
+    stage.world().resource::<Time<Virtual>>().elapsed_secs()
+}
+
+fn act(stage: &mut Stage, foe: Entity) -> Act {
+    stage.world().get::<Act>(foe).copied().unwrap_or_default()
+}
+
+/// The mark of the blow stands still now, or the blow is on its way.
+fn is_time_to_flee(stage: &mut Stage, foe: Entity) -> bool {
+    let act = act(stage, foe);
+    match act.deed {
+        Some(Deed::Windup) => act.share() > 0.82,
+        Some(Deed::Attack(_)) => act.share() < 0.4,
+        _ => false,
+    }
+}
+
+fn is_open(stage: &mut Stage, foe: Entity) -> bool {
+    let conditions = stage.world().get::<Conditions>(foe);
+    conditions.is_some_and(|conditions| conditions.exposed > 0.0)
+}
+
+/// A blow of the hero.
+fn hit(stage: &mut Stage, (hero, foe): (Entity, Entity), damage: f32) {
+    let (his, its) = (feet(stage, hero), feet(stage, foe));
+    stage.world().write_message(Strike {
+        to: foe,
+        by: Some(hero),
+        damage,
+        harm: Harm::Blade,
+        at: its + Vec3::Y,
+        push: (its - his).with_y(0.0).normalize_or(Vec3::Z) * 2.0,
+        stun: 0.0,
+    });
+}
+
+/// A hero of level 3 strolls through the forest, and the director sends a group with the jaguar. He does not know it. When it warns he turns
+/// around, as a player does who hears it, steps aside, and strikes while the star shines.
+fn ambush_film(name: &str) {
+    let Set { mut stage, center } = set(14.0);
+    let hero = prey(&mut stage);
+    stage.world().resource_mut::<Game>().0.level = 3;
+    // In a wide circle.
+    let stroll = |stage: &mut Stage| {
+        let out = (feet(stage, hero) - center - Vec3::Z * 6.0).with_y(0.0);
+        let far = out.length().max(0.1);
+        (Vec3::Y.cross(out) / far - out * (0.12 * (far - 9.0) / far)).normalize_or(Vec3::Z)
+    };
+    let go = |stage: &mut Stage, way: Vec3| stage.world().resource_mut::<stand_in::Errand>().go = way;
+    let watch = |stage: &mut Stage, view: Vec3, ahead: f32| {
+        let his = feet(stage, hero);
+        let from = his - view * 4.6 + Vec3::Y * 2.4;
+        look(stage, from, his + view * ahead + Vec3::Y * 1.1);
+    };
+    // Every beginning brings another group.
+    let foe = (1..40).find_map(|seed| {
+        stage.world().resource_mut::<Game>().0.seed = seed;
+        stage.world().write_message(Respawn);
+        play(&mut stage, 0.1);
+        for second in 0..200 {
+            for _ in 0..15 {
+                let way = stroll(&mut stage);
+                go(&mut stage, way * 3.0);
+                watch(&mut stage, way, 3.0);
+                play(&mut stage, 1.0 / 15.0);
+            }
+            let world = stage.world();
+            let mut foes = world.query::<(Entity, &Enemy)>();
+            let group: Vec<_> = foes.iter(world).map(|(foe, enemy)| (foe, enemy.kind)).collect();
+            if !group.is_empty() {
+                println!("beginning {seed}: after {second} s come {group:?}");
+                let jaguar = group.iter().find(|(_, kind)| *kind == EnemyKind::GiaguaroDOmbra);
+                return jaguar.map(|(foe, _)| *foe);
+            }
+        }
+        None
+    });
+    let foe = foe.unwrap_or_else(|| panic!("the jaguar never comes"));
+    let mut film = Film::new(name);
+    film.last = clock(&mut stage);
+    let (start, mut struck, mut fallen) = (film.last, 0.0, None);
+    let mut view = stroll(&mut stage);
+    while film.last - start < 24.0 && fallen.is_none_or(|fallen| film.last - fallen < 3.2) {
+        let toward = (feet(&mut stage, foe) - feet(&mut stage, hero)).with_y(0.0);
+        let (far, toward) = (toward.length(), toward.normalize_or(Vec3::Z));
+        let act = act(&mut stage, foe);
+        if act.deed == Some(Deed::Down) && fallen.is_none() {
+            fallen = Some(film.last);
+        }
+        let is_open = is_open(&mut stage, foe) && fallen.is_none();
+        let is_noticed = act.deed.is_some() || is_open;
+        let way = if is_time_to_flee(&mut stage, foe) {
+            Vec3::Y.cross(toward) * 5.5
+        } else if is_open && far > 1.8 {
+            toward * 6.0
+        } else if is_noticed {
+            Vec3::ZERO
+        } else {
+            stroll(&mut stage) * 3.0
+        };
+        go(&mut stage, way);
+        if is_open && far < 3.2 && film.last - struck > 0.4 {
+            struck = film.last;
+            hit(&mut stage, (hero, foe), 40.0);
+        }
+        let wanted = if is_noticed { toward } else { stroll(&mut stage) };
+        let turned = view.lerp(wanted, if is_noticed { 0.30 } else { 0.10 });
+        view = turned.with_y(0.0).normalize_or(wanted);
+        watch(&mut stage, view, if is_noticed { 0.5 * far } else { 3.0 });
+        let (frame, time, share) = (film.count, film.last - start, act.share());
+        println!(
+            "{frame:03} {time:5.2} s {far:5.1} m, open: {is_open}, {:?} {share:.2}",
+            act.deed
+        );
+        film.shoot(&mut stage);
+    }
+    film.write();
 }
 
 /// The stand-in lets only what it knows run out.

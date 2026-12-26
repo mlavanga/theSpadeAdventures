@@ -35,13 +35,13 @@ pub struct Now<'a> {
     pub mood: Mood,
     /// How much of the warning, the strike or the staggering is over.
     pub share: f32,
-    /// The attack that belongs to the warning or strike.
+    /// The attack that belongs to the warning or strike. During a recovery the one that has met nobody, for as long as it stands open.
     pub attack: Option<(u8, &'a Attack)>,
     /// 1 right after a blow, then fading, and the direction of the blow in the space of the body.
     pub hurt: f32,
     pub blow: Vec3,
     pub is_stunned: bool,
-    /// Seconds since its defeat.
+    /// Seconds since its defeat, at the time of this picture.
     pub down: Option<f32>,
     /// Where the hero is, in the space of the body.
     pub prey: Option<Vec3>,

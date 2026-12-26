@@ -33,9 +33,10 @@ const PATIENCE: u32 = 600;
 /// Seconds without a new body after which the game begins without those that are still missing. They come as soon as they are there.
 const QUIET: f32 = 60.0;
 
-/// The veil: share of the surface that is missing, how much darker the rest is, and seconds in which it comes or goes.
+/// The veil: share of the surface that is missing, how much darker and duller the rest is, and seconds in which it comes or goes.
 const VEIL: f32 = 0.45;
 const DARK: f32 = 0.72;
+const DULL: f32 = 0.85;
 const DRAWN: f32 = 0.25;
 /// On the way out of the ground only the soil trembles until this share of the time is over, and at the second one somebody stands there.
 const TREMBLES: f32 = 0.22;
@@ -291,7 +292,10 @@ impl Dress {
             mesh: stores.meshes.add(body.mesh),
             bind: body.bind,
             inverse: stores.inverses.add(SkinnedMeshInverseBindposes::from(inverse)),
-            material: coat.clone(),
+            material: StandardMaterial {
+                reflectance: mirror(kind),
+                ..coat.clone()
+            },
             eyes: kinds::eyes(kind),
             thrown,
         })
@@ -329,6 +333,8 @@ impl Dress {
     fn dissolving(&self, share: f32) -> StandardMaterial {
         StandardMaterial {
             alpha_mode: AlphaMode::Mask(share.clamp(0.01, 0.99)),
+            // Through the holes one sees the far side from within. There it must not shine as if the sun lay on it.
+            double_sided: true,
             ..self.material(0.0, 0.0)
         }
     }
@@ -344,8 +350,20 @@ impl Dress {
         StandardMaterial {
             alpha_mode: AlphaMode::Mask(VEIL * veil),
             base_color: color.with_alpha(1.0).into(),
+            // A shadow does not shine, and it is dark within, as above.
+            reflectance: usual.reflectance * (1.0 - DULL * veil),
+            double_sided: true,
             ..usual
         }
+    }
+}
+
+/// How much a body reflects like a mirror, as in [`StandardMaterial::reflectance`]. The haze of the forest shines from all sides: with the usual
+/// value it paints black fur grey.
+fn mirror(kind: EnemyKind) -> f32 {
+    match kind {
+        EnemyKind::GiaguaroDOmbra => 0.2,
+        _ => StandardMaterial::default().reflectance,
     }
 }
 
@@ -605,6 +623,7 @@ fn scattered(count: u32, radius: f32) -> Vec3 {
 fn animate(
     mut commands: Commands,
     time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
     looks: Res<Looks>,
     realm: Option<Res<Realm>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -628,6 +647,8 @@ fn animate(
     mut shines: MessageWriter<Shine>,
 ) {
     let delta = time.delta_secs().min(0.1);
+    // Seconds that have passed between the last step of the rules and this picture.
+    let since = fixed.overstep().as_secs_f32();
     let hero = heroes.iter().next().map(|hero| hero.translation);
     let camera = cameras.iter().next();
     for (foe, body, conditions, place, mut rig) in &mut foes {
@@ -636,9 +657,12 @@ fn animate(
         let back = place.rotation.inverse();
         let mood = foe.brain.mood();
         let attack = match mood {
-            Mood::Windup(index) | Mood::Strike(index) => Some((index, &species(foe.kind).attacks[usize::from(index)])),
+            Mood::Windup(index) | Mood::Strike(index) => Some(index),
+            // It stands open because this one has missed. A movement learns that from here, and never from how long the recovery lasts.
+            Mood::Recover if conditions.exposed > 0.0 => foe.missed,
             _ => None,
         };
+        let attack = attack.map(|index| (index, &species(foe.kind).attacks[usize::from(index)]));
         let now = Now {
             delta,
             age: rig.age,
@@ -651,7 +675,8 @@ fn animate(
             hurt: foe.hurt,
             blow: back * foe.blow,
             is_stunned: foe.is_dazed(conditions),
-            down: foe.down,
+            // The rules count in steps. A movement compares this with the length of a picture, so here it goes on with the pictures.
+            down: foe.down.map(|down| down + since),
             prey: hero
                 .filter(|_| foe.brain.is_alert())
                 .map(|hero| back * (hero - place.translation)),
@@ -931,6 +956,8 @@ pub struct Seen {
     /// The stars of a warning and of an opening.
     pub warning: bool,
     pub opening: bool,
+    /// Brightness of its eyes: 1 is usual.
+    pub glow: f32,
     /// Share of its surface that is missing.
     pub holes: f32,
     /// Its lowest and its highest bone, in metres over its soles.
@@ -950,10 +977,35 @@ pub fn seen(world: &World, foe: Entity) -> Option<Seen> {
     Some(Seen {
         warning: is_shown(rig.warning),
         opening: is_shown(rig.opening),
+        glow: rig.shown.glow as f32 / Shown::STEPS,
         holes: match material.alpha_mode {
             AlphaMode::Mask(share) => share,
             _ => 0.0,
         },
         bones: bones.fold((f32::MAX, f32::MIN), |(low, high), y| (low.min(y), high.max(y))),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn black_fur_stays_black_in_the_haze() {
+        let kind = EnemyKind::GiaguaroDOmbra;
+        let model = kinds::model(kind).unwrap_or_else(|| panic!("it has no body"));
+        let mut tints: Vec<f32> = model
+            .shape
+            .points
+            .iter()
+            .map(|point| point.look.tint.element_sum() / 3.0)
+            .collect();
+        tints.sort_by(f32::total_cmp);
+        // Its colour throws back so much of the light, and so much more comes straight from the haze.
+        let (own, mirrored) = (tints[tints.len() / 2], 0.16 * mirror(kind).powi(2));
+        assert!(
+            mirrored < 0.5 * own,
+            "{mirrored:.4} of the haze over {own:.4} of its own"
+        );
+    }
 }

@@ -31,6 +31,9 @@ pub struct Foe {
     pub brain: Brain,
     /// What it does in this step.
     pub plan: Plan,
+    /// The attack with which it has struck last, and the same if it has met nobody and left it open.
+    struck: u8,
+    pub missed: Option<u8>,
     /// The difficulty when it appeared, and what the level of the hero made of its life and its blows then (`Trial::strength`).
     trial: &'static Trial,
     strength: f32,
@@ -115,6 +118,8 @@ pub fn appear(
         id,
         brain,
         plan: Plan::default(),
+        struck: 0,
+        missed: None,
         trial,
         strength,
         push: Vec3::ZERO,
@@ -200,6 +205,12 @@ fn think(
         foe.plan = foe
             .brain
             .step(&scene, &mut arena.field, &mut arena.nearby, &mut arena.turns);
+        if let Some((Mood::Strike(index), _)) = foe.plan.begins {
+            (foe.struck, foe.missed) = (index, None);
+        }
+        if foe.plan.opens > 0.0 {
+            foe.missed = Some(foe.struck);
+        }
         if foe.plan.opens > conditions.exposed {
             // It has missed: from now on every blow counts double, and the player sees the azure star.
             conditions.exposed = foe.plan.opens;

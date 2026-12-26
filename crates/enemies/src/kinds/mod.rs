@@ -25,10 +25,11 @@ pub struct Thrown {
 }
 
 /// The kinds that have a body of their own. The others would wear that of their elder, but nobody sends them.
-pub const BODIES: [EnemyKind; 3] = [
+pub const BODIES: [EnemyKind; 4] = [
     EnemyKind::RagnoTessitore,
     EnemyKind::DroneSegatore,
     EnemyKind::TrollDiFango,
+    EnemyKind::GiaguaroDOmbra,
 ];
 
 /// The kinds whose body is there. Nobody else is sent to the player.

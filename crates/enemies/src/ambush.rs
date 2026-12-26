@@ -6,7 +6,8 @@ use ts_collision::{Nearby, STEP_SECONDS};
 use ts_contracts::{
     AppState, Banner, Body, Game, Hero, Landmark, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound,
 };
-use ts_core::{EnemyKind, Family, Rng};
+use ts_core::{EnemyKind, Family, Progress, Rng};
+use ts_quests::What;
 use ts_rules::trial;
 
 use crate::foes::{Arena, Foe, appear};
@@ -175,7 +176,7 @@ fn guard(
         if post.steps % LOOKS != 1 {
             continue;
         }
-        let kind = duty.who(post.here + post.fallen, game.0.difficulty, &ready.0);
+        let kind = duty.who_at(post.here + post.fallen, (game.0.difficulty, game.0.level), &ready.0);
         let body = species(kind);
         let size = (body.radius, body.height);
         let Arena { field, nearby, .. } = &mut *arena;
@@ -210,6 +211,14 @@ fn guard(
 /// How high above the ground a kind appears: just above it, or in the air.
 fn rise(kind: EnemyKind) -> Vec3 {
     Vec3::Y * if species(kind).flies() { 1.4 } else { 0.05 }
+}
+
+/// The family that the quest on the compass asks for.
+fn wanted(progress: &Progress) -> Option<Family> {
+    match ts_quests::followed(progress)?.what() {
+        What::Defeat(family, _) => Some(family),
+        _ => None,
+    }
 }
 
 /// Where each family lives, in the order of [`Family::ALL`].
@@ -275,7 +284,7 @@ fn ambush(
         altars: &realm.places.altars,
         homes: homes(&realm.places.landmarks),
         ready: &ready.0,
-        wanted: None,
+        wanted: wanted(&game.0),
         enemies: alive().count(),
         is_fighting: alive().any(|foe| fights(&foe)),
     };
@@ -398,6 +407,8 @@ pub fn call(world: &mut World, group: Vec<EnemyKind>) {
 
 #[cfg(test)]
 mod tests {
+    use ts_core::{Difficulty, Errand, HeroId};
+
     use super::*;
 
     /// Of a thousand ambushes for a hero of level 3, the share that begins with this kind.
@@ -417,6 +428,22 @@ mod tests {
         let mut come = || (0..100).find_map(|_| wild.director.step(20.0, &moment));
         let ambushes = (0..TIMES).filter_map(|_| come());
         ambushes.filter(|group| group.first() == Some(&kind)).count() as f32 / TIMES as f32
+    }
+
+    #[test]
+    fn a_quest_asks_for_a_family_while_the_compass_shows_it() {
+        let mut game = Progress::new(HeroId::Toro, Difficulty::Medio, 1);
+        let name = || String::from("ferri");
+        game.errands.push(Errand {
+            name: name(),
+            step: 0,
+            count: 0,
+        });
+        assert_eq!(wanted(&game), None, "the compass shows the seeds");
+        game.follows = Some(name());
+        assert_eq!(wanted(&game), Some(Family::Robot));
+        game.errands[0].step = 1;
+        assert_eq!(wanted(&game), None, "enough of them are beaten");
     }
 
     #[test]

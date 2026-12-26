@@ -1,13 +1,16 @@
 //! Pictures of the Giaguaro d'Ombra as its code makes it now, baked or not: `cargo run -p ts_enemies --example jaguar -- [part of a name ...]`.
 //!
 //! Without a name it takes all of them. They go to `artifacts/jaguar`, or where `PICTURES` says. First come poses on a treadmill, each from
-//! several sides, then a real hunt.
+//! several sides, then a real hunt, and leaps that miss on screens that show 60 and 120 pictures a second.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
 use ts_ai::{Mood, species};
-use ts_contracts::{Act, Deed};
+use ts_collision::STEP_SECONDS;
+use ts_contracts::{Act, Deed, Hero, SimSet};
 use ts_contracts::{AppState, Body, Conditions, Course, Game, MainCamera, Realm, Stage};
 use ts_core::{Difficulty, EnemyKind, HeroId};
 use ts_enemies::EnemiesPlugin;
@@ -30,6 +33,7 @@ struct Puppet {
     cat: jaguar::Jaguar,
     place: Vec3,
     high: f32,
+    has_leapt: bool,
 }
 
 impl Motion for Puppet {
@@ -50,8 +54,11 @@ impl Motion for Puppet {
         self.high = (self.high + velocity.y * now.delta).max(0.0);
         let index = match mood {
             Mood::Windup(index) | Mood::Strike(index) => Some(index),
+            // The leaps of the scripts meet nobody.
+            Mood::Recover if self.has_leapt => Some(0),
             _ => None,
         };
+        self.has_leapt = index == Some(0);
         let is_down = mood == Mood::Rise;
         let now = Now {
             place: Transform::from_translation(self.place),
@@ -130,6 +137,15 @@ type Sheet = (&'static str, Script, &'static [f32], &'static [(f32, f32, f32)]);
 
 const AROUND: &[(f32, f32, f32)] = &[(0.55, 4.0, 1.3), (1.57, 4.0, 1.1), (2.6, 4.0, 1.6)];
 const ASIDE: &[(f32, f32, f32)] = &[(1.45, 4.0, 1.0)];
+/// From three sides, near and far.
+const EVERYWHERE: &[(f32, f32, f32)] = &[
+    (0.55, 4.0, 1.3),
+    (1.57, 4.0, 1.1),
+    (2.6, 4.0, 1.6),
+    (0.55, 12.0, 2.4),
+    (1.57, 12.0, 2.4),
+    (2.6, 12.0, 2.4),
+];
 const SHEETS: &[Sheet] = &[
     ("stands", |_| (Mood::Guard, 0.0, Vec3::ZERO), &[1.0], AROUND),
     (
@@ -206,7 +222,29 @@ const SHEETS: &[Sheet] = &[
         &[1.6],
         &[(0.55, 12.0, 2.4), (1.57, 12.0, 2.4), (2.6, 12.0, 2.4)],
     ),
+    (
+        "everywhere-walk",
+        |_| (Mood::Return, 0.0, vec3(0.0, 0.0, -1.3)),
+        &[1.9],
+        EVERYWHERE,
+    ),
+    (
+        "everywhere-gallop",
+        |_| (Mood::Chase, 0.0, vec3(0.0, 0.0, -8.5)),
+        &[1.6, 1.75],
+        EVERYWHERE,
+    ),
+    ("everywhere-leap", leap, &[1.4], EVERYWHERE),
 ];
+
+/// How high the script has carried it after so many seconds.
+fn height_after(script: Script, seconds: f32) -> f32 {
+    let steps = (seconds * 60.0) as u32;
+    (0..steps).fold(0.0, |high: f32, step| {
+        let up = script(step as f32 / 60.0).2.y;
+        (high + up / 60.0).max(0.0)
+    })
+}
 
 fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
@@ -226,6 +264,12 @@ fn main() {
             hunt(far, &name);
         }
     }
+    for rate in [60, 120] {
+        let name = format!("misses-{rate}");
+        if is_wanted(&name) {
+            misses(rate, &name);
+        }
+    }
 }
 
 struct Set {
@@ -233,10 +277,18 @@ struct Set {
     center: Vec3,
 }
 
+/// The stand-in lets only what it knows run out.
+fn run_out(mut all: Query<&mut Conditions>) {
+    for mut conditions in &mut all {
+        conditions.exposed = (conditions.exposed - STEP_SECONDS).max(0.0);
+    }
+}
+
 /// A clearing with sun, a camera and a hero who can take a lot.
 fn set(far: f32) -> Set {
     let mut stage = Stage::new(|app| {
         app.add_plugins((Course(HeroId::Ambra), EnemiesPlugin, stand_in::build))
+            .add_systems(FixedUpdate, run_out.in_set(SimSet::Damage))
             .add_systems(OnEnter(AppState::InGame), |mut commands: Commands| {
                 commands.spawn((Camera3d::default(), MainCamera, Transform::default()));
             });
@@ -313,7 +365,8 @@ fn treadmill(is_wanted: &dyn Fn(&str) -> bool) {
                 let place = stage.world().get::<Transform>(foe).copied().unwrap_or_default();
                 let out = place.rotation * Quat::from_rotation_y(*turn) * Vec3::NEG_Z;
                 let height = if far < &3.0 { 0.85 } else { 0.55 };
-                let middle = place.translation + Vec3::Y * height;
+                // The camera goes with it into the air.
+                let middle = place.translation + Vec3::Y * (height + height_after(*script, *moment));
                 let middle = if *far < 3.0 {
                     middle + place.rotation * vec3(0.0, 0.0, -0.7)
                 } else {
@@ -351,5 +404,37 @@ fn hunt(far: f32, name: &str) {
         if shot > 110 {
             break;
         }
+    }
+}
+
+/// How it stands open after a leap through a hero who rolls, on a screen that shows so many pictures a second: from the side and as he sees it.
+fn misses(rate: u32, name: &str) {
+    let Set { mut stage, center } = set(7.0);
+    wear(&mut stage, || Box::new(jaguar::Jaguar::default()));
+    let foe = ts_enemies::summon(stage.world(), KIND, center + Vec3::Y * 0.05, Vec3::Z);
+    let world = stage.world();
+    let mut heroes = world.query_filtered::<&mut Conditions, With<Hero>>();
+    heroes.iter_mut(world).for_each(|mut now| now.untouchable = 1e9);
+    world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / rate));
+    // Picture by picture, by the seconds for which it still stands open.
+    let until = |stage: &mut Stage, is_time: fn(f32) -> bool| {
+        for _ in 0..rate * 60 {
+            let left = stage.world().get::<Conditions>(foe).map_or(0.0, |now| now.exposed);
+            if is_time(left) {
+                return;
+            }
+            play(stage, 1.0 / 60.0);
+        }
+        panic!("it never misses");
+    };
+    for (side, turn) in [("side", 1.45), ("front", 0.5)] {
+        until(&mut stage, |left| left <= 0.0);
+        until(&mut stage, |left| left > 0.0);
+        until(&mut stage, |left| left <= 0.45);
+        let place = stage.world().get::<Transform>(foe).copied().unwrap_or_default();
+        let out = place.rotation * Quat::from_rotation_y(turn) * Vec3::NEG_Z;
+        let middle = place.translation + Vec3::Y * 0.55;
+        look(&mut stage, middle + out * 4.0 + Vec3::Y * 0.6, middle);
+        picture(&mut stage, &format!("{name}-{side}"));
     }
 }

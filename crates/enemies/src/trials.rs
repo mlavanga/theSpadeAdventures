@@ -22,7 +22,7 @@ use ts_contracts::{
     Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Hunted, Life,
     Loading, MainCamera, Realm, Respawn, SimSet, Strike, course,
 };
-use ts_contracts::{Burst, Phase};
+use ts_contracts::{Burst, Phase, PlaySound, Sound};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
 
 use crate::foes::Foe;
@@ -32,12 +32,15 @@ use crate::shape::{Hold, Look, Shape};
 use crate::shots::Missile;
 use crate::stand_in::{self, Errand};
 
-/// One of each family, for the long fights. Whoever cannot walk would not get through them.
-const TRIED: [EnemyKind; 3] = [
+/// The eldest of each family. They come at every level and guard the seeds.
+const ELDERS: [EnemyKind; 3] = [
     EnemyKind::RagnoTessitore,
     EnemyKind::DroneSegatore,
     EnemyKind::TrollDiFango,
 ];
+
+/// Who goes through the long fights: they walk or fly, and each of them moves in another way. Whoever cannot walk would not get through them.
+const TRIED: [EnemyKind; 4] = [ELDERS[0], ELDERS[1], ELDERS[2], EnemyKind::GiaguaroDOmbra];
 
 /// Everything that was said during a test.
 #[derive(Resource, Default)]
@@ -77,7 +80,7 @@ fn game(difficulty: Difficulty) -> App {
     realm.places.landmarks.clear();
     app.insert_resource(realm)
         .insert_resource(vines)
-        .insert_resource(Ready(TRIED.to_vec()))
+        .insert_resource(Ready(ELDERS.to_vec()))
         .insert_resource(Game(Progress::new(HeroId::Ambra, difficulty, 1)));
     app.finish();
     app.cleanup();
@@ -337,6 +340,7 @@ fn a_whole_ambush_comes_from_out_of_sight() {
         if let Some(mut body) = app.world_mut().get_mut::<Body>(prey) {
             body.turn_to(look - at, std::f32::consts::PI);
         }
+        app.world_mut().resource_mut::<Ready>().0 = TRIED.to_vec();
         app.update();
         crate::ambush::call(app.world_mut(), TRIED.to_vec());
         let mut known = Vec::new();
@@ -1140,7 +1144,8 @@ fn ball() -> Model {
 /// As the maker of the next body sees it in his own example.
 #[test]
 fn a_body_that_the_crate_does_not_know_yet_can_be_tried_on() {
-    let kind = EnemyKind::GiaguaroDOmbra;
+    let kind = EnemyKind::Mapinguari;
+    assert!(!BODIES.contains(&kind), "it is known by now: take another one");
     let mut model = ball();
     let mut app = loading(folder(Vec::new()));
     switch(&mut app, AppState::InGame);
@@ -1245,6 +1250,11 @@ fn mood(app: &App, foe: Entity) -> Mood {
     app.world().get::<Foe>(foe).expect("it is there").brain.mood()
 }
 
+/// The attack that has met nobody. Movements learn it, to lie on the chest or to be stuck in a trunk.
+fn missed(app: &App, foe: Entity) -> Option<u8> {
+    app.world().get::<Foe>(foe).expect("it is there").missed
+}
+
 fn conditions(app: &mut App, who: Entity) -> Mut<'_, Conditions> {
     app.world_mut().get_mut::<Conditions>(who).expect("it is there")
 }
@@ -1290,6 +1300,7 @@ fn whoever_misses_stands_open_and_a_blow_costs_double_until_that_is_over() {
         }
         let attack = &ts_ai::species(kind).attacks[usize::from(struck.expect("a strike"))];
         assert!(attack.exposes > 0.0, "{kind:?} stands open after {attack:?}");
+        assert_eq!(missed(&app, foe), struck, "{kind:?}");
         let mut lasts = 1;
         assert_eq!(cost(&mut app, foe), 20.0, "{kind:?} stands open");
         while conditions(&mut app, foe).exposed > 0.0 {
@@ -1320,6 +1331,7 @@ fn whoever_hits_does_not_stand_open() {
                 0.0,
                 "{kind:?} stands open after a hit"
             );
+            assert_eq!(missed(&app, foe), None, "{kind:?} has hit");
         }
         let life = app.world().get::<Life>(prey).map(|life| life.now);
         assert!(life.is_some_and(|life| life < 1e6), "{kind:?} does not hit him");
@@ -1425,6 +1437,40 @@ fn whoever_comes_out_of_the_ground_does_so_around_the_hero() {
     assert_eq!(ambushed(&mut app, vec![EnemyKind::TrollDelleRadici]).len(), 1);
 }
 
+/// With everything as the player has it: the files, the director, his level.
+#[test]
+fn the_jaguar_comes_from_level_three_on() {
+    let jaguar = EnemyKind::GiaguaroDOmbra;
+    let mut app = shown_game();
+    assert!(app.world().resource::<Ready>().0.contains(&jaguar), "it has no body");
+    let start = ground(&app, 0.0, 14.0);
+    hero(&mut app, start, 1e9);
+    // In how many of the first ambushes, until that is enough.
+    let mut comes = |(level, most, enough): (u32, u64, usize)| {
+        (0..most)
+            .filter(|round| {
+                let mut game = app.world_mut().resource_mut::<Game>();
+                // Here ambushes come soonest, and most of them at once.
+                game.0.difficulty = Difficulty::Difficile;
+                game.0.level = level;
+                game.0.seed = round + 100 * u64::from(level);
+                switch(&mut app, AppState::MainMenu);
+                switch(&mut app, AppState::InGame);
+                let mut steps = 0;
+                while foes(&mut app).is_empty() {
+                    app.update();
+                    steps += 1;
+                    assert!(steps < 60 * 200, "nobody comes at level {level}");
+                }
+                foes(&mut app).iter().any(|(kind, ..)| *kind == jaguar)
+            })
+            .take(enough)
+            .count()
+    };
+    assert_eq!([(1, 5, 1), (2, 5, 1)].map(&mut comes), [0, 0]);
+    assert_eq!([(3, 12, 2), (5, 12, 2)].map(&mut comes), [2, 2]);
+}
+
 #[test]
 fn nobody_is_ambushed_in_the_village() {
     let mut app = game(Difficulty::Difficile);
@@ -1449,19 +1495,22 @@ fn nobody_is_ambushed_in_the_village() {
 
 #[test]
 fn one_guard_is_a_leader_except_on_facile() {
+    // Not before his kind also attacks in the forest.
     for (seed, leader) in [(1, EnemyKind::SentinellaTrivella), (2, EnemyKind::GiaguaroDOmbra)] {
-        for difficulty in Difficulty::ALL {
-            let mut app = game(*difficulty);
+        for (difficulty, level) in Difficulty::ALL.iter().flat_map(|one| [(*one, 2), (*one, 3)]) {
+            let mut app = game(difficulty);
             app.world_mut().resource_mut::<Ready>().0.push(leader);
+            app.world_mut().resource_mut::<Game>().0.level = level;
             let place = ground(&app, 0.0, -40.0);
             app.world_mut().resource_mut::<Realm>().places.seeds[seed] = place;
             let near = ground(&app, 0.0, -5.0);
             hero(&mut app, near, 1e6);
             seconds(&mut app, 0.5);
             let guards = foes(&mut app);
-            assert!(belongs(seed, *difficulty, guards.len()), "{difficulty:?}: {guards:?}");
+            assert!(belongs(seed, difficulty, guards.len()), "{difficulty:?}: {guards:?}");
             let leaders = guards.iter().filter(|(kind, ..)| *kind == leader).count();
-            assert_eq!(leaders, usize::from(*difficulty != Difficulty::Facile), "{guards:?}");
+            let leads = difficulty != Difficulty::Facile && level == 3;
+            assert_eq!(leaders, usize::from(leads), "{difficulty:?}, level {level}: {guards:?}");
         }
     }
 }
@@ -1485,31 +1534,163 @@ fn sight(app: &App, foe: Entity) -> crate::looks::Seen {
 
 #[test]
 fn the_azure_star_is_seen_exactly_as_long_as_a_blow_counts_double() {
+    for (kind, apart) in [(EnemyKind::TrollDelleRadici, 8.0), (EnemyKind::GiaguaroDOmbra, 7.0)] {
+        let mut app = shown_game();
+        let (prey, foe) = duel(&mut app, kind, apart);
+        conditions(&mut app, prey).untouchable = 1e6;
+        let (mut shone, mut warned) = (0, 0);
+        let mut costs: Vec<((u32, u32), bool, f32)> = Vec::new();
+        for step in 0..60 * 25 {
+            app.update();
+            let (star, left) = (sight(&app, foe), conditions(&mut app, foe).exposed);
+            assert_eq!(star.opening, left > 0.0, "{kind:?} in step {step}, for {left} s more");
+            assert_eq!(
+                star.warning,
+                matches!(mood(&app, foe), Mood::Windup(_)),
+                "{kind:?} in step {step}"
+            );
+            shone += u32::from(star.opening);
+            warned += u32::from(star.warning);
+            // Two blows with the star and two without it.
+            let is_time = (shone == 20 || shone == 50 || warned == 20 || warned == 50) && costs.len() < 4;
+            if is_time && costs.last().is_none_or(|(last, ..)| *last != (shone, warned)) {
+                let cost = cost(&mut app, foe);
+                costs.push(((shone, warned), star.opening, cost));
+            }
+        }
+        let costs: Vec<(bool, f32)> = costs.into_iter().map(|(_, star, cost)| (star, cost)).collect();
+        let wanted = [(false, 10.0), (false, 10.0), (true, 20.0), (true, 20.0)];
+        assert_eq!(costs, wanted, "{kind:?}");
+    }
+}
+
+/// How a jaguar looks in the middle of its recoveries: the lowest and the highest place of its chest in metres, how far the balls of its feet are
+/// above the ground below them, and how bright its eyes are, from the dimmest to the brightest.
+#[derive(Debug)]
+struct Recovers {
+    chest: (f32, f32),
+    feet: (f32, f32),
+    eyes: (f32, f32),
+}
+
+/// The same when the screen shows so many pictures a second. The leaps go into the air, or they meet the hero.
+fn recovers(rate: u32, misses: bool) -> Recovers {
+    /// Bones of the jaguar.
+    const CHEST: usize = 2;
+    const FEET: [usize; 4] = [18, 23, 27, 31];
     let mut app = shown_game();
-    let (prey, foe) = duel(&mut app, EnemyKind::TrollDelleRadici, 8.0);
-    conditions(&mut app, prey).untouchable = 1e6;
-    let (mut shone, mut warned) = (0, 0);
-    let mut costs: Vec<((u32, u32), bool, f32)> = Vec::new();
-    for step in 0..60 * 14 {
+    let (prey, foe) = duel(&mut app, EnemyKind::GiaguaroDOmbra, 7.0);
+    if misses {
+        conditions(&mut app, prey).untouchable = 1e6;
+    }
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+        1.0 / f64::from(rate),
+    )));
+    let none = (f32::MAX, f32::MIN);
+    let mut seen = Recovers {
+        chest: none,
+        feet: none,
+        eyes: none,
+    };
+    let mut leaps = false;
+    for _ in 0..rate * 25 {
         app.update();
-        let (star, left) = (sight(&app, foe), conditions(&mut app, foe).exposed);
-        assert_eq!(star.opening, left > 0.0, "in step {step}, for {left} s more");
-        assert_eq!(
-            star.warning,
-            matches!(mood(&app, foe), Mood::Windup(_)),
-            "in step {step}"
-        );
-        shone += u32::from(star.opening);
-        warned += u32::from(star.warning);
-        // Two blows with the star and two without it.
-        let is_time = (shone == 20 || shone == 50 || warned == 20 || warned == 50) && costs.len() < 4;
-        if is_time && costs.last().is_none_or(|(last, ..)| *last != (shone, warned)) {
-            let cost = cost(&mut app, foe);
-            costs.push(((shone, warned), star.opening, cost));
+        let brain = &app.world().get::<Foe>(foe).expect("it is there").brain;
+        if let Mood::Strike(index) = brain.mood() {
+            leaps = index == 0;
+        }
+        let is_time = leaps && brain.mood() == Mood::Recover && (0.4..0.79).contains(&brain.share());
+        if !is_time || (conditions(&mut app, foe).exposed > 0.0) != misses {
+            continue;
+        }
+        let glow = sight(&app, foe).glow;
+        let world = app.world_mut();
+        let skin = world
+            .query::<&SkinnedMesh>()
+            .single(world)
+            .expect("there is one of them");
+        let [chest, feet @ ..] = [CHEST, FEET[0], FEET[1], FEET[2], FEET[3]].map(|bone| skin.joints[bone]);
+        let place = *world.get::<Transform>(foe).expect("it is there");
+        let at = |bone: Entity| world.get::<Transform>(bone).expect("a bone").translation;
+        let chest = at(chest).y;
+        let feet = feet.map(|foot| place * at(foot));
+        let solids = &world.resource::<Realm>().solids;
+        let feet = feet.map(|foot| foot.y - solids.ground(foot.x, foot.z));
+        let note = |(low, high): &mut (f32, f32), now: f32| (*low, *high) = (low.min(now), high.max(now));
+        note(&mut seen.chest, chest);
+        note(&mut seen.eyes, glow);
+        for foot in feet {
+            note(&mut seen.feet, foot);
         }
     }
-    let costs: Vec<(bool, f32)> = costs.into_iter().map(|(_, star, cost)| (star, cost)).collect();
-    assert_eq!(costs, [(false, 10.0), (false, 10.0), (true, 20.0), (true, 20.0)]);
+    assert!(seen.chest != none, "no such leap at {rate} pictures a second");
+    seen
+}
+
+/// The rules go on in steps of a sixtieth of a second, however many pictures a screen shows: fewer on a slow device, 90, 120 or 144 on many
+/// phones and screens.
+const SCREENS: [u32; 9] = [30, 40, 45, 58, 60, 75, 90, 120, 144];
+
+/// The chest on the ground and the dim eyes are how a player sees that the leap has missed.
+#[test]
+fn a_missed_leap_ends_on_the_chest_on_every_screen() {
+    let usual = recovers(60, true).chest.1;
+    let seen = SCREENS.map(|rate| (rate, recovers(rate, true)));
+    println!("up to {usual:.3} m at 60 pictures a second, {seen:.3?}");
+    let is_wrong = |seen: &Recovers| seen.chest.1 > usual + 0.02 || seen.eyes.1 > 0.6 || seen.feet.0 < 0.02;
+    let wrong: Vec<_> = seen.iter().filter(|(_, seen)| is_wrong(seen)).collect();
+    assert!(
+        usual < 0.45 && wrong.is_empty(),
+        "the chest is at {usual:.2} m at most at 60 pictures a second. What is wrong (lowest, highest): {wrong:.2?}"
+    );
+}
+
+#[test]
+fn after_a_leap_that_has_hit_the_jaguar_stays_on_its_feet_on_every_screen() {
+    let seen = SCREENS.map(|rate| (rate, recovers(rate, false)));
+    println!("{seen:.3?}");
+    let is_wrong = |seen: &Recovers| seen.chest.0 < 0.6 || seen.eyes.0 < 0.7 || seen.feet.0 < 0.02;
+    let wrong: Vec<_> = seen.iter().filter(|(_, seen)| is_wrong(seen)).collect();
+    assert!(wrong.is_empty(), "pictures a second, and what they show: {wrong:.2?}");
+}
+
+/// How often a heavy sound was heard.
+#[derive(Resource, Default)]
+struct Thuds(usize);
+
+#[test]
+fn whoever_falls_shakes_the_ground_once_on_every_screen() {
+    let mut app = shown_game();
+    app.init_resource::<Thuds>().add_systems(
+        Last,
+        |mut thuds: ResMut<Thuds>, mut sounds: MessageReader<PlaySound>| {
+            thuds.0 += sounds.read().filter(|sound| sound.sound == Sound::Land).count();
+        },
+    );
+    let at = ground(&app, 0.0, 14.0);
+    hero(&mut app, at, 1e9);
+    let mut wrong = Vec::new();
+    for kind in BODIES {
+        for rate in SCREENS {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                1.0 / f64::from(rate),
+            )));
+            let from = ground(&app, 0.0, 26.0);
+            let foe = crate::summon(app.world_mut(), kind, from, at - from);
+            let play = |app: &mut App, seconds: f32| (0..(seconds * rate as f32) as u32).for_each(|_| app.update());
+            play(&mut app, 0.3);
+            blow(&mut app, foe, 1e6);
+            app.world_mut().resource_mut::<Thuds>().0 = 0;
+            play(&mut app, 1.8);
+            assert!(app.world().get::<Foe>(foe).is_some_and(Foe::is_down), "{kind:?} stands");
+            let thuds = app.world().resource::<Thuds>().0;
+            if thuds != 1 {
+                wrong.push((kind, rate, thuds));
+            }
+            app.world_mut().despawn(foe);
+        }
+    }
+    assert!(wrong.is_empty(), "who, pictures a second, how often: {wrong:?}");
 }
 
 /// Every lit corner of rings and rays, in the world.
@@ -1607,7 +1788,6 @@ fn ring_and_ray_lie_where_the_brain_has_its_mark() {
 #[test]
 fn the_jaguar_prowls_in_a_veil_that_is_gone_before_it_strikes() {
     let mut app = shown_game();
-    crate::try_on(app.world_mut(), EnemyKind::GiaguaroDOmbra, &ball(), || Box::new(Still)).expect("a body");
     let (_, foe) = duel(&mut app, EnemyKind::GiaguaroDOmbra, 14.0);
     let (mut same, mut last, mut prowled, mut struck) = (0, false, 0, 0);
     for step in 0..60 * 20 {
@@ -1676,40 +1856,38 @@ fn roots_break_out_where_the_ring_was_and_sink_back() {
     assert_eq!(drawn(&mut app), (0, 0), "something is left");
 }
 
-/// How long a step takes with this many enemies around the hero. Only for looking at: `cargo test -- --ignored --nocapture cost`.
+/// How long a step takes with six enemies around the hero, alone and with their poses and signs. Only for looking at:
+/// `cargo test -- --ignored --nocapture cost`.
 #[test]
 #[ignore = "prints a time, proves nothing"]
 fn cost_of_a_step() {
-    for (count, kind) in [
-        (0, None),
-        (6, Some(EnemyKind::RagnoTessitore)),
-        (6, Some(EnemyKind::DroneSegatore)),
-        (6, Some(EnemyKind::TrollDiFango)),
-    ] {
-        let mut app = game(Difficulty::Medio);
-        let at = ground(&app, 0.0, 14.0);
-        hero(&mut app, at, 1e9);
-        for i in 0..count {
-            let from = ground(&app, 5.0 * i as f32 - 12.0, 27.0);
-            crate::summon(
-                app.world_mut(),
-                kind.unwrap_or(EnemyKind::TrollDiFango),
-                from,
-                at - from,
+    for kind in std::iter::once(None).chain(TRIED.map(Some)) {
+        for is_shown in [false, true] {
+            let mut app = if is_shown {
+                shown_game()
+            } else {
+                game(Difficulty::Medio)
+            };
+            let at = ground(&app, 0.0, 14.0);
+            hero(&mut app, at, 1e9);
+            for (kind, i) in kind.iter().flat_map(|kind| (0..6).map(move |i| (*kind, i))) {
+                let from = ground(&app, 5.0 * i as f32 - 12.0, 27.0);
+                crate::summon(app.world_mut(), kind, from, at - from);
+            }
+            seconds(&mut app, 2.0);
+            let mut times: Vec<f32> = (0..1200)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    app.update();
+                    1e3 * start.elapsed().as_secs_f32()
+                })
+                .collect();
+            times.sort_by(f32::total_cmp);
+            let who = kind.map_or("nobody".to_owned(), |kind| format!("six of {kind:?}"));
+            println!(
+                "{who}, with pictures: {is_shown}: {:.3} ms, one in a hundred over {:.3} ms",
+                times[600], times[1188]
             );
         }
-        seconds(&mut app, 2.0);
-        let start = std::time::Instant::now();
-        let mut longest = 0.0_f32;
-        for _ in 0..1200 {
-            let one = std::time::Instant::now();
-            app.update();
-            longest = longest.max(one.elapsed().as_secs_f32());
-        }
-        println!(
-            "{count} of {kind:?}: {:.3} ms, longest {:.2} ms",
-            start.elapsed().as_secs_f32() / 1.2,
-            1e3 * longest
-        );
     }
 }

@@ -17,6 +17,8 @@ const FLARE: f32 = 0.72;
 /// Radius as a share of the distance to the camera, so that it is seen from everywhere, and its limits in metres.
 const SPREAD: f32 = 0.055;
 const SIZES: (f32, f32) = (0.22, 0.85);
+/// Right before the eye the smallest star would still fill the picture and hide the hero. No star is larger than this share of the distance.
+const LARGEST: f32 = 0.16;
 /// So much farther from the middle of the body than the eyes, in metres: before the head, also when it looks to the side.
 const BEFORE: f32 = 0.35;
 /// Seen from behind it stands behind the back, so far from the middle as a multiple of the radius of the body: outside its longest part.
@@ -147,6 +149,7 @@ pub fn place(
     // It grows slowly at first. The flare lasts until the blow begins.
     let flare = ((share - FLARE) / (1.0 - FLARE)).clamp(0.0, 1.0);
     let size = (SPREAD * far).clamp(SIZES.0, SIZES.1) * (0.35 * (share / 0.2).min(1.0) + 1.0 * flare.sqrt());
+    let size = size.min(LARGEST * far);
     let at = eyes + way * out;
     let back = body.rotation.inverse();
     Some(Transform {
@@ -170,8 +173,7 @@ pub fn over((top, radius): (f32, f32), (age, left): (f32, f32), body: &Transform
     // It beats, and it shrinks when the time is nearly over. It is never too small to be seen before that.
     let beat = 1.0 + 0.14 * (age * 11.0).sin();
     let size = (OPEN_SPREAD * (far - out)).clamp(OPEN_SIZES.0, OPEN_SIZES.1);
-    // Right before the eye the smallest one would still fill the picture.
-    let size = size.min(0.16 * (far - out)) * beat * (0.45 + (left / 0.3).min(1.0) * 0.55);
+    let size = size.min(LARGEST * (far - out)) * beat * (0.45 + (left / 0.3).min(1.0) * 0.55);
     let back = body.rotation.inverse();
     Transform {
         translation: back * (at - body.translation),
@@ -472,6 +474,26 @@ mod tests {
         let camera = Transform::from_xyz(0.0, 2.0, 12.0);
         let size = |left: f32| over((2.0, 0.6), (0.0, left), &Transform::IDENTITY, &camera).scale.x;
         assert!(size(0.001) > 0.2 && size(0.001) < 0.6 * size(1.0));
+    }
+
+    #[test]
+    fn right_before_the_eye_no_star_hides_the_hero() {
+        // Somebody between the camera and the hero.
+        for far in [0.8, 1.5, 2.5] {
+            let camera = Transform::from_xyz(0.0, 1.6, far).looking_at(vec3(0.0, 1.0, -4.0), Vec3::Y);
+            for turn in 0..12 {
+                let body = Transform::from_rotation(Quat::from_rotation_y(PI * turn as f32 / 6.0));
+                let warning = place(vec3(0.0, 0.7, -0.6), 0.55, Mood::Windup(0), 1.0, &body, &camera);
+                let opening = over((0.9, 0.55), (0.143, 0.5), &body, &camera);
+                for star in [warning.unwrap_or_else(|| panic!("no warning")), opening] {
+                    let star = body * star;
+                    // Radius on a picture of 720 lines with a view of 60 degrees.
+                    let distance = star.translation.distance(camera.translation);
+                    let lines = 360.0 * star.scale.x / (30_f32.to_radians().tan() * distance);
+                    assert!((20.0..120.0).contains(&lines), "{lines:.0} lines from {far} m");
+                }
+            }
+        }
     }
 
     /// Everything with some light in it, in the world: place and brightness.
