@@ -113,6 +113,8 @@ struct Rig {
     veil: f32,
     /// How many metres of it are still in the ground.
     deep: f32,
+    /// Seconds of its fall in the last picture.
+    down: f32,
     /// Seconds until the next puff of earth, and how many there were.
     puffs: (f32, u32),
     /// The blow that comes out of the ground or as a ray has been shown.
@@ -541,6 +543,7 @@ fn dress(
             age: foe.id as f32 * 3.7,
             veil: 0.0,
             deep: 0.0,
+            down: 0.0,
             puffs: (0.0, 0),
             has_struck: false,
         });
@@ -655,6 +658,9 @@ fn animate(
     for (foe, body, conditions, place, mut rig) in &mut foes {
         let rig = &mut *rig;
         rig.age += delta;
+        // The rules count in steps. A movement compares this with the picture before, so here it goes on with the pictures.
+        let down = foe.falls(since, rig.down);
+        rig.down = down.unwrap_or(0.0);
         let back = place.rotation.inverse();
         let mood = foe.brain.mood();
         let attack = match mood {
@@ -676,8 +682,7 @@ fn animate(
             hurt: foe.hurt,
             blow: back * foe.blow,
             is_stunned: foe.is_dazed(conditions),
-            // The rules count in steps. A movement compares this with the length of a picture, so here it goes on with the pictures.
-            down: foe.down.map(|down| down + since),
+            down,
             prey: hero
                 .filter(|_| foe.brain.is_alert())
                 .map(|hero| back * (hero - place.translation)),

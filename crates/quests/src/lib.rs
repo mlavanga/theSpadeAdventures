@@ -273,7 +273,7 @@ fn now(progress: &Progress, quest: &'static Quest) -> Option<Now> {
 }
 
 /// Whether the giver would ask the hero for this quest if they talked now.
-pub fn is_offered(progress: &Progress, quest: &str) -> bool {
+fn is_offered(progress: &Progress, quest: &str) -> bool {
     let quest = quests().iter().find(|known| known.name == quest);
     quest.is_some_and(|quest| Conversation::begin(progress, quest.giver).offers(quest))
 }
@@ -304,19 +304,51 @@ fn tell(progress: &mut Progress, lord: EnemyKind) {
     }
 }
 
-/// Whether the heart of the forest burns again and Mirta has not talked to the hero since.
-///
-/// The saved game has no place of its own for that. So the count of her lesson keeps it, which is over long before and counts nothing any more.
-fn is_just_won(progress: &Progress) -> bool {
+/// What Mirta has said to the hero, a bit for each. The saved game has no place of its own for that. So the count of her lesson keeps it, which is
+/// over before there is anything of this kind and counts nothing any more.
+mod said {
+    /// Thanks for the heart of the forest, which burns again
+    pub const THANKS: u32 = 1;
+    /// What she wants from him: that he fights the lords. She asks once more after the ending.
+    pub const REQUEST: u32 = 2;
+    pub const REQUEST_AFTER_THE_ENDING: u32 = 4;
+}
+
+fn has_said(progress: &Progress, what: u32) -> bool {
     let lesson = progress.errand(LESSON);
-    progress.is_won && lesson.is_some_and(|lesson| (lesson.step, lesson.count) == (Errand::DONE, 0))
+    lesson.is_some_and(|lesson| lesson.step == Errand::DONE && lesson.count & what != 0)
+}
+
+fn note_said(progress: &mut Progress, what: u32) {
+    let lesson = progress.errand(LESSON).filter(|lesson| lesson.step == Errand::DONE);
+    if let Some(count) = lesson.map(|lesson| lesson.count | what) {
+        note(progress, LESSON, Errand::DONE, count);
+    }
+}
+
+/// Whether the heart of the forest burns again and Mirta has not talked to the hero since.
+fn is_just_won(progress: &Progress) -> bool {
+    progress.is_won && progress.has_finished(LESSON) && !has_said(progress, said::THANKS)
 }
 
 /// Mirta has talked to the hero. From now on the ending is no news to her.
 fn welcome(progress: &mut Progress) {
-    if is_just_won(progress) {
-        note(progress, LESSON, Errand::DONE, 1);
+    if progress.is_won {
+        note_said(progress, said::THANKS);
     }
+}
+
+fn request(progress: &Progress) -> u32 {
+    if progress.is_won {
+        said::REQUEST_AFTER_THE_ENDING
+    } else {
+        said::REQUEST
+    }
+}
+
+/// Whether Mirta would ask the hero to fight the lords if they talked now, and has not done so yet. Whoever has put her off knows what she wants.
+pub fn is_wanted_by_mirta(progress: &Progress) -> bool {
+    !has_said(progress, request(progress)) && is_offered(progress, LORDS)
 }
 
 /// Writes down how far the quest with this name is.

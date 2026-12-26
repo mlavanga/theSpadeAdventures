@@ -232,6 +232,65 @@ fn whoever_goes_on_with_a_seed_is_sent_to_mirta_until_she_has_asked() {
     assert_eq!(hears(&game), 0, "she has asked");
 }
 
+/// Whoever has heard her out and said "Più tardi" knows what she wants ("torna quando ti sentirai più forte"). The forest does not tell him on
+/// every other day that she has something to ask.
+#[test]
+fn whoever_has_put_mirta_off_is_not_sent_to_her_whenever_he_goes_on() {
+    let mut game = on_the_way();
+    game.seeds_found = 0b001;
+    let is_sent = |game: &Progress| {
+        let mut test = Test::new(game.clone());
+        test.play(40.0);
+        test.lines().contains(&lords().mirta_asks)
+    };
+    let put_off = |game: &mut Progress| {
+        let mut mirta = ts_quests::Conversation::begin(game, ts_core::PersonId::Mirta);
+        let mut has_asked = false;
+        loop {
+            let later = mirta.answers().iter().position(|answer| *answer == "risposta-dopo");
+            has_asked |= later.is_some();
+            if mirta.answer(game, later.unwrap_or(0) as u8).is_some() {
+                return has_asked;
+            }
+        }
+    };
+    // Whoever skips her words has not heard what she wants.
+    let mut skipped = game.clone();
+    let mut mirta = ts_quests::Conversation::begin(&skipped, ts_core::PersonId::Mirta);
+    assert!(mirta.answer(&mut skipped, u8::MAX).is_some());
+    assert!(is_sent(&skipped));
+
+    assert!(put_off(&mut game), "she has not asked");
+    assert!(!is_sent(&game), "she has asked already");
+    assert!(put_off(&mut game), "he can still change his mind");
+    // After the ending there is nothing else to do in the forest: she asks once more, and once.
+    (game.seeds_found, game.is_won) = (0b111, true);
+    assert!(is_sent(&game));
+    assert!(put_off(&mut game));
+    assert!(!is_sent(&game), "she has asked twice");
+}
+
+/// The forest sends him to Mirta only if she has something to ask when he comes, also with all three seeds, which he carries to the Ceiba first.
+#[test]
+fn nobody_is_sent_to_mirta_for_a_question_that_she_does_not_ask() {
+    let mut game = on_the_way();
+    let mut in_vain = Vec::new();
+    for (seeds, is_won) in [(0b001, false), (0b011, false), (0b111, false), (0b111, true)] {
+        (game.seeds_found, game.is_won) = (seeds, is_won);
+        let mut test = Test::new(game.clone());
+        test.play(40.0);
+        let is_sent = test.lines().contains(&lords().mirta_asks);
+        let mut visit = game.clone();
+        let mut mirta = ts_quests::Conversation::begin(&visit, ts_core::PersonId::Mirta);
+        while mirta.answer(&mut visit, 0).is_none() {}
+        let has_asked = visit.errands.iter().any(|errand| errand.name == LORDS);
+        if is_sent != has_asked {
+            in_vain.push((seeds, is_won, is_sent, has_asked));
+        }
+    }
+    assert!(in_vain.is_empty(), "seeds, won, sent, asked: {in_vain:?}");
+}
+
 /// What was about to be said belongs to the game that was left.
 #[test]
 fn another_game_begins_in_silence() {

@@ -710,6 +710,50 @@ fn whoever_wants_to_hear_the_hints_again_before_he_goes_on_does_so() {
     test.teaches("Clic", RUN);
 }
 
+/// He has asked for all hints again, runs a few steps, leaves the forest and goes on: nobody has told him again how to strike, and that the saved
+/// game knows of old fights must not count now either.
+#[test]
+fn hints_that_were_asked_for_again_still_come_when_he_goes_on_a_second_time() {
+    let mut test = Test::new();
+    let learnt = |test: &Test| test.0.world().resource::<Options>().0.learnt.clone();
+    let game = &mut test.0.world_mut().resource_mut::<Game>().0;
+    (game.place, game.enemies_defeated) = (Some([40.0, 0.0, 25.0]), 12);
+    test.go(AppState::MainMenu);
+    test.set(hints::Hints::default());
+    test.0.world_mut().resource_mut::<Options>().0.learnt = vec!["impara-corri".into(), "impara-attacca".into()];
+    test.0.update();
+    test.0.world_mut().resource_mut::<Options>().0.learnt.clear();
+    test.0.update();
+    test.go(AppState::InGame);
+    test.play(1.5);
+    test.teaches("Clic", RUN);
+    for _ in 0..40 {
+        test.hero(|body: &mut Body| body.mover.feet.x += 0.1, 1.0 / 60.0);
+    }
+    test.play(0.5);
+    assert_eq!(learnt(&test), ["impara-corri"]);
+    test.enter_again();
+    test.play(0.5);
+    assert_eq!(learnt(&test), ["impara-corri"], "after the second entry");
+}
+
+/// The same if he closes the program right after he has asked for them.
+#[test]
+fn hints_that_were_asked_for_again_still_come_after_a_new_start_of_the_program() {
+    let mut test = Test::new();
+    let learnt = |test: &Test| test.0.world().resource::<Options>().0.learnt.clone();
+    test.0.world_mut().resource_mut::<Game>().0.place = Some([40.0, 0.0, 25.0]);
+    test.go(AppState::MainMenu);
+    test.set(hints::Hints::default());
+    // What the store has kept: the emptied list.
+    test.0.world_mut().resource_mut::<Options>().0.learnt.clear();
+    test.0.update();
+    test.go(AppState::InGame);
+    test.play(1.5);
+    assert!(learnt(&test).is_empty(), "written back at once: {:?}", learnt(&test));
+    test.teaches("Clic", RUN);
+}
+
 #[test]
 fn every_hint_of_the_way_comes_when_it_is_needed_and_goes_when_it_is_done() {
     let mut test = Test::new();
@@ -996,31 +1040,6 @@ fn a_power_is_explained_when_it_can_be_used() {
     assert_eq!(test.hint(), None, "nobody has to be healed");
     test.hero(|life: &mut Life| life.now = 40.0, 1.0);
     test.teaches("Tab", "per il superpotere Marea Curativa");
-}
-
-#[test]
-fn whoever_goes_on_with_a_game_is_not_taught_again() {
-    let hints_of = |change: &dyn Fn(&mut Progress)| {
-        let mut test = Test::new();
-        test.go(AppState::MainMenu);
-        let mut game = Progress::new(HeroId::Toro, Difficulty::Facile, 1);
-        game.place = Some([50.0, 0.0, 25.0]);
-        change(&mut game);
-        test.set(Game(game));
-        test.go(AppState::InGame);
-        test.stand(Vec3::new(50.0, 0.0, 25.0), 3.0);
-        let first = test.hint();
-        test.play(8.0);
-        [first, test.hint()].map(|hint| hint.map(|(_, words)| words))
-    };
-    assert_eq!(hints_of(&|_| {}), [None, Some(GOAL.into())]);
-    assert_eq!(hints_of(&|game| game.seeds_found = 1), [None, None]);
-    // Whoever has left at once has never run.
-    let start = course().0.places.start;
-    assert_eq!(
-        hints_of(&|game| game.place = Some(start.into()))[0].as_deref(),
-        Some(RUN)
-    );
 }
 
 /// The options are kept for the next day, and with them what the player does not need to read any more. A new game tells nothing about it.
@@ -1589,19 +1608,6 @@ fn whoever_stands_before_somebody_learns_to_talk() {
     );
     let learnt = &test.0.world().resource::<Options>().0.learnt;
     assert_eq!(learnt[..], ["impara-parla"]);
-    // Whoever has got a quest has talked to somebody.
-    let mut test = Test::new();
-    test.asks("rami", 0, 0);
-    test.enter_again();
-    test.play(1.0);
-    assert!(
-        test.0
-            .world()
-            .resource::<Options>()
-            .0
-            .learnt
-            .contains(&"impara-parla".into())
-    );
 }
 
 #[test]

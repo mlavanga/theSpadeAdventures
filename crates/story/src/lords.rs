@@ -33,7 +33,7 @@ pub struct Rumours {
 
 impl Rumours {
     /// A game starts. Of the lords who have fallen in it before nobody speaks any more. But whoever has a seed already may not know yet that
-    /// Mirta has something to ask.
+    /// Mirta has something to ask: it is said again until she has asked.
     pub fn begin(&mut self, game: &Progress) {
         *self = Self {
             warned: vec![0; lords().each.len()],
@@ -83,7 +83,7 @@ impl Rumours {
     /// The next line that has been waiting, unless it is not true any more.
     fn waited(&mut self, game: &Progress) -> Option<&'static str> {
         let line = self.waiting.pop_front()?;
-        (line != lords().mirta_asks || ts_quests::is_offered(game, LORDS)).then_some(line)
+        (line != lords().mirta_asks || ts_quests::is_wanted_by_mirta(game)).then_some(line)
     }
 
     /// The next line for whoever comes near an arena for the first time.

@@ -18,7 +18,7 @@ pub enum Does {
     #[default]
     Stands,
     Talks,
-    /// The heart of the forest burns again.
+    /// The heart of the forest burns again, or all lords have fallen and Mirta knows it, for as long as the hero stays in the village.
     Dances,
 }
 

@@ -12,6 +12,7 @@ mod search;
 mod walk;
 
 pub use far::{Answer, Atlas, Circle, Leg, Link, Rates};
+pub use ground::RIM;
 pub use search::{Arrival, Ways};
 pub use walk::Walk;
 

@@ -633,6 +633,10 @@ impl Step<'_, '_> {
     }
 
     fn pass_time(&mut self) {
+        // Also in a roll, and while he gets up from a fall.
+        if self.is_on_ground() && self.keys().is_none() {
+            self.motion.has_flown = false;
+        }
         let (soles, far) = (self.soles(), self.tuning.climb.done);
         let motion = &mut *self.motion;
         motion.done = motion.done.filter(|(_, end)| end.distance(soles) < far);
@@ -1508,7 +1512,6 @@ impl Step<'_, '_> {
                 }
             }
             None => {
-                self.motion.has_flown = false;
                 if self.motion.around.take().is_some() {
                     self.motion.walk.clear();
                 }
@@ -1552,9 +1555,11 @@ impl Step<'_, '_> {
         }
     }
 
-    /// Whoever holds the keys, or a thumb on the stick, for a moment after he has landed does not want to run off the platform at once. What is
-    /// left of his wish leads along its rim.
+    /// Whoever holds the keys, or a thumb on the stick, for a moment after he has landed does not want to run off the platform at once. He goes to
+    /// the place of it that is nearest to where they lead, so what is left of his wish leads along its rim.
     fn stay_up(&mut self, wish: Vec3) -> Vec3 {
+        /// Metres that he keeps from the rim. A little less already counts as a drop.
+        const KEEPS: f32 = ts_nav::RIM + 0.02;
         let soles = self.soles();
         let Some(floor) = self.platform_at(soles) else {
             return wish;
@@ -1566,9 +1571,9 @@ impl Step<'_, '_> {
         let wish = if is_firm(wish * seconds) {
             wish
         } else {
-            let out = flat(soles - floor.center).normalize_or_zero();
-            let along = wish - out * wish.dot(out).max(0.0);
-            if is_firm(along * seconds) { along } else { Vec3::ZERO }
+            let end = flat(soles + wish * seconds - floor.center).clamp_length_max(floor.radius - KEEPS);
+            let way = floor.center + end - soles;
+            if is_firm(way) { flat(way) / seconds } else { Vec3::ZERO }
         };
         // He has come down right before the rim, with all his momentum.
         if !is_firm(self.motion.pace * 2.0 * STEP_SECONDS) {

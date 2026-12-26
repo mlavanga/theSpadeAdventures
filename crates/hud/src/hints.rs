@@ -16,7 +16,7 @@ use ts_contracts::{
     Act, Body, Conditions, Deed, Enemy, Energy, FrameInput, Game, GoalAt, Hero, Journey, Life, MainAction, MainCamera,
     Options, Panel, Realm, Recharge, SaveTrouble, Target, Vine, Vines, Way,
 };
-use ts_core::{Control, Errand, Progress};
+use ts_core::Control;
 use ts_i18n::{Key, fill, key, names, text};
 use ts_quests::{LESSON, What};
 
@@ -164,24 +164,6 @@ impl Hint {
     /// seed in the trees.
     fn comes_back(self) -> Option<f32> {
         (self == Self::Climb).then_some(120.0)
-    }
-
-    /// Whether whoever has played this game so far has done it.
-    fn is_old(self, game: &Progress, start: Vec3) -> bool {
-        match self {
-            Self::Run => game
-                .place
-                .is_some_and(|place| Vec3::from(place).distance(start) > STROLL),
-            Self::Goal => game.seeds_found != 0,
-            Self::Strike => game.enemies_defeated > 0,
-            Self::Altar => game.altar.is_some(),
-            // Nobody gets a quest or goes on in the first lesson without it.
-            Self::Talk => game
-                .errands
-                .iter()
-                .any(|errand| errand.name != LESSON || (1..Errand::DONE).contains(&errand.step)),
-            _ => false,
-        }
     }
 }
 
@@ -404,16 +386,12 @@ pub fn notice(options: Res<Options>, mut hints: ResMut<Hints>) {
     }
 }
 
-/// Another game begins or goes on. What the player knows he still knows, and a game that goes on tells more.
-pub fn begin(game: Option<Res<Game>>, realm: Option<Res<Realm>>, mut hints: ResMut<Hints>) {
+/// Another game begins or goes on. What the player knows he still knows. How far the game is says nothing about it: he may have asked to hear
+/// everything again.
+pub fn begin(mut hints: ResMut<Hints>) {
     let hints = &mut *hints;
     (hints.shown, hints.share, hints.rests) = (None, 0.0, RESTS);
     hints.trail = Trail::default();
-    if let (Some(game), Some(realm)) = (game, realm) {
-        for (hint, known) in ALL.iter().zip(&mut hints.known) {
-            *known |= hint.is_old(&game.0, realm.places.start);
-        }
-    }
 }
 
 /// He is talking to somebody of the village.

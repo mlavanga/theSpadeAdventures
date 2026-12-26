@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use ts_contracts::{Banner, Body, Enemy, Game, Hero, Journey, Phase, SaveTrouble, Saving, Target};
 use ts_core::Errand;
 use ts_i18n::{Key, fill, key, names, text};
-use ts_quests::LESSON;
+use ts_quests::{LESSON, lords};
 
 use crate::brush::Brush;
 use crate::form::{Form, Shapes};
@@ -46,15 +46,6 @@ const NOW: [Key; 10] = [
     key!("viaggio-interrotto"),
     key!("viaggio-fermo"),
 ];
-/// What whoever comes near a lord should know. As soon as the fight has begun it is old.
-const BEFORE: [Key; 6] = [
-    key!("storia-mapinguari-prima-1"),
-    key!("storia-mapinguari-prima-2"),
-    key!("storia-colosso-prima-1"),
-    key!("storia-colosso-prima-2"),
-    key!("storia-re-prima-1"),
-    key!("storia-re-prima-2"),
-];
 /// How dark it is behind the words.
 const GROUND: f32 = 0.88;
 /// Seconds that the result of saving stays.
@@ -69,7 +60,7 @@ struct Note {
     patience: f32,
     /// It is about this very moment, and the others make way for it.
     is_now: bool,
-    /// It is one of [`BEFORE`].
+    /// It says what whoever comes near a lord should know. As soon as the fight has begun it is old.
     is_warning: bool,
 }
 
@@ -384,7 +375,7 @@ pub fn show_banners(
                 text: text.into(),
                 patience: if is_now { 0.0 } else { PATIENCE },
                 is_now,
-                is_warning: BEFORE.contains(&key),
+                is_warning: lords().each.iter().any(|lord| lord.before.contains(&key.name())),
             });
         }
     }

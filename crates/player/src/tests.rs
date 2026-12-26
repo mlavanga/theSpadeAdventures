@@ -1341,6 +1341,92 @@ fn keys_that_are_down_since_the_flight_do_not_lead_over_the_rim() {
     }
 }
 
+/// He lands on the second platform and has held these keys since the flight.
+fn lands_with_the_keys_down() -> (Play, Vec3, Vec3) {
+    let mut play = at_the_first_vine(Difficulty::Medio);
+    let (center, next) = (play.floor(0), play.floor(1));
+    play.enter();
+    play.until("a hold on the vine", 5.0, |play| play.way() == Way::Vine(0));
+    let go = flat(next - center).normalize();
+    for tries in 0.. {
+        assert!(tries < 900, "never gets across");
+        play.step(Intent { go, ..default() });
+        let (feet, velocity) = (play.feet(), play.hero::<Body>().mover.velocity);
+        let gap = flat(next - feet).length() - 3.2;
+        if gap < 1.0 && velocity.dot(go) > 0.0 && feet.y > next.y - 0.2 {
+            break;
+        }
+    }
+    play.step(Intent {
+        go,
+        main: true,
+        ..default()
+    });
+    for tries in 0.. {
+        assert!(tries < 240, "never lands, at {}", play.feet());
+        play.step(Intent { go, ..default() });
+        if play.stands_on(1) {
+            return (play, go, next);
+        }
+    }
+    unreachable!()
+}
+
+/// Whoever lets go in the middle of a roll has let go as well, and means it when he pushes again.
+#[test]
+fn keys_let_go_during_a_roll_have_been_let_go() {
+    let (mut play, go, next) = lands_with_the_keys_down();
+    play.step(Intent {
+        go,
+        dodge: true,
+        ..default()
+    });
+    play.step(Intent { go, ..default() });
+    assert_eq!(play.hero::<Act>().deed, Some(Deed::Dodge));
+    play.steps(6);
+    assert_eq!(play.hero::<Act>().deed, Some(Deed::Dodge), "still in the roll");
+    for _ in 0..60 * 5 {
+        play.step(Intent { go, ..default() });
+    }
+    assert!(
+        play.feet().y < next.y - 3.0,
+        "still up there, {:.2} m from the middle",
+        flat(play.feet() - next).length()
+    );
+}
+
+/// What is left of his wish leads along the rim for as long as it lasts. With the stick a little aside he runs around the platform, because the
+/// camera turns after him (`follow` of camera.ron), and does not stick to the rim after one round.
+#[test]
+fn whoever_pushes_along_the_rim_does_not_stick_to_it() {
+    /// Radians per second.
+    const TURNS: f32 = 1.45;
+    let (mut play, go, next) = lands_with_the_keys_down();
+    let mut camera = f32::atan2(-go.x, -go.z);
+    let mut still = 0;
+    for step in 0..60 * 8 {
+        let way = Quat::from_rotation_y(camera - 20_f32.to_radians()) * Vec3::NEG_Z;
+        let before = play.feet();
+        play.step(Intent { go: way, ..default() });
+        let gone = flat(play.feet() - before);
+        if gone.length() > 0.02 {
+            let left = f32::atan2(-gone.x, -gone.z) - camera;
+            let left = f32::atan2(left.sin(), left.cos());
+            camera += left.clamp(-TURNS / 60.0, TURNS / 60.0);
+        }
+        let out = flat(play.feet() - next);
+        let is_along = way.reject_from(out).length() > 0.5;
+        still = if is_along && gone.length() < 0.01 { still + 1 } else { 0 };
+        assert!(
+            still < 30,
+            "stands still after {:.1} s, {:.2} m from the middle, and the stick leads {:.0} degrees aside from outwards",
+            step as f32 / 60.0,
+            out.length(),
+            out.angle_between(way).to_degrees()
+        );
+    }
+}
+
 /// Whoever points at an enemy wants to strike at it, just as whoever points at a vine wants to grab it.
 #[test]
 fn enter_strikes_at_the_enemy_under_the_pointer() {

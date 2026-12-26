@@ -68,14 +68,19 @@ const FIXED: [(&str, KeyCode); 3] = named![Escape AltLeft AltRight];
 
 pub const ESC: &str = "Escape";
 
-/// On a page these confirm and move the light, whatever they do in the game.
-const ON_PAGES: [KeyCode; 6] = [
+/// On a page these confirm and move the light, whatever they do in the game (`use_keys` in crates/ui/src/items.rs).
+const ON_PAGES: [KeyCode; 11] = [
     KeyCode::Enter,
     KeyCode::NumpadEnter,
+    KeyCode::Space,
     KeyCode::ArrowUp,
     KeyCode::ArrowDown,
     KeyCode::ArrowLeft,
     KeyCode::ArrowRight,
+    KeyCode::KeyW,
+    KeyCode::KeyS,
+    KeyCode::KeyA,
+    KeyCode::KeyD,
 ];
 
 fn is_offered(code: &str) -> bool {

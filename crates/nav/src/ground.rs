@@ -10,7 +10,7 @@ const SQUARE: f32 = 4.0;
 /// Largest room that is asked for around a body.
 pub(crate) const MOST_ROOM: f32 = 0.3;
 /// How far from the rim of a platform a way ends.
-pub(crate) const RIM: f32 = 0.12;
+pub const RIM: f32 = 0.12;
 /// Steepest ground: rise per metre. A little less than what the controller climbs.
 pub(crate) const SLOPE: f32 = 1.1;
 

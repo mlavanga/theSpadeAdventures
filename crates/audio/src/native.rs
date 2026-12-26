@@ -67,7 +67,8 @@ impl Device {
 
     /// Whoever has played until now stops by himself, if he still can.
     fn open_another(&mut self) {
-        self.wait = (2 * self.wait).min(SEARCH[1]);
+        // After a rest it is sought at once, but then it gets the time to begin as well.
+        self.wait = (2 * self.wait).clamp(SEARCH[0], SEARCH[1]);
         // Some systems have only one.
         self.spare = None;
         self.loan.turn = self.loan.turns.fetch_add(1, Ordering::Relaxed) + 1;
@@ -318,5 +319,23 @@ mod tests {
         speaker.last.1 = Some(long_ago);
         assert_eq!(speaker.now(), None);
         assert!(speaker.device.is_some_and(|device| device.spare.is_none()));
+    }
+
+    /// Headphones were put on, then the phone went into a pocket. Whoever goes on gets one device, and that needs a moment until it asks for its
+    /// first samples (2048 at once, 43 ms). It must not be closed for the next one in the picture after.
+    #[test]
+    fn whoever_comes_back_with_other_headphones_opens_one_device_and_waits_for_it() {
+        let library = Library::read().expect("the sounds are in the program");
+        let (mut speaker, stream) = Speaker::open(&library.mix);
+        let mut device = Device::new(stream);
+        device.spare = Some(App::new());
+        let turns = device.loan.turns.clone();
+        speaker.device = Some(device);
+        speaker.rest(true);
+        speaker.rest(false);
+        for _ in 0..5 {
+            speaker.now();
+        }
+        assert_eq!(turns.load(Ordering::Relaxed), 1, "devices opened in five pictures");
     }
 }

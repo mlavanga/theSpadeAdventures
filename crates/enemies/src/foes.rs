@@ -123,14 +123,25 @@ impl Foe {
         commands.entity(own).remove::<Enemy>();
     }
 
-    /// Seconds of its fall that pass within `seconds`. A lord lies there longer than the others before he dissolves.
-    fn passes(&self, down: f32, seconds: f32) -> f32 {
-        if self.kind.is_boss() && down >= SETTLED {
-            seconds * (LIES - SETTLED) / (LORD_LIES - SETTLED)
-        } else {
-            seconds
-        }
+    /// Seconds of its fall in a picture that is drawn so many seconds after the last step of the rules. `shown` are those of the picture before.
+    pub fn falls(&self, since: f32, shown: f32) -> Option<f32> {
+        self.down.map(|down| falling(self.kind, down, since, shown))
     }
+}
+
+/// Seconds of a fall that pass within `seconds`. A lord lies there longer than the others before he dissolves.
+fn passes(kind: EnemyKind, down: f32, seconds: f32) -> f32 {
+    if kind.is_boss() && down >= SETTLED {
+        seconds * (LIES - SETTLED) / (LORD_LIES - SETTLED)
+    } else {
+        seconds
+    }
+}
+
+/// Never back: after a defeat and in a conversation the rules stand still, but the clock between two of their steps does not. Whoever is falling
+/// just then would tremble, and hit the ground again and again.
+fn falling(kind: EnemyKind, down: f32, since: f32, shown: f32) -> f32 {
+    (down + passes(kind, down, since)).max(shown)
 }
 
 /// The deed that others see is the warning or the strike of the brain, with everything that holds it up. It ends when the brain has
@@ -475,7 +486,7 @@ pub fn fall(mut commands: Commands, mut foes: Query<(Entity, &mut Foe, &Body)>, 
             continue;
         };
         let down = if before < LIES {
-            before + foe.passes(before, STEP_SECONDS)
+            before + passes(foe.kind, before, STEP_SECONDS)
         } else {
             before + STEP_SECONDS
         };
@@ -523,5 +534,41 @@ fn clear(mut commands: Commands, mut arena: ResMut<Arena>, foes: Query<Entity, W
     arena.turns = Turns::default();
     for foe in &foes {
         commands.entity(foe).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_falls_goes_on_falling_and_rests_with_the_rules() {
+        for kind in [EnemyKind::TrollDiFango, EnemyKind::ReDellaFangaia] {
+            // The rules stop after so many steps: early, right before a body hits the ground, and when it lies there.
+            for steps in [3, 39, 40, 41, 200] {
+                let (mut down, mut shown, mut done, mut moved) = (0.0, 0.0, 0, 0);
+                // 144 pictures per second.
+                for picture in 1..=144 * 5 {
+                    let clock = picture as f32 / 144.0;
+                    let passed = (clock / STEP_SECONDS) as u32;
+                    while done < passed.min(steps) {
+                        down += passes(kind, down, STEP_SECONDS);
+                        done += 1;
+                    }
+                    let since = clock - passed as f32 * STEP_SECONDS;
+                    let now = falling(kind, down, since, shown);
+                    assert!(now >= shown, "{kind:?} falls back from {shown} to {now}");
+                    if passed > steps + 2 && now != shown {
+                        moved += 1;
+                    }
+                    assert!(
+                        now - down <= STEP_SECONDS + 1e-4,
+                        "{kind:?} is ahead of the rules: {now}, {down}"
+                    );
+                    shown = now;
+                }
+                assert!(moved <= 4, "{kind:?} trembles after {steps} steps, in {moved} pictures");
+            }
+        }
     }
 }

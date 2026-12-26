@@ -5,7 +5,10 @@ use ts_core::{EnemyKind, PersonId, Progress};
 use ts_i18n::key;
 
 use crate::data::{Known, Text};
-use crate::{Event, News, Quest, accept, finish, happen, is_just_won, is_news, now, people, tell, welcome};
+use crate::{
+    Event, LORDS, News, Quest, accept, finish, happen, is_just_won, is_news, note_said, now, people, quests, request,
+    tell, welcome,
+};
 
 /// Somebody of the village.
 #[derive(Debug, Deserialize)]
@@ -111,6 +114,8 @@ pub struct Conversation {
     /// The answer that was chosen: now its own lines are said.
     chosen: Option<&'static Choice>,
     line: usize,
+    /// The player has read what is asked at the end.
+    was_asked: bool,
 }
 
 impl Conversation {
@@ -129,6 +134,7 @@ impl Conversation {
             choices: choices.collect(),
             chosen: None,
             line: 0,
+            was_asked: false,
         }
     }
 
@@ -183,6 +189,7 @@ impl Conversation {
     /// `None`: it goes on, with another page or, if there is no such answer, with the same one. `Some`: it is over, and this has come of
     /// it. Skipping loses only words: what the hero gets he gets, and nothing is accepted that he has not read.
     pub fn answer(&mut self, progress: &mut Progress, answer: u8) -> Option<Vec<News>> {
+        self.was_asked |= self.asks();
         if answer == u8::MAX {
             self.chosen = self.chosen.or_else(|| self.skipped());
             return Some(self.end(progress));
@@ -217,6 +224,9 @@ impl Conversation {
         }
         if self.who == PersonId::Mirta {
             welcome(progress);
+            if self.was_asked && quests().iter().any(|quest| quest.name == LORDS && self.offers(quest)) {
+                note_said(progress, request(progress));
+            }
         }
         if let Deed::Accept(quest) = does {
             news.extend(accept(progress, quest.0));

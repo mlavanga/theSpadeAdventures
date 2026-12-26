@@ -403,3 +403,28 @@ fn on_a_page_enter_and_the_arrows_never_change_the_full_screen() {
     go_to(&mut app, Phase::Paused);
     assert_eq!(press(&mut app, KeyCode::KeyF, letter("f")).game, ["full screen"]);
 }
+
+/// Whoever gives F to the roll gets Space for the full screen, and whoever runs with E, S, D and F gets one of W, A, S and D. On every page Space
+/// confirms and those four move the light, just as Enter and the arrows do (`WAYS` and `use_keys` in crates/ui/src/items.rs).
+#[test]
+fn on_a_page_space_and_the_four_letters_do_not_change_the_full_screen_either() {
+    let mut wrong = Vec::new();
+    for (control, key) in [
+        (Control::Schiva, KeyCode::Space),
+        (Control::Avanti, KeyCode::KeyW),
+        (Control::Sinistra, KeyCode::KeyA),
+        (Control::Indietro, KeyCode::KeyS),
+        (Control::Destra, KeyCode::KeyD),
+    ] {
+        let mut app = whole_game();
+        // The two change places.
+        choose(&mut app, control, KeyCode::KeyF);
+        go_to(&mut app, Phase::Paused);
+        let told = press(&mut app, key, nothing());
+        assert_eq!(told.menus, [key], "the page has to hear it");
+        if !told.game.is_empty() {
+            wrong.push((key, told.game));
+        }
+    }
+    assert!(wrong.is_empty(), "on the page of the pause: {wrong:?}");
+}

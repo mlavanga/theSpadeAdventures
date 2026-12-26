@@ -29,7 +29,7 @@ pub struct Errand {
     pub name: String,
     /// The task that is open, or [`Errand::DONE`].
     pub step: u8,
-    /// How far that task is. What it counts depends on the task.
+    /// How far that task is. What it counts depends on the task. In a finished first lesson, `passi`, it keeps what Mirta has said (`ts_quests`).
     pub count: u32,
 }
 
