@@ -427,9 +427,6 @@ impl Level {
 const FLORA: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/data/flora.ron"));
 /// The map of the game.
 const MAP: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/data/world.ron"));
-/// The next one, of 700 m (`docs/design/world.md`, section 3). Item W7 moves this file over the one above and changes this line to the same
-/// path. Then [`WorldData::large`] is the forest of the game, and whoever tidies up replaces it everywhere.
-const LARGE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/large.ron"));
 
 impl WorldData {
     /// No water is deeper. A hero of 1.8 m can still fight in it, and nobody has to swim.
@@ -444,13 +441,45 @@ impl WorldData {
         Self::read(MAP, FLORA).unwrap_or_else(|error| panic!("assets/data/world.ron or flora.ron: {error}"))
     }
 
-    /// The forest of 700 m with its zones, waters and arenas, for tests and examples until it is the one of the game.
+    /// A forest of 280 m with five places, those of the base game, and without zones, water and arenas. It grows six times as fast as the one of
+    /// the game: for tests and examples that need some forest, and not a certain one.
     ///
     /// # Panics
     ///
-    /// If a file is damaged.
-    pub fn large() -> Self {
-        Self::read(LARGE, FLORA).unwrap_or_else(|error| panic!("crates/worldgen/large.ron or flora.ron: {error}"))
+    /// Like [`of_the_game`](Self::of_the_game).
+    pub fn small() -> Self {
+        // Each place looks as its name says.
+        let place = |name: &str, at: (f32, f32), radius: f32, role: Role| Place {
+            name: name.into(),
+            at,
+            radius,
+            role,
+            look: name.trim_start_matches("luogo-").into(),
+        };
+        Self {
+            seed: 20_061_223,
+            side: 280.0,
+            places: vec![
+                place("luogo-villaggio", (0.0, 90.0), 20.0, Role::Start),
+                place("luogo-fangaia", (-66.0, 14.0), 25.0, Role::Seed(SeedSpot::Ground)),
+                place("luogo-cantiere", (68.0, 12.0), 25.0, Role::Seed(SeedSpot::Platform)),
+                place("luogo-tana", (4.0, -82.0), 25.0, Role::Seed(SeedSpot::Ground)),
+                place("luogo-ceiba", (0.0, 0.0), 24.0, Role::Heart(4.5, 70.0)),
+            ],
+            ..Self::of_the_game().bare()
+        }
+    }
+
+    /// The same data without places and whatever lies in them, for a forest of one's own.
+    pub fn bare(self) -> Self {
+        Self {
+            places: Vec::new(),
+            zones: Vec::new(),
+            floods: Vec::new(),
+            streams: Vec::new(),
+            pieces: BTreeMap::new(),
+            ..self
+        }
     }
 
     /// Reads and checks the text of a map and the one of `flora.ron`.
@@ -576,7 +605,7 @@ mod tests {
 
     #[test]
     fn the_files_of_the_game_are_valid() {
-        for data in [WorldData::of_the_game(), WorldData::large()] {
+        for data in [WorldData::of_the_game(), WorldData::small()] {
             assert!(data.levels.windows(2).all(|pair| pair[0].reach < pair[1].reach));
             assert!(data.levels[2].reach >= data.view, "the farthest level covers the view");
             let shades = data.levels.iter().filter(|level| level.shade.is_some());
@@ -595,8 +624,8 @@ mod tests {
     #[test]
     fn a_damaged_file_is_refused() {
         let problem = |old: &str, new: &str| {
-            assert!(LARGE.contains(old) || FLORA.contains(old), "{old} is in neither file");
-            let read = WorldData::read(&LARGE.replace(old, new), &FLORA.replace(old, new));
+            assert!(MAP.contains(old) || FLORA.contains(old), "{old} is in neither file");
+            let read = WorldData::read(&MAP.replace(old, new), &FLORA.replace(old, new));
             read.map(|_| ()).expect_err(new)
         };
         assert!(problem("role: Start", "role: Sight").contains("one start"));

@@ -111,23 +111,23 @@ fn ways(land: &Land) -> u64 {
 fn the_map_of_the_game_is_the_same_to_the_bit() {
     let land = Land::new(WorldData::of_the_game());
     let known = [
-        ("seed, size and names of places", 0xd4b3_1a8b_6f37_97bb, map(&land.data)),
-        ("height of the ground", 0xff77_b863_19c7_fa89, ground(&land)),
-        ("altars, seeds and pools", 0x2d4c_23a3_36dd_c078, places(&land)),
+        ("seed, size and names of places", 0xed52_e073_35ff_d1c4, map(&land.data)),
+        ("height of the ground", 0x59e6_e9ef_b3ed_94fd, ground(&land)),
+        ("altars, seeds and pools", 0x105b_0ed1_dc97_7174, places(&land)),
         (
             "borders of the looks, room and shores",
-            0xb4d2_54ca_3f5c_17b9,
+            0x8707_3732_2c9f_ccd3,
             answers(&land),
         ),
-        ("platforms, vines and ladders", 0x69f9_40dc_dd05_4e7e, ways(&land)),
+        ("platforms, vines and ladders", 0x201d_d852_0495_fff1, ways(&land)),
     ];
     let changed = known.iter().filter(|(_, known, now)| known != now);
     let changed: Vec<String> = changed
         .map(|(what, known, now)| format!("{what}: {known:#018x} is now {now:#018x}"))
         .collect();
     assert!(
-        changed.is_empty() && MAP == 1,
-        "the map number {MAP} is not the one that saved games of number 1 know. Changed:\n{}",
+        changed.is_empty() && MAP == 2,
+        "the map number {MAP} is not the one that saved games of number 2 know. Changed:\n{}",
         changed.join("\n"),
     );
 }

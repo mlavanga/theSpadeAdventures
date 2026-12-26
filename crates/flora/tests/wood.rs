@@ -31,7 +31,7 @@ fn drawn_radius(trunk: &Geometry, axis: Vec3, way: Vec3) -> f32 {
 /// The hero runs from 24 sides against the great tree and against every tree with a platform.
 #[test]
 fn nobody_runs_into_the_wood_of_a_trunk() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let solids = forest.solids();
     let level = forest.land.data.levels[0];
     let heart = forest.routes.stop_of(forest.land.data.heart());
@@ -106,7 +106,7 @@ fn above(solids: &[Capsule], point: Vec3) -> f32 {
 /// Around every tree, from the feet to the head of whoever stands there: no wood that is not solid and no wall that is not seen.
 #[test]
 fn the_solid_wood_lies_where_the_wood_is_drawn() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let level = forest.land.data.levels[0];
     let (mut bare, mut unseen) = ((0.0_f32, Vec3::ZERO), (0.0_f32, Vec3::ZERO));
     let mut trunk = Geometry::default();
@@ -180,7 +180,7 @@ fn the_solid_wood_lies_where_the_wood_is_drawn() {
 /// Whoever climbs keeps away from the solid that is nearest to the ladder. So this has to be the trunk right behind it.
 #[test]
 fn behind_every_ladder_is_the_trunk() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let solids = forest.capsules();
     for ladder in &forest.routes.ladders {
         let middle = ladder.anchor - Vec3::Y * (0.5 * ladder.length);

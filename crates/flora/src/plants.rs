@@ -788,7 +788,7 @@ mod tests {
     /// The camera floats up to 4 m behind the hero and 2 m above. A vine that ended there would stand in the picture like a cable.
     #[test]
     fn no_vine_ends_before_the_camera() {
-        let forest = Forest::grow(WorldData::of_the_game());
+        let forest = Forest::grow(WorldData::small());
         let mut parts = Parts::default();
         let mut loose = 0;
         for cell in 0..forest.cells.len() {

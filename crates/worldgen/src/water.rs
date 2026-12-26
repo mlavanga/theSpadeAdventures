@@ -47,6 +47,9 @@ struct Basin {
 impl Basin {
     /// Outside of its rim the bank passes into the land over so many metres.
     const OUTSIDE: f32 = 16.0;
+    /// So many metres outside of its rim the water still has a level. In a small pond the bank is so steep that the next sample of the ground
+    /// lies there already, and without a level the surface would end in the air.
+    const BEYOND: f32 = 2.0;
 
     fn new(flood: Flood, seed: u64, land: impl Fn(Vec2) -> f32) -> Self {
         const STEPS: i32 = 20;
@@ -217,7 +220,11 @@ impl Waters {
         self.near_basins.of(block).fold((land, None), |(ground, level), index| {
             let basin = &self.basins[index];
             let inside = basin.inside(at);
-            let level = if inside > 0.0 { Some(basin.level) } else { level };
+            let level = if inside > -Basin::BEYOND {
+                Some(basin.level)
+            } else {
+                level
+            };
             (basin.ground(at, inside, ground), level)
         })
     }

@@ -62,7 +62,7 @@ fn wet_cells(forest: &Forest) -> Vec<usize> {
 /// The surface ends inside of the ground, at every level of detail: nobody sees its edge or looks below it.
 #[test]
 fn the_water_ends_below_its_shore() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let grid = forest.land.grid;
     let cells = wet_cells(&forest);
     assert!(cells.len() > 100, "{} cells with water", cells.len());
@@ -125,7 +125,7 @@ fn the_water_ends_below_its_shore() {
 fn water_is_drawn_where_it_is_and_nowhere_else() {
     /// Nobody sees a difference of so many metres.
     const HAIR: f32 = 0.005;
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let grid = forest.land.grid;
     let mut parts = Parts::default();
     let mut rng = Rng::new(3, "places");
@@ -167,7 +167,7 @@ fn water_is_drawn_where_it_is_and_nowhere_else() {
 /// Whoever wades is as deep in the water as it is.
 #[test]
 fn the_solid_world_knows_how_deep_the_water_is() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let solids = forest.solids();
     let half = 0.5 * forest.land.data.side as i32 as f32;
     let depth = |at: Vec2| solids.water(at.x, at.y).map(|level| level - solids.ground(at.x, at.y));
@@ -212,7 +212,7 @@ fn the_solid_world_knows_how_deep_the_water_is() {
 /// The mud pools of the places are deep enough to be felt.
 #[test]
 fn one_wades_through_the_mud_pools_too() {
-    for data in [WorldData::of_the_game(), WorldData::large()] {
+    for data in [WorldData::small(), WorldData::of_the_game()] {
         let forest = Forest::grow(data);
         let solids = forest.solids();
         for pool in &forest.land.pools {
@@ -235,7 +235,7 @@ fn one_wades_through_the_mud_pools_too() {
 /// The water lies in the squares of the ground, so it never costs more triangles than that.
 #[test]
 fn the_water_costs_no_more_than_the_ground_below_it() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let mut parts = Parts::default();
     let mut most = [0; 3];
     let cells = wet_cells(&forest);
@@ -269,16 +269,16 @@ fn what_is_solid_says_how_dry_it_is() {
         (0..STEPS - 13).for_each(|step| forest.draw(cell, step, level, parts));
     };
     let mut parts = Parts::default();
-    let today = Forest::grow(WorldData::of_the_game());
-    for cell in 0..today.cells.len() {
-        draw(&today, cell, 1, &mut parts);
+    let without = Forest::grow(WorldData::small());
+    for cell in 0..without.cells.len() {
+        draw(&without, cell, 1, &mut parts);
         for layer in solid {
             let is_dry = parts.get(layer).colors.iter().all(|color| color[3] == 255);
             assert!(is_dry, "{layer:?} in cell {cell} of a forest without floods is wet");
         }
     }
 
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let (land, grid) = (&forest.land, forest.land.grid);
     let mut cells = wet_cells(&forest);
     let around = |cell: &usize| grid.around(grid.cell(*cell), 1);

@@ -1,6 +1,7 @@
 //! Pictures of the forest without a window, with plain materials: `cargo run -p ts_world --example forest -- [name ...]`.
 //!
-//! They are saved in `artifacts/B/forest`. The game looks different, because `ts_materials` and `ts_render` dress it.
+//! One of every place, of the seeds and of what hangs in the trees. They are saved in `artifacts/forest`. The game looks different, because
+//! `ts_materials` and `ts_render` dress it.
 
 mod plain;
 
@@ -51,8 +52,8 @@ fn main() {
             }
             stage.play(seconds);
         }
-        stage.picture(format!("artifacts/B/forest/{name}.png"));
-        println!("artifacts/B/forest/{name}.png");
+        stage.picture(format!("artifacts/forest/{name}.png"));
+        println!("artifacts/forest/{name}.png");
     }
 }
 
@@ -116,34 +117,44 @@ fn views(world: &World) -> Vec<(String, Vec3, Vec3)> {
         let middle = vine.anchor.lerp(vine.tip, 0.8);
         add("07-swing", stand(realm, middle, 9.0, 3.0), middle);
     }
-    for (index, name) in ["fangaia", "cantiere", "tana"].iter().enumerate() {
-        let mark = places.landmarks.iter().find(|mark| mark.name.ends_with(name));
-        let center = mark.map_or(places.seeds[index], |mark| mark.center);
-        for (part, away, height) in [("a", 20.0, 2.6), ("b", 13.0, 5.5)] {
-            let eye = stand(realm, center + up(1.5), away, height);
-            add(&format!("1{index}-{name}-{part}"), eye, center + up(1.5));
-        }
-        let seed = places.seeds[index];
+    let named = places.landmarks.iter().filter(|mark| !mark.is_zone());
+    for (index, mark) in named.enumerate() {
+        let name = mark.name.trim_start_matches("luogo-");
+        let at = mark.center + up(1.5);
         add(
-            &format!("1{index}-{name}-seed"),
-            stand(realm, seed, 6.0, 2.6),
-            seed + up(0.3),
+            &format!("{}-{name}", 10 + index),
+            stand(realm, at, 0.7 * mark.radius, 3.0),
+            at,
+        );
+    }
+    for (index, seed) in places.seeds.iter().enumerate() {
+        add(
+            &format!("4{index}-seed"),
+            stand(realm, *seed, 6.0, 2.6),
+            *seed + up(0.3),
         );
     }
     let heart = places.heart;
-    add("20-ceiba", stand(realm, heart, 27.0, 3.0), heart + up(9.0));
-    add("21-ceiba-foot", stand(realm, heart, 9.0, 2.6), heart + up(3.0));
-    add("22-ceiba-up", stand(realm, heart, 11.0, 1.7), heart + up(16.0));
-    add("30-high", vec3(-40.0, 62.0, 110.0), vec3(5.0, 8.0, 10.0));
-    add("31-high-edge", vec3(20.0, 26.0, -60.0), vec3(110.0, 8.0, -110.0));
-    let foot = vec3(128.0, 0.0, 48.0).with_y(realm.solids.ground(128.0, 48.0));
-    add("32-ridge", stand(realm, foot, 20.0, 2.5), foot + up(4.0));
-    for (index, (x, z)) in [(-30.0, 55.0), (35.0, 45.0), (45.0, -40.0), (-55.0, -45.0)]
+    add("50-ceiba", stand(realm, heart, 27.0, 3.0), heart + up(9.0));
+    add("51-ceiba-foot", stand(realm, heart, 9.0, 2.6), heart + up(3.0));
+    add("52-ceiba-up", stand(realm, heart, 11.0, 1.7), heart + up(16.0));
+    // Every zone from above the crowns.
+    let zones = places.landmarks.iter().filter(|mark| mark.is_zone());
+    for (index, zone) in zones.enumerate() {
+        let name = zone.name.trim_start_matches("luogo-");
+        let eye = zone.center + vec3(0.0, 55.0, 75.0);
+        add(&format!("6{index}-high-{name}"), eye, zone.center + up(4.0));
+    }
+    // The foot of the ridge: the terrain ends 14 m behind its crest, and its slope is 12 m wide.
+    let edge = 0.5 * realm.solids.terrain().scale().x - 26.0;
+    let foot = vec3(edge, realm.solids.ground(edge, 160.0), 160.0);
+    add("70-ridge", stand(realm, foot, 20.0, 2.5), foot + up(4.0));
+    for (index, (x, z)) in [(-30.0, 55.0), (35.0, 45.0), (150.0, -150.0), (-130.0, 160.0)]
         .into_iter()
         .enumerate()
     {
         let at = vec3(x, realm.solids.ground(x, z) + 1.6, z);
-        add(&format!("4{index}-wild"), stand(realm, at, 10.0, 2.2), at);
+        add(&format!("8{index}-wild"), stand(realm, at, 10.0, 2.2), at);
     }
     views
 }

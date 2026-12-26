@@ -7,7 +7,7 @@ use ts_core::Rng;
 use ts_worldgen::{HEART_ROOTS, Land, Near, Place, Role, Ways};
 
 use crate::net::neighbours;
-use crate::rules::{CLEAR, FROM_THE_RIDGE, HALF_GAP, LEAST_APART};
+use crate::rules::{CLEAR, FROM_THE_RIDGE, HALF_GAP, LADDER_ASIDE, LEAST_APART};
 use crate::{Ladder, NEAR, Routes, Stop, Swing, beside, cross};
 
 /// Different courses of a chain that are tried, and the best one is taken.
@@ -406,12 +406,18 @@ fn ladder(land: &Land, stops: &[Stop], swings: &[Swing], index: usize) -> Ladder
         if is_first { swing.along } else { -swing.along }
     });
     let leaving: Vec<Vec2> = swings.collect();
+    // A degree more than the rule asks for, so that no last digit decides.
+    let too_near = libm::cosf((LADDER_ASIDE + 1.0).to_radians());
     let score = |out: &Vec2| {
         let nearest = leaving.iter().map(|way| way.dot(*out)).fold(-1.0, f32::max);
         let fits = wanted.map_or(0.0, |wanted| (wanted - center).normalize_or_zero().dot(*out));
         let is_dry = land.shore(center + *out * (away + 0.6)) > 0.3;
-        // Vines leave a gap of 40 degrees at least.
-        0.6 * fits - 4.0 * (nearest - 0.76).max(0.0) - if is_dry { 0.0 } else { 0.5 }
+        let is_in_the_way = nearest > too_near;
+        // Beyond 40 degrees from a vine nothing gets better.
+        0.6 * fits
+            - 4.0 * (nearest - 0.76).max(0.0)
+            - if is_dry { 0.0 } else { 0.5 }
+            - if is_in_the_way { 9.0 } else { 0.0 }
     };
     // At the great tree it hangs in the middle between two roots, and the seeds are planted there as well.
     let is_heart = stop.place == Some(land.data.heart());
@@ -443,9 +449,9 @@ mod tests {
 
     use super::*;
 
-    /// The forest of the game and the one of 700 m.
+    /// A small forest and the one of the game.
     fn forests() -> [(Land, Routes); 2] {
-        [WorldData::of_the_game(), WorldData::large()].map(|data| {
+        [WorldData::small(), WorldData::of_the_game()].map(|data| {
             let land = Land::new(data);
             let routes = Routes::plan(&land);
             (land, routes)
@@ -550,11 +556,11 @@ mod tests {
         );
     }
 
-    /// Every chain of the large map looks only at what is near. This gives the same costs, to the bit, as looking at everything, and whoever
+    /// Every chain of the game looks only at what is near. This gives the same costs, to the bit, as looking at everything, and whoever
     /// stops counting early still knows which course is the best.
     #[test]
     fn a_chain_misses_nothing_that_matters_to_it() {
-        let land = Land::new(WorldData::large());
+        let land = Land::new(WorldData::of_the_game());
         let ways = &land.data.ways;
         let mut rng = Rng::new(land.data.seed, "routes");
         let mut places: Vec<Draft> = Vec::new();
@@ -612,7 +618,7 @@ mod tests {
     /// Two vines reach 40 m at most, and three need 45 m. Between places that are 42 m apart only a bend makes the gaps fit.
     #[test]
     fn vines_lead_over_any_distance() {
-        let mut data = WorldData::of_the_game();
+        let mut data = WorldData::small();
         data.places
             .retain(|place| matches!(place.role, Role::Start | Role::Heart(..)));
         let land = Land::new(data);
@@ -667,7 +673,7 @@ mod tests {
 
     #[test]
     fn a_platform_fits_itself_to_its_gaps() {
-        let ways = &WorldData::of_the_game().ways;
+        let ways = &WorldData::small().ways;
         let draft = |x: f32, radius: f32, place: Option<usize>| Draft {
             at: vec2(x, 0.0),
             radius,

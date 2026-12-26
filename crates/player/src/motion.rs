@@ -628,9 +628,12 @@ impl Step<'_, '_> {
                     !vine.is_ladder || flat(vine.anchor - floor.center).length() < floor.radius + 1.0
                 })
             };
+            let is_up_here = self.platform_at(soles).is_some();
             let ease = |index: usize| {
                 let (vine, way) = (vines.0[index], ropes.all[index].tip - hands);
-                let is_out_of_reach = held == Some(index) || flat(way).length() > 40.0;
+                // From one platform nobody gets to the ladder of another one, except over that one.
+                let is_over_there = vine.is_ladder && is_up_here && is_in_front(index);
+                let is_out_of_reach = held == Some(index) || flat(way).length() > 40.0 || is_over_there;
                 // It swings past the hero while he clicks on something else. On a ladder that is only one tap too many.
                 let is_left = motion.has_just_left(index, if vine.is_ladder { again } else { clear });
                 if is_out_of_reach || is_left || passed == Some(index) {

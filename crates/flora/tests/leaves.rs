@@ -30,7 +30,7 @@ fn drawn(forest: &Forest, cell: usize, level: usize, steps: impl Iterator<Item =
 
 #[test]
 fn the_leaves_of_a_cell_are_the_same_in_every_order_of_drawing() {
-    for data in [WorldData::of_the_game(), WorldData::large()] {
+    for data in [WorldData::small(), WorldData::of_the_game()] {
         let (first, second, third) = (
             Forest::grow(data.clone()),
             Forest::grow(data.clone()),
@@ -71,7 +71,7 @@ fn the_leaves_of_a_cell_are_the_same_in_every_order_of_drawing() {
 /// known beforehand.
 #[test]
 fn leaves_unfold_when_their_cell_is_drawn() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let out = |cell: usize| {
         forest.cells[cell]
             .trees
@@ -102,7 +102,7 @@ fn leaves_unfold_when_their_cell_is_drawn() {
 /// Whoever wants to know how high the leaves are does not have to unfold them.
 #[test]
 fn the_top_of_a_cell_is_known_without_its_leaves() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let (mut most, mut sum, mut count) = (0.0f32, 0.0, 0);
     for (index, cell) in forest.cells.iter().enumerate() {
         let top = forest.top(index);
@@ -125,7 +125,7 @@ fn the_top_of_a_cell_is_known_without_its_leaves() {
 fn no_leaf_and_no_branch_grows_into_a_way() {
     /// Nothing of a tree is farther from its foot, except of the great one.
     const REACH: f32 = 26.0;
-    for data in [WorldData::of_the_game(), WorldData::large()] {
+    for data in [WorldData::small(), WorldData::of_the_game()] {
         let forest = Forest::grow(data);
         let routes = &forest.routes;
         let near = |at: Vec3, reach: f32| {

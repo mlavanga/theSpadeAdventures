@@ -1,4 +1,4 @@
-//! Looks for a seed for the large map: `cargo run -p ts_routes --example seeds -- [how many] [first seed] [map.ron] [ways]`.
+//! Looks for a seed for the forest of the game: `cargo run -p ts_routes --example seeds -- [how many] [first seed] [map.ron] [ways]`.
 //!
 //! By default it tries 50 seeds, from the one of the map on, in about a minute. For each of them it lays out the ground and the ways, plants the
 //! forest, and prints the worst that it found for every rule. Then it says where rules are broken and which place is nearest to that, and at the
@@ -11,7 +11,7 @@ mod forest;
 
 use std::collections::BTreeMap;
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -32,21 +32,18 @@ struct Wishes {
 impl Wishes {
     fn read() -> Result<Self, Box<dyn Error>> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        // Until the large map is the one of the game.
-        let maps = ["crates/worldgen/large.ron", "assets/data/world.ron"].map(|map| root.join(map));
-        let mut map: Option<PathBuf> = maps.into_iter().find(|map| map.exists());
+        let mut map = root.join("assets/data/world.ron");
         let (mut numbers, mut with_forest) = (Vec::new(), true);
         for word in std::env::args().skip(1) {
             match word.as_str() {
                 "ways" => with_forest = false,
-                file if file.ends_with(".ron") => map = Some(file.into()),
+                file if file.ends_with(".ron") => map = file.into(),
                 number => {
                     let number = number.parse();
                     numbers.push(number.map_err(|_| format!("{word}? Give [how many] [first seed] [map.ron] [ways]"))?);
                 }
             }
         }
-        let map = map.ok_or("there is no map")?;
         println!("{}", map.display());
         let flora = std::fs::read_to_string(root.join("assets/data/flora.ron"))?;
         let data = WorldData::read(&std::fs::read_to_string(map)?, &flora)?;

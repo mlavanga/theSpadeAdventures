@@ -26,7 +26,7 @@ fn mean(values: impl Iterator<Item = f32>) -> f32 {
 
 /// Changes every look of the game.
 fn forest_with(change: impl Fn(&mut Look)) -> Forest {
-    let mut data = WorldData::of_the_game();
+    let mut data = WorldData::small();
     data.looks.values_mut().for_each(change);
     Forest::grow(data)
 }
@@ -109,7 +109,7 @@ fn a_crown_is_dark_inside_and_bright_outside() {
 /// Leaves that all point to the side make a flat pad. In a round one some point upwards and some hang.
 #[test]
 fn leafy_branches_are_round() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let ways = forest.cells.iter().flat_map(|cell| &cell.trees);
     let ways = ways.flat_map(|tree| &tree.twigs).map(|twig| twig.way.normalize().y);
     let ways: Vec<f32> = ways.collect();
@@ -126,7 +126,7 @@ fn leafy_branches_are_round() {
 /// Yellow-green like neon: the shader makes everything still warmer where the sun shines.
 #[test]
 fn no_leaf_shines_like_neon() {
-    for (name, look) in &WorldData::of_the_game().looks {
+    for (name, look) in &WorldData::small().looks {
         for (red, green, blue) in [look.leaves.0, look.leaves.1, look.plants.0, look.plants.1] {
             assert!(
                 red <= 0.8 * green + 1e-4,
@@ -149,7 +149,7 @@ fn feet(plants: &Geometry) -> Vec<Vec2> {
 /// Plants stand on the ground because it is dark among their stalks: at the foot of the leaves, and on the ground around them.
 #[test]
 fn it_is_dark_among_the_stalks() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut parts = Parts::default();
     let (mut low, mut high) = (Vec::new(), Vec::new());
     for cell in (0..forest.cells.len()).step_by(3) {
@@ -171,7 +171,7 @@ fn it_is_dark_among_the_stalks() {
 /// The light that the plants leave the ground, compared with the places where they stand.
 #[test]
 fn plants_keep_the_light_from_the_ground_below_them() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let grid = forest.land.grid;
     let mut parts = Parts::default();
     let (mut below, mut beside) = (Vec::new(), Vec::new());
@@ -252,7 +252,7 @@ fn the_drawn_ground_is_darker_below_a_group_of_plants() {
 fn thickets_and_bare_places_alternate() {
     /// Side of the squares, in metres.
     const SQUARE: f32 = 3.5;
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut parts = Parts::default();
     let mut counts = std::collections::BTreeMap::<[i32; 2], usize>::new();
     let is_inside = |at: Vec2| forest.land.outside(at) < -4.0;

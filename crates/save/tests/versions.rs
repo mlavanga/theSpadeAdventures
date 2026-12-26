@@ -34,6 +34,7 @@ fn game() -> Progress {
             count: 0,
         }],
         sap: 3,
+        map: 1,
         seconds_played: 1874.5,
         ..Progress::new(HeroId::Iara, Difficulty::Medio, 16_045_690_984_503_098_046)
     }

@@ -50,6 +50,31 @@ struct Flat {
     radius: f32,
     border: f32,
     level: f32,
+    /// An island in a flood is no circle: this is the noise of its bays and headlands.
+    shore: Option<u64>,
+}
+
+impl Flat {
+    /// Most metres that a headland reaches out.
+    const HEADLAND: f32 = 7.0;
+
+    /// Most metres from its middle at which it still shapes the ground.
+    fn reach(&self) -> f32 {
+        self.radius + self.border + self.shore.map_or(0.0, |_| Self::HEADLAND)
+    }
+
+    /// How much of the ground at a place belongs to it, from 0 to 1. Its circle is always whole.
+    fn share(&self, at: Vec2) -> f32 {
+        let headland = self.shore.map_or(0.0, |seed| {
+            let part = |salt: u64, width: f32| noise(seed ^ salt, at.x / width, at.y / width);
+            Self::HEADLAND * (0.5 + 0.31 * part(51, 17.0) + 0.19 * part(52, 7.0))
+        });
+        smooth(
+            self.radius + self.border,
+            self.radius,
+            self.center.distance(at) - headland,
+        )
+    }
 }
 
 /// The ground of the whole area. Between its samples, one per metre, it is made of the same triangles as the solid ground of
@@ -86,7 +111,7 @@ impl Land {
         let pools = pools(&data, &sites, &flats, grid, &waters);
         // The mud ends within a metre and a half of its edge.
         let near_pools = Near::new(grid, pools.iter().map(|pool| (pool.center, pool.radius + NEAR)));
-        let near_flats = Near::new(grid, flats.iter().map(|flat| (flat.center, flat.radius + flat.border)));
+        let near_flats = Near::new(grid, flats.iter().map(|flat| (flat.center, flat.reach())));
         let samples = grid.side() as usize + 1;
         let place = |index: usize| index as f32 - 0.5 * grid.side();
         let (mut hills, mut wet) = (Hills::new(&data), Vec::new());
@@ -370,10 +395,9 @@ fn raw(data: &WorldData, at: Vec2) -> f32 {
 }
 
 fn flattened<'a>(flats: impl IntoIterator<Item = &'a Flat>, at: Vec2, height: f32) -> f32 {
-    flats.into_iter().fold(height, |height, flat| {
-        let share = smooth(flat.radius + flat.border, flat.radius, flat.center.distance(at));
-        height + (flat.level - height) * share
-    })
+    flats
+        .into_iter()
+        .fold(height, |height, flat| height + (flat.level - height) * flat.share(at))
 }
 
 /// Level ground at the places, dry also in the middle of a flood.
@@ -381,6 +405,7 @@ fn flats(data: &WorldData, sites: &[Site], grid: Grid, waters: &Waters) -> Vec<F
     /// The basins of mud pools stay above the water, too.
     const MARSH: f32 = 0.6;
     let mut flats: Vec<Flat> = Vec::new();
+    let is_flooded = |at: Vec2| waters.flooded(grid.block_at(at), at, 0.0).1.is_some();
     let mut add = |center: Vec2, radius: f32, border: f32, above: f32, level: &dyn Fn(&[Flat], f32) -> f32| {
         let block = grid.block_at(center);
         let (ground, _) = waters.flooded(block, center, raw(data, center));
@@ -391,6 +416,7 @@ fn flats(data: &WorldData, sites: &[Site], grid: Grid, waters: &Waters) -> Vec<F
             radius,
             border,
             level,
+            shore: is_flooded(center).then_some(data.seed ^ flats.len() as u64),
         });
     };
     for (place, site) in data.places.iter().zip(sites) {
@@ -405,8 +431,7 @@ fn flats(data: &WorldData, sites: &[Site], grid: Grid, waters: &Waters) -> Vec<F
         };
         let has_pools = data.look(&place.look).pools > 0;
         // Where nobody has to stand, the tree with the platform stands in the water.
-        let is_flooded = waters.flooded(grid.block_at(center), center, 0.0).1.is_some();
-        if has_pools || !is_flooded || !matches!(place.role, Role::Sight | Role::Altar) {
+        if has_pools || !is_flooded(center) || !matches!(place.role, Role::Sight | Role::Altar) {
             add(
                 center,
                 radius,
@@ -569,12 +594,12 @@ mod tests {
     /// Also at the banks of streams and on the shores of islands.
     #[test]
     fn everywhere_inside_the_area_one_can_walk() {
-        let large = WorldData::large();
+        let game = WorldData::of_the_game();
         let others = (1..8).map(|more| WorldData {
-            seed: large.seed + more,
-            ..large.clone()
+            seed: game.seed + more,
+            ..game.clone()
         });
-        for data in [WorldData::of_the_game(), large.clone()].into_iter().chain(others) {
+        for data in [WorldData::small(), game.clone()].into_iter().chain(others) {
             let land = Land::new(data);
             let half = (0.5 * land.data.side) as i32;
             let mut steepest = (0.0f32, Vec2::ZERO);
@@ -592,7 +617,7 @@ mod tests {
     }
 
     fn lands() -> [Land; 2] {
-        [WorldData::of_the_game(), WorldData::large()].map(Land::new)
+        [WorldData::small(), WorldData::of_the_game()].map(Land::new)
     }
 
     /// The way from the middle to the end of the land, in steps of this length.
@@ -672,7 +697,7 @@ mod tests {
 
     #[test]
     fn between_the_samples_the_ground_consists_of_triangles() {
-        let land = Land::new(WorldData::of_the_game());
+        let land = Land::new(WorldData::small());
         let corner = |x: f32, z: f32| land.height(20.0 + x, 30.0 + z);
         assert!((land.height(20.5, 30.5) - 0.5 * (corner(1.0, 0.0) + corner(0.0, 1.0))).abs() < 1e-4);
         assert!((land.height(20.25, 30.0) - (0.75 * corner(0.0, 0.0) + 0.25 * corner(1.0, 0.0))).abs() < 1e-4);

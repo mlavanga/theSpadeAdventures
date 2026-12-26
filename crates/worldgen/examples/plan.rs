@@ -1,5 +1,5 @@
 //! Prints how long it takes to plan the ground of a forest, and draws it from above:
-//! `cargo run -p ts_worldgen --example plan -- [small|large] [folder] [x z side]`, by default all of the large one, into `artifacts/full/W2`.
+//! `cargo run -p ts_worldgen --example plan -- [game|small] [folder] [x z side]`, by default all of the game's, into `artifacts/plan`.
 //!
 //! Water is blue, mud brown, trunks with platforms dark brown, altars gold, seeds pink, hand-placed pieces yellow, arenas have a red border,
 //! and vines are white.
@@ -14,12 +14,12 @@ use ts_worldgen::{Land, Look, Place, WorldData};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut words = std::env::args().skip(1);
-    let name = words.next().unwrap_or("large".into());
-    let folder = words.next().unwrap_or("artifacts/full/W2".into());
+    let name = words.next().unwrap_or("game".into());
+    let folder = words.next().unwrap_or("artifacts/plan".into());
     let numbers = words.map(|word| word.parse()).collect::<Result<Vec<f32>, _>>()?;
     let data = match name.as_str() {
-        "small" => WorldData::of_the_game(),
-        "large" => WorldData::large(),
+        "game" => WorldData::of_the_game(),
+        "small" => WorldData::small(),
         other => return Err(format!("there is no forest {other}").into()),
     };
     let times = (0..7).map(|_| {

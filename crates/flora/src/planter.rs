@@ -49,7 +49,7 @@ pub(crate) struct Planter<'a> {
 pub(crate) fn plant(land: &Land, routes: &Routes) -> Vec<Cell> {
     let mut planter = Planter {
         land,
-        paths: Paths::new(routes, land.grid),
+        paths: Paths::new(routes, land),
         cells: dry_ground(land),
     };
     planter.plant_carriers();

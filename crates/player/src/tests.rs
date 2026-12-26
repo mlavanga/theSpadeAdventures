@@ -903,6 +903,30 @@ fn a_click_on_the_ladder_is_not_forgotten() {
     });
 }
 
+/// Nobody gets from one platform to a ladder that hangs from the next one. Whoever clicks right on it wants to get over there.
+#[test]
+fn a_click_on_the_ladder_of_the_next_platform_leads_over_there() {
+    let (realm, mut vines) = course();
+    let floors = realm.solids.floors();
+    let rim = floors[1].center + flat(floors[0].center - floors[1].center).normalize() * (floors[1].radius - 0.1);
+    vines.0.push(Vine::ladder(rim, rim.y - 1.0));
+    let mut play = Play::within(realm, vines, Difficulty::Facile);
+    play.climb_up();
+    // Around the trunk to where the ladder can be seen.
+    let center = play.floor(0);
+    let ahead = flat(rim - center).normalize();
+    let aside = Vec3::new(ahead.z, 0.0, -ahead.x);
+    let aside = aside * aside.dot(play.feet() - center).signum();
+    for place in [center + aside * 2.3, center + ahead * 2.2] {
+        play.click(place);
+        play.until("the way around the trunk", 5.0, |play| {
+            flat(play.feet() - place).length() < 0.6
+        });
+    }
+    play.click(rim);
+    play.until("the next platform", 15.0, |play| play.stands_on(1));
+}
+
 /// Whoever holds the button and points ahead runs through the forest. A thin trunk on the way is no goal.
 #[test]
 fn the_held_button_leads_around_a_trunk() {

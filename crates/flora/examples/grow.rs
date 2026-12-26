@@ -1,4 +1,4 @@
-//! How long the forest takes and how much memory it needs, on the map of 700 m or on the one of the game:
+//! How long the forest takes and how much memory it needs, on the map of the game or on a small one:
 //! `cargo run -p ts_flora --example grow [small]`. Whatever else runs at the same time counts as well, so this is only indicative.
 
 use std::time::Instant;
@@ -98,9 +98,9 @@ fn measure(data: &WorldData) {
 }
 
 fn main() {
-    // One map per run, `small` or the large one: what a map gives back stays with the process, and the next one would seem to need nothing.
+    // One map per run, `small` or the one of the game: what a map gives back stays with the process, and the next one would seem to need nothing.
     match std::env::args().nth(1).as_deref() {
-        Some("small") => measure(&WorldData::of_the_game()),
-        _ => measure(&WorldData::large()),
+        Some("small") => measure(&WorldData::small()),
+        _ => measure(&WorldData::of_the_game()),
     }
 }

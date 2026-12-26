@@ -1,4 +1,4 @@
-//! The ways of the forest of 700 m: vines lead everywhere, over no arena, and around whatever is in the way.
+//! The ways of the forest of the game: vines lead everywhere, over no arena, and around whatever is in the way.
 
 use glam::{Vec2, Vec3, vec2};
 use ts_core::Rng;
@@ -78,7 +78,7 @@ fn check(land: &Land, routes: &Routes) {
 
 #[test]
 fn every_place_hangs_together() {
-    for land in seeds(&WorldData::large(), 16) {
+    for land in seeds(&WorldData::of_the_game(), 16) {
         assert_eq!(land.arenas().count(), 3);
         let routes = Routes::plan(&land);
         assert!(routes.stops.len() > 250 && routes.swings.len() > routes.stops.len());
@@ -86,7 +86,7 @@ fn every_place_hangs_together() {
     }
 }
 
-/// None of the three arenas of the large map lies between two neighbours, but the next one may.
+/// None of the three arenas of the game lies between two neighbours, but the next one may.
 #[test]
 fn a_way_leads_around_an_arena() {
     let place = |name: &str, x: f32, z: f32, role: Role| Place {
@@ -105,7 +105,7 @@ fn a_way_leads_around_an_arena() {
             place("destra", 45.0, 100.0, Role::Sight),
             place("mezzo", 0.0, 82.0, role),
         ],
-        ..WorldData::of_the_game()
+        ..WorldData::small()
     };
     let center = vec2(0.0, 82.0);
     let mut led_across = 0;
@@ -125,7 +125,7 @@ fn a_way_leads_around_an_arena() {
 /// The lists of what is near a block leave nothing out within twelve metres.
 #[test]
 fn what_is_near_is_never_overlooked() {
-    let land = Land::new(WorldData::large());
+    let land = Land::new(WorldData::of_the_game());
     let routes = Routes::plan(&land);
     let mut rng = Rng::new(1, "test");
     let mut near = 0;

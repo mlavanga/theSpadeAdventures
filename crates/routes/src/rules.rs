@@ -1,10 +1,12 @@
 //! What every forest promises to whoever travels through its trees, whatever its map and its seed. The tests ask for it, and so does
 //! whoever looks for a seed for a new map: `cargo run -p ts_routes --example seeds`.
 
+use std::f32::consts::TAU;
+
 use glam::{Vec2, Vec3, vec2};
 use ts_worldgen::{Land, Place};
 
-use crate::{Routes, Swing, beside, cross};
+use crate::{Routes, Stop, Swing, beside, cross};
 
 /// Least distance between two trunks with platforms.
 pub(crate) const LEAST_APART: f32 = 11.0;
@@ -14,6 +16,9 @@ pub(crate) const CLEAR: f32 = 1.2;
 pub(crate) const HALF_GAP: (f32, f32) = (4.4, 6.6);
 /// No platform is closer to the foot of the ridge.
 pub(crate) const FROM_THE_RIDGE: f32 = 4.0;
+/// Least angle between a ladder and a vine that leaves the same platform, in degrees. Whoever goes straight to a vine and has a ladder right
+/// before him is offered the way down instead.
+pub(crate) const LADDER_ASIDE: f32 = 15.0;
 
 /// One promise, and how close the ways of a forest come to breaking it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +79,15 @@ impl Routes {
                 (trunk.fold(f32::MAX, f32::min) - stop.trunk, at)
             })
         });
+        let beside_ladders = self.ladders.iter().flat_map(|ladder| {
+            let leaving = self.swings.iter().filter(|swing| swing.stops.contains(&ladder.stop));
+            leaving.map(|swing| {
+                let is_first = swing.stops[0] == ladder.stop;
+                let way = if is_first { swing.along } else { -swing.along };
+                let angle = libm::acosf(way.dot(ladder.out).clamp(-1.0, 1.0));
+                (angle.to_degrees(), flat(ladder.anchor))
+            })
+        });
         // Two that leave the same platform meet there.
         let crossings: Vec<Vec2> = (0..self.swings.len())
             .flat_map(|index| (0..index).map(move |other| [&self.swings[index], &self.swings[other]]))
@@ -89,6 +103,16 @@ impl Routes {
             });
             platforms.chain(vines)
         });
+        // The bark of a trunk, all around it: running water is a way for everybody on foot.
+        let runs = |at: Vec2| {
+            let water = land.water(at);
+            water.is_some_and(|water| water.depth > 0.0 && water.flow != Vec2::ZERO)
+        };
+        let is_drowned = |(stop, at): &(&Stop, Vec2)| {
+            let around = (0..16).map(|i| Vec2::from_angle(TAU * i as f32 / 16.0) * stop.trunk);
+            around.chain([Vec2::ZERO]).any(|aside| runs(*at + aside))
+        };
+        let drowned: Vec<Vec2> = stops().filter(is_drowned).map(|(_, at)| at).collect();
         let grips = self.swings.iter().flat_map(|swing| {
             let stops = swing.stops.map(|stop| self.stops[stop]);
             stops.map(|stop| (swing.tip().y - stop.center.y, flat(stop.center)))
@@ -118,6 +142,11 @@ impl Routes {
                 stops().map(|(stop, at)| (land.room(at) - stop.trunk, at)),
             ),
             Rule::new(
+                "in a stream",
+                (0.0, 0.0),
+                [(drowned.len() as f32, drowned.first().copied().unwrap_or_default())],
+            ),
+            Rule::new(
                 "to the ridge",
                 (FROM_THE_RIDGE, ANY),
                 stops().map(|(_, at)| (-land.outside(at), at)),
@@ -128,6 +157,7 @@ impl Routes {
                 stops().map(|(stop, at)| (stop.center.y - land.on(at).y, at)),
             ),
             Rule::new("grip", (0.5, 1.5), grips),
+            Rule::new("ladder off a vine", (LADDER_ASIDE, ANY), beside_ladders),
         ]
     }
 }
@@ -151,7 +181,7 @@ mod tests {
 
     #[test]
     fn both_forests_keep_all_rules() {
-        for data in [WorldData::of_the_game(), WorldData::large()] {
+        for data in [WorldData::small(), WorldData::of_the_game()] {
             let land = Land::new(data);
             let rules = Routes::plan(&land).rules(&land);
             for rule in &rules {
@@ -169,7 +199,7 @@ mod tests {
     /// Whoever looks for a seed relies on it: each of these is wrong in one way.
     #[test]
     fn every_rule_catches_what_breaks_it() {
-        let land = Land::new(WorldData::large());
+        let land = Land::new(WorldData::of_the_game());
         let on = |at: Vec2| land.on(at);
         let arena = land.arenas().next().expect("an arena");
         let stream = Vec2::from(land.data.streams[0].points[2]);
@@ -180,7 +210,7 @@ mod tests {
             routes.stops[last].foot = on(at);
             routes.stops[last].center = on(at) + Vec3::Y * above;
         };
-        let cases: [(&str, &dyn Fn(&mut Routes)); 13] = [
+        let cases: [(&str, &dyn Fn(&mut Routes)); 15] = [
             ("cut off", &|routes| {
                 routes.swings.retain(|swing| !swing.stops.contains(&last))
             }),
@@ -210,6 +240,13 @@ mod tests {
                 routes.swings[3].along = Vec2::Y;
             }),
             ("to spots, streams", &|routes| to(routes, stream)),
+            // Its middle stands on the bank, and its bark in the water.
+            ("in a stream", &|routes| {
+                let bank = (1..400).map(|step| stream + Vec2::X * 0.05 * step as f32);
+                let is_dry = |at: &Vec2| land.water(*at).is_none_or(|water| water.depth <= 0.0);
+                let bank = bank.clone().find(is_dry).expect("a bank");
+                to(routes, bank + Vec2::X * 0.5);
+            }),
             ("to the ridge", &|routes| {
                 to(routes, vec2(0.5 * land.data.side - 13.0, 0.0))
             }),
@@ -218,6 +255,11 @@ mod tests {
                 routes.stops[last].center.y = routes.stops[last].foot.y + 7.9
             }),
             ("grip", &|routes| routes.swings[3].anchor.y -= 1.1),
+            ("ladder off a vine", &|routes| {
+                let Swing { stops, along, .. } = routes.swings[0];
+                let ladder = routes.ladders.iter_mut().find(|ladder| ladder.stop == stops[0]);
+                ladder.expect("a ladder at the first place").out = along;
+            }),
         ];
         for (name, damage) in cases {
             let mut routes = Routes::plan(&land);

@@ -43,13 +43,6 @@ pub(super) fn piled(streamer: &Streamer) -> usize {
     (0..PILES).map(|pile| bytes_of(pile, streamer.pile(pile).end())).sum()
 }
 
-/// The forest of today, of which only what is near is kept, as it is with the large one.
-fn today() -> WorldData {
-    let mut data = WorldData::of_the_game();
-    data.stream.keep = 150.0;
-    data
-}
-
 /// The game without a screen, with the camera and the sun of the experiments: one shadow map that reaches 36 m.
 fn game(map: WorldData) -> App {
     let mut app = App::new();
@@ -210,8 +203,10 @@ fn assert_whole(app: &App) {
     }
 }
 
-/// Draw calls and triangles at all places of a map and at 40 other points. None may cost more than the graphics card can do.
-fn assert_cheap(map: WorldData) {
+/// Draw calls and triangles at all places and at 40 other points. None may cost more than the graphics card can do.
+#[test]
+fn from_everywhere_the_forest_is_cheap_enough() {
+    let map = WorldData::of_the_game();
     let mut rng = Rng::new(2, "viewpoints");
     let half = 0.5 * map.side - 20.0;
     let places: Vec<Vec2> = map
@@ -262,21 +257,20 @@ fn assert_cheap(map: WorldData) {
     assert!(triangles <= 600_000, "{triangles} triangles");
 }
 
+/// The way of the story, close to the ground and faster than any hero: from the pond of the village to Fangaia, Cantiere, Tana, and back to
+/// the great tree.
 #[test]
-fn from_everywhere_the_forest_is_cheap_enough() {
-    assert_cheap(today());
-}
-
-#[test]
-fn from_everywhere_the_large_forest_is_cheap_enough() {
-    assert_cheap(WorldData::large());
-}
-
-/// Runs through bends, close to the ground and faster than any hero.
-fn assert_whole_on_a_run(map: WorldData, bends: &[(f32, f32)]) {
+fn at_full_speed_there_is_never_a_hole() {
     const SPEED: f32 = 15.0;
-    let mut app = game(map);
-    let bends: Vec<Vec2> = bends.iter().copied().map(Vec2::from).collect();
+    let mut app = game(WorldData::of_the_game());
+    let bends = [
+        (-86.0, 278.0),
+        (-222.0, 40.0),
+        (222.0, 30.0),
+        (14.0, -224.0),
+        (0.0, 0.0),
+    ]
+    .map(Vec2::from);
     let (mut most, mut frames, mut fine, mut sent) = (0, 0, 0, 0);
     // The camera comes from far away, and the game shows nothing before the new surroundings are there. Then it sets out at once.
     let first = Vec3::new(bends[0].x, 8.0, bends[0].y);
@@ -315,35 +309,6 @@ fn assert_whole_on_a_run(map: WorldData, bends: &[(f32, f32)]) {
     assert!(sent as f32 <= most, "{sent} bytes in one frame");
 }
 
-#[test]
-fn at_full_speed_there_is_never_a_hole() {
-    // Bends through the whole area.
-    let bends = [
-        (0.0, 90.0),
-        (110.0, 60.0),
-        (60.0, 10.0),
-        (-110.0, 40.0),
-        (-60.0, -50.0),
-        (20.0, -20.0),
-        (110.0, -100.0),
-        (-20.0, -90.0),
-    ];
-    assert_whole_on_a_run(today(), &bends);
-}
-
-/// The way of the story: from the pond of the village to Fangaia, Cantiere, Tana, and back to the great tree.
-#[test]
-fn at_full_speed_there_is_never_a_hole_in_the_large_forest() {
-    let bends = [
-        (-86.0, 278.0),
-        (-222.0, 40.0),
-        (222.0, 30.0),
-        (14.0, -224.0),
-        (0.0, 0.0),
-    ];
-    assert_whole_on_a_run(WorldData::large(), &bends);
-}
-
 /// Nothing far away has a mesh, and what was near once has given its meshes back.
 fn assert_only_near(app: &mut App) {
     let world = app.world_mut();
@@ -377,10 +342,10 @@ fn assert_only_near(app: &mut App) {
     }
 }
 
-/// From one end of the large forest to the other, again and again: the meshes stay as many as the place needs, and all vines nearby are there.
+/// From one end of the forest to the other, again and again: the meshes stay as many as the place needs, and all vines nearby are there.
 #[test]
-fn nothing_is_left_behind_in_the_large_forest() {
-    let mut app = game(WorldData::large());
+fn nothing_is_left_behind() {
+    let mut app = game(WorldData::of_the_game());
     let blocks = app.world().resource::<Streamer>().blocks.len();
     let mut first = None;
     for (x, z) in [
@@ -443,7 +408,7 @@ fn nothing_is_left_behind_in_the_large_forest() {
 /// both are wet ground: draw calls are rare.
 #[test]
 fn water_is_water_near_the_camera_and_wet_ground_in_the_distance() {
-    let mut app = game(WorldData::large());
+    let mut app = game(WorldData::of_the_game());
     let eye = Vec3::new(-225.0, 8.0, 70.0);
     look(&mut app, eye, eye + Vec3::X);
     app.update();
@@ -472,7 +437,7 @@ fn water_is_water_near_the_camera_and_wet_ground_in_the_distance() {
 /// The graphics card gets everything in small pieces, however much grows in a block.
 #[test]
 fn no_mesh_is_larger_than_what_may_be_sent_in_a_frame() {
-    let mut app = game(today());
+    let mut app = game(WorldData::of_the_game());
     settle(&mut app);
     let world = app.world_mut();
     let most = 1000.0 * world.resource::<Streamer>().rules.sent;
@@ -520,7 +485,7 @@ fn a_piece_that_does_not_fit_waits_for_the_next_frame() {
     pace.learn(0, send(5000), 0.5, 2.0);
     assert!((pace.expected(2, send(10_000)) - 1.0).abs() < 1e-4);
 
-    let mut app = game(today());
+    let mut app = game(WorldData::small());
     let mut streamer = app.world_mut().resource_mut::<Streamer>();
     streamer.pace = pace;
     streamer.sent = 0;
@@ -541,16 +506,7 @@ fn nothing_is_left_for_later_when_the_clock_stops() {
 
 #[test]
 fn after_a_jump_the_surroundings_are_there_within_two_seconds() {
-    assert_quick_after_a_jump(today());
-}
-
-#[test]
-fn after_a_jump_in_the_large_forest_the_surroundings_are_there_within_two_seconds() {
-    assert_quick_after_a_jump(WorldData::large());
-}
-
-fn assert_quick_after_a_jump(map: WorldData) {
-    let mut app = game(map);
+    let mut app = game(WorldData::of_the_game());
     let surroundings = |app: &App| app.world().resource::<Surroundings>().0;
     settle(&mut app);
     assert_eq!(surroundings(&app), 1.0);
@@ -577,7 +533,7 @@ fn assert_quick_after_a_jump(map: WorldData) {
 
 #[test]
 fn weak_and_strong_machines_get_less_and_more() {
-    let mut app = game(today());
+    let mut app = game(WorldData::of_the_game());
     let eye = Vec3::new(30.0, 6.0, 40.0);
     look(&mut app, eye, Vec3::ZERO);
     let [weak, normal, strong] = [0.5, 1.0, 3.0].map(|reach| {
@@ -605,7 +561,7 @@ fn weak_and_strong_machines_get_less_and_more() {
 #[test]
 fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
     const SPEED: f32 = 6.0;
-    let mut app = game(today());
+    let mut app = game(WorldData::of_the_game());
     let mut rng = Rng::new(7, "rays");
     let to_sun = Vec3::new(-0.44, 0.788, -0.43).normalize();
     let (from, to) = (Vec2::new(-10.0, 88.0), Vec2::new(42.0, -66.0));
@@ -687,7 +643,7 @@ fn the_shade_of_the_leaves_stays_the_same_on_a_run() {
 /// Whatever is drawn throws no shade itself, and a block throws each kind of shade from one level only.
 #[test]
 fn the_sun_sees_every_block_once() {
-    let mut app = game(today());
+    let mut app = game(WorldData::of_the_game());
     look(&mut app, Vec3::new(20.0, 6.0, 50.0), Vec3::ZERO);
     settle(&mut app);
     let world = app.world_mut();

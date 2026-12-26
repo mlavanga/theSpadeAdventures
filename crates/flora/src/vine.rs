@@ -11,6 +11,9 @@ use crate::geometry::{Geometry, Ring, circle, tint};
 
 /// Metres of the vine that hang on below its lower end.
 const TAIL: f32 = 0.45;
+/// By how much something with three or four sides has to be thicker to look as thick as a round one, on average from all sides.
+const THREE_SIDED: f32 = 1.15;
+const FOUR_SIDED: f32 = 1.05;
 
 /// Pale old fibre and young green one, side by side in every rope, so that one sees how it is twisted.
 const FIBRE: Vec3 = vec3(0.86, 0.76, 0.48);
@@ -33,6 +36,9 @@ pub struct GrabVine {
     points: Vec<(f32, Vec3)>,
     normals: Vec<Vec3>,
     length: f32,
+    /// Leaves and flowers of a few large faces, for a vine that is seen from afar. They hang where those of the finest version hang, or one
+    /// would see how the one takes the place of the other.
+    is_plain: bool,
 }
 
 /// A horizontal direction.
@@ -59,7 +65,9 @@ impl GrabVine {
             points: Vec::new(),
             normals: Vec::new(),
             length,
+            is_plain: far > 0,
         };
+        // Every version takes the same numbers from it, in the same order.
         let mut rng = Rng::new(seed, "vine");
         match aside {
             Some(aside) => vine.ladder(vec3(aside.x, 0.0, aside.y), &mut rng, far),
@@ -76,12 +84,12 @@ impl GrabVine {
 
     fn rope(&mut self, rng: &mut Rng, far: usize) {
         let whole = self.length + TAIL;
-        let (rings, sides) = [(46, 5), (14, 3)][far.min(1)];
+        let (rings, sides, wide) = [(46, 5, 1.0), (26, 4, FOUR_SIDED)][far.min(1)];
         let phase = rng.range(0.0, TAU);
         // Two strands as thick as an arm, and a young one that climbs up around them.
         for (turn, twist, away, radius, sides, color) in [
-            (0.0, 3.6, 0.05, 0.058, sides, FIBRE),
-            (PI, 3.6, 0.05, 0.054, sides, GREEN),
+            (0.0, 3.6, 0.05, 0.058 * wide, sides, FIBRE),
+            (PI, 3.6, 0.05, 0.054 * wide, sides, GREEN),
             (phase, -2.7, 0.105, 0.019, 3, LEAF * 1.25),
         ] {
             let path = move |down: f32| {
@@ -94,8 +102,8 @@ impl GrabVine {
             };
             self.strand(path, thick, whole, rings, sides, color);
         }
-        for i in 0..[20, 9][far.min(1)] {
-            let down = 0.6 + (whole - 2.0) * (i as f32 + rng.unit()) / [20.0, 9.0][far.min(1)];
+        for i in 0..20 {
+            let down = 0.6 + (whole - 2.0) * (i as f32 + rng.unit()) / 20.0;
             let out = (rng.heading() + Vec3::Y * rng.range(-0.5, 0.3)).normalize();
             let size = rng.range(0.20, 0.34);
             self.leaf(out * 0.08 - Vec3::Y * down, out, size, LEAF.lerp(FRESH, rng.unit()));
@@ -140,7 +148,7 @@ impl GrabVine {
         let whole = self.length + 0.1;
         // To whoever stands before it.
         let ahead = vec3(aside.z, 0.0, -aside.x);
-        let (rings, sides) = [(48, 4), (12, 3)][far.min(1)];
+        let (rings, sides, thick) = [(48, 4, 0.032), (22, 4, 0.032 * FOUR_SIDED)][far.min(1)];
         // Half of the distance between the ropes, which do not hang as straight as if they were made of steel.
         let wide = |side: f32, down: f32| Ladder::HALF + 0.016 * libm::sinf(1.9 * down + side);
         for side in [-1.0, 1.0] {
@@ -150,7 +158,7 @@ impl GrabVine {
                     aside * (side * wide(side, down) + 0.027 * libm::cosf(angle)) + ahead * (0.027 * libm::sinf(angle))
                         - Vec3::Y * down
                 };
-                self.strand(path, |_| 0.032, whole, rings, sides, color);
+                self.strand(path, |_| thick, whole, rings, sides, color);
             }
         }
         for i in 1..(whole / Ladder::STEP) as usize {
@@ -160,12 +168,10 @@ impl GrabVine {
             let more = [rng.range(0.07, 0.12), rng.range(0.07, 0.12)];
             let color = RUNG * rng.range(0.8, 1.0);
             self.stick(end(-1.0, more[0]), end(1.0, more[1]), rng.range(0.030, 0.037), color);
-            if far == 0 {
-                for side in [-1.0, 1.0] {
-                    self.lashing(end(side, -0.045), end(side, 0.045), 0.05);
-                }
+            for side in [-1.0, 1.0] {
+                self.lashing(end(side, -0.045), end(side, 0.045), 0.05);
             }
-            if i % 3 == 0 && far == 0 {
+            if i % 3 == 0 {
                 let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
                 let out = (aside * side + ahead * rng.range(-0.5, 0.5) + Vec3::Y * rng.range(-0.5, 0.2)).normalize();
                 let color = LEAF.lerp(FRESH, rng.unit());
@@ -218,11 +224,20 @@ impl GrabVine {
     }
 
     fn stick(&mut self, from: Vec3, to: Vec3, radius: f32, color: Vec3) {
+        let (sides, radius) = if self.is_plain {
+            (3, radius * THREE_SIDED)
+        } else {
+            (5, radius)
+        };
         let ring = |center: Vec3, v: f32| Ring { center, radius, v };
         self.geometry
-            .tube(&[ring(from, 0.0), ring(to, 0.5)], 5, 1.0, |_, normal| {
+            .tube(&[ring(from, 0.0), ring(to, 0.5)], sides, 1.0, |_, normal| {
                 tint(color, 0.8 + 0.2 * normal.y)
             });
+        // From afar nobody sees its ends.
+        if self.is_plain {
+            return;
+        }
         let axis = (to - from).normalize_or(Vec3::X);
         self.geometry.disc(from, -axis, radius, 5, tint(color, 0.95));
         self.geometry.disc(to, axis, radius, 5, tint(color, 0.95));
@@ -235,9 +250,15 @@ impl GrabVine {
             radius,
             v: 0.3 * share,
         };
+        let color = |_: Vec3, normal: Vec3| tint(LASHING, 0.75 + 0.25 * normal.y);
+        if self.is_plain {
+            let radius = 0.85 * THREE_SIDED * radius;
+            return self
+                .geometry
+                .tube(&[ring(0.0, radius), ring(1.0, radius)], 3, 1.0, color);
+        }
         let rings = [ring(0.0, 0.7 * radius), ring(0.5, radius), ring(1.0, 0.7 * radius)];
-        self.geometry
-            .tube(&rings, 5, 1.0, |_, normal| tint(LASHING, 0.75 + 0.25 * normal.y));
+        self.geometry.tube(&rings, 5, 1.0, color);
     }
 
     /// Triangles between corners that are seen from both sides and lit from above, whichever side is seen.
@@ -261,11 +282,22 @@ impl GrabVine {
     /// A pointed leaf that is folded along its middle and hangs over at its tip.
     fn leaf(&mut self, from: Vec3, out: Vec3, size: f32, color: Vec3) {
         let side = out.cross(Vec3::Y).normalize_or(Vec3::X);
+        let normal = side.cross(out);
         let place = |ahead: f32, wide: f32| {
             let hangs = 0.38 * ahead * ahead - 0.22 * wide.abs();
             from + (out * ahead + side * wide - Vec3::Y * hangs) * size
         };
         let (deep, bright) = (color * 0.62, color);
+        if self.is_plain {
+            // As large as the other one.
+            let corners = [
+                (place(0.0, 0.0), deep),
+                (place(0.48, 0.31), bright),
+                (place(1.0, 0.0), bright),
+                (place(0.48, -0.31), bright * 0.88),
+            ];
+            return self.blade(corners, normal, [[0, 1, 2], [0, 2, 3]]);
+        }
         let corners = [
             (place(0.0, 0.0), deep),
             (place(0.36, 0.0), deep * 1.15),
@@ -277,7 +309,6 @@ impl GrabVine {
             (place(0.70, -0.19), bright * 0.88),
         ];
         let half = |near: usize, far: usize| [[0, near, 1], [1, near, far], [1, far, 2], [2, far, 3]];
-        let normal = side.cross(out);
         self.blade(corners, normal, half(4, 5));
         self.blade(corners, normal, half(6, 7));
     }
@@ -291,6 +322,16 @@ impl GrabVine {
                 let out = side * libm::cosf(angle) + other * libm::sinf(angle);
                 center + (out * away + facing * up) * size
             };
+            if self.is_plain {
+                let edge = PETAL.lerp(EDGE, 0.5);
+                let corners = [
+                    (place(0.0, 0.05, 0.06), HEART),
+                    (place(-0.36, 1.0, 0.28), edge),
+                    (place(0.36, 1.0, 0.28), edge),
+                ];
+                self.blade(corners, facing, [[0, 1, 2]]);
+                continue;
+            }
             let corners = [
                 (place(0.0, 0.05, 0.06), HEART),
                 (place(-0.44, 0.62, 0.32), PETAL),
@@ -304,7 +345,7 @@ impl GrabVine {
             center + facing * (0.17 * size),
             facing,
             0.19 * size,
-            6,
+            if self.is_plain { 4 } else { 6 },
             tint(HEART, 1.0),
         );
     }
@@ -415,6 +456,81 @@ mod tests {
             .map(|point| point[0].abs())
             .fold(0.0, f32::max);
         assert!((0.24..0.6).contains(&widest), "{widest}");
+    }
+
+    /// A vine as somebody sees it who stands so far away that a pixel is this wide, in metres: how much of every pixel is covered, and with
+    /// which colour. The nearest part hides the others.
+    fn picture(mesh: &Geometry, pixel: f32) -> Vec<([f32; 3], f32)> {
+        const WIDE: usize = 24;
+        /// Points of a pixel in each direction.
+        const FINE: usize = 4;
+        let high = (14.0 / pixel) as usize * FINE;
+        let wide = WIDE * FINE;
+        let step = pixel / FINE as f32;
+        let mut points = vec![(f32::MIN, [0.0f32; 3]); wide * high];
+        for face in mesh.indices.as_chunks::<3>().0 {
+            let corners = face.map(|corner| Vec3::from(mesh.positions[corner as usize]));
+            let colors = face.map(|corner| mesh.colors[corner as usize]);
+            let [a, b, c] = corners.map(|corner| vec2(corner.x / step + 0.5 * wide as f32, -corner.y / step));
+            let area = (b - a).perp_dot(c - a);
+            // It looks away. In the picture y points downwards.
+            if area >= -1e-6 {
+                continue;
+            }
+            let (low, top) = (a.min(b).min(c).floor(), a.max(b).max(c).ceil());
+            for y in low.y.max(0.0) as usize..(top.y.max(0.0) as usize).min(high) {
+                for x in low.x.max(0.0) as usize..(top.x.max(0.0) as usize).min(wide) {
+                    let at = vec2(x as f32 + 0.5, y as f32 + 0.5);
+                    let shares = [(b, c), (c, a), (a, b)].map(|(from, to)| (to - from).perp_dot(at - from) / area);
+                    if shares.iter().any(|share| *share < 0.0) {
+                        continue;
+                    }
+                    let mix = |values: [f32; 3]| (0..3).map(|i| shares[i] * values[i]).sum::<f32>();
+                    let depth = mix(corners.map(|corner| corner.z));
+                    if depth > points[y * wide + x].0 {
+                        let color = [0, 1, 2].map(|i| mix(colors.map(|color| color[i] as f32 / 255.0)));
+                        points[y * wide + x] = (depth, color);
+                    }
+                }
+            }
+        }
+        let share = 1.0 / (FINE * FINE) as f32;
+        (0..WIDE * high / FINE)
+            .map(|index| {
+                let (x, y) = (index % WIDE * FINE, index / WIDE * FINE);
+                let inside = (0..FINE * FINE).map(|i| points[(y + i / FINE) * wide + x + i % FINE]);
+                inside
+                    .filter(|(depth, _)| *depth > f32::MIN)
+                    .fold(([0.0; 3], 0.0), |(sum, covered), (_, color)| {
+                        ([0, 1, 2].map(|i| sum[i] + share * color[i]), covered + share)
+                    })
+            })
+            .collect()
+    }
+
+    /// Where the simpler mesh takes the place of the finer one, 45 m from the camera, nobody shall see it happen. On a phone that is 22 m.
+    #[test]
+    fn from_afar_the_simpler_vine_looks_like_the_finer_one() {
+        // Pixels of a screen of 720 lines at both distances.
+        for pixel in [0.072, 0.036] {
+            for aside in [None, Some(Vec2::X)] {
+                let (mut all, mut other, mut fewer) = (0.0, 0.0, 0.0f32);
+                for seed in 0..12 {
+                    let length = 9.0 + 0.3 * seed as f32;
+                    let [fine, coarse] = [0, 1].map(|far| GrabVine::new(length, aside, seed, far).geometry);
+                    fewer = fewer.max(coarse.triangles() as f32 / fine.triangles() as f32);
+                    for (fine, coarse) in picture(&fine, pixel).iter().zip(picture(&coarse, pixel)) {
+                        all += fine.1;
+                        let color = (0..3).map(|i| (fine.0[i] - coarse.0[i]).abs()).sum::<f32>() / 3.0;
+                        other += color.max((fine.1 - coarse.1).abs());
+                    }
+                }
+                let change = other / all;
+                println!("{pixel} m, rungs {aside:?}: {change:.3} of the picture change, {fewer:.2} of the triangles");
+                assert!(change < 0.15, "{change} of the picture change");
+                assert!(fewer < 0.42, "{fewer} of the triangles");
+            }
+        }
     }
 
     /// Vines that hold are found by their form and by their flowers, not by one flat colour.

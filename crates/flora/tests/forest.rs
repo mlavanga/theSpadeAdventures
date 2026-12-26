@@ -1,4 +1,4 @@
-//! The rules of the forest, proved for the one of the game and for a larger one from other data.
+//! The rules of the forest, proved for the one of the game, for a small one, and for a larger one from other data.
 
 use std::collections::VecDeque;
 
@@ -236,15 +236,26 @@ fn check_webs(forest: &Forest) {
     }
 }
 
+/// Zones, water, arenas and things that somebody has put down take nothing away from anybody.
 #[test]
 fn the_forest_of_the_game_keeps_its_rules() {
     let forest = Forest::grow(WorldData::of_the_game());
+    assert!(forest.cells.len() > 2500, "{} cells", forest.cells.len());
     check_swings(&forest);
     check_spots(&forest);
     check_ways(&forest);
     check_webs(&forest);
     let webs: usize = forest.cells.iter().map(|cell| cell.webs.len()).sum();
-    assert!(webs > 12, "only {webs} webs");
+    assert!(webs > 30, "only {webs} webs");
+}
+
+#[test]
+fn a_small_forest_keeps_the_same_rules() {
+    let forest = Forest::grow(WorldData::small());
+    check_swings(&forest);
+    check_spots(&forest);
+    check_ways(&forest);
+    check_webs(&forest);
 }
 
 /// Where the seeds are planted, nobody may stand in the wood of the great tree, whatever forest grows around it.
@@ -257,13 +268,20 @@ fn the_spot_of_the_finale_is_free_in_every_forest() {
         role: Role::Sight,
         look: "selva".into(),
     };
-    let game = WorldData::of_the_game();
-    let forests = (0..24)
-        .map(|seed| (seed, None))
-        .chain([(-80.0, 84.0), (0.0, 45.0)].map(|at| (game.seed, Some(sight(at)))));
-    for (seed, more) in forests {
-        let mut data = WorldData { seed, ..game.clone() };
-        data.places.extend(more);
+    let (small, game) = (WorldData::small(), WorldData::of_the_game());
+    let others = (0..24).map(|seed| WorldData { seed, ..small.clone() });
+    let with_more = [(-80.0, 84.0), (0.0, 45.0)].map(|at| {
+        let mut data = small.clone();
+        data.places.push(sight(at));
+        data
+    });
+    // Each of these is six times as large.
+    let of_the_game = (0..8).map(|more| WorldData {
+        seed: game.seed + more,
+        ..game.clone()
+    });
+    for data in others.chain(with_more).chain(of_the_game) {
+        let (seed, side) = (data.seed, data.side);
         let forest = Forest::grow(data);
         check_spots(&forest);
         let heart = forest.routes.stop_of(forest.land.data.heart());
@@ -281,20 +299,9 @@ fn the_spot_of_the_finale_is_free_in_every_forest() {
             .fold(f32::MAX, f32::min);
         assert!(
             (0.3..1.0).contains(&gap),
-            "{gap} m from the ladder of the great tree to the wood, seed {seed}"
+            "{gap} m from the ladder of the great tree to the wood, seed {seed}, {side} m"
         );
     }
-}
-
-/// Zones, water, arenas and things that somebody has put down take nothing away from anybody.
-#[test]
-fn the_forest_of_700_metres_keeps_the_same_rules() {
-    let forest = Forest::grow(WorldData::large());
-    assert!(forest.cells.len() > 2500, "{} cells", forest.cells.len());
-    check_swings(&forest);
-    check_spots(&forest);
-    check_ways(&forest);
-    check_webs(&forest);
 }
 
 #[test]
@@ -321,7 +328,7 @@ fn a_square_kilometre_with_ten_places_keeps_the_same_rules() {
             place("nido", -400.0, -330.0, Role::Sight, "tana"),
             place("stagno", 400.0, 0.0, Role::Sight, "fangaia"),
         ],
-        ..WorldData::of_the_game()
+        ..WorldData::of_the_game().bare()
     };
     let forest = Forest::grow(data);
     assert!(forest.cells.len() > 4900, "{} cells", forest.cells.len());
@@ -384,31 +391,31 @@ fn the_same_seed_gives_the_same_forest() {
         }
         hash
     }
-    let first = fingerprint(&Forest::grow(WorldData::of_the_game()));
-    assert_eq!(first, fingerprint(&Forest::grow(WorldData::of_the_game())));
+    let first = fingerprint(&Forest::grow(WorldData::small()));
+    assert_eq!(first, fingerprint(&Forest::grow(WorldData::small())));
     let other = WorldData {
         seed: 1,
-        ..WorldData::of_the_game()
+        ..WorldData::small()
     };
     assert_ne!(first, fingerprint(&Forest::grow(other)));
 }
 
-/// The forest of the game with all of its cells, and the one of 700 m with those that have what the other one does not know: water, and
-/// things that somebody has put down.
+/// A small forest with all of its cells, and the one of the game with those that have what the other one does not know: water, and things
+/// that somebody has put down.
 fn scenes() -> [(Forest, Vec<usize>); 2] {
+    let small = Forest::grow(WorldData::small());
+    let all = (0..small.cells.len()).collect();
     let game = Forest::grow(WorldData::of_the_game());
-    let all = (0..game.cells.len()).collect();
-    let large = Forest::grow(WorldData::large());
-    let grid = large.land.grid;
+    let grid = game.land.grid;
     let is_special = |cell: &usize| {
         let at = |place: Vec2| grid.index(grid.cell_at(place)) == Some(*cell);
         let corner = grid.cell_center(grid.cell(*cell)) - 7.0;
         let mut places = (0..15 * 15).map(|i| corner + vec2((i % 15) as f32, (i / 15) as f32));
-        large.land.pieces.iter().any(|piece| at(piece.at.into())) || places.any(|at| large.land.water(at).is_some())
+        game.land.pieces.iter().any(|piece| at(piece.at.into())) || places.any(|at| game.land.water(at).is_some())
     };
-    let special: Vec<usize> = (0..large.cells.len()).filter(is_special).collect();
+    let special: Vec<usize> = (0..game.cells.len()).filter(is_special).collect();
     assert!(special.len() > 150, "{} special cells", special.len());
-    [(game, all), (large, special)]
+    [(small, all), (game, special)]
 }
 
 #[test]
@@ -502,7 +509,7 @@ fn check_faces(forest: &Forest, cells: &[usize]) {
 /// A tree has leaves of one kind, on shoots that grow out of its wood, and sky between them.
 #[test]
 fn leaves_grow_on_the_branches_and_are_of_one_kind() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut trees = 0;
     for tree in forest
         .cells
@@ -549,7 +556,7 @@ fn nobody_is_caught_between_the_roots_of_a_tree() {
     let is_inside = |tree: &&ts_flora::Tree| forest.land.outside(flat(tree.foot)) < -3.0;
     let trees = forest.cells.iter().flat_map(|cell| &cell.trees).filter(is_inside);
     let mut runs = 0;
-    for tree in trees.filter(|tree| tree.is_giant() && !tree.is_walled).step_by(3) {
+    for tree in trees.filter(|tree| tree.is_giant() && !tree.is_walled).step_by(17) {
         for i in 0..12 {
             let way = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 12.0);
             for aside in [-0.75, -0.4, 0.4, 0.75] {
@@ -612,7 +619,7 @@ fn the_floor_of_an_altar_carries_the_feet() {
 /// From below nobody sees the sky through a platform, and its joints are not wide enough to flicker.
 #[test]
 fn platforms_are_closed_from_below() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut parts = Parts::default();
     for (index, cell) in forest.cells.iter().enumerate() {
         for stop in cell.stops.iter().map(|stop| forest.routes.stops[*stop]) {
@@ -664,7 +671,7 @@ fn is_covered(faces: &[[Vec2; 3]], at: Vec2) -> bool {
 /// distance, and nobody may see the floor change while he comes closer.
 #[test]
 fn the_boards_of_a_platform_lie_close_together_and_stay_the_same() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut parts = Parts::default();
     let mut floors = 0;
     for (index, cell) in forest.cells.iter().enumerate() {
@@ -805,7 +812,7 @@ fn check_amounts(forest: &Forest, cells: &[usize]) {
 /// throw their own shade.
 #[test]
 fn plants_are_the_same_at_both_near_levels() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut plants = 0;
     let [mut near, mut next] = [Parts::default(), Parts::default()];
     // Steps that draw leaves without shade, and whether they are the same in every cell.

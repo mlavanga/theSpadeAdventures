@@ -1,16 +1,16 @@
-//! The forest of 700 m with its zones, waters and arenas: where one has to stand it is dry and level, nobody drowns, and no stream runs
+//! The forest of the game with its zones, waters and arenas: where one has to stand it is dry and level, nobody drowns, and no stream runs
 //! uphill.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
 
 use glam::{Vec2, vec2};
-use ts_worldgen::{Kind, Land, Place, Role, WorldData, Zone};
+use ts_worldgen::{Flood, Kind, Land, Place, Role, WorldData, Zone};
 
 /// The map, and the same one on eleven other grounds: a seed is chosen for its trees, and whoever does that shall not have to care for the
 /// water.
 fn lands() -> impl Iterator<Item = Land> {
-    let data = WorldData::large();
+    let data = WorldData::of_the_game();
     (0..12).map(move |more| {
         Land::new(WorldData {
             seed: data.seed + more,
@@ -246,6 +246,92 @@ fn the_surface_ends_inside_of_its_banks() {
     }
 }
 
+/// The banks of a pond that is only a few steps wide are so steep that the ground rises out of the water between two samples.
+#[test]
+fn a_small_pond_ends_inside_of_its_banks_too() {
+    for seed in 0..6 {
+        let ponds = (0..24).map(|index| Flood {
+            at: ((index % 6) as f32 * 40.0 - 100.0, (index / 6) as f32 * 40.0 - 30.0),
+            radius: 3.0 + 0.5 * index as f32,
+            deepest: 0.2 + 0.03 * index as f32,
+            islands: 0.0,
+        });
+        let small = WorldData::small();
+        let land = Land::new(WorldData {
+            seed,
+            side: 400.0,
+            floods: ponds.collect(),
+            places: small
+                .places
+                .iter()
+                .map(|place| Place {
+                    at: (place.at.0, place.at.1 - 100.0),
+                    ..place.clone()
+                })
+                .collect(),
+            ..small
+        });
+        for flood in &land.data.floods {
+            let mut wet = 0;
+            for at in square(flood.at.into(), flood.radius + 4.0, 0.25) {
+                if land.water(at).is_none_or(|water| water.depth <= 0.0) {
+                    continue;
+                }
+                wet += 1;
+                for aside in [vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 0.0), vec2(0.0, -1.0)] {
+                    assert!(
+                        land.water(at + aside).is_some(),
+                        "the pond of {} m ends in the air at {at} with seed {seed}",
+                        flood.radius
+                    );
+                }
+            }
+            assert!(wet > 16, "a pond of {} m has no water with seed {seed}", flood.radius);
+        }
+    }
+}
+
+/// Somebody who runs along its shore sees headlands and bays, and nowhere is it far from round: all of the seed's place is dry.
+#[test]
+fn the_island_of_the_first_seed_is_no_circle() {
+    for land in lands() {
+        let island = land
+            .data
+            .places
+            .iter()
+            .find(|place| place.name == "luogo-isola")
+            .unwrap();
+        let shore: Vec<f32> = (0..72)
+            .map(|step| {
+                let way = Vec2::from_angle(std::f32::consts::TAU * step as f32 / 72.0);
+                let is_wet = |away: &f32| {
+                    let water = land.water(island.center() + way * *away);
+                    water.is_some_and(|water| water.depth > 0.0)
+                };
+                let steps = (0..200).map(|step| 0.25 * step as f32);
+                steps.clone().find(is_wet).unwrap_or(50.0)
+            })
+            .collect();
+        let least = shore.iter().copied().fold(f32::MAX, f32::min);
+        let mean = shore.iter().sum::<f32>() / shore.len() as f32;
+        let strays = shore.iter().map(|away| (away - mean).abs()).sum::<f32>() / shore.len() as f32;
+        println!(
+            "seed {}: {least} m at least, {mean:.1} m on average, {strays:.1} m beside that",
+            land.data.seed
+        );
+        assert!(
+            least > island.radius,
+            "wet {least} m from the middle with seed {}",
+            land.data.seed
+        );
+        assert!(
+            strays > 1.2 && mean < 45.0,
+            "{strays} m, {mean} m with seed {}",
+            land.data.seed
+        );
+    }
+}
+
 /// Everything solid is wet in the water and beside it, and dry a few steps away or half a metre above it.
 #[test]
 fn only_what_is_close_to_the_water_is_wet() {
@@ -334,7 +420,7 @@ fn no_answer_jumps_at_the_border_of_a_block() {
 
 #[test]
 fn zones_lie_under_their_places_and_wild_forest_between_them() {
-    let land = Land::new(WorldData::large());
+    let land = Land::new(WorldData::of_the_game());
     let data = &land.data;
     let is = |at: Vec2, look: &str| std::ptr::eq(land.look(at), data.look(look));
     for place in &data.places {
@@ -368,7 +454,7 @@ fn zones_lie_under_their_places_and_wild_forest_between_them() {
 
 #[test]
 fn nobody_waits_long_for_an_altar() {
-    let land = Land::new(WorldData::large());
+    let land = Land::new(WorldData::of_the_game());
     let altars: Vec<Vec2> = land.sites.iter().filter_map(|site| site.altar).collect();
     let nearest = |at: Vec2| altars.iter().map(|altar| altar.distance(at)).fold(f32::MAX, f32::min);
     assert_eq!(altars.len(), 16);
@@ -389,7 +475,7 @@ fn nobody_waits_long_for_an_altar() {
 
 #[test]
 fn an_arena_holds_nothing_but_five_pillars() {
-    let land = Land::new(WorldData::large());
+    let land = Land::new(WorldData::of_the_game());
     let heart = land.data.places[land.data.heart()].center();
     let arenas: Vec<Vec2> = land.arenas().collect();
     assert_eq!(arenas.len(), 3);
@@ -453,7 +539,7 @@ fn an_arena_holds_nothing_but_five_pillars() {
 
 #[test]
 fn what_was_put_down_by_hand_blocks_nothing() {
-    let land = Land::new(WorldData::large());
+    let land = Land::new(WorldData::of_the_game());
     let given: usize = land.data.pieces.values().map(Vec::len).sum();
     assert_eq!(land.pieces.len(), given + 15);
     let mut in_water = 0;
@@ -488,7 +574,7 @@ fn what_was_put_down_by_hand_blocks_nothing() {
 /// such lists, and 1 438 ms without them.
 #[test]
 fn the_time_for_planning_the_ground() {
-    for (what, data) in [("280 m", WorldData::of_the_game()), ("700 m", WorldData::large())] {
+    for (what, data) in [("280 m", WorldData::small()), ("700 m", WorldData::of_the_game())] {
         let times = (0..5).map(|_| {
             let begin = Instant::now();
             let land = Land::new(data.clone());

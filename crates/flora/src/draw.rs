@@ -558,7 +558,7 @@ mod tests {
     /// The game gets the same triangles in fewer meshes, and one mesh for the shade of all that is solid.
     #[test]
     fn the_game_gets_the_same_forest_in_fewer_meshes() {
-        let forest = Forest::grow(WorldData::large());
+        let forest = Forest::grow(WorldData::of_the_game());
         let (mut poured, mut left_out, mut thrown) = (0, 0, 0);
         let mut water = [0; 3];
         for cell in (0..forest.land.grid.cell_count()).step_by(29) {
@@ -635,7 +635,7 @@ mod tests {
     #[test]
     fn the_beginning_of_the_shade_can_be_taken_away() {
         let mut parts = Parts::for_the_game();
-        let level = &WorldData::of_the_game().levels[0];
+        let level = &WorldData::small().levels[0];
         for height in 0..2 {
             let starts = parts.layers.each_ref().map(Geometry::end);
             let at = Vec3::Y * height as f32;

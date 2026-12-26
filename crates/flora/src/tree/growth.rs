@@ -54,13 +54,13 @@ impl Hut {
 }
 
 impl Branch {
-    /// Whether nobody on a way touches it, and no vine that swings.
+    /// Whether nobody on a way touches it, and no vine that swings, and whether it leaves the arenas free.
     fn is_clear(&self, around: &Around) -> bool {
-        around.is_empty()
-            || (0..=10).all(|i| {
-                let share = i as f32 / 10.0;
-                around.is_clear(self.point(share), FREE + self.radius_at(share), 0.4)
-            })
+        (0..=10).all(|i| {
+            let share = i as f32 / 10.0;
+            let (point, radius) = (self.point(share), self.radius_at(share));
+            around.is_beside_arenas(point, radius) && (around.is_empty() || around.is_clear(point, FREE + radius, 0.4))
+        })
     }
 
     /// A side branch that grows out of it.
@@ -452,7 +452,7 @@ mod tests {
     /// Whoever looks for ways only as far as here must not grow farther. Trees that stand far from all ways show how far they grow.
     #[test]
     fn no_tree_grows_farther_than_it_has_looked() {
-        let forest = Forest::grow(WorldData::large());
+        let forest = Forest::grow(WorldData::of_the_game());
         let mut most = [0.0f32; 4];
         for tree in forest.cells.iter().flat_map(|cell| &cell.trees) {
             let from_foot = |point: Vec3| (point - tree.foot).with_y(0.0).length();

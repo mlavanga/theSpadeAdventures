@@ -256,9 +256,9 @@ mod tests {
 
     /// Whoever looks for the first landmark that holds a point finds the zone, and in it the place by its smaller radius.
     #[test]
-    fn the_large_forest_has_five_zones_and_twenty_places_with_a_name() {
-        let data = WorldData::large();
-        let (realm, vines) = realm(&Forest::grow(data.clone()));
+    fn the_forest_of_the_game_has_five_zones_and_twenty_places_with_a_name() {
+        let data = WorldData::of_the_game();
+        let (realm, vines) = realm_of_the_game();
         let landmarks = &realm.places.landmarks;
         let names = data.zones.iter().map(|zone| &zone.name);
         let places = data.places.iter().filter(|place| !place.name.is_empty());
@@ -272,13 +272,12 @@ mod tests {
         assert!(vines.0.len() > 100, "{} vines", vines.0.len());
     }
 
-    /// The map of today has no zones, and every place has its name.
+    /// The small map has no zones, and every place has its name.
     #[test]
-    fn the_forest_of_the_game_has_a_landmark_for_every_named_place() {
-        let data = WorldData::of_the_game();
-        let (realm, _) = realm_of_the_game();
-        let named = data.places.iter().filter(|place| !place.name.is_empty()).count();
-        assert_eq!(realm.places.landmarks.len(), data.zones.len() + named);
+    fn a_forest_without_zones_has_a_landmark_for_every_place() {
+        let data = WorldData::small();
+        let (realm, _) = realm(&Forest::grow(data.clone()));
+        assert_eq!((realm.places.landmarks.len(), data.zones.len()), (data.places.len(), 0));
         assert!(realm.places.landmarks.iter().all(|landmark| landmark.radius > 0.0));
     }
 }

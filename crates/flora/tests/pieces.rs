@@ -15,7 +15,7 @@ fn things(forest: &Forest) -> impl Iterator<Item = &Thing> {
 
 #[test]
 fn every_piece_stands_where_it_was_put() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let land = &forest.land;
     assert!(land.pieces.len() > 40, "{} pieces", land.pieces.len());
     for piece in &land.pieces {
@@ -42,7 +42,7 @@ fn every_piece_stands_where_it_was_put() {
 /// Everything random keeps away from the pieces, and no piece stands before a ladder.
 #[test]
 fn the_forest_grows_around_the_pieces() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let pieces: Vec<&Thing> = forest
         .land
         .pieces
@@ -82,7 +82,7 @@ fn inside(capsules: &[Capsule], center: Vec2, radius: f32, high: f32) -> Vec<Cap
 
 #[test]
 fn an_arena_has_five_strong_pillars_and_nothing_else() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let solids = forest.solids();
     let mut nearby = Nearby::default();
     let mut arenas = 0;
@@ -130,10 +130,30 @@ fn an_arena_has_five_strong_pillars_and_nothing_else() {
     assert_eq!(arenas, 3);
 }
 
+/// Whatever seed somebody takes one day: the lord of an arena is higher than a man, and so is the camera that looks at him.
+#[test]
+fn no_branch_hangs_low_over_an_arena() {
+    let game = WorldData::of_the_game();
+    for more in 1..7 {
+        let seed = game.seed + more;
+        let forest = Forest::grow(WorldData { seed, ..game.clone() });
+        let capsules = forest.capsules();
+        for center in forest.land.arenas() {
+            let ground = forest.land.height(center.x, center.y);
+            let pillars = things(&forest).filter(|thing| thing.kind == Kind::Pillar);
+            let pillars: Vec<Vec2> = pillars.map(|pillar| flat(pillar.at)).collect();
+            for capsule in inside(&capsules, center, Place::ARENA, ground + 8.0) {
+                let is_pillar = pillars.iter().any(|at| at.distance(flat(capsule.segment.a)) < 0.8);
+                assert!(is_pillar, "{capsule:?} over the arena at {center} with seed {seed}");
+            }
+        }
+    }
+}
+
 /// What is seen of a pillar is what is solid, from every side and at every level of detail.
 #[test]
 fn a_pillar_is_drawn_as_thick_as_it_is() {
-    let forest = Forest::grow(WorldData::large());
+    let forest = Forest::grow(WorldData::of_the_game());
     let mut parts = Parts::default();
     let grid = forest.land.grid;
     for pillar in things(&forest).filter(|thing| thing.kind == Kind::Pillar) {
@@ -167,7 +187,7 @@ fn a_pillar_is_drawn_as_thick_as_it_is() {
 /// Who changes the data for a try gets a forest and no panic: a piece in the trunk of a platform or outside of the map is left out.
 #[test]
 fn a_piece_that_has_no_room_is_left_out() {
-    let mut data = WorldData::of_the_game();
+    let mut data = WorldData::small();
     let name = data.places[1].name.clone();
     let middle = data.places[1].center();
     let piece = |kind: Kind, at: (f32, f32)| ts_worldgen::Piece {

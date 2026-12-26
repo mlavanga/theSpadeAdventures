@@ -1,7 +1,7 @@
-//! What the start of the game costs in the forest: `cargo run -p ts_world --example start -- [large]`.
+//! What the start of the game costs in the forest: `cargo run -p ts_world --example start -- [small]`.
 //!
 //! It loads the forest without a screen, as the game does before the title appears, and prints how long that takes and how much memory it
-//! needs. With `large` it is the forest of 700 m, otherwise that of the game. The times are only indicative while others use the machine.
+//! needs. With `small` it is a forest of 280 m. The times are only indicative while others use the machine.
 
 use std::f32::consts::TAU;
 use std::time::Instant;
@@ -32,9 +32,9 @@ fn memory() -> String {
 }
 
 fn main() {
-    let is_large = std::env::args().any(|arg| arg == "large");
-    let map = if is_large {
-        WorldData::large()
+    let is_small = std::env::args().any(|arg| arg == "small");
+    let map = if is_small {
+        WorldData::small()
     } else {
         WorldData::of_the_game()
     };

@@ -102,7 +102,7 @@ fn is_drawn(branch: &Branch, level: usize) -> bool {
 fn no_branch_shows_its_cut_end() {
     /// So much of it may stand out, in metres.
     const HIDDEN: f32 = 0.03;
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut report = Vec::new();
     let mut trunk = Geometry::default();
     for (number, level) in forest.land.data.levels.iter().enumerate() {
@@ -151,7 +151,7 @@ fn no_branch_shows_its_cut_end() {
 fn no_side_branch_shows_its_cut_end() {
     /// So much of it may stand out, in metres.
     const HIDDEN: f32 = 0.03;
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let mut trunk = Geometry::default();
     for (number, level) in forest.land.data.levels.iter().enumerate() {
         let (mut all, mut worst) = (0, 0.0_f32);
@@ -184,7 +184,7 @@ fn no_side_branch_shows_its_cut_end() {
 /// A branch is one piece with its trunk: thinner than that one, widest where it leaves the bark, and there it has the same colour.
 #[test]
 fn branches_run_out_into_the_bark() {
-    let forest = Forest::grow(WorldData::of_the_game());
+    let forest = Forest::grow(WorldData::small());
     let moss = (Vec3::new(0.1, 0.9, 0.2), 0.5);
     let mut trunk = Geometry::default();
     for (number, level) in forest.land.data.levels.iter().enumerate() {
