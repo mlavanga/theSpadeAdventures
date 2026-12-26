@@ -49,7 +49,7 @@ game, `adb uninstall thespade.adventures` removes it with its saved game.
 
 1. On the laptop: `python3 -m http.server 8090 --directory /home/mea/Documents/amazing_game/dist`. Everybody in the home network can load what is in that
    folder for as long as this runs: end it with Ctrl+C afterwards.
-2. On the tablet, in the browser: `http://<address of the laptop>:8090/TheSpade-android.apk` (`ip -4 addr` shows the address, today 192.168.0.107).
+2. On the tablet, in the browser: `http://<address of the laptop>:8090/TheSpade-android.apk` (`ip -4 addr` shows the address).
 3. Open the file. Android asks whether this program may install apps (*Installa app sconosciute*): allow it, go back, install. Xiaomi shows a warning with a
    countdown first, *Play Protect* perhaps another one: *More details → Install anyway*.
 

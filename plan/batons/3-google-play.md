@@ -1,0 +1,93 @@
+# Baton 3: Google Play, and releases on GitHub
+
+**Goal.** The owner can hand the game to the developer whose account publishes it on Google Play: a bundle that Google accepts, and all texts, pictures and answers for the store page. And whoever
+visits the public repository finds the `.apk` as a release. The agent uploads nothing to a store and opens no account.
+
+**Decided:** free of charge, package name `thespade.adventures`, publication through the existing account of another developer. If that account belongs to a company or was opened before 13 November 2023, the
+test with 12 people for 14 days falls away.
+
+**Read first:** `plan/batons/README.md`, `/home/mea/Documents/amazing_game/dist/BUILD_AND_PUBLISH.md` (what the owner was told, with sources), `xtask/src/android.rs`,
+`xtask/package/android/AndroidManifest.xml`, `docs/PHONE.md`, `crates/app/src/away.rs`, `crates/app/src/hole.rs`.
+
+## State
+
+Not begun. Known since 26 December:
+
+| Google wants | Today |
+|---|---|
+| `.aab` instead of `.apk` | **Tried by hand, works:** `aapt2 link --proto-format` (build-tools 35, target 36), the library and the assets of today's `.apk`, `bundletool` 1.18.3. `validate` accepts it, `dump config` shows `PAGE_ALIGNMENT_16K`. All files of the trial: `artifacts/full/android/bundle-trial/` (`base/`, `config.json`, `AndroidManifest.xml`, `trial.aab`) |
+| A key of our own | today the test key of the SDK (`~/.android/debug.keystore`), which Google refuses. See part D |
+| Target API 36 (compulsory for new apps since 31 August 2026) | 34, on purpose: "34 keeps the way back an ordinary key" (comment in the manifest) |
+| Memory pages of 16 KB | done: the segments of the library are aligned to 0x4000 (`readelf -lW`), `zipalign -P 16` passes |
+| 64 bit, no permissions, Vulkan named in the manifest, `appCategory="game"` | done |
+| Size | the bundle of the trial has 47 MB. The limit for the base module is 200 or 500 MB, depending on which page of Google one reads |
+
+## Steps
+
+### A. Android 16 as target
+
+1. Raise `targetSdkVersion` to 36. Read what changes: <https://developer.android.com/about/versions/16/behavior-changes-16> and the page for 15.
+2. **Back key:** with 36 the system no longer sends `KEYCODE_BACK`. `android:enableOnBackInvokedCallback="false"` on the application is the official way out for now. The game needs the key
+   (`crates/app/src/away.rs`: it closes a page or opens the pause).
+3. **Edges:** from 35 on the picture always reaches below the bars of the system, and nothing can switch that off with 36. Our window already goes around the hole of the camera (`hole.rs`); try the bars at the top and
+   at the bottom, with gestures and with three buttons.
+4. **Large screens:** from 600 dp on the system ignores `screenOrientation`, but not for games (`appCategory="game"`, which we have). Try it on a tablet size all the same.
+5. The virtual phone here has Android 15 (`system-images/android-35`). For this item it needs Android 16: `sdkmanager "system-images;android-36;google_apis;x86_64"` (about 1.5 GB, a tool of Google, allowed). One emulator at a time.
+
+### B. The bundle
+
+`cargo xtask android --bundle` → `dist/TheSpade-android.aab`. A bundle is a zip:
+
+```text
+BundleConfig.pb                       written by bundletool
+base/manifest/AndroidManifest.xml     from aapt2 --proto-format
+base/resources.pb, base/res/…         from aapt2 --proto-format
+base/lib/arm64-v8a/libthespade_android.so
+base/assets/…                         our assets
+```
+
+1. Google's `bundletool` makes it from a `base.zip` with the same folders without `base/`: `java -jar bundletool.jar build-bundle --modules=base.zip --output=…aab --config=BundleConfig.json`. In the
+   config: uncompressed libraries with an alignment of 16 KB, and no division by language (`LANGUAGE`, `negate`), or a phone gets only its own texts. Assets may be compressed: the engine reads them through the
+   system. Java 25 is installed. The tool lies in `artifacts/full/android/bundletool/bundletool-all-1.18.3.jar` (from the GitHub releases of `google/bundletool`, sha256 `a099cfa1543f…`), never in git. `xtask` looks for it in
+   `BUNDLETOOL` or in the SDK folder and says how to get it. Making the bundle takes half a minute.
+2. **Signing:** `jarsigner` with the key of the owner. Path from `--key` or `THESPADE_KEY`, the password is asked for or comes from an environment variable. Never on the command line, never in a log or a file. Without
+   a key the bundle is made unsigned, with one line that says so. For trials make a throw-away key in the scratch folder. The real one: part D.
+3. **Try what Google would send to a phone:** `bundletool build-apks --connected-device` or `--mode=universal`, install that on the virtual phone, run `artifacts/full/app/try.sh` with it.
+4. **Version:** `versionCode` comes from the version in `Cargo.toml` (`code()` in `android.rs`): 0.1.0 is 100. Every upload needs a higher one, so the first one for the store should be 1.0.0 → 10000.
+5. The `.apk` stays as it is, for passing the game on by hand. Rust tests for the new commands, as the module has them already.
+
+### C. The store page (after baton 2)
+
+Folder `store/google/{it-IT,en-GB or en-US,es-ES}/` in git, texts as plain files, pictures in `dist/store/` (not in git):
+
+- Name (30 characters), short text (80), long text (4 000), what is new (500). Count the characters by a script. No claims that nobody can prove ("best"), no names of other games or films.
+- Icon 512 × 512 (32-bit PNG) from `xtask/package/android/res/drawable/emblem.xml`, banner 1024 × 500 without transparency, **at least 3, better 8 pictures of 1920 × 1080** from the game on the size of a phone, 4 of the size of a tablet.
+  Take them from the real game with test hooks, without a pointer, without hints, in each language.
+- `store/google/ANSWERS.md`: every form with the answer to click. Data safety: nothing is collected or shared. Advertising: none. Purchases: none. Access: no login. Age rating: fights against fantasy
+  creatures, no blood (look whether that is true), nothing else. Audience: 13 and older, because an audience of children brings many more rules.
+- `store/PRIVACY.md` in three languages: the game collects nothing and sends nothing; the saved game stays on the device and goes away with the app. The owner puts it on a public page and fills in the address and a contact e-mail.
+  Do not write any address of the owner into it.
+
+### D. The key, and the release on GitHub
+
+1. **One key for everything.** A phone replaces an app only by one with the same signature. So the `.apk` on GitHub and the app from Google Play should carry the same key, or nobody can change from one to the other without losing
+   the saved game. From 2027 on Google also wants the key of apps outside the store registered by a developer whose identity is checked: that is then the same developer and the same key.
+   - Make it before the first release: `keytool -genkeypair -keystore /home/mea/Documents/amazing_game/artifacts/keys/thespade.jks -alias thespade -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=TheSpade Adventures"`, folder and files
+     only for the owner (`700`, `600`), a long random password in `password.txt` beside it. That folder is ignored by git, and rule 11 of `CLAUDE.md` allows nothing outside the project. The owner was told on 26 December, 23:43, that a key is
+     made and that they need a copy: **tell them the folder when it exists**, and never tidy it up. Never in git, never in a log.
+   - When the app is created in the Play Console the developer chooses *Use a different key* → *Export and upload a key from Java keystore* and gives Google this key.
+2. **`cargo xtask android`** takes the key from `THESPADE_KEY` and `THESPADE_KEY_PASSWORD_FILE` and falls back to the test key with one line that says so.
+3. **Release:** `gh release create v<version> --target main --title … --notes-file … dist/TheSpade-android.apk`, first as `--prerelease`. Only an `.apk` that was built from the pushed commit, signed with the real key, and
+   has passed `try.sh` on two sizes and the trial by touch. The notes (English, with a short Italian part) say what the game is, what a device needs (Android 9, 64 bit, Vulkan), how to install it, that an app with the
+   test key has to be removed first, and the sha256 of the file. Packages for Linux and Windows can go along if they come from the same commit.
+4. `README.md` gets a link to the release at *Just play*. Then load the file from GitHub once, without signing in, and compare the sha256.
+
+## Done when
+
+- The release is on GitHub, the file loads without signing in, installs on a fresh virtual phone, starts and plays.
+
+- `cargo xtask android --bundle` makes a file that `bundletool validate` accepts, and the apps made from it run on a virtual phone with Android 16: start, touch, home key, back key, saving, *Continua*, phone and tablet size.
+- The old `.apk` still works on Android 15, and on Android 9 as far as the emulator allows it.
+- Texts, pictures and answers are complete in three languages.
+- `BUILD_AND_PUBLISH.md` in `dist/`, section 4.1, says what is ready now, and `docs/STATUS.md` as well.
+- The owner has a list of what only they and the developer can do: account, key, web page with the privacy policy, clicks.

@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn the_address_is_found_among_everything_else() {
         assert_eq!(port("  Su questo computer:       http://localhost:38311"), Some(38311));
-        assert_eq!(port("  Sugli altri dispositivi:  http://192.168.0.107:38311"), None);
+        assert_eq!(port("  Sugli altri dispositivi:  http://192.168.1.20:38311"), None);
         assert_eq!(port("TheSpade Adventures è pronto. Buona avventura!"), None);
     }
 

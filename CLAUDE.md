@@ -5,6 +5,7 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 | Read | For |
 |---|---|
 | `videogame_specs.md` | The owner's requirements. Never edit it |
+| `plan/batons/README.md` | **What is still to do**, one package for one agent: start here with an empty context |
 | `docs/workflow/full/README.md` | **The full game, which is being built now**: where to work, limits, what already exists |
 | `docs/design/README.md` | The one plan out of five designs: what holds where they clash, order of the items, what goes first if time runs short |
 | `plan/videogame_plan.md` | The base game (§0, finished 24 December 2026, tag `base`), design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
