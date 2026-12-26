@@ -95,6 +95,7 @@ forest with its shadows, up to 60 more for everybody in it, and 3 ms of rules pe
 | Text, language | `assets/i18n/<language>/*.ftl` |
 | Thing to save | the type in `ts_core`, a step in `ts_save/schema.rs`, a sample; `ts_save::Slot` for something separate |
 | Quality step, level, effect | a row or a column in `graphics.ron`, `pace::apply`; after the picture: `finish.wesl`. In the browser and in the app it ends straight in the window, so a pass after it has to hold back `Shorten` (`finish.rs`) and be looked at in the browser: on a computer the engine makes one more copy, and a mistake looks right there. `cargo run -p ts_render --example straight` compares both ways |
+| Text for a store | `store/google`, `store/apple`; `python3 store/check.py` counts the letters |
 | Platform | `ts_app/browser.rs` or `native.rs`, `ts_save::Medium`, `ts_net`, `xtask/src/platforms.rs` |
 
 Most rows need no code outside their crate. If one does, the place is a message or a component in `ts_contracts`.
@@ -110,6 +111,7 @@ Most rows need no code outside their crate. If one does, the place is a message 
 | Feature `testhooks` | The state of the game as JSON and commands from outside (`crates/app/src/hooks.rs`), in the browser and, with `--remote`, on the desktop |
 | `cargo xtask e2e` | Plays the game like a person: browser or desktop program, on a screen nobody sees; `--visible` shows it |
 | `cargo xtask dist --archive` | The package for this system in one file, which is then unpacked and started as a trial |
+| `cargo xtask android`, `--bundle` | The app for Android as an `.apk`, and as a bundle for Google Play. `--emulator` and `--test` make one that obeys a script |
 | `node e2e/play.mjs --gallery`, `--films` | Every weapon and power, and how the hero runs, swings, fights and falls, in series of pictures |
 | `cargo xtask bench` | Frames per second and loading times on a quiet computer |
 | `node e2e/tools/run-page.mjs --help` | One page in the real Chrome on the graphics chip |

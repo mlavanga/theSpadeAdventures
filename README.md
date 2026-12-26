@@ -128,6 +128,10 @@ cargo xtask android        # the first time about half an hour, then a quarter o
 If something is missing, the command names it, with the line that installs it. `ANDROID_HOME` names another folder of the SDK. [docs/PHONE.md](docs/PHONE.md) says how
 the app gets onto the phone. `cargo xtask android --emulator` makes one for the virtual phone of the SDK.
 
+**For Google Play**, `cargo xtask android --bundle` makes `dist/TheSpade-android.aab` as well. The variable `BUNDLETOOL` names the file of Google's
+[bundletool](https://github.com/google/bundletool/releases), `THESPADE_KEY` the key with which the game is signed, and `THESPADE_KEY_PASSWORD_FILE` a file with its
+password. Without a key the app gets one for trials, which every store refuses. Texts and answers for the stores are in [store/](store/ANSWERS.md).
+
 ### Useful, but not required
 
 - `wasm-opt` from [Binaryen](https://github.com/WebAssembly/binaryen/releases), version 126 or newer, on the `PATH`. It makes the program for the
