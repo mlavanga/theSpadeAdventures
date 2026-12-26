@@ -278,6 +278,8 @@ fn take_seed(
     }
     reward.celebrate(Effect::Seed, Sound::Seed, *place + Vec3::Y * glow::HEIGHT);
     reward.learn(seed_worth());
+    // The next altar may be far away, and whoever closes the page before it would have to fight for the seed again.
+    reward.keep.write(Keep);
 }
 
 fn reward_fights(mut defeats: MessageReader<Defeat>, mut reward: Reward) {

@@ -158,7 +158,9 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
         test.stand(places.seeds[usize::from(seed)]);
         // Without all seeds the heart does not answer, and a seed can be taken once.
         test.press(MainAction::Rekindle);
+        let keeps = test.heard().keeps;
         test.press(MainAction::TakeSeed(seed));
+        assert!(test.heard().keeps > keeps, "nobody has to go to an altar with it");
         test.press(MainAction::TakeSeed(seed));
         assert_eq!(usize::from(test.game().seed_count()), count + 1);
         assert_eq!(test.waiting(), 2 - count, "the seed is gone");
