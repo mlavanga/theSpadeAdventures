@@ -71,7 +71,8 @@ The display is laid out for `TOUCH_DESIGN` (900 x 420); `ts_ui` sets the scale w
 ## 4. The app (N1: `bins/thespade-android`, `xtask`, `crates/app`, `crates/net`, one file of `crates/audio`)
 
 - A small crate with the parts of the game and `#[bevy_main]`; `NativeActivity`, so there is no Java code and no Gradle. One APK for arm64 phones with
-  Android 9 (API 28) or newer, `targetSdk` 34: that keeps the window out of the camera's cut-out, and the back key is an ordinary key.
+  Android 9 (API 28) or newer, `targetSdk` 34, with which the back key is an ordinary key. The window goes around the hole of the camera
+  (`windowLayoutInDisplayCutoutMode` = `shortEdges`), and `crates/app/src/hole.rs` keeps texts and buttons away from it.
 - `cargo xtask android` builds the library, puts the APK together with `aapt2`, `zipalign -P 16` and `apksigner` of the Android SDK and signs it with the
   debug key of this computer (`~/.android/debug.keystore`, made with `keytool` if it is missing). It says in one line what to install if something is missing:
   NDK, build tools, Rust target. `cargo xtask dist --archive` takes the APK along if the SDK is there. Result: `dist/TheSpade-android.apk`.

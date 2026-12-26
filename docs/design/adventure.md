@@ -101,6 +101,10 @@ Hints of `ts_hud` exist for every one of these keys (`Hint::Climb`, `Grab`, `Let
 
 Conditions: `Step(quest, n)`, `Done(quest)`, `Seeds(n)` (at least), `Won`. Answers: nothing, `Accept(quest)`, `Finish(quest)`, each with more lines in `then`. Whoever reads a scene to its end causes `Talked`. `esc` names the answer of the key Esc; without it, it is the last one. Names of texts are checked while the data is read, as `Line` in `crates/story/src/tale.rs` does; `lint.rs` of `ts_i18n` gets the new first words (`dialogo-`, `risposta-`, `incarico-`, `dono-`). Scenes of Mirta in this order: `passi` steps 0 to 5 (at step 0 `esc` is "Va bene, salgo"), `signori` step 1, `Won`, `Seeds(3)`, `signori` step 0, `Seeds(2)`, `Seeds(1)`, `cerca`.
 
+**Built differently (A12, 26 December):** in the first talk after the ending Mirta gives thanks for the Heart, whatever has become of the lords, and only then speaks of them
+again (`JustWon`); with `Won` always before `signori` step 0 nobody would ever hear about the lords after the ending. New conditions: `JustWon`, `New(quest)`, `Lords(n)`,
+`Lives(lord)`, `Fell(lord)`. Answers can have conditions too.
+
 ## 7. Dialogue on the screen
 
 - **Start:** within `near.talk: 2.4` m (hero.ron) on foot and without a fight, `MainAction` is `Talk(id)` (order: LetGo, Grab, TakeSeed, Rekindle, **Talk**, Attack) and the prompt says "Parla con Mirta". A click on a person makes the hero run there; Invio then talks. A second click talks too.
