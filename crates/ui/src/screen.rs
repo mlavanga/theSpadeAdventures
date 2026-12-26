@@ -3,7 +3,9 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui::DefaultUiCamera;
-use ts_contracts::{Means, Phase, TOUCH_DESIGN};
+use ts_contracts::{Means, Options, Phase, TOUCH_DESIGN};
+
+use crate::look::{Letters, larger};
 
 /// The interface is designed for this size. On other screens it grows or shrinks until it fits.
 pub const DESIGN: Vec2 = Vec2::new(1280.0, 720.0);
@@ -13,6 +15,9 @@ const SMALLEST: f32 = 0.4;
 const FOR_FINGERS: [f32; 2] = [0.8, 1.6];
 /// From this scale on, on a tablet, the pages for [`DESIGN`] are large enough for fingers.
 const LARGE: f32 = 0.92;
+/// The display is so many times as large for players who want larger texts: it has room between its edges. The buttons for fingers keep the size
+/// of a finger, but they stand closer together then.
+const GROWN: [f32; 2] = [1.25, 1.12];
 
 /// How the pages are laid out. Written by [`fit`], and every change draws the page anew.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -59,7 +64,7 @@ pub fn build(app: &mut App) {
 pub fn fit(
     interface: DefaultUiCamera,
     cameras: Query<&Camera>,
-    means: Res<Means>,
+    (means, options): (Res<Means>, Res<Options>),
     phase: Option<Res<State<Phase>>>,
     mut form: ResMut<Form>,
     mut scale: ResMut<UiScale>,
@@ -70,7 +75,10 @@ pub fn fit(
     };
     let is_touch = *means == Means::Touch;
     let is_running = phase.is_some_and(|phase| *phase.get() == Phase::Running);
-    let (wanted, is_small) = scale_for(size, is_touch, is_running);
+    let (mut wanted, is_small) = scale_for(size, is_touch, is_running);
+    if is_running && options.0.has_large_texts {
+        wanted *= GROWN[usize::from(is_touch)];
+    }
     if scale.0 != wanted {
         scale.0 = wanted;
     }
@@ -92,6 +100,17 @@ fn scale_for(size: Vec2, is_touch: bool, is_running: bool) -> (f32, bool) {
     } else {
         let [least, most] = FOR_FINGERS;
         ((size / TOUCH_DESIGN).min_element().clamp(least, most), true)
+    }
+}
+
+/// Writes everything on the pages larger as long as the player wants it.
+pub fn enlarge(options: Res<Options>, mut was: Local<bool>, mut words: Query<(Ref<Letters>, &mut TextFont)>) {
+    let is_large = options.0.has_large_texts;
+    let has_changed = std::mem::replace(&mut *was, is_large) != is_large;
+    for (letters, mut font) in &mut words {
+        if has_changed || is_large && letters.is_added() {
+            font.font_size = FontSize::Px(if is_large { larger(letters.0) } else { letters.0 });
+        }
     }
 }
 

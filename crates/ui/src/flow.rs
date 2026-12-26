@@ -4,13 +4,14 @@ use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_contracts::{
-    Answer, AppState, Follow, FrameInput, Game, Keep, Options, Overwrite, Panel, Phase, PlaySound, SaveTrouble,
-    SavedGame, Saving, Sound, Travel,
+    Answer, AppState, Follow, FrameInput, Game, Keep, Listening, Options, Overwrite, Panel, Phase, PlaySound,
+    SaveTrouble, SavedGame, Saving, Sound, Travel,
 };
-use ts_core::{Difficulty, HeroId, Progress};
+use ts_core::{Control, Difficulty, HeroId, Progress};
 
+use crate::bindings::Outcome;
 use crate::curtain::{Behind, Curtain};
-use crate::options::{Change, Choice, Wish};
+use crate::options::{Change, Choice, Part, Wish};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -53,6 +54,10 @@ pub enum Action {
     Choose(HeroId),
     Begin(Difficulty),
     Change(Choice, Change),
+    /// The next key is for this control.
+    Bind(Control),
+    /// Every control gets the key that everybody has.
+    UsualKeys,
     /// Gives this answer to whoever talks.
     Answer(u8),
     /// The compass leads to this quest from now on.
@@ -242,6 +247,9 @@ pub struct Reach<'w> {
     trouble: Res<'w, SaveTrouble>,
     wish: ResMut<'w, Wish>,
     options: ResMut<'w, Options>,
+    game: Option<Res<'w, Game>>,
+    part: ResMut<'w, Part>,
+    keys: (ResMut<'w, Listening>, ResMut<'w, Outcome>),
     keep: MessageWriter<'w, Keep>,
     overwrite: MessageWriter<'w, Overwrite>,
     answer: MessageWriter<'w, Answer>,
@@ -267,7 +275,10 @@ impl Reach<'_> {
     fn act(&mut self, action: Action, commands: &mut Commands, time: &Time<Real>) {
         match action {
             Action::Enter => self.next_state.set(AppState::MainMenu),
-            Action::Open(page) => self.pages.open(page, 0),
+            Action::Open(page) => {
+                *self.part = Part::of(self.hero());
+                self.pages.open(page, 0);
+            }
             Action::Back => self.go_back(),
             Action::Continue => {
                 if let Some(progress) = self.wish.granted(&self.saved) {
@@ -298,6 +309,18 @@ impl Reach<'_> {
             }
             // Done by `options::apply`.
             Action::Change(..) => {}
+            Action::Bind(control) => {
+                *self.keys.0 = Listening(Some(control));
+                *self.keys.1 = Outcome::Nothing;
+                self.pages.is_stale = true;
+            }
+            Action::UsualKeys => {
+                *self.keys.1 = Outcome::Nothing;
+                self.pages.is_stale = true;
+                if !self.options.0.keys.is_empty() {
+                    self.options.0.keys.clear();
+                }
+            }
             Action::Answer(answer) => {
                 self.answer.write(Answer(answer));
             }
@@ -326,6 +349,17 @@ impl Reach<'_> {
                 self.exit.write(AppExit::Success);
             }
         }
+    }
+
+    /// Whom the player plays with: in this game, otherwise in the saved one, otherwise the one whom he looked at last.
+    fn hero(&self) -> HeroId {
+        let running = self
+            .game
+            .as_ref()
+            .filter(|_| self.phase.is_some())
+            .map(|game| game.0.hero);
+        let saved = || self.saved.0.as_ref().map(|game| game.hero);
+        running.or_else(saved).unwrap_or(self.candidate.0)
     }
 
     fn go_back(&mut self) {

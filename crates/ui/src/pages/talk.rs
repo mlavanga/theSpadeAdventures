@@ -26,6 +26,7 @@ pub fn talk(sheet: &mut Parent, slide: Slide, facts: &Facts) {
     // Fingers need more room for an answer, so on a phone the words have a little less.
     let answer = form.finger().max(ANSWER);
     let [lines, bottom, size, picture] = form.pick([LINES, 40.0, 21.0, 64.0], [50.0, 12.0, 19.0, 50.0]);
+    let lines = facts.fits(lines, lines * look::larger(size) / size);
     let more_room = if form.is_touch { 7.0 } else { 0.0 };
     let ground = Node {
         height: percent(form.pick(52, 80)),
@@ -76,14 +77,14 @@ pub fn talk(sheet: &mut Parent, slide: Slide, facts: &Facts) {
             panel.spawn((said, Pickable::IGNORE)).with_children(|said| {
                 let who = [names::person(speech.who), names::person_role(speech.who)];
                 named(said, who, [22.0, 15.0], MIST);
-                said.spawn((
-                    words(say(facts, speech.text, &[]), size, IVORY),
-                    Node {
-                        min_height: px(lines),
-                        margin: UiRect::new(px(0), px(0), px(6), px(9)),
-                        ..default()
-                    },
-                ));
+                // Around the words and not on them: the engine takes the least height of a text for its height, and a long speech needs more.
+                let room = Node {
+                    min_height: px(lines),
+                    margin: UiRect::new(px(0), px(0), px(6), px(9)),
+                    ..column(0.0)
+                };
+                let told = words(say(facts, speech.text, &[]), size, IVORY);
+                said.spawn((room, Pickable::IGNORE, children![told]));
                 let below = Node {
                     align_items: AlignItems::FlexEnd,
                     justify_content: JustifyContent::SpaceBetween,

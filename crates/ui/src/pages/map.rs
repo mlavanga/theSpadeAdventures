@@ -16,11 +16,11 @@ use bevy::text::LetterSpacing;
 use ts_contracts::{Body, GoalAt, Hero, Journey, Landmark, Person, Realm};
 use ts_i18n::{Key, fill, key, text};
 
-use self::plan::{DOT, PLACE, Plan, SIDE, SPACING, STEP, Scene, Set, Written, ZONE};
+use self::plan::{DOT, Plan, SIDE, SPACING, STEP, Scene, Set, USUAL, Written};
 use super::{ENDS, Facts, HEAD, Parent, Slide, column, heading, hints, row, say, shade, tap};
 use crate::flow::{Action, Chosen};
 use crate::items::{Sight, hand, is_of_a_finger};
-use crate::look::{GOLD, IVORY, MIST, Symbol, rim, strong, symbol, words};
+use crate::look::{GOLD, IVORY, MIST, Symbol, exact, larger, rim, strong, symbol, words};
 use crate::map::{Map, paper, pen};
 use crate::screen::Form;
 
@@ -287,6 +287,7 @@ pub fn map(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
     let plan = Plan::new(Scene {
         realm,
         side: drawn,
+        letters: facts.fits(USUAL, USUAL.map(larger)),
         chart: land.map.chart(realm),
         hero: land.hero(realm),
         goal: land.goal.0,
@@ -538,7 +539,7 @@ impl Written {
         if self.is_zone {
             let letters = |color: Color| {
                 children![(
-                    strong(self.name.as_str(), ZONE, color),
+                    exact(self.name.as_str(), self.letters, color),
                     LetterSpacing::Px(SPACING),
                     layout
                 )]
@@ -558,7 +559,7 @@ impl Written {
                 BackgroundColor(paper().lighter(0.08).with_alpha(0.9)),
                 BorderColor::all(pen().with_alpha(0.6)),
                 Pickable::IGNORE,
-                children![(strong(self.name.as_str(), PLACE, pen()), layout)],
+                children![(exact(self.name.as_str(), self.letters, pen()), layout)],
             ));
         }
     }

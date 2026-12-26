@@ -5,6 +5,7 @@ use ts_core::{Control, PersonId, Progress, SEEDS};
 use ts_i18n::{Key, fill, key, names, text};
 use ts_rules::Gift;
 
+use super::powers::CONTROLS;
 use super::{
     Facts, Parent, Slide, bar, caption, choice, column, effect, heading, hints, label_of, page, plate, row, say, shade,
     sign, skill, small, weapon_use,
@@ -116,12 +117,13 @@ pub fn character(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
                     width: form.pick(px(width), auto()),
                     flex_grow: form.pick(0.0, 1.0),
                     flex_basis: form.pick(auto(), px(0)),
-                    padding: UiRect::axes(px(form.pick(22, 18)), px(12)),
-                    ..column(5.0)
+                    padding: UiRect::axes(px(form.pick(22, 18)), px(facts.fits(12, 9))),
+                    // The sheet of a hero with four quests is as high as the screen.
+                    ..column(facts.fits(5.0, 3.0))
                 })
             };
             both.spawn(half(HALVES[0])).with_children(|half| {
-                hero(half, game, facts.vigour(game));
+                hero(half, facts, game);
                 abilities(half, facts, game);
             });
             both.spawn(half(HALVES[1])).with_children(|half| {
@@ -169,7 +171,8 @@ pub fn character(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
 }
 
 /// Who it is, how strong, and how much of that is left.
-fn hero(half: &mut Parent, game: &Progress, [life, energy]: [[f32; 2]; 2]) {
+fn hero(half: &mut Parent, facts: &Facts, game: &Progress) {
+    let [life, energy] = facts.vigour(game);
     half.spawn((row(16.0), Pickable::IGNORE)).with_children(|line| {
         line.spawn(symbol(Symbol::Hero(game.hero), 54.0, GOLD));
         let name = Node {
@@ -185,7 +188,11 @@ fn hero(half: &mut Parent, game: &Progress, [life, energy]: [[f32; 2]; 2]) {
             ],
         ));
         let level = fill(key!("partita-livello"), &[("livello", game.level.into())]);
-        line.spawn(strong(level, 24.0, GOLD));
+        let whole = Node {
+            flex_shrink: 0.0,
+            ..default()
+        };
+        line.spawn((strong(level, 24.0, GOLD), whole));
     });
     // After the last level there is nothing more to gain.
     let experience = ts_rules::next_level(game.level).map(|needed| [game.experience as f32, needed as f32]);
@@ -199,7 +206,8 @@ fn hero(half: &mut Parent, game: &Progress, [life, energy]: [[f32; 2]; 2]) {
         // Whoever is alive has something left.
         let [now, full] = [now.ceil(), full.ceil()];
         let value = fill(key!("scheda-misura"), &[("ora", now.into()), ("tutta", full.into())]);
-        bar(half, title, color, now / full.max(1.0), value, [84.0, 92.0]);
+        let room = facts.fits([84.0, 92.0], [106.0, 112.0]);
+        bar(half, title, color, now / full.max(1.0), value, room);
     }
 }
 
@@ -230,26 +238,15 @@ fn abilities(half: &mut Parent, facts: &Facts, game: &Progress) {
         .into_iter()
         .zip([Control::ArmaUno, Control::ArmaDue])
     {
-        let about = weapon_use(form, weapon);
+        let about = weapon_use(facts, weapon);
         let key = Some(label(settings, control));
         skill(half, form, Symbol::Weapon(weapon), names::weapon(weapon), key, about);
     }
     half.spawn(caption(key!("eroi-superpoteri")));
-    for (power, control) in game
-        .hero
-        .powers()
-        .into_iter()
-        .zip([Control::PotereUno, Control::PotereDue])
-    {
+    for (power, control) in game.hero.powers().into_iter().zip(CONTROLS) {
         let key = Some(label(settings, control));
-        skill(
-            half,
-            form,
-            Symbol::Power(power),
-            names::power(power),
-            key,
-            effect(power),
-        );
+        let about = effect(power, game.level);
+        skill(half, form, Symbol::Power(power), names::power(power), key, about);
     }
 }
 
@@ -296,6 +293,8 @@ fn entry(half: &mut Parent, form: Form, errand: &Errand, is_followed: bool, is_c
         line.spawn((about, Pickable::IGNORE)).with_children(|about| {
             let head = Node {
                 justify_content: JustifyContent::SpaceBetween,
+                // Without room for both the note stands below the title.
+                flex_wrap: FlexWrap::Wrap,
                 ..row(12.0)
             };
             about.spawn((head, Pickable::IGNORE)).with_children(|head| {

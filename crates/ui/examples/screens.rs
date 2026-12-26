@@ -1,27 +1,34 @@
-//! Pictures of every screen: `cargo run -p ts_ui --example screens -- [folder] [width] [height] [density]`.
+//! Pictures of every screen: `cargo run -p ts_ui --example screens -- [folder] [width] [height] [density] [large] [only=05,24]`.
 //!
 //! By default they go to `artifacts/B/ui` in 1280 x 720. The forest is the practice course, and a capsule stands in for the hero.
 //!
 //! With a density the player uses his fingers, and width and height count logical pixels, as on a phone. `phones` instead of the width takes the
-//! three screens of `docs/design/touch-and-android.md` one after the other, each into a folder of its own.
+//! three screens of `docs/design/touch-and-android.md` one after the other, each into a folder of its own. `large` is for a player who wants
+//! larger texts. With `only` the walk takes only the pictures whose names begin like this.
 
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::touch::{TouchInput, TouchPhase};
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::state::state::FreelyMutableState;
 use ts_contracts::{
-    AppState, Course, Figure, Game, GoalAt, MainCamera, Means, Phase, SaveTrouble, SavedGame, Saving, Speech, Stage,
-    Talk,
+    AppState, Course, Figure, Game, GoalAt, KeyHeard, MainCamera, Means, Options, Phase, SaveTrouble, SavedGame,
+    Saving, Speech, Stage, Talk,
 };
-use ts_core::{Difficulty, Errand, HeroId, PersonId, Progress};
+use ts_core::{Bound, Control, Difficulty, Errand, HeroId, PersonId, Progress};
 use ts_ui::UiPlugin;
 
+/// What the camera draws on, with its density: without it a screenshot shows a canvas that nobody draws on, which is black.
 #[derive(Resource)]
-struct Canvas(Handle<Image>);
+struct Canvas(RenderTarget);
+
+/// How the names of the wanted pictures begin. Without any, all are wanted.
+#[derive(Resource, Clone)]
+struct Only(Vec<String>);
 
 /// What the pictures are taken on.
 #[derive(Clone, Copy)]
@@ -30,10 +37,17 @@ struct Screen {
     size: Vec2,
     /// Of a screen that is touched
     density: Option<f32>,
+    has_large_texts: bool,
 }
 
 fn main() {
-    let mut arguments = std::env::args().skip(1);
+    let (words, places): (Vec<_>, Vec<_>) = std::env::args()
+        .skip(1)
+        .partition(|argument| argument == "large" || argument.starts_with("only="));
+    let has_large_texts = words.iter().any(|word| word == "large");
+    let only = words.iter().filter_map(|word| word.strip_prefix("only="));
+    let only = Only(only.flat_map(|names| names.split(',')).map(String::from).collect());
+    let mut arguments = places.into_iter();
     let folder = arguments.next().unwrap_or("artifacts/B/ui".into());
     let width = arguments.next();
     if width.as_deref() == Some("phones") {
@@ -45,8 +59,9 @@ fn main() {
             let screen = Screen {
                 size,
                 density: Some(density),
+                has_large_texts,
             };
-            show(&format!("{folder}/{}x{}", size.x, size.y), screen);
+            show(&format!("{folder}/{}x{}", size.x, size.y), screen, &only);
         }
         return;
     }
@@ -56,13 +71,14 @@ fn main() {
     let screen = Screen {
         size: Vec2::new(width, height),
         density: number(arguments.next()),
+        has_large_texts,
     };
-    show(&folder, screen);
+    show(&folder, screen, &only);
 }
 
-fn show(folder: &str, size: Screen) {
+fn show(folder: &str, size: Screen, only: &Only) {
     let mut stage = Stage::new(|app| {
-        app.add_plugins(UiPlugin);
+        app.add_plugins(UiPlugin).insert_resource(only.clone());
         look_at_the_forest(app, size);
         app.world_mut()
             .resource_mut::<ts_contracts::Loading>()
@@ -72,7 +88,8 @@ fn show(folder: &str, size: Screen) {
     picture(&mut stage, folder, "00-loading");
 
     let mut stage = Stage::new(|app| {
-        app.add_plugins((UiPlugin, Course(HeroId::Ambra)));
+        app.add_plugins((UiPlugin, Course(HeroId::Ambra)))
+            .insert_resource(only.clone());
         look_at_the_forest(app, size);
         app.add_systems(Update, stand_in);
     });
@@ -132,15 +149,25 @@ fn show(folder: &str, size: Screen) {
     press(&mut stage, &[KeyCode::ArrowDown, KeyCode::Enter]);
     picture(&mut stage, folder, "04-replace");
     press(&mut stage, &[KeyCode::Escape, KeyCode::ArrowDown, KeyCode::Enter]);
-    press(
-        &mut stage,
-        &[KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::ArrowDown],
-    );
-    picture(&mut stage, folder, "05-options");
-    scroll(&mut stage, folder, size, "05-options-end");
+    let is_touch = size.density.is_some();
+    press(&mut stage, &[KeyCode::ArrowDown, KeyCode::ArrowDown]);
+    picture(&mut stage, folder, "05-options-game");
+    scroll(&mut stage, folder, size, "05-options-game-end");
+    click(&mut stage, "Immagine");
+    picture(&mut stage, folder, "05-options-picture");
+    click(&mut stage, "Suono");
+    picture(&mut stage, folder, "05-options-sound");
+    if !is_touch {
+        keys(&mut stage, folder);
+    }
     press(&mut stage, &[KeyCode::Escape, KeyCode::ArrowDown, KeyCode::Enter]);
-    picture(&mut stage, folder, "06-powers");
-    scroll(&mut stage, folder, size, "06-powers-end");
+    for hero in ["Ambra", "Toro", "Iara", "Zeno"] {
+        // It begins with the hero of the saved game.
+        click(&mut stage, hero);
+        let name = format!("06-powers-{}", hero.to_lowercase());
+        picture(&mut stage, folder, &name);
+        scroll(&mut stage, folder, size, &format!("{name}-end"));
+    }
     press(&mut stage, &[KeyCode::Escape, KeyCode::ArrowDown, KeyCode::Enter]);
     picture(&mut stage, folder, "07-controls");
     scroll(&mut stage, folder, size, "07-controls-end");
@@ -231,6 +258,84 @@ fn show(folder: &str, size: Screen) {
     appear(&mut stage, folder, "23-conflict");
 }
 
+/// The section of the keys: as it is, waiting for a key, after one that belongs to the browser, and after two have swapped.
+fn keys(stage: &mut Stage, folder: &str) {
+    click(stage, "Tasti");
+    picture(stage, folder, "05-options-keys");
+    click(stage, "Schiva");
+    picture(stage, folder, "05-options-keys-waiting");
+    for (code, label, is_free, name) in [
+        ("F5", "", false, "05-options-keys-taken"),
+        ("KeyH", "H", true, "05-options-keys-swapped"),
+    ] {
+        let (code, label) = (code.into(), label.into());
+        stage.world().write_message(KeyHeard { code, label, is_free });
+        stage.play(0.3);
+        picture(stage, folder, name);
+    }
+    // The page that only shows them, for somebody who has changed many
+    let mut options = stage.world().resource_mut::<Options>();
+    for (control, code) in [
+        (Control::Azione, "KeyJ"),
+        (Control::PotereUno, "KeyU"),
+        (Control::PotereDue, "KeyI"),
+    ] {
+        let label = code[3..].into();
+        let code = code.into();
+        options.0.bind(control, Bound { code, label });
+    }
+    press(
+        stage,
+        &[KeyCode::Escape, KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::Enter],
+    );
+    picture(stage, folder, "07-controls-own");
+    // All the other pages are shown with the keys that everybody has.
+    stage.world().resource_mut::<Options>().0.keys.clear();
+    press(
+        stage,
+        &[KeyCode::Escape, KeyCode::ArrowUp, KeyCode::ArrowUp, KeyCode::Enter],
+    );
+}
+
+/// Presses these words, wherever they stand on the page, with a mouse or with a finger.
+fn click(stage: &mut Stage, words: &str) {
+    let is_touch = *stage.world().resource::<Means>() == Means::Touch;
+    let target = stage.world().resource::<Canvas>().0.clone();
+    let density = match &target {
+        RenderTarget::Image(image) => image.scale_factor,
+        _ => 1.0,
+    };
+    let world = stage.world();
+    let mut texts = world.query::<(&Text, &UiGlobalTransform, &InheritedVisibility)>();
+    let mut seen = texts
+        .iter(world)
+        .filter(|(text, _, is_seen)| text.0 == words && is_seen.get());
+    let place = seen.next().map(|(_, transform, _)| transform.translation / density);
+    let position = place.unwrap_or_else(|| panic!("nowhere on the page: {words}"));
+    if is_touch {
+        touch(stage, TouchPhase::Started, position);
+        touch(stage, TouchPhase::Ended, position);
+        stage.play(0.5);
+        return;
+    }
+    let target = target.normalize(None).expect("a picture is always there");
+    for action in [
+        PointerAction::Move { delta: Vec2::ONE },
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        let location = Location {
+            target: target.clone(),
+            position,
+        };
+        stage
+            .world()
+            .write_message(PointerInput::new(PointerId::Mouse, location, action));
+        stage.play(0.05);
+    }
+    stage.play(0.4);
+}
+
 /// A page that comes by itself: first its words, then its answers.
 fn appear(stage: &mut Stage, folder: &str, name: &str) {
     stage.play(1.3);
@@ -245,18 +350,21 @@ fn look_at_the_forest(app: &mut App, screen: Screen) {
     let size = (screen.size * density).round().as_uvec2();
     let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.insert_resource(Canvas(handle.clone()));
     if screen.density.is_some() {
         app.insert_resource(Means::Touch);
     }
-    let target = ImageRenderTarget {
+    app.add_systems(Startup, move |mut options: ResMut<Options>| {
+        options.0.has_large_texts = screen.has_large_texts;
+    });
+    let target = RenderTarget::Image(ImageRenderTarget {
         handle,
         scale_factor: density,
-    };
+    });
+    app.insert_resource(Canvas(target.clone()));
     app.world_mut().spawn((
         MainCamera,
         Camera3d::default(),
-        RenderTarget::Image(target),
+        target,
         IsDefaultUiCamera,
         Transform::from_xyz(0.0, 1.4, 14.0),
     ));
@@ -306,38 +414,44 @@ fn press(stage: &mut Stage, keys: &[KeyCode]) {
     }
 }
 
+/// A finger on the glass, in logical pixels.
+fn touch(stage: &mut Stage, phase: TouchPhase, position: Vec2) {
+    stage.world().write_message(TouchInput {
+        phase,
+        position,
+        window: Entity::PLACEHOLDER,
+        force: None,
+        id: 1,
+    });
+    stage.play(0.02);
+}
+
 /// On a phone a list goes on below its room.
 fn scroll(stage: &mut Stage, folder: &str, screen: Screen, name: &str) {
     if screen.density.is_none() {
         return;
     }
     let from = Vec2::new(0.4 * screen.size.x, 0.6 * screen.size.y);
-    let mut feel = |phase: TouchPhase, position: Vec2| {
-        stage.world().write_message(TouchInput {
-            phase,
-            position,
-            window: Entity::PLACEHOLDER,
-            force: None,
-            id: 1,
-        });
-        stage.play(0.02);
-    };
-    feel(TouchPhase::Started, from);
+    touch(stage, TouchPhase::Started, from);
     for step in 1..=20 {
-        feel(TouchPhase::Moved, from - Vec2::Y * 40.0 * step as f32);
+        touch(stage, TouchPhase::Moved, from - Vec2::Y * 40.0 * step as f32);
     }
-    feel(TouchPhase::Ended, from - Vec2::Y * 800.0);
+    touch(stage, TouchPhase::Ended, from - Vec2::Y * 800.0);
     stage.play(1.0);
     picture(stage, folder, name);
 }
 
 fn picture(stage: &mut Stage, folder: &str, name: &str) {
+    let only = &stage.world().resource::<Only>().0;
+    if !only.is_empty() && !only.iter().any(|begin| name.starts_with(begin.as_str())) {
+        return;
+    }
     let path = std::path::Path::new(folder).join(format!("{name}.png"));
     std::fs::create_dir_all(folder).expect("the folder can be created");
     let canvas = stage.world().resource::<Canvas>().0.clone();
     let shot = stage
         .world()
-        .spawn(Screenshot::image(canvas))
+        .spawn(Screenshot(canvas))
         .observe(save_to_disk(path.clone()))
         .id();
     stage.play_until("the picture", |world| world.get_entity(shot).is_err());

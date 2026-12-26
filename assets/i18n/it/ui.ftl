@@ -3,11 +3,12 @@
 ## Caricamento
 
 caricamento = La foresta si risveglia…
-consiglio-slancio = In volo, quando leggi «Afferra la liana», premi Invio: non perderai lo slancio.
-consiglio-armi = Ogni eroe porta due armi. Passa dall'una all'altra con i tasti 1 e 2.
+consiglio-slancio = In volo, quando leggi «Afferra la liana», premi { $azione }: non perderai lo slancio.
+consiglio-armi = Ogni eroe porta due armi. Passa dall'una all'altra con i tasti { $arma_uno } e { $arma_due }.
 consiglio-altari = Avvicinati a un Altare: cura le tue ferite, riempie le fiale di Linfa e salva la partita.
 consiglio-energia = I superpoteri consumano Energia, che torna da sola un po' alla volta.
-consiglio-schivata = Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con Spazio.
+consiglio-schivata = Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con { $schiva }.
+consiglio-stelle = Stella gialla sul nemico: schiva! Stella azzurra: colpisci!
 consiglio-difficolta = Troppo facile? Troppo difficile? Puoi cambiare la difficoltà in ogni momento nelle Opzioni.
 consiglio-bussola = Segui il segno dorato sulla bussola: ti porta alla prossima meta dell'incarico che hai scelto.
 consiglio-slancio-tocco = In volo, quando il pulsante grande mostra una liana, toccalo: non perderai lo slancio.
@@ -107,34 +108,87 @@ mappa-dita = Un dito la sposta, due la ingrandiscono
 ## Opzioni
 
 opzioni-titolo = Opzioni
+opzioni-gioco = Gioco
+opzioni-immagine = Immagine
+opzioni-suono = Suono
+opzioni-tasti = Tasti
 opzione-difficolta = Difficoltà
 opzione-difficolta-nota = Vale per i nemici che incontrerai da ora in poi.
+opzione-calma = Visuale calma
+opzione-calma-nota = Per chi soffre di nausea: si muove piano e non trema.
+opzione-testi = Testi
+opzione-testi-nota = Parole più grandi, sulle pagine e durante il gioco.
+opzione-testi-normali = Normali
+opzione-testi-grandi = Grandi
+opzione-consigli = Consigli dei primi minuti
+opzione-consigli-nota = Ti spiegano i comandi mentre giochi.
+opzione-consigli-ancora = Mostra di nuovo
+opzione-consigli-attivi = Sono tutti attivi
 opzione-qualita = Qualità grafica
 opzione-qualita-nota = Automatica si adatta da sola alla velocità del tuo computer.
 opzione-qualita-nota-tocco = Automatica si adatta da sola alla velocità del tuo dispositivo.
 opzione-ritmo = Priorità
 opzione-ritmo-nota = Fluidità: 60 immagini al secondo. Nitidezza: 30, ma più definite.
-opzione-volume = Volume
-opzione-volume-nota = Musica, voci della foresta ed effetti.
 opzione-scossa = Tremolio della visuale
 opzione-scossa-nota = Quanto trema la visuale quando i colpi sono forti.
+opzione-scossa-calma = Con la visuale calma non trema mai.
 opzione-schermo = Schermo intero
-opzione-schermo-nota = Durante il gioco puoi usare anche il tasto F.
+opzione-schermo-nota = Durante il gioco puoi usare anche il tasto { $schermo }.
 opzione-schermo-nota-tocco = Nasconde le barre del browser e lascia più posto alla foresta.
+opzione-volume = Volume generale
+opzione-volume-nota = Vale per tutto quello che senti.
+opzione-musica = Musica
+opzione-musica-nota = Accompagna il viaggio, le lotte e i Signori.
+opzione-foresta = Voci della foresta
+opzione-foresta-nota = Vento, acqua, uccelli e insetti.
+opzione-effetti = Effetti
+opzione-effetti-nota = Passi, colpi e superpoteri.
 opzione-fluidita = Fluidità
 opzione-nitidezza = Nitidezza
 opzione-si = Sì
 opzione-no = No
 
+# I tasti. I nomi degli altri comandi sono quelli della pagina «Comandi» e della pausa.
+tasti-avanti = Avanti
+tasti-indietro = Indietro
+tasti-sinistra = A sinistra
+tasti-destra = A destra
+tasti-azione = Attacca, afferra, parla
+tasti-arma-uno = Prima arma
+tasti-arma-due = Seconda arma
+tasti-cura = Bevi la Linfa
+tasti-viaggio = Vai alla meta
+tasti-nota = Scegli un comando, poi premi il suo nuovo tasto.
+tasti-attesa = Premi un tasto…
+tasti-scegli = Premi il nuovo tasto. Esc annulla.
+tasti-scambiati = «{ $uno }» e «{ $altro }» si sono scambiati i tasti.
+tasti-occupato = Questo tasto serve al browser o al sistema: scegline un altro.
+tasti-ripristina = Ripristina i tasti
+
 ## Superpoteri
 
 superpoteri-titolo = Superpoteri
-superpoteri-eroe = Eroe
-superpoteri-tasto = Tasto
-superpoteri-nome = Superpotere
-superpoteri-effetto = Effetto
-superpoteri-energia = Energia
+superpoteri-costo = Consuma { $energia } di Energia
+superpoteri-grado = Grado
+superpoteri-livello = Dal livello
 superpoteri-ricarica = Ricarica
+
+# Che cosa migliora con i livelli. Davanti al valore, per esempio «Raggio  7 m».
+grado-uno = I
+grado-due = II
+grado-tre = III
+grado-danni = Danni
+grado-danni-ondata = Danni di ogni ondata
+grado-raggio = Raggio
+grado-lunghezza = Distanza
+grado-larghezza = Larghezza
+grado-durata = Durata
+grado-rallenta = Rallenta per
+grado-stordisce = Stordisce per
+grado-blocco = Blocca i robot per
+grado-richiamo = Attira i nemici entro
+grado-cura = Vita recuperata
+grado-sciami = Gruppi di lucciole
 
 ## Comandi
 
@@ -149,6 +203,7 @@ comando-bersaglio = Su un nemico: lo prendi di mira e, se serve, corri fino a lu
 comando-salta = Su una liana: corri, salta e afferrala
 comando-scala = Su una scala di liane: corri e sali fino in cima
 comando-persona = Su una persona: corri da lei. Con un altro clic le parli
+comando-lontano = Lontano, sulla bussola o sulla mappa: ci arrivi da solo
 comando-azione = Attacca, afferra una liana, lasciati andare, raccogli un seme, parla
 comando-potere-uno = Primo superpotere
 comando-potere-due = Secondo superpotere
@@ -158,6 +213,7 @@ comando-muovi = Muoviti senza puntatore
 comando-visuale = Gira la visuale. Con il touchpad vale anche Alt e trascina
 comando-zoom = Avvicina o allontana la visuale
 comando-linfa = Bevi la Linfa e cura le ferite
+comando-viaggio = Vai da solo alla meta della bussola
 comando-mappa = Apri la mappa o la scheda dell'eroe
 comando-pausa = Pausa
 comando-schermo = Schermo intero
@@ -176,6 +232,7 @@ tocco-schiva = Schiva
 tocco-armi = Cambia arma: il pulsante mostra quella a riposo
 tocco-linfa = Bevi la Linfa e cura le ferite
 tocco-pagine = In alto a destra: la mappa, la scheda dell'eroe e la pausa
+tocco-viaggio = Tocca la bussola o un punto lontano: ci arrivi da solo
 
 # Come si chiamano i pulsanti dentro una frase, per esempio «premi { $azione } e lasciati andare».
 tocco-nome-azione = il pulsante grande

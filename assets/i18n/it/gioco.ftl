@@ -29,7 +29,7 @@ persona-mirta-ruolo = la Custode dei Semi
 ## Armi: nome e uso
 
 arma-arco_di_ossidiana = Arco di Ossidiana
-arma-arco_di_ossidiana-uso = Colpisce da lontano. Tieni premuto Invio per tenderlo: il tiro carico trapassa i nemici.
+arma-arco_di_ossidiana-uso = Colpisce da lontano. Tieni premuto { $azione } per tenderlo: il tiro carico trapassa i nemici.
 arma-lame_gemelle = Lame Gemelle
 arma-lame_gemelle-uso = Tre colpi rapidi, uno dopo l'altro. Perfette da vicino.
 arma-martello_sismico = Martello Sismico
@@ -137,21 +137,20 @@ tasto-tab = Tab
 tasto-maiusc = Maiusc
 tasto-esc = Esc
 tasto-spazio = Spazio
-tasto-uno = 1
-tasto-due = 2
-tasto-w = W
-tasto-a = A
-tasto-s = S
-tasto-d = D
-tasto-q = Q
-tasto-e = E
-tasto-p = P
-tasto-f = F
-tasto-h = H
-tasto-m = M
-tasto-c = C
+tasto-freccia-su = Freccia su
+tasto-freccia-giu = Freccia giù
+tasto-freccia-sinistra = Freccia sinistra
+tasto-freccia-destra = Freccia destra
+tasto-backspace = Backspace
+tasto-canc = Canc
+tasto-ins = Ins
+tasto-inizio = Inizio
+tasto-fine = Fine
+tasto-pagina-su = Pag su
+tasto-pagina-giu = Pag giù
 
 ## Misure
 
 misura-secondi = { $secondi } s
 misura-metri = { $metri } m
+misura-percento = { $parte }%

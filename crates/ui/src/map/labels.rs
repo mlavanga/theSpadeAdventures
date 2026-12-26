@@ -213,6 +213,15 @@ impl Room {
         spots.filter_map(|(choice, spots)| Some(spots[(*choice)?])).collect()
     }
 
+    /// Whether some of these names cover each other or a sign, because there are too many of them.
+    pub fn is_crowded(&self, spots: &[Spot]) -> bool {
+        spots.iter().enumerate().any(|(index, spot)| {
+            let names = spots[..index].iter().map(|other| other.rect);
+            let mut others = names.chain(self.taken.iter().copied());
+            others.any(|other| !other.intersect(spot.rect).is_empty())
+        })
+    }
+
     /// Every place where this name could stand, the best one first.
     fn choices(&self, index: usize, name: &Name) -> Vec<Spot> {
         let reach = name.reach();

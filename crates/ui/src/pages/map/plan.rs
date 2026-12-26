@@ -14,6 +14,7 @@ const EDGE: f32 = 12.0;
 /// Size of the names of places and of whole zones, and what is added between the letters of a zone.
 pub const PLACE: f32 = 14.0;
 pub const ZONE: f32 = 21.0;
+pub const USUAL: [f32; 2] = [PLACE, ZONE];
 pub const SPACING: f32 = 1.5;
 /// Sizes of the dot of a place without an altar, and of those of the way.
 pub const DOT: f32 = 7.0;
@@ -29,6 +30,8 @@ pub struct Scene<'a> {
     pub chart: Chart,
     /// Side of the sheet on the page. Signs and names keep their size on a larger one and have more room.
     pub side: f32,
+    /// How large the names of places and those of zones are written, if there is room for that. Otherwise they have their [`USUAL`] size.
+    pub letters: [f32; 2],
     /// Where he stands and where he looks.
     pub hero: (Vec3, f32),
     pub goal: Option<Vec3>,
@@ -77,6 +80,8 @@ pub struct Set {
 /// The name of a place that was found.
 pub struct Written {
     pub name: String,
+    /// Size of its letters
+    pub letters: f32,
     pub is_zone: bool,
     pub spot: Spot,
     pub place: Vec3,
@@ -116,7 +121,7 @@ impl Plan {
                     place,
                     at: place,
                     sign: 0.0,
-                    sizes: rooms_for(name, ZONE, SPACING),
+                    sizes: sizes(landmark, name, scene.letters),
                     across: Some(scene.length(landmark.radius * scene.chart.scale())),
                 });
                 continue;
@@ -127,18 +132,26 @@ impl Plan {
                 dots.push((place, landmark.center));
                 (place, 0.5 * DOT)
             });
-            let slip = Vec2::new(10.0, 2.0);
             names.push(Name {
                 place,
                 at,
                 sign: sign.max(cover(at, &signs)),
-                sizes: rooms_for(name, PLACE, 0.0).iter().map(|size| size + slip).collect(),
+                sizes: sizes(landmark, name, scene.letters),
                 across: None,
             });
         }
-        let spots = room.write(&names);
+        let mut letters = scene.letters;
+        let mut spots = room.write(&names);
+        if letters != USUAL && room.is_crowded(&spots) {
+            letters = USUAL;
+            for (name, (landmark, words)) in names.iter_mut().zip(&scene.found) {
+                name.sizes = sizes(landmark, words, letters);
+            }
+            spots = room.write(&names);
+        }
         let written = |((landmark, name), spot): ((&Landmark, String), Spot)| Written {
             name,
+            letters: letters[usize::from(landmark.is_zone())],
             is_zone: landmark.is_zone(),
             spot,
             place: landmark.center,
@@ -151,6 +164,16 @@ impl Plan {
             names: scene.found.into_iter().zip(spots).map(written).collect(),
         }
     }
+}
+
+/// The rooms that a name needs in one line and in more. That of a place lies on a slip of paper.
+fn sizes(landmark: &Landmark, name: &str, [place, zone]: [f32; 2]) -> Vec<Vec2> {
+    if landmark.is_zone() {
+        return rooms_for(name, zone, SPACING);
+    }
+    let slip = Vec2::new(10.0, 2.0);
+    let rooms = rooms_for(name, place, 0.0);
+    rooms.iter().map(|size| size + slip).collect()
 }
 
 /// Where every sign stands. The hero and his goal are exactly where they are, and all others make room for them and for each other.

@@ -8,7 +8,7 @@ use bevy::picking::cursor::{CursorIconPlugin, EntityCursor};
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
-use ts_contracts::{Options, PlaySound, Sound};
+use ts_contracts::{Listening, Options, PlaySound, Sound};
 use ts_core::Control;
 
 use crate::curtain::{Cloth, Curtain};
@@ -115,12 +115,27 @@ const WAYS: [(Way, [KeyCode; 2]); 4] = [
     (Way::Right, [KeyCode::ArrowRight, KeyCode::KeyD]),
 ];
 
+/// The controls that can get another key stand in two columns of this height, one after the other.
+pub const COLUMN: usize = 8;
+
+/// On every page these do what they always do, whatever the player has them for during the game: so nobody can lock himself out, and what a page
+/// says about its keys stays true.
+const FIXED: [KeyCode; 7] = [
+    KeyCode::Escape,
+    KeyCode::Enter,
+    KeyCode::NumpadEnter,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+];
+
 /// The pages that have a key of their own. It opens them from the menu of the pause, too, and leads back from them.
 const PANELS: [(Control, Page); 2] = [(Control::Scheda, Page::Sheet), (Control::Mappa, Page::Map)];
 
 pub fn use_keys(
     keys: Res<ButtonInput<KeyCode>>,
-    options: Res<Options>,
+    (options, listening): (Res<Options>, Res<Listening>),
     time: Res<Time<Real>>,
     sight: Sight,
     items: Query<&Item>,
@@ -129,7 +144,8 @@ pub fn use_keys(
     mut chosen: MessageWriter<Chosen>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
-    let Some(page) = pages.top().filter(|_| sight.is_clear()) else {
+    // A key that the player is asked for means nothing else.
+    let Some(page) = pages.top().filter(|_| sight.is_clear() && listening.0.is_none()) else {
         // An arrow that is down now belongs to the hero, however long it is held.
         *held = None;
         return;
@@ -139,23 +155,21 @@ pub fn use_keys(
         .iter()
         .find(|item| Some(item.index) == lit)
         .map(|item| item.action);
-    let leaves =
-        keys.just_pressed(KeyCode::Escape) || page == Page::Pause && is_pressed(&keys, &options.0, Control::Pausa);
-    if leaves {
+    // The keys that the player has for the pause, for talking and for the panels count on a page, too, unless they are fixed there.
+    let is_fixed = keys.any_just_pressed(FIXED);
+    let is_own = |control| !is_fixed && is_pressed(&keys, &options.0, control);
+    if keys.just_pressed(KeyCode::Escape) || page == Page::Pause && is_own(Control::Pausa) {
         chosen.write(Chosen(Action::Back));
         return;
     }
     // Whoever has begun to talk with a key of his own goes on with it.
-    let talks = page == Page::Talk && is_pressed(&keys, &options.0, Control::Azione);
+    let talks = page == Page::Talk && is_own(Control::Azione);
     if talks || keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]) {
         // A page without items is only read.
         chosen.write(Chosen(action.unwrap_or(Action::Back)));
         return;
     }
-    let mut panels = PANELS
-        .iter()
-        .filter(|(control, _)| is_pressed(&keys, &options.0, *control));
-    match panels.next() {
+    match PANELS.iter().find(|(control, _)| is_own(*control)) {
         Some((_, panel)) if *panel == page => {
             chosen.write(Chosen(Action::Back));
             return;
@@ -177,7 +191,10 @@ pub fn use_keys(
             chosen.write(Chosen(Action::Change(choice, Change::More)));
         }
         _ => {
-            let next = lit.and_then(|lit| beside(lit, items, matches!(way, Way::Up | Way::Left)));
+            let next = lit.and_then(|lit| match (action, way) {
+                (Some(Action::Bind(_)), Way::Left | Way::Right) => across(lit, items, way == Way::Left),
+                _ => beside(lit, items, matches!(way, Way::Up | Way::Left)),
+            });
             if let Some(next) = next {
                 pages.light(next);
                 sounds.write(PlaySound {
@@ -206,6 +223,17 @@ fn beside(lit: usize, items: Query<&Item>, is_before: bool) -> Option<usize> {
     }
 }
 
+/// The control in the same line of the other column.
+fn across(lit: usize, items: Query<&Item>, is_left: bool) -> Option<usize> {
+    let wanted = if is_left {
+        lit.checked_sub(COLUMN)?
+    } else {
+        lit + COLUMN
+    };
+    let mut controls = items.iter().filter(|item| matches!(item.action, Action::Bind(_)));
+    controls.any(|item| item.index == wanted).then_some(wanted)
+}
+
 /// The direction of an arrow that has just gone down or is held long enough. `held` are the seconds since it moved the light last, if it
 /// went down on a page.
 fn pushed(keys: &ButtonInput<KeyCode>, delta: f32, held: &mut Option<f32>) -> Option<Way> {
@@ -228,12 +256,14 @@ fn pushed(keys: &ButtonInput<KeyCode>, delta: f32, held: &mut Option<f32>) -> Op
 /// Only when it moves: a pointer that rests somewhere does not disturb whoever uses the keys.
 fn light_what_the_pointer_touches(
     moved: On<PointerMove>,
-    form: Res<Form>,
+    (form, listening): (Res<Form>, Res<Listening>),
     items: Query<&Item>,
     mut pages: ResMut<Pages>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
     if !is_of_a_finger(&form, moved.pointer.id)
+        // The control that waits for its key stays lit.
+        && listening.0.is_none()
         && let Ok(item) = items.get(moved.entity)
         && item.index != pages.lit()
     {

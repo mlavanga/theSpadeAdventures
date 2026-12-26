@@ -45,13 +45,19 @@ pub struct Slider {
     pub lit: u8,
 }
 
-/// The ground of something to press, which shines while a finger is on it.
-#[derive(Component, Default)]
-#[require(BackgroundColor = BackgroundColor(SOFT))]
-pub struct Soft;
+/// The ground of something to press, which shines while a finger is on it. This is its colour at rest.
+#[derive(Component)]
+pub struct Soft(Color);
 
-/// So whatever can be pressed is seen without any light that wanders over it.
-pub const SOFT: Color = Color::srgba(0.96, 0.94, 0.88, 0.08);
+/// So whatever can be pressed is seen without any light that wanders over it. It is dark enough for bright words in front of the sky.
+pub const SOFT: Color = Color::srgba(0.30, 0.30, 0.27, 0.80);
+/// Of what can be pressed on a ground that is soft itself.
+pub const SOFTER: Color = Color::srgba(0.96, 0.94, 0.88, 0.10);
+
+/// The ground of something to press.
+pub fn soft(ground: Color) -> impl Bundle {
+    (Soft(ground), BackgroundColor(ground))
+}
 
 /// What moves in its room. There is at most one of them on a page.
 #[derive(Component)]
@@ -581,18 +587,23 @@ pub fn roll(
 }
 
 /// Whatever is pressed shines as long as the finger rests on it, and fades quickly afterwards.
-pub fn glow(time: Res<Time<Real>>, hand: Res<Hand>, mut grounds: Query<(Entity, &mut BackgroundColor), With<Soft>>) {
+pub fn glow(time: Res<Time<Real>>, hand: Res<Hand>, mut grounds: Query<(Entity, &Soft, &mut BackgroundColor)>) {
     const FADES: f32 = 0.12;
     let pressed = hand.pressed().map(|(entity, _)| entity);
-    let shines = blend(SOFT, GOLD, 0.45);
-    for (entity, mut ground) in &mut grounds {
+    for (entity, &Soft(rests), mut ground) in &mut grounds {
+        let shines = blend(rests, GOLD, 0.45);
         if Some(entity) == pressed {
             ground.set_if_neq(BackgroundColor(shines));
-        } else if ground.0 != SOFT {
+        } else if ground.0 != rests {
             // From the alpha of the one to that of the other.
-            let whole = shines.alpha() - SOFT.alpha();
-            let left = approach((ground.0.alpha() - SOFT.alpha()) / whole, 0.0, time.delta_secs(), FADES);
-            ground.0 = if left > 0.0 { blend(SOFT, shines, left) } else { SOFT };
+            let whole = shines.alpha() - rests.alpha();
+            let left = approach(
+                (ground.0.alpha() - rests.alpha()) / whole,
+                0.0,
+                time.delta_secs(),
+                FADES,
+            );
+            ground.0 = if left > 0.0 { blend(rests, shines, left) } else { rests };
         }
     }
 }

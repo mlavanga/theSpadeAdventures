@@ -57,7 +57,28 @@ pub fn strong(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
     written(text.into(), BOLD, size, color)
 }
 
+/// The size of some words for everybody who has not asked for larger ones.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Letters(pub f32);
+
+/// Letters of this size are easy to read.
+const READABLE: f32 = 24.0;
+
+/// The size for players who want larger texts. What is small grows most, and nothing overtakes what was larger.
+pub fn larger(size: f32) -> f32 {
+    size + 0.4 * (READABLE - size).max(0.0)
+}
+
+/// Bold letters of exactly this size, for whoever has looked himself how large ones there is room for.
+pub fn exact(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+    plain(text.into(), BOLD, size, color)
+}
+
 fn written(text: String, font: Handle<Font>, size: f32, color: Color) -> impl Bundle {
+    (Letters(size), plain(text, font, size, color))
+}
+
+fn plain(text: String, font: Handle<Font>, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(text),
         TextFont {
@@ -123,16 +144,11 @@ pub mod keys {
     pub const TAB: Key = key!("tasto-tab");
     pub const SHIFT: Key = key!("tasto-maiusc");
     pub const ESCAPE: Key = key!("tasto-esc");
-    pub const ONE: Key = key!("tasto-uno");
-    pub const TWO: Key = key!("tasto-due");
     pub const SPACE: Key = key!("tasto-spazio");
     /// The primary button of the mouse, or a tap on the touchpad
     pub const CLICK: Key = key!("comandi-clic");
     /// Turns the view.
     pub const DRAG: Key = key!("comandi-trascina");
-    /// Those of the first and of the second superpower.
-    pub const POWERS: [Key; 2] = [TAB, SHIFT];
-    pub const WEAPONS: [Key; 2] = [ONE, TWO];
 }
 
 /// A colour between two others, both seen as light.

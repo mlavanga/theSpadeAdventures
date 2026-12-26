@@ -2,19 +2,20 @@
 
 use bevy::ecs::system::EntityCommands;
 use bevy::prelude::*;
-use ts_core::{Difficulty, HeroId, PowerId, WeaponId};
+use ts_core::{Difficulty, HeroId, WeaponId};
 use ts_i18n::{key, names, text};
 use ts_rules::{full_energy, full_life};
 
+use super::powers::CONTROLS;
 use super::{
-    ENDS, Facts, Parent, Slide, bar, caption, column, effect, full, heading, hints, named, plate, row, side_shade,
-    skill, small, weapon_use,
+    ENDS, Facts, Parent, Slide, bar, caption, column, effect, full, heading, hints, keyboard, named, plate, row,
+    side_shade, skill, small, weapon_use,
 };
 use crate::figure::Shown;
-use crate::fingers::{Rolled, Soft, list};
+use crate::fingers::{SOFT, list, soft};
 use crate::flow::Action;
 use crate::items::{Item, Press, Shine, hand};
-use crate::look::{self, Dark, ENERGY, GOLD, IVORY, LIFE, MIST, NIGHT, Symbol, keys, rim, strong, symbol, words};
+use crate::look::{self, Dark, ENERGY, GOLD, IVORY, LIFE, MIST, NIGHT, Symbol, rim, strong, symbol, words};
 use crate::screen::Form;
 
 /// Darkens both sides and leaves the middle bright.
@@ -94,14 +95,14 @@ pub fn heroes(sheet: &mut Parent, slide: Slide, facts: &Facts) {
             page.spawn((left, Pickable::IGNORE))
                 .with_children(|list| cards(list, form));
         });
-        about_on_a_phone(sheet, &facts.rolled, form, hero);
+        about_on_a_phone(sheet, facts, hero);
         return;
     }
     sheet.spawn((left(), slide, Pickable::IGNORE)).with_children(|list| {
         heading(list, key!("eroi-titolo"));
         cards(list, form);
     });
-    let mut plate = about(sheet, form, hero);
+    let mut plate = about(sheet, facts, hero);
     if form.is_touch {
         plate.with_children(|plate| choose(plate, form, hero));
     }
@@ -122,7 +123,7 @@ fn choose(parent: &mut Parent, form: Form, hero: HeroId) {
     };
     parent.spawn((
         Press(Action::Choose(hero)),
-        Soft,
+        soft(SOFT),
         node,
         BorderColor::all(GOLD),
         children![strong(text(key!("aiuto-scegli")), 21.0, GOLD)],
@@ -130,7 +131,7 @@ fn choose(parent: &mut Parent, form: Form, hero: HeroId) {
 }
 
 /// What there is to say about a hero scrolls, and the button that chooses him stays below it.
-fn about_on_a_phone(sheet: &mut Parent, rolled: &Rolled, form: Form, hero: HeroId) {
+fn about_on_a_phone(sheet: &mut Parent, facts: &Facts, hero: HeroId) {
     let place = Node {
         position_type: PositionType::Absolute,
         right: px(ENDS),
@@ -148,14 +149,14 @@ fn about_on_a_phone(sheet: &mut Parent, rolled: &Rolled, form: Form, hero: HeroI
             ..column(0.0)
         };
         place.spawn(plate(ground)).with_children(|plate| {
-            list(plate, rolled, column(5.0), |plate| story(plate, form, hero));
+            list(plate, &facts.rolled, column(5.0), |plate| story(plate, facts, hero));
         });
-        choose(place, form, hero);
+        choose(place, *facts.form, hero);
     });
 }
 
 /// Everything about one hero, on the right.
-fn about<'a>(sheet: &'a mut Parent, form: Form, hero: HeroId) -> EntityCommands<'a> {
+fn about<'a>(sheet: &'a mut Parent, facts: &Facts, hero: HeroId) -> EntityCommands<'a> {
     let node = Node {
         position_type: PositionType::Absolute,
         right: px(48),
@@ -165,11 +166,12 @@ fn about<'a>(sheet: &'a mut Parent, form: Form, hero: HeroId) -> EntityCommands<
         ..column(5.0)
     };
     let mut ground = sheet.spawn(plate(node));
-    ground.with_children(|plate| story(plate, form, hero));
+    ground.with_children(|plate| story(plate, facts, hero));
     ground
 }
 
-fn story(plate: &mut Parent, form: Form, hero: HeroId) {
+fn story(plate: &mut Parent, facts: &Facts, hero: HeroId) {
+    let form = *facts.form;
     let sizes = form.pick([34.0, 18.0], [27.0, 15.5]);
     named(plate, [names::hero(hero), names::hero_role(hero)], sizes, IVORY);
     plate.spawn(words(text(names::hero_story(hero)), form.pick(16.5, 15.5), MIST));
@@ -181,11 +183,13 @@ fn story(plate: &mut Parent, form: Form, hero: HeroId) {
     });
     plate.spawn(caption(key!("eroi-armi")));
     for (slot, weapon) in hero.weapons().into_iter().enumerate() {
-        weapon_row(plate, form, slot as u8, weapon);
+        weapon_row(plate, facts, slot as u8, weapon);
     }
     plate.spawn(caption(key!("eroi-superpoteri")));
-    for (slot, power) in hero.powers().into_iter().enumerate() {
-        power_row(plate, form, slot, power);
+    for (power, control) in hero.powers().into_iter().zip(CONTROLS) {
+        let on_key = Some(keyboard::label(&facts.options.0, control));
+        let about = effect(power, 1);
+        skill(plate, form, Symbol::Power(power), names::power(power), on_key, about);
     }
 }
 
@@ -196,31 +200,20 @@ fn gauge(plate: &mut Parent, title: ts_i18n::Key, color: Color, value: f32, of: 
 }
 
 /// The weapon that the hero in the middle holds is marked (`figure::present`).
-fn weapon_row(plate: &mut Parent, form: Form, slot: u8, weapon: WeaponId) {
+fn weapon_row(plate: &mut Parent, facts: &Facts, slot: u8, weapon: WeaponId) {
     let node = Node {
         padding: UiRect::axes(px(8), px(4)),
         margin: UiRect::horizontal(px(-8)),
         border_radius: BorderRadius::all(px(8)),
         ..row(12.0)
     };
-    let about = weapon_use(form, weapon);
-    skill(plate, form, Symbol::Weapon(weapon), names::weapon(weapon), None, about).insert((
+    let about = weapon_use(facts, weapon);
+    let sign = Symbol::Weapon(weapon);
+    skill(plate, *facts.form, sign, names::weapon(weapon), None, about).insert((
         Shown(slot),
         node,
         BackgroundColor(Color::NONE),
     ));
-}
-
-fn power_row(plate: &mut Parent, form: Form, slot: usize, power: PowerId) {
-    let on_key = text(keys::POWERS[slot]).into_owned();
-    skill(
-        plate,
-        form,
-        Symbol::Power(power),
-        names::power(power),
-        Some(on_key),
-        effect(power),
-    );
 }
 
 /// Three cards beside each other below the hero, who looks at the player above them.
@@ -292,6 +285,6 @@ pub fn trial(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         }
         list.spawn((words(text(key!("prova-nota")), 15.5, MIST), rim()));
     });
-    about(sheet, form, hero);
+    about(sheet, facts, hero);
     hints(sheet, form, Some(key!("aiuto-conferma")), Some(key!("aiuto-indietro")));
 }

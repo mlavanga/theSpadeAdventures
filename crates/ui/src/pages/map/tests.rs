@@ -7,7 +7,8 @@ use ts_contracts::{Landmark, Places, Realm, course};
 use ts_core::Rng;
 
 use super::Sign;
-use super::plan::{Plan, SIDE, Scene};
+use super::plan::{Plan, SIDE, Scene, USUAL, Written};
+use crate::look::larger;
 use crate::map::Map;
 
 /// What docs/design/world.md calls the places. Most of them have no text yet.
@@ -99,7 +100,7 @@ fn named(landmark: &Landmark) -> (&Landmark, String) {
 
 /// The hero stands anywhere, and he has found anything from nearly nothing to everything. The check also gets the way from the world to the
 /// sheet.
-fn on_many_maps(realm: &Realm, mut check: impl FnMut(&Plan, &dyn Fn(Vec3) -> Vec2)) {
+fn on_many_maps(realm: &Realm, letters: [f32; 2], mut check: impl FnMut(&Plan, &dyn Fn(Vec3) -> Vec2)) {
     let map = Map::new();
     let places = &realm.places;
     let mut rng = Rng::new(5, "plan of the map");
@@ -119,6 +120,7 @@ fn on_many_maps(realm: &Realm, mut check: impl FnMut(&Plan, &dyn Fn(Vec3) -> Vec
             realm,
             chart,
             side: SIDE,
+            letters,
             hero: (feet, 0.0),
             goal,
             route: &route,
@@ -139,7 +141,7 @@ fn away(rect: Rect, at: Vec2) -> f32 {
 #[test]
 fn every_sign_covers_the_point_that_it_stands_for() {
     let realm = forest();
-    on_many_maps(&realm, |plan, pixel| {
+    on_many_maps(&realm, USUAL, |plan, pixel| {
         for set in &plan.signs {
             let far = set.middle.distance(pixel(set.place));
             let most = if set.sign.is_fixed() {
@@ -163,9 +165,39 @@ fn every_sign_covers_the_point_that_it_stands_for() {
 /// name of a zone stands in the middle of it more than in that of any other.
 #[test]
 fn every_name_belongs_to_its_place() {
+    let (names, ties) = names_and_lines(USUAL);
+    assert!(names > 1500 && 50 * ties < names, "{ties} lines for {names} names");
+}
+
+/// Larger letters need more room, and so more lines. Where they do not fit, the names are as large as for everybody.
+#[test]
+fn every_larger_name_belongs_to_its_place() {
+    let (names, ties) = names_and_lines(USUAL.map(larger));
+    assert!(names > 1500 && 10 * ties < names, "{ties} lines for {names} names");
+    let (mut maps, mut large) = (0, 0);
+    on_many_maps(&forest(), USUAL.map(larger), |plan, _| {
+        let is_large = |written: &&Written| written.letters > USUAL[usize::from(written.is_zone)];
+        let count = plan.names.iter().filter(is_large).count();
+        assert!(
+            count == 0 || count == plan.names.len(),
+            "all names have the same letters"
+        );
+        assert!(
+            count > 0 || plan.names.len() > 7,
+            "{} large names fit easily",
+            plan.names.len()
+        );
+        maps += 1;
+        large += usize::from(count > 0);
+    });
+    assert!(2 * large > maps, "only {large} of {maps} maps have larger names");
+}
+
+/// Checks all names and counts them and their lines.
+fn names_and_lines(letters: [f32; 2]) -> (usize, usize) {
     let realm = forest();
     let (mut names, mut ties) = (0, 0);
-    on_many_maps(&realm, |plan, pixel| {
+    on_many_maps(&realm, letters, |plan, pixel| {
         for written in &plan.names {
             let (name, rect) = (&written.name, written.spot.rect);
             let far = |place: Vec3| {
@@ -197,13 +229,13 @@ fn every_name_belongs_to_its_place() {
             }
         }
     });
-    assert!(names > 1500 && 50 * ties < names, "{ties} lines for {names} names");
+    (names, ties)
 }
 
 #[test]
 fn names_cover_nothing_on_the_large_map() {
     let realm = forest();
-    on_many_maps(&realm, |plan, _| {
+    let check = |plan: &Plan, _: &dyn Fn(Vec3) -> Vec2| {
         for (index, written) in plan.names.iter().enumerate() {
             let (name, rect) = (&written.name, written.spot.rect);
             assert!(rect.min.min_element() > 11.9 && rect.max.max_element() < SIDE - 11.9);
@@ -215,5 +247,8 @@ fn names_cover_nothing_on_the_large_map() {
                 assert!(rect.intersect(sign).is_empty(), "{name} on {:?}", set.sign);
             }
         }
-    });
+    };
+    for letters in [USUAL, USUAL.map(larger)] {
+        on_many_maps(&realm, letters, check);
+    }
 }

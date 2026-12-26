@@ -3,9 +3,13 @@
 //!
 //! - The next screen: a value in [`flow::Page`], what it shows in `pages`, and an [`flow::Action`] that opens it. Keys, pointer, focus,
 //!   sounds and the way back come by themselves. On a phone (`screen::Form::is_small`) there is less room, and a `fingers::list` scrolls.
-//! - The next option: a value in `options::Choice`, what it changes, and its texts. The next hero, power or difficulty appears by itself.
+//! - The next option: a value in `options::Choice`, the section where it stands, what it changes, and its texts. The next hero, power, rank,
+//!   control or difficulty appears by itself.
+//! - Larger texts, for players who want them: the display grows as a whole (`screen::fit`), and on the pages every word (`screen::enlarge`).
+//!   Whatever is new has to fit in both sizes.
 //! - Colours, letters, symbols: `look`. Texts: `assets/i18n/it/ui.ftl`.
 
+mod bindings;
 mod curtain;
 mod figure;
 mod fingers;
@@ -37,18 +41,20 @@ impl Plugin for UiPlugin {
         items::build(app);
         fingers::build(app);
         options::build(app);
+        bindings::build(app);
         map::build(app);
         flow::build(app);
         app.add_systems(
             Update,
             // From what the player does to what is shown, all within one frame.
             (
-                (screen::fit, items::use_keys, fingers::feel, fingers::roll).chain(),
-                (flow::act, options::apply).chain(),
+                (screen::fit, bindings::settle).chain(),
+                (items::use_keys, fingers::feel, fingers::roll).chain(),
+                (flow::act, options::apply, bindings::leave).chain(),
                 (flow::follow_game, flow::pause, flow::ask_about_conflict).chain(),
                 (flow::choose_hero, map::paint, pages::show, pages::play).chain(),
                 (pages::map::follow_the_view, items::shine, fingers::glow).chain(),
-                (figure::present, curtain::draw, loading::draw).chain(),
+                (figure::present, curtain::draw, loading::draw, screen::enlarge).chain(),
             )
                 .chain()
                 .in_set(ShowSet::Interface),

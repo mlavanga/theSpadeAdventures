@@ -1,10 +1,10 @@
 //! The first thing that the player sees: the name of the game, a bar and a tip. It covers everything behind it until the title appears.
 
 use bevy::prelude::*;
-use ts_contracts::{AppState, Loading};
-use ts_i18n::{Key, key, text};
+use ts_contracts::{AppState, Loading, Options};
+use ts_i18n::{Key, fill, key, text};
 
-use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, approach, strong, symbol, words};
+use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, approach, keyboard, strong, symbol, words};
 use crate::screen::Form;
 
 /// The name under which this part reports to [`Loading`].
@@ -16,22 +16,25 @@ const TIP_SECONDS: f32 = 6.0;
 const LIFTS: f32 = 0.9;
 
 /// With keys and for fingers
-pub const TIPS: [[Key; 2]; 7] = [
+pub const TIPS: [[Key; 2]; 8] = [
     [key!("consiglio-altari"); 2],
     [key!("consiglio-slancio"), key!("consiglio-slancio-tocco")],
     [key!("consiglio-armi"), key!("consiglio-armi-tocco")],
     [key!("consiglio-energia"); 2],
     [key!("consiglio-schivata"), key!("consiglio-schivata-tocco")],
+    [key!("consiglio-stelle"); 2],
     [key!("consiglio-bussola"); 2],
     [key!("consiglio-difficolta"); 2],
 ];
 
-fn tip(form: Form, number: usize) -> String {
-    text(TIPS[number % TIPS.len()][usize::from(form.is_touch)]).into_owned()
+fn tip(form: Form, options: &Options, number: usize) -> String {
+    let tip = TIPS[number % TIPS.len()][usize::from(form.is_touch)];
+    fill(tip, &keyboard::values(&options.0))
 }
 
+/// The form that it was laid out in.
 #[derive(Component)]
-pub struct Cover;
+pub struct Cover(Form);
 #[derive(Component)]
 pub struct Inside;
 #[derive(Component)]
@@ -44,11 +47,11 @@ pub fn build(app: &mut App) {
     app.add_systems(Startup, cover);
 }
 
-fn cover(mut commands: Commands, form: Res<Form>) {
-    lay(&mut commands, *form, 0);
+fn cover(mut commands: Commands, form: Res<Form>, options: Res<Options>) {
+    lay(&mut commands, *form, &options, 0);
 }
 
-fn lay(commands: &mut Commands, form: Form, number: usize) {
+fn lay(commands: &mut Commands, form: Form, options: &Options, number: usize) {
     let glow = RadialGradient {
         stops: vec![
             ColorStop::new(Color::srgb(0.06, 0.13, 0.085), percent(0)),
@@ -89,7 +92,7 @@ fn lay(commands: &mut Commands, form: Form, number: usize) {
         )],
     );
     commands.spawn((
-        Cover,
+        Cover(form),
         full.clone(),
         BackgroundColor(NIGHT),
         GlobalZIndex(100),
@@ -113,7 +116,7 @@ fn lay(commands: &mut Commands, form: Form, number: usize) {
                 words(text(key!("caricamento")), 17.0, MIST),
                 (
                     Tip,
-                    words(tip(form, number), 19.0, IVORY),
+                    words(tip(form, options, number), 19.0, IVORY),
                     TextLayout::justify(Justify::Center),
                     Node {
                         position_type: PositionType::Absolute,
@@ -131,24 +134,24 @@ pub fn draw(
     mut commands: Commands,
     time: Res<Time<Real>>,
     state: Res<State<AppState>>,
-    form: Res<Form>,
+    (form, options): (Res<Form>, Res<Options>),
     mut loading: ResMut<Loading>,
     mut frames: Local<u32>,
     mut seconds: Local<f32>,
-    mut covers: Query<(Entity, &mut BackgroundColor), With<Cover>>,
+    mut covers: Query<(Entity, &Cover, &mut BackgroundColor)>,
     insides: Query<Entity, With<Inside>>,
     mut bars: Query<&mut Node, With<Bar>>,
     mut tips: Query<&mut Text, With<Tip>>,
 ) {
-    let Ok((cover, mut color)) = covers.single_mut() else {
+    let Ok((cover, laid, mut color)) = covers.single_mut() else {
         return;
     };
     let delta = time.delta_secs();
     let is_loading = *state.get() == AppState::Loading;
-    if is_loading && form.is_changed() && !form.is_added() {
-        // Another screen, or somebody has touched this one.
+    if is_loading && laid.0 != *form {
+        // The first picture of all is laid out before anybody knows the screen, and later somebody may touch it.
         commands.entity(cover).despawn();
-        lay(&mut commands, *form, (*seconds / TIP_SECONDS) as usize);
+        lay(&mut commands, *form, &options, (*seconds / TIP_SECONDS) as usize);
         return;
     }
     if !is_loading {
@@ -177,7 +180,7 @@ pub fn draw(
     let now = (*seconds / TIP_SECONDS) as usize;
     if now != before {
         for mut words in &mut tips {
-            words.0 = tip(*form, now);
+            words.0 = tip(*form, &options, now);
         }
     }
 }

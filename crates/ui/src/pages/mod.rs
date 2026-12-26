@@ -10,27 +10,31 @@ pub mod map;
 mod menus;
 mod motion;
 mod options;
+mod powers;
 mod questions;
 mod talk;
 
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::ecs::system::{EntityCommands, SystemParam};
 use bevy::prelude::*;
-use ts_contracts::{Energy, Game, Hero, Life, Options, Phase, SaveTrouble, SavedGame, Speech, Talk};
-use ts_core::{Control, Difficulty, PersonId, Progress, SEEDS, WeaponId};
+use ts_contracts::{Energy, Game, Hero, Life, Listening, Options, Phase, SaveTrouble, SavedGame, Speech, Talk};
+use ts_core::{Control, Difficulty, HeroId, PersonId, Progress, SEEDS, WeaponId};
 use ts_i18n::{Key, Value, fill, key, names, text};
 
-use crate::fingers::{Rolled, SOFT, Soft};
+use crate::bindings::Outcome;
+use crate::fingers::{Rolled, SOFT, SOFTER, soft};
 use crate::flow::{Action, Candidate, Page, Pages};
 use crate::items::{Item, Press, Shine, hand};
-use crate::look::{self, DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
-use crate::options::{Wish, difficulty};
+use crate::look::{
+    self, DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, cap, keyboard, keys, rim, strong, symbol, words,
+};
+use crate::options::{Change, Choice, Part, Wish, difficulty};
 use crate::screen::{Form, FullScreen};
 
-pub use lists::effect;
 pub use map::travel_where_the_map_is_clicked;
 use motion::Slide;
 pub use motion::{Glance, play};
+pub use powers::effect;
 
 type Parent<'w> = ChildSpawnerCommands<'w>;
 
@@ -43,6 +47,9 @@ pub struct Facts<'w, 's> {
     game: Option<Res<'w, Game>>,
     phase: Option<Res<'w, State<Phase>>>,
     options: Res<'w, Options>,
+    part: Res<'w, Part>,
+    listening: Res<'w, Listening>,
+    outcome: Res<'w, Outcome>,
     candidate: Res<'w, Candidate>,
     talk: Res<'w, Talk>,
     hero: Query<'w, 's, (&'static Life, &'static Energy), With<Hero>>,
@@ -80,6 +87,18 @@ impl Facts<'_, '_> {
         difficulty(self.running(), self.to_continue().as_ref(), &self.options.0)
     }
 
+    /// The level of this hero, if the player plays with him: in this game, otherwise in the saved one.
+    fn level_of(&self, hero: HeroId) -> Option<u32> {
+        let saved = self.to_continue();
+        let game = self.running().or(saved.as_ref())?;
+        (game.hero == hero).then_some(game.level)
+    }
+
+    /// One of two measures: for most players, or for those who want larger texts.
+    fn fits<T>(&self, usual: T, large: T) -> T {
+        if self.options.0.has_large_texts { large } else { usual }
+    }
+
     /// Life and energy of the hero, now and at most.
     fn vigour(&self, game: &Progress) -> [[f32; 2]; 2] {
         if let Some((life, energy)) = self.hero.iter().next() {
@@ -106,7 +125,10 @@ impl Facts<'_, '_> {
             }
             Some(Page::Options) => {
                 let is_full = self.full_screen.is_on();
-                std::mem::replace(&mut seen.is_full, is_full) != is_full || self.saved.is_changed()
+                // A server that has not answered at once still brings the options that were stored.
+                std::mem::replace(&mut seen.is_full, is_full) != is_full
+                    || self.saved.is_changed()
+                    || self.options.is_changed()
             }
             _ => false,
         }
@@ -168,9 +190,9 @@ pub fn show(
             Page::Heroes => heroes::heroes(sheet, slide(), facts),
             Page::Trial => heroes::trial(sheet, slide(), facts),
             Page::Options => options::options(sheet, slide(), facts),
-            Page::Powers => lists::powers(sheet, slide(), facts),
+            Page::Powers => powers::powers(sheet, slide(), facts),
             Page::Controls if form.is_touch => lists::gestures(sheet, slide(), facts),
-            Page::Controls => lists::controls(sheet, slide(), form),
+            Page::Controls => lists::controls(sheet, slide(), facts),
             Page::Credits => lists::credits(sheet, slide(), facts),
             Page::Replace => questions::replace(sheet, facts),
             Page::Conflict => questions::conflict(sheet, facts),
@@ -224,23 +246,128 @@ fn page() -> Node {
 const ENDS: f32 = 44.0;
 const HEAD: f32 = 74.0;
 
+/// Height of what can be pressed in the first line of a small page.
+const TOP: f32 = HEAD - 19.0;
+
 /// The page of a phone: its name and the way back in one line, and below it the room for everything else.
 fn small(sheet: &mut Parent, slide: Slide, title: Key, content: impl FnOnce(&mut Parent)) {
-    let size = HEAD - 19.0;
+    small_with(sheet, slide, title, |_| {}, content);
+}
+
+/// The page of a phone that has several parts: its [`tabs`] stand in the first line, too.
+fn small_with(
+    sheet: &mut Parent,
+    slide: Slide,
+    title: Key,
+    parts: impl FnOnce(&mut Parent),
+    content: impl FnOnce(&mut Parent),
+) {
     let head = Node {
         position_type: PositionType::Absolute,
         left: px(ENDS),
+        right: px(ENDS),
         top: px(10),
-        height: px(size),
+        height: px(TOP),
         ..row(16.0)
     };
     sheet.spawn((full(), slide, Pickable::IGNORE)).with_children(|page| {
         page.spawn((head, Pickable::IGNORE)).with_children(|head| {
-            tap(head, Action::Back, None, size);
+            tap(head, Action::Back, None, TOP);
             head.spawn((strong(text(title), 30.0, IVORY), rim()));
+            parts(head);
         });
         page.spawn((below(HEAD), Pickable::IGNORE)).with_children(content);
     });
+}
+
+/// The parts of a page beside each other: what is written on each, and which one is shown. With keys they are the first item of the page, and
+/// the arrows go through them like through the values of a choice.
+fn tabs(parent: &mut Parent, form: Form, choice: Choice, all: &[(Option<Symbol>, Key)], now: usize) {
+    let line = Node {
+        // On a phone they stand at the other end of the line.
+        margin: UiRect::left(if form.is_small { auto() } else { px(0) }),
+        border: UiRect::left(px(if form.is_touch { 0 } else { 4 })),
+        ..row(form.pick(6.0, 7.0))
+    };
+    let mut line = parent.spawn(line);
+    if form.is_touch {
+        line.insert(Pickable::IGNORE);
+    } else {
+        let action = Action::Change(choice, Change::Next);
+        line.insert((
+            Item { index: 0, action },
+            hand(),
+            Shine {
+                item: 0,
+                text: None,
+                ground: Some([GOLD.with_alpha(0.0), GOLD.with_alpha(0.08)]),
+                edge: Some([GOLD.with_alpha(0.0), GOLD]),
+            },
+            BackgroundColor(Color::NONE),
+            BorderColor::all(Color::NONE),
+        ));
+    }
+    let size = form.pick(20.0, 18.0);
+    line.with_children(|line| {
+        if !form.is_touch {
+            arrow(line, form, 0, Action::Change(choice, Change::Less), true);
+        }
+        for (index, (sign, label)) in all.iter().enumerate() {
+            let is_now = index == now;
+            let color = if is_now { GOLD } else { MIST };
+            let node = Node {
+                height: px(form.pick(form.finger().max(48.0), TOP)),
+                flex_grow: form.pick(1.0, 0.0),
+                padding: UiRect::horizontal(px(form.pick(16, 13))),
+                border: UiRect::bottom(px(3)),
+                border_radius: BorderRadius::all(px(if form.is_touch { 10 } else { 0 })),
+                justify_content: JustifyContent::Center,
+                ..row(8.0)
+            };
+            let action = Action::Change(choice, Change::To(index as u8));
+            let edge = BorderColor::all(if is_now { GOLD } else { Color::NONE });
+            let mut tab = line.spawn((Press(action), node, edge));
+            if is_now && form.is_touch {
+                tab.insert(BackgroundColor(Color::srgba(0.31, 0.26, 0.14, 0.86)));
+            } else if form.is_touch {
+                tab.insert(soft(SOFT));
+            }
+            tab.with_children(|tab| {
+                if let Some(sign) = sign {
+                    tab.spawn(symbol(*sign, form.pick(28.0, 24.0), color));
+                }
+                tab.spawn(strong(text(*label), size, color));
+            });
+        }
+        if !form.is_touch {
+            arrow(line, form, 0, Action::Change(choice, Change::More), false);
+        }
+    });
+}
+
+/// Leads to the value before or after the one that is shown.
+fn arrow(place: &mut Parent, form: Form, index: usize, action: Action, is_left: bool) {
+    let area = Node {
+        width: px(form.finger().max(38.0)),
+        height: px(form.finger().max(48.0)),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        border_radius: BorderRadius::all(px(12)),
+        ..default()
+    };
+    let turn = UiTransform::from_scale(Vec2::new(if is_left { -1.0 } else { 1.0 }, 1.0));
+    let mut arrow = place.spawn((
+        Press(action),
+        area,
+        children![(
+            symbol(Symbol::Chevron, 18.0, MIST),
+            Shine::text(index, MIST.with_alpha(if form.is_touch { 1.0 } else { 0.7 }), GOLD),
+            turn,
+        )],
+    ));
+    if form.is_touch {
+        arrow.insert(soft(SOFTER));
+    }
 }
 
 /// The room of a small page below so many pixels.
@@ -271,7 +398,7 @@ fn tap(parent: &mut Parent, action: Action, label: Option<Key>, size: f32) {
         let turn = UiTransform::from_scale(Vec2::new(if is_back { -1.0 } else { 1.0 }, 1.0));
         tap.spawn((symbol(Symbol::Chevron, 20.0, IVORY), turn));
     };
-    parent.spawn((Press(action), Soft, node)).with_children(|tap| {
+    parent.spawn((Press(action), soft(SOFT), node)).with_children(|tap| {
         if is_back {
             arrow(tap);
         }
@@ -569,14 +696,13 @@ fn say(facts: &Facts, name: &str, more: &[(&'static str, Value)]) -> String {
     };
     let game = facts.running();
     let hero = game.map(|game| ("nome", text(names::hero(game.hero)).into()));
-    let caps = Control::ALL.iter().map(|control| {
-        let label = if facts.form.is_touch {
-            on_glass(*control, game)
-        } else {
-            look::keyboard::label(&facts.options.0, *control)
-        };
-        (control.key(), label.into())
-    });
+    let caps = if facts.form.is_touch {
+        let all = Control::ALL.iter();
+        all.map(|control| (control.key(), on_glass(*control, game).into()))
+            .collect()
+    } else {
+        keyboard::values(&facts.options.0)
+    };
     let values: Vec<_> = hero.into_iter().chain(caps).chain(more.iter().cloned()).collect();
     fill(key, &values)
 }
@@ -599,13 +725,12 @@ fn on_glass(control: Control, game: Option<&Progress>) -> String {
 }
 
 /// What a weapon is good for. The one that is drawn by holding a key names that key.
-fn weapon_use(form: Form, weapon: WeaponId) -> String {
-    let key = if form.is_touch && weapon == WeaponId::ArcoDiOssidiana {
-        key!("arma-arco-tocco")
+fn weapon_use(facts: &Facts, weapon: WeaponId) -> String {
+    if facts.form.is_touch && weapon == WeaponId::ArcoDiOssidiana {
+        text(key!("arma-arco-tocco")).into_owned()
     } else {
-        names::weapon_use(weapon)
-    };
-    text(key).into_owned()
+        fill(names::weapon_use(weapon), &keyboard::values(&facts.options.0))
+    }
 }
 
 /// Who plays, how far the game has come and how long it has taken, and what has to be known about it.

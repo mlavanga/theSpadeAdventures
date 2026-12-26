@@ -14,6 +14,8 @@ use crate::pages::map::{Paper, View};
 const SMALL: (u32, u32, f32) = (2220, 1080, 3.0);
 const PHONE: (u32, u32, f32) = (3120, 1440, 3.5);
 const TABLET: (u32, u32, f32) = (3200, 2136, 2.5);
+/// 915 x 412 logical pixels
+const LONG: (u32, u32, f32) = (2402, 1082, 2.625);
 
 /// What a player without a keyboard cannot use.
 const KEYS: [&str; 9] = [
@@ -38,9 +40,15 @@ struct Measured {
 
 impl Player {
     /// A game on this screen, which is touched.
-    fn on((width, height, density): (u32, u32, f32), saved: Option<Progress>) -> Self {
+    fn on(screen: (u32, u32, f32), saved: Option<Progress>) -> Self {
         let mut player = Self::new(saved);
-        let world = player.0.world_mut();
+        player.take(screen);
+        player
+    }
+
+    /// From now on he holds this screen in his hands.
+    fn take(&mut self, (width, height, density): (u32, u32, f32)) {
+        let world = self.0.world_mut();
         let mut windows = world.query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>();
         let (window, mut its) = windows.single_mut(world).unwrap();
         its.resolution = WindowResolution::new(width, height).with_scale_factor_override(density);
@@ -56,9 +64,8 @@ impl Player {
         });
         world.insert_resource(Means::Touch);
         world.resource_mut::<Map>().travels = true;
-        player.wait(0.1);
-        assert_eq!(player.screen(), size);
-        player
+        self.wait(0.1);
+        assert_eq!(self.screen(), size);
     }
 
     fn screen(&mut self) -> Vec2 {
@@ -175,6 +182,7 @@ impl Player {
 
     /// Everything on this page is large enough, can be reached, and stands beside everything else. No key is named.
     fn check_for_fingers(&mut self, page: &str) {
+        self.check_that_all_is_written(page);
         let screen = self.screen();
         let scale = self.get::<UiScale>().0;
         let rolled = *self.get::<Rolled>();
@@ -249,15 +257,26 @@ impl Player {
 }
 
 /// From the first page to the last one with taps and the back key alone. Every page is measured.
-fn every_page_on(screen: (u32, u32, f32)) {
+fn every_page_on(screen: (u32, u32, f32), has_large_texts: bool) {
     let mut player = Player::on(screen, Some(saved()));
+    player.write_larger(has_large_texts);
     player.check_for_fingers("title");
     player.tap_on("Tocca per iniziare");
     player.check_for_fingers("menu");
-    for page in ["Opzioni", "Superpoteri", "Comandi", "Riconoscimenti"] {
+    for (page, parts) in [
+        ("Opzioni", &["Immagine", "Suono", "Gioco"][..]),
+        ("Superpoteri", &["Ambra", "Toro", "Iara", "Zeno"]),
+        ("Comandi", &[]),
+        ("Riconoscimenti", &[]),
+    ] {
         player.tap_on(page);
         assert_ne!(player.page(), Some(flow::Page::Menu), "{page}");
         player.check_for_fingers(page);
+        for part in parts {
+            player.tap_on(part);
+            player.check_for_fingers(&format!("{page}, {part}"));
+        }
+        assert!(player.find("Tasti").is_none(), "there are no keys to change");
         player.go_back();
         assert_eq!(player.page(), Some(flow::Page::Menu), "{page}");
     }
@@ -316,47 +335,82 @@ fn every_page_on(screen: (u32, u32, f32)) {
 
 #[test]
 fn every_page_fits_a_small_phone() {
-    every_page_on(SMALL);
+    every_page_on(SMALL, false);
 }
 
 #[test]
 fn every_page_fits_a_phone() {
-    every_page_on(PHONE);
+    every_page_on(PHONE, false);
 }
 
 #[test]
 fn every_page_fits_a_tablet() {
-    every_page_on(TABLET);
+    every_page_on(TABLET, false);
+}
+
+#[test]
+fn every_page_fits_a_small_phone_with_large_texts() {
+    every_page_on(SMALL, true);
+}
+
+#[test]
+fn every_page_fits_a_phone_with_large_texts() {
+    every_page_on(LONG, true);
+}
+
+#[test]
+fn every_page_fits_a_tablet_with_large_texts() {
+    every_page_on(TABLET, true);
 }
 
 /// What the player finds instead of a menu with his game in it is longer than a summary.
 #[test]
 fn bad_news_fit_a_phone() {
-    let mut player = Player::on(SMALL, None);
-    player.tap_on("Tocca per iniziare");
-    for (saved_game, trouble) in [
-        (None, SaveTrouble::Lost),
-        (None, SaveTrouble::TooNew),
-        (Some(saved()), SaveTrouble::TooNew),
-        (Some(saved()), SaveTrouble::Restored),
-    ] {
-        player.find_saved(saved_game, trouble);
-        player.check_for_fingers(&format!("menu with {trouble:?}"));
-        if trouble == SaveTrouble::TooNew {
-            player.tap_on("Nuova partita");
-            player.check_for_fingers(&format!("question with {trouble:?}"));
-            player.tap_on("No, torna indietro");
+    for has_large_texts in [false, true] {
+        let mut player = Player::on(SMALL, None);
+        player.write_larger(has_large_texts);
+        player.tap_on("Tocca per iniziare");
+        for (saved_game, trouble) in [
+            (None, SaveTrouble::Lost),
+            (None, SaveTrouble::TooNew),
+            (Some(saved()), SaveTrouble::TooNew),
+            (Some(saved()), SaveTrouble::Restored),
+        ] {
+            player.find_saved(saved_game, trouble);
+            player.check_for_fingers(&format!("menu with {trouble:?}"));
+            if trouble == SaveTrouble::TooNew {
+                player.tap_on("Nuova partita");
+                player.check_for_fingers(&format!("question with {trouble:?}"));
+                player.tap_on("No, torna indietro");
+            }
         }
     }
 }
 
+/// The first picture is laid out before anybody knows the screen.
 #[test]
-fn a_finger_moves_the_options_and_presses_nothing() {
+fn the_loading_page_has_the_form_of_a_phone() {
+    for screen in [SMALL, PHONE, TABLET] {
+        let mut player = Player::begin(None);
+        player.take(screen);
+        assert_eq!(player.state(), AppState::Loading);
+        let [wait, tip] = ["caricamento", "consiglio-altari"]
+            .map(|name| ts_i18n::text(ts_i18n::Key::find(name).unwrap()))
+            .map(|words| player.spot(&words).y);
+        assert!(tip - wait > 32.0, "{} pixels between the two lines", tip - wait);
+        player.check_for_fingers("loading");
+    }
+}
+
+#[test]
+fn a_finger_moves_a_page_and_presses_nothing() {
     let mut player = Player::on(PHONE, Some(saved()));
     player.tap_on("Tocca per iniziare");
-    player.tap_on("Opzioni");
-    let before = player.get::<Options>().0.clone();
-    let place = player.spot("Qualità grafica");
+    player.tap_on("Continua");
+    player.accept(&["rami", "campana", "ferri"]);
+    player.ask_for(Panel::Sheet);
+    assert_eq!(player.page(), Some(flow::Page::Sheet));
+    let place = player.spot("Cuori di rame");
     player.drag(place, Vec2::new(3.0, -70.0), 7);
     let moved = player.get::<Rolled>().at;
     assert!(moved > 50.0, "the list has moved by {moved} pixels");
@@ -370,19 +424,20 @@ fn a_finger_moves_the_options_and_presses_nothing() {
     );
     player.wait(0.5);
     assert_eq!(player.get::<Rolled>().at, rests.at);
-    assert!(player.spot("Qualità grafica").y < place.y - 50.0);
-    assert_eq!(player.get::<Options>().0, before, "a finger that moves presses nothing");
-    assert_eq!(player.page(), Some(flow::Page::Options));
-    let place = player.spot("Tremolio della visuale");
-    player.drag(place, Vec2::Y * 300.0, 6);
+    assert!(player.spot("Cuori di rame").y < place.y - 50.0);
+    assert!(player.follows().is_empty(), "a finger that moves presses nothing");
+    assert_eq!(player.page(), Some(flow::Page::Sheet));
+    let middle = 0.5 * player.screen();
+    player.drag(middle, Vec2::Y * 300.0, 6);
     player.wait(1.5);
     assert_eq!(player.get::<Rolled>().at, 0.0);
-    // A tap changes what it touches, and the list stays where it is.
+    // A tap chooses what it touches, and the list stays where it is.
     player.drag(place, Vec2::Y * -60.0, 6);
     player.wait(1.5);
     let rests = player.get::<Rolled>().at;
-    player.tap_on("Priorità");
-    assert_ne!(player.get::<Options>().0.is_smooth, before.is_smooth);
+    assert!(rests > 0.0);
+    player.tap_on("Cuori di rame");
+    assert_eq!(player.follows(), [Follow("ferri")]);
     assert_eq!(player.get::<Rolled>().at, rests);
 }
 
@@ -403,6 +458,7 @@ fn a_scale_follows_the_finger() {
         let mut player = Player::on(screen, Some(saved()));
         player.tap_on("Tocca per iniziare");
         player.tap_on("Opzioni");
+        player.tap_on("Suono");
         let (middle, size) = scale_of(&mut player, Choice::Volume);
         let at = |share: f32| middle + Vec2::X * (share - 0.5) * size.x;
         let volume = |player: &Player| player.get::<Options>().0.volume;

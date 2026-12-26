@@ -1,33 +1,90 @@
-//! The options: what can be set, and how a choice changes the settings.
+//! The options: what can be set, in which section it stands, and how a choice changes the settings.
 
 use bevy::prelude::*;
 use ts_contracts::{Game, Offers, Options, Phase, SavedGame};
-use ts_core::{Difficulty, Progress, Quality, Settings};
+use ts_core::{Difficulty, HeroId, Progress, Quality, Settings};
 
+use crate::fingers::Rolled;
 use crate::flow::{Action, Chosen, Pages};
-use crate::screen::FullScreen;
+use crate::screen::{Form, FullScreen};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
+    /// Which [`Section`] of the options is shown
+    Section,
+    /// Whose superpowers are shown
+    Hero,
     /// Also of the running game, or of the saved one: see [`difficulty`]
     Difficulty,
+    /// For players who feel sick when the view moves much
+    Calm,
+    /// How large the texts are
+    Letters,
+    /// The hints of the first minutes, once more
+    Hints,
     Quality,
     /// Speed or sharpness
     Pace,
-    Volume,
     Shake,
     Screen,
+    /// Of everything
+    Volume,
+    Music,
+    /// Voices of the forest
+    Forest,
+    Effects,
 }
 
-impl Choice {
-    pub const ALL: [Self; 6] = [
-        Self::Difficulty,
-        Self::Quality,
-        Self::Pace,
-        Self::Volume,
-        Self::Shake,
-        Self::Screen,
-    ];
+/// The options stand in four sections, so that none of them needs more room than a screen has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    Game,
+    Picture,
+    Sound,
+    Keys,
+}
+
+impl Section {
+    /// Whoever plays with fingers has no keys to change.
+    pub fn all(is_touch: bool) -> &'static [Self] {
+        const ALL: [Section; 4] = [Section::Game, Section::Picture, Section::Sound, Section::Keys];
+        &ALL[..ALL.len() - usize::from(is_touch)]
+    }
+
+    /// What can be set there. The keys have rows of their own.
+    pub fn choices(self) -> &'static [Choice] {
+        match self {
+            Self::Game => &[Choice::Difficulty, Choice::Calm, Choice::Letters, Choice::Hints],
+            Self::Picture => &[Choice::Quality, Choice::Pace, Choice::Shake, Choice::Screen],
+            Self::Sound => &[Choice::Volume, Choice::Music, Choice::Forest, Choice::Effects],
+            Self::Keys => &[],
+        }
+    }
+}
+
+/// Which part is shown of the pages that have several. Nobody keeps it: a page begins anew whenever it opens.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Part {
+    pub section: Section,
+    /// Whose superpowers
+    pub hero: HeroId,
+}
+
+impl Part {
+    /// How the pages begin for a player with this hero.
+    pub fn of(hero: HeroId) -> Self {
+        Self {
+            section: Section::default(),
+            hero,
+        }
+    }
+
+    /// The section on the page. That of the keys is gone as soon as somebody touches the screen.
+    pub fn section(self, is_touch: bool) -> Section {
+        let is_there = Section::all(is_touch).contains(&self.section);
+        if is_there { self.section } else { Section::default() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +120,7 @@ pub fn difficulty(running: Option<&Progress>, saved: Option<&Progress>, settings
 }
 
 pub fn build(app: &mut App) {
-    app.init_resource::<Wish>();
+    app.init_resource::<Wish>().insert_resource(Part::of(HeroId::ALL[0]));
 }
 
 /// Another value out of a list. The list does not go round, unless the player asks for the next one.
@@ -100,16 +157,23 @@ pub fn steps(level: f32) -> u8 {
     (level.clamp(0.0, 1.0) * f32::from(STEPS)).round() as u8
 }
 
-/// The settings after a change. Full screen belongs to the window and not to them.
+/// The settings after a change. Full screen belongs to the window and not to them, and what a page shows belongs to [`Part`].
 pub fn changed(settings: &Settings, choice: Choice, change: Change, offers: Offers) -> Settings {
     let mut settings = settings.clone();
     match choice {
         Choice::Difficulty => settings.difficulty = other(Difficulty::ALL, settings.difficulty, change),
         Choice::Quality => settings.quality = other(qualities(offers), settings.quality, change),
         Choice::Pace => settings.is_smooth = other(&[true, false], settings.is_smooth, change),
-        Choice::Volume => settings.volume = level(settings.volume, change),
+        Choice::Calm => settings.is_calm = other(&[false, true], settings.is_calm, change),
+        Choice::Letters => settings.has_large_texts = other(&[false, true], settings.has_large_texts, change),
+        // This is done and not chosen: an arrow does nothing.
+        Choice::Hints if change == Change::Next => settings.learnt.clear(),
         Choice::Shake => settings.camera_shake = level(settings.camera_shake, change),
-        Choice::Screen => {}
+        Choice::Volume => settings.volume = level(settings.volume, change),
+        Choice::Music => settings.music = level(settings.music, change),
+        Choice::Forest => settings.ambience = level(settings.ambience, change),
+        Choice::Effects => settings.effects = level(settings.effects, change),
+        Choice::Hints | Choice::Section | Choice::Hero | Choice::Screen => {}
     }
     settings
 }
@@ -124,16 +188,31 @@ pub fn apply(
     mut full_screen: FullScreen,
     mut pages: ResMut<Pages>,
     offers: Res<Offers>,
+    (form, mut part, mut rolled): (Res<Form>, ResMut<Part>, ResMut<Rolled>),
 ) {
     for Chosen(action) in chosen.read() {
         let Action::Change(choice, change) = *action else {
             continue;
         };
         pages.is_stale = true;
-        if choice == Choice::Screen {
-            let now = full_screen.is_on();
-            full_screen.set(other(&[false, true], now, change));
-            continue;
+        match choice {
+            Choice::Section => {
+                let now = part.section(form.is_touch);
+                part.section = other(Section::all(form.is_touch), now, change);
+                *rolled = Rolled::default();
+                continue;
+            }
+            Choice::Hero => {
+                part.hero = other(HeroId::ALL, part.hero, change);
+                *rolled = Rolled::default();
+                continue;
+            }
+            Choice::Screen => {
+                let now = full_screen.is_on();
+                full_screen.set(other(&[false, true], now, change));
+                continue;
+            }
+            _ => {}
         }
         let mut settings = options.0.clone();
         if choice == Choice::Difficulty {
@@ -221,6 +300,77 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(changed(&settings, Choice::Pace, Change::Next), expected);
-        assert_eq!(changed(&settings, Choice::Screen, Change::Next), settings);
+        for choice in [Choice::Screen, Choice::Section, Choice::Hero] {
+            assert_eq!(changed(&settings, choice, Change::Next), settings);
+        }
+        let usual = Settings::default;
+        for (choice, expected) in [
+            (
+                Choice::Calm,
+                Settings {
+                    is_calm: true,
+                    ..usual()
+                },
+            ),
+            (
+                Choice::Letters,
+                Settings {
+                    has_large_texts: true,
+                    ..usual()
+                },
+            ),
+            // After everything comes nothing.
+            (Choice::Music, Settings { music: 0.0, ..usual() }),
+            (
+                Choice::Forest,
+                Settings {
+                    ambience: 0.0,
+                    ..usual()
+                },
+            ),
+            (
+                Choice::Effects,
+                Settings {
+                    effects: 0.0,
+                    ..usual()
+                },
+            ),
+        ] {
+            assert_eq!(changed(&settings, choice, Change::Next), expected, "{choice:?}");
+        }
+    }
+
+    #[test]
+    fn the_hints_come_back_only_when_somebody_asks_for_them() {
+        let settings = Settings {
+            learnt: vec!["impara-corri".into()],
+            ..Settings::default()
+        };
+        assert_eq!(changed(&settings, Choice::Hints, Change::Less), settings);
+        assert_eq!(changed(&settings, Choice::Hints, Change::More), settings);
+        assert_eq!(changed(&settings, Choice::Hints, Change::Next).learnt, [""; 0]);
+    }
+
+    #[test]
+    fn every_choice_stands_in_one_section_and_none_has_more_than_four() {
+        let mut all = Vec::<Choice>::new();
+        for section in Section::all(false) {
+            let choices = section.choices();
+            assert!(choices.len() <= 4, "{section:?} needs more room than a phone has");
+            all.extend(choices);
+        }
+        for (index, choice) in all.iter().enumerate() {
+            assert!(!all[..index].contains(choice), "{choice:?} is there twice");
+        }
+        assert_eq!(all.len(), 12);
+        assert!(!Section::all(true).contains(&Section::Keys), "fingers have no keys");
+        let part = Part {
+            section: Section::Keys,
+            hero: HeroId::Zeno,
+        };
+        assert_eq!(
+            (part.section(false), part.section(true)),
+            (Section::Keys, Section::Game)
+        );
     }
 }

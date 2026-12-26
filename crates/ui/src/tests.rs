@@ -9,6 +9,7 @@ use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::mouse::MouseButtonInput;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::WgpuSettings;
+use bevy::text::TextLayoutInfo;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowEvent, WindowResolution};
@@ -64,6 +65,7 @@ fn note(
     told.travels.extend(travels.read());
 }
 
+mod own;
 mod touch;
 
 struct Player(App);
@@ -71,6 +73,15 @@ struct Player(App);
 impl Player {
     /// Waits until the title is there.
     fn new(saved: Option<Progress>) -> Self {
+        let mut player = Self::begin(saved);
+        assert!(!player.get::<Loading>().is_done());
+        player.wait(1.0);
+        assert_eq!(player.state(), AppState::Title);
+        player
+    }
+
+    /// The program has just started. Nothing has been drawn yet.
+    fn begin(saved: Option<Progress>) -> Self {
         let window = WindowPlugin {
             primary_window: Some(Window {
                 resolution: WindowResolution::new(1280, 720),
@@ -107,11 +118,7 @@ impl Player {
         app.world_mut().spawn((MainCamera, Camera3d::default()));
         app.finish();
         app.cleanup();
-        let mut player = Self(app);
-        assert!(!player.0.world().resource::<Loading>().is_done());
-        player.wait(1.0);
-        assert_eq!(player.state(), AppState::Title);
-        player
+        Self(app)
     }
 
     fn wait(&mut self, seconds: f32) {
@@ -189,13 +196,15 @@ impl Player {
             .single(world)
             .unwrap();
         for state in [ButtonState::Pressed, ButtonState::Released] {
-            self.0
-                .world_mut()
-                .write_message(WindowEvent::MouseButtonInput(MouseButtonInput {
-                    button: MouseButton::Left,
-                    state,
-                    window,
-                }));
+            let input = MouseButtonInput {
+                button: MouseButton::Left,
+                state,
+                window,
+            };
+            // A real window sends both: this one for `ButtonInput`, and that one for the pointers of the engine.
+            let world = self.0.world_mut();
+            world.write_message(input);
+            world.write_message(WindowEvent::MouseButtonInput(input));
             self.0.update();
         }
     }
@@ -298,8 +307,26 @@ impl Player {
         self.0.update();
     }
 
+    /// All words have the room that their lines need.
+    fn check_that_all_is_written(&mut self, name: &str) {
+        let world = self.0.world_mut();
+        let mut texts = world.query::<(&Text, &ComputedNode, &TextLayoutInfo, &InheritedVisibility)>();
+        let seen = texts
+            .iter(world)
+            .filter(|(text, .., visibility)| visibility.get() && !text.0.is_empty());
+        for (text, node, letters, _) in seen {
+            let [has, needs] = [node.size().y, letters.size.y];
+            assert!(
+                has > 1.0 && has > needs - 2.0,
+                "{name}: \"{}\" has {has} of {needs} pixels",
+                text.0
+            );
+        }
+    }
+
     /// No words that can be seen reach over the edge of the picture.
     fn check_that_all_fits(&mut self, name: &str, (width, height): (u32, u32)) {
+        self.check_that_all_is_written(name);
         let size = Vec2::new(width as f32, height as f32);
         let world = self.0.world_mut();
         let mut texts = world.query::<(&Text, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>();
@@ -317,6 +344,12 @@ impl Player {
             count += 1;
         }
         assert!(count > 1, "{name} shows nothing");
+    }
+
+    fn write_larger(&mut self, has_large_texts: bool) {
+        let mut options = self.0.world_mut().resource_mut::<Options>();
+        options.0.has_large_texts = has_large_texts;
+        self.wait(0.1);
     }
 
     /// The answers that the story has got since the last look.
@@ -423,13 +456,15 @@ fn a_pause_offers_everything_and_leaving_saves() {
     player.interrupt();
     player.press(&[ArrowDown, Space]);
     assert_eq!(player.get::<Asked>().keeps, 1);
-    // Superpowers and controls are only read. The way back is Esc or Enter.
+    // The controls are only read. The way back is Esc or Enter.
     player.click("Superpoteri");
     assert_eq!(player.page(), Some(flow::Page::Powers));
-    player.press(&[Enter]);
-    player.click("Comandi");
-    assert_eq!(player.page(), Some(flow::Page::Controls));
     player.press(&[Escape]);
+    for back in [Escape, Enter] {
+        player.click("Comandi");
+        assert_eq!(player.page(), Some(flow::Page::Controls));
+        player.press(&[back]);
+    }
     assert_eq!(
         (player.page(), player.phase()),
         (Some(flow::Page::Pause), Phase::Paused)
@@ -446,6 +481,7 @@ fn options_change_with_arrows_and_pointer() {
     player.interrupt();
     player.click("Opzioni");
     assert_eq!(player.page(), Some(flow::Page::Options));
+    player.press(&[ArrowDown]);
     // The running game is on medium, although the last choice for a new game was easy.
     for (key, difficulty) in [
         (ArrowRight, Difficulty::Difficile),
@@ -456,8 +492,7 @@ fn options_change_with_arrows_and_pointer() {
         assert_eq!(player.game().difficulty, difficulty);
         assert_eq!(player.get::<Options>().0.difficulty, difficulty);
     }
-    player.press(&[ArrowDown, ArrowDown, ArrowDown, ArrowLeft, ArrowLeft]);
-    assert!((player.get::<Options>().0.volume - 0.6).abs() < 1e-3);
+    player.click("Immagine");
     player.click("Priorità");
     assert!(!player.get::<Options>().0.is_smooth);
     player.press(&[ArrowUp, Enter]);
@@ -466,6 +501,8 @@ fn options_change_with_arrows_and_pointer() {
     let world = player.0.world_mut();
     let window = world.query::<&Window>().single(world).unwrap();
     assert_ne!(window.mode, bevy::window::WindowMode::Windowed);
+    player.press(&[ArrowUp, ArrowLeft, ArrowLeft]);
+    assert!((player.get::<Options>().0.camera_shake - 0.4).abs() < 1e-3);
     player.press(&[Escape, Escape]);
     assert_eq!(player.phase(), Phase::Running);
 }
@@ -560,13 +597,30 @@ fn the_hero_on_show_stands_on_the_ground_in_front_of_the_camera() {
 #[test]
 fn everything_fits_on_every_screen() {
     let mut player = Player::new(Some(saved()));
-    for (width, height) in [(1280, 720), (1280, 960), (3840, 2160), (2560, 1080), (1024, 768)] {
+    let screens = [
+        (1280, 720, false),
+        (1280, 960, false),
+        (3840, 2160, false),
+        (2560, 1080, false),
+        (1024, 768, false),
+        // For players who want larger texts
+        (1280, 720, true),
+        (915, 412, true),
+    ];
+    for (width, height, has_large_texts) in screens {
         player.look_at((width, height));
+        player.write_larger(has_large_texts);
         for (keys, name) in [
             (&[Enter][..], "menu"),
             (&[ArrowDown, Enter], "question"),
-            (&[Escape, ArrowDown, Enter], "options"),
+            (&[Escape, ArrowDown, Enter], "options, game"),
+            (&[ArrowRight], "options, picture"),
+            (&[ArrowRight], "options, sound"),
+            (&[ArrowRight], "options, keys"),
             (&[Escape, ArrowDown, Enter], "superpowers"),
+            (&[ArrowRight], "superpowers of another one"),
+            (&[ArrowRight], "superpowers of a third one"),
+            (&[ArrowLeft, ArrowLeft, ArrowLeft], "superpowers of the first one"),
             (&[Escape, ArrowDown, Enter], "controls"),
             (&[Escape, ArrowDown, Enter], "credits"),
             (
@@ -649,7 +703,7 @@ fn the_difficulty_changes_from_the_one_that_is_shown() {
     player.interrupt();
     player.click("Opzioni");
     assert!(player.find("Difficile").is_some());
-    player.press(&[ArrowRight]);
+    player.press(&[ArrowDown, ArrowRight]);
     assert_eq!(player.game().difficulty, Difficulty::Difficile, "nothing is harder");
     player.press(&[ArrowLeft]);
     assert_eq!(player.game().difficulty, Difficulty::Medio, "one step easier");
@@ -749,7 +803,8 @@ fn a_held_arrow_goes_on_through_a_scale() {
     let mut player = Player::new(None);
     player.press(&[Enter]);
     player.click("Opzioni");
-    player.press(&[ArrowDown, ArrowDown, ArrowDown]);
+    player.click("Suono");
+    player.press(&[ArrowDown]);
     let volume = player.get::<Options>().0.volume;
     player.key(ArrowLeft, ButtonState::Pressed);
     player.wait(0.2);
@@ -771,7 +826,7 @@ fn the_difficulty_of_the_main_menu_counts_for_the_saved_game() {
         player.find("Medio").is_some(),
         "the page shows the one of the saved game"
     );
-    player.press(&[ArrowRight, Escape]);
+    player.press(&[ArrowDown, ArrowRight, Escape]);
     assert!(
         player.find("Difficoltà: Difficile").is_some(),
         "the menu shows what comes"
@@ -790,7 +845,7 @@ fn the_difficulty_of_the_main_menu_is_suggested_for_a_new_game() {
     let mut player = Player::new(None);
     player.press(&[Enter]);
     player.click("Opzioni");
-    player.press(&[ArrowRight, Escape]);
+    player.press(&[ArrowDown, ArrowRight, Escape]);
     player.click("Nuova partita");
     player.press(&[Enter, Enter]);
     assert_eq!(player.game().difficulty, Difficulty::Medio);
@@ -1262,7 +1317,9 @@ fn the_sheet_tells_what_the_hero_has() {
     player.press(&[Enter, Enter]);
     player.ask_for(Panel::Sheet);
     assert_eq!(player.lit(), [""; 0], "the compass shows the only quest already");
-    let effect = pages::effect(HeroId::Iara.powers()[1]);
+    let effect = |level| pages::effect(HeroId::Iara.powers()[1], level);
+    let (now, last) = (effect(3), effect(ts_rules::MAX_LEVEL));
+    assert_ne!(now, last);
     for words in [
         "Il tuo eroe",
         "Iara",
@@ -1277,7 +1334,7 @@ fn the_sheet_tells_what_the_hero_has() {
         "Falce di Luna",
         "Marea Curativa",
         "Spirito dell'Anaconda",
-        &effect,
+        &now,
         "Ancora nessun dono: al villaggio qualcuno ha bisogno di te.",
     ] {
         assert!(player.find(words).is_some(), "{words}");
@@ -1297,6 +1354,7 @@ fn the_sheet_tells_what_the_hero_has() {
     player.0.world_mut().resource_mut::<Game>().0.level = ts_rules::MAX_LEVEL;
     player.wait(0.1);
     assert!(player.find("Livello 20").is_some());
+    assert!(player.find(&last).is_some(), "his superpowers have grown");
     let world = player.0.world_mut();
     let mut texts = world.query::<&Text>();
     assert!(!texts.iter(world).any(|text| text.0 == "Esperienza"));
@@ -1561,8 +1619,18 @@ fn the_pages_of_the_game_fit_on_every_screen() {
     player.0.insert_resource(realm);
     player.0.world_mut().resource_mut::<Game>().0.places_found =
         many_places().iter().map(|landmark| landmark.name.into()).collect();
-    for size in [(1280, 720), (1280, 960), (3840, 2160), (2560, 1080), (1024, 768)] {
+    for (width, height, has_large_texts) in [
+        (1280, 720, false),
+        (1280, 960, false),
+        (3840, 2160, false),
+        (2560, 1080, false),
+        (1024, 768, false),
+        (1280, 720, true),
+        (915, 412, true),
+    ] {
+        let size = (width, height);
         player.look_at(size);
+        player.write_larger(has_large_texts);
         player.interrupt();
         player.check_that_all_fits("pause", size);
         player.press(&[KeyC]);
