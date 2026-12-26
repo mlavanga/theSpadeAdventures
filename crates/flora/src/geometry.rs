@@ -95,6 +95,20 @@ pub(crate) fn across(axis: Vec3) -> (Vec3, Vec3) {
     (side, axis.cross(side))
 }
 
+/// Two directions across a tube at each of its rings, which turn around it as little as they can.
+fn crosswise(rings: &[Ring]) -> impl Iterator<Item = [Vec3; 2]> {
+    let along = |i: usize| {
+        let way = rings[(i + 1).min(rings.len() - 1)].center - rings[i.saturating_sub(1)].center;
+        way.normalize_or(Vec3::Y)
+    };
+    let mut side = across(along(0)).0;
+    (0..rings.len()).map(move |i| {
+        let axis = along(i);
+        side = (side - axis * side.dot(axis)).normalize_or(side);
+        [side, axis.cross(side)]
+    })
+}
+
 impl Geometry {
     pub fn triangles(&self) -> usize {
         self.indices.len() / 3
@@ -187,17 +201,9 @@ impl Geometry {
         corner: impl Fn(usize, Vec3) -> (Vec3, Vec3),
         color: impl Fn(usize, Vec3, Vec3) -> Tint,
     ) {
-        let along = |i: usize| {
-            let way = rings[(i + 1).min(rings.len() - 1)].center - rings[i.saturating_sub(1)].center;
-            way.normalize_or(Vec3::Y)
-        };
         let (points, sides) = circle(sides);
         let first = self.positions.len() as u32;
-        let mut side = across(along(0)).0;
-        for (i, ring) in rings.iter().enumerate() {
-            let axis = along(i);
-            side = (side - axis * side.dot(axis)).normalize_or(side);
-            let other = axis.cross(side);
+        for (i, (ring, [side, other])) in rings.iter().zip(crosswise(rings)).enumerate() {
             for (k, point) in points[..=sides].iter().enumerate() {
                 let (position, normal) = corner(i, side * point.x + other * point.y);
                 let uv = vec2(k as f32 / sides as f32 * repeat_u, ring.v);
@@ -205,6 +211,27 @@ impl Geometry {
             }
         }
         self.weave(first, sides as u32 + 1, rings.len() as u32);
+    }
+
+    /// A tube of nothing but places and triangles, for what throws shade and is never seen.
+    pub(crate) fn stem(&mut self, rings: &[Ring], sides: usize) {
+        let (points, sides) = circle(sides);
+        let first = self.positions.len() as u32;
+        for (ring, [side, other]) in rings.iter().zip(crosswise(rings)) {
+            let origin = self.origin;
+            self.positions.extend(points[..sides].iter().map(|point| {
+                let out = side * point.x + other * point.y;
+                (ring.center + out * ring.radius - origin).to_array()
+            }));
+        }
+        let sides = sides as u32;
+        for row in 0..rings.len().saturating_sub(1) as u32 {
+            for column in 0..sides {
+                // Like in a weave, only that the last side ends where the first one begins.
+                let [a, b] = [column, (column + 1) % sides].map(|corner| first + row * sides + corner);
+                self.indices.extend([a, b, b + sides, a, b + sides, a + sides]);
+            }
+        }
     }
 
     /// A round face, seen from where `normal` points to.

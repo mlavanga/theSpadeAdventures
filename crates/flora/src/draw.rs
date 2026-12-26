@@ -74,17 +74,17 @@ pub struct Parts {
     is_for_the_game: bool,
 }
 
-/// What is narrower than so many metres throws no shade, at the finest level and at the ones after it. There the threads of webs are left out,
-/// and here whatever is thinner than a point of the shadow map: webs, the vines that only decorate, and the tips of branches.
-const THIN: [f32; 2] = [0.01, 0.035];
+/// What is narrower than so many metres throws no shade: the threads of webs, the ropes of railings. It is thinner than a point of the shadow
+/// map (8 cm at the normal quality), so its shade would only flicker, and the densest part of the forest has no triangles to spare for it.
+const THIN: f32 = 0.045;
 
 /// Whether a triangle is narrower than this, measured from its longest side.
-fn is_thin([a, b, c]: [Vec3; 3], limit: f32) -> bool {
+fn is_thin([a, b, c]: [Vec3; 3]) -> bool {
     let longest = [a - b, b - c, c - a]
         .map(Vec3::length_squared)
         .into_iter()
         .fold(0.0, f32::max);
-    (b - a).cross(c - a).length_squared() < limit * limit * longest
+    (b - a).cross(c - a).length_squared() < THIN * THIN * longest
 }
 
 impl Parts {
@@ -159,9 +159,12 @@ impl Parts {
         all.map(Geometry::triangles).sum()
     }
 
-    /// Adds to the shade of what is solid what the layers got since `starts`, except what is too thin for it. Corners that nothing needs any
-    /// more stay behind.
-    fn throw(&mut self, starts: Ends, level: &Level, thin: f32) {
+    /// Adds to the shade of what is solid what the layers got since `starts`, except what is too thin for it, if this is for the game. Corners
+    /// that nothing needs any more stay behind.
+    fn throw(&mut self, starts: Ends, level: &Level) {
+        if !self.is_for_the_game {
+            return;
+        }
         for (layer, (vertices, indices)) in Layer::ALL.into_iter().zip(starts) {
             if !layer.casts(level) {
                 continue;
@@ -172,7 +175,7 @@ impl Parts {
             self.moved.resize(places.len(), None);
             for corners in drawn.indices[indices..].as_chunks::<3>().0 {
                 let corners = corners.map(|corner| corner as usize - vertices);
-                if is_thin(corners.map(|corner| places[corner].into()), thin) {
+                if is_thin(corners.map(|corner| places[corner].into())) {
                     continue;
                 }
                 for corner in corners {
@@ -281,11 +284,26 @@ impl Forest {
         };
         let starts = parts.layers.each_ref().map(Geometry::end);
         match step {
-            0 => pen.trunks(parts.at(Layer::Wood)),
-            1..WOOD => pen.branches(step - 1, parts.at(Layer::Wood)),
+            0 => {
+                pen.trunks(parts.at(Layer::Wood));
+                parts.throw(starts, pen.level);
+                pen.ground_roots(parts.at(Layer::Wood));
+            }
+            1..WOOD => {
+                pen.branches(step - 1, parts.at(Layer::Wood));
+                if parts.is_for_the_game && pen.level.wood_casts {
+                    pen.stems(step - 1, &mut parts.solid);
+                }
+            }
             WOOD => pen.lianas(parts),
-            PROPS => props::things(&pen, parts),
-            BUILT => props::buildings(&pen, parts),
+            PROPS => {
+                props::things(&pen, parts);
+                parts.throw(starts, pen.level);
+            }
+            BUILT => {
+                props::buildings(&pen, parts);
+                parts.throw(starts, pen.level);
+            }
             PERCHED => pen.perches(parts),
             THINGS..LAND => pen.ground(step - THINGS, parts),
             LAND..PLANTS => {
@@ -314,11 +332,8 @@ impl Forest {
         if step < LAND && pen.cell.damp > f32::MIN {
             pen.soak(starts, parts);
         }
-        if parts.is_for_the_game {
-            parts.throw(starts, pen.level, THIN[level.min(1)]);
-            if level >= 2 {
-                parts.join();
-            }
+        if parts.is_for_the_game && level >= 2 {
+            parts.join();
         }
     }
 
@@ -521,10 +536,16 @@ impl Pen<'_> {
         for tree in &self.cell.trees {
             let light = |height: f32| self.light(height - tree.foot.y);
             tree.draw_trunk(geometry, &self.forest.land, self.moss(), light, self.level);
-            if tree.is_giant() && self.far < 2 {
-                let pieces = [6, 4][self.far];
-                tree.draw_ground_roots(geometry, &self.forest.land, self.light(0.0), self.moss().0, pieces);
-            }
+        }
+    }
+
+    /// What goes on from the roots of the giants. It lies so flat on the ground that its shade falls on nothing but itself.
+    fn ground_roots(&self, geometry: &mut Geometry) {
+        let Some(size) = [(6, 4), (4, 3)].get(self.far) else {
+            return;
+        };
+        for tree in self.cell.trees.iter().filter(|tree| tree.is_giant()) {
+            tree.draw_ground_roots(geometry, &self.forest.land, self.light(0.0), self.moss().0, *size);
         }
     }
 
@@ -535,6 +556,11 @@ impl Pen<'_> {
             tree.draw_branch(branch, geometry, self.moss(), light, self.level);
         }
     }
+
+    /// What throws the shade of the same branches.
+    fn stems(&self, part: usize, solid: &mut Geometry) {
+        boughs(self.cell, part, self.far).for_each(|(tree, branch)| tree.throw_branch(branch, solid));
+    }
 }
 
 #[cfg(test)]
@@ -542,10 +568,10 @@ mod tests {
     use super::*;
     use ts_worldgen::WorldData;
 
-    /// Everything that is in a cell at a level of detail.
-    fn drawn(forest: &Forest, cell: usize, level: usize, mut parts: Parts) -> Parts {
+    /// What one step draws in a cell at a level of detail.
+    fn drawn(forest: &Forest, cell: usize, step: usize, level: usize, mut parts: Parts) -> Parts {
         parts.clear(Vec3::ZERO);
-        (0..STEPS).for_each(|step| forest.draw(cell, step, level, &mut parts));
+        forest.draw(cell, step, level, &mut parts);
         parts
     }
 
@@ -555,16 +581,16 @@ mod tests {
         triangles.map(|corners| corners.map(place)).collect()
     }
 
-    /// The game gets the same triangles in fewer meshes, and one mesh for the shade of all that is solid.
+    /// The game gets the same triangles in fewer meshes.
     #[test]
     fn the_game_gets_the_same_forest_in_fewer_meshes() {
         let forest = Forest::grow(WorldData::of_the_game());
-        let (mut poured, mut left_out, mut thrown) = (0, 0, 0);
+        let mut poured = 0;
         let mut water = [0; 3];
         for cell in (0..forest.land.grid.cell_count()).step_by(29) {
-            for level in 0..3 {
-                let plain = drawn(&forest, cell, level, Parts::default());
-                let game = drawn(&forest, cell, level, Parts::for_the_game());
+            for (level, step) in (0..3).flat_map(|level| (0..STEPS).map(move |step| (level, step))) {
+                let plain = drawn(&forest, cell, step, level, Parts::default());
+                let game = drawn(&forest, cell, step, level, Parts::for_the_game());
                 assert_eq!(plain.triangles(), game.triangles(), "cell {cell} at level {level}");
                 assert!(plain.solid().positions.is_empty(), "nobody has asked for it");
                 water[level] += game.water().triangles();
@@ -579,36 +605,146 @@ mod tests {
                     let mud = game.get(Layer::Mud).triangles() + game.water().triangles();
                     assert_eq!(mud, plain.get(Layer::Mud).triangles());
                 }
-                // Its shade is that of the drawn triangles, except those that are too thin for it.
-                let casting = Layer::ALL
-                    .into_iter()
-                    .filter(|layer| layer.casts(pen_level(&forest, level)));
-                let expected: Vec<_> = casting
-                    .flat_map(|layer| places(plain.get(layer)))
-                    .filter(|corners| !is_thin(*corners, THIN[level.min(1)]))
-                    .collect();
-                let shade = places(game.solid());
-                assert_eq!(shade.len(), expected.len(), "cell {cell} at level {level}");
-                let sum = |all: &[[Vec3; 3]]| all.iter().flatten().fold(Vec3::ZERO, |sum, place| sum + place.abs());
-                assert!(sum(&shade).distance(sum(&expected)) < 1e-3 * sum(&expected).length().max(1.0));
-                let used = game.solid().indices.iter().max().map_or(0, |last| *last as usize + 1);
-                assert_eq!(used, game.solid().positions.len(), "no corner without a triangle");
-                thrown += shade.len();
-                if level < 2 {
-                    let solid = [Layer::Wood, Layer::Stone, Layer::Metal, Layer::Planks];
-                    left_out += solid.map(|layer| plain.get(layer).triangles()).iter().sum::<usize>() - shade.len();
-                }
             }
         }
-        println!(
-            "{poured} triangles poured together, {thrown} throw shade and {left_out} are too thin for it, water {water:?}"
-        );
-        assert!(poured > 200 && thrown > 10_000 && left_out > 2_000);
+        println!("{poured} triangles poured together, water {water:?}");
+        assert!(poured > 200);
         assert!(water[0] > 0 && water[1] > 0 && water[2] == 0);
     }
 
-    fn pen_level(forest: &Forest, level: usize) -> &Level {
-        &forest.land.data.levels[level]
+    /// One mesh throws the shade of all that is solid, always that of the second level. Trunks, things and platforms throw it as they are drawn
+    /// there, except what is too thin. Branches have stems for it. What lies flat on the ground, what climbs on the bark and the vines that only
+    /// decorate throw none.
+    #[test]
+    fn the_shade_of_the_forest_costs_less_than_half_of_its_picture() {
+        /// So far above the ground lies what throws no shade on it, in metres.
+        const FLAT: f32 = 0.3;
+        let forest = Forest::grow(WorldData::of_the_game());
+        let casting = |level: usize| {
+            let rules = &forest.land.data.levels[level];
+            Layer::ALL.into_iter().filter(|layer| layer.casts(rules))
+        };
+        assert_eq!([0, 2].map(|level| casting(level).count()), [0; 2], "they borrow it");
+        let (mut thrown, mut solid, mut flat) = (0, 0, 0);
+        for cell in (0..forest.land.grid.cell_count()).step_by(13) {
+            for step in 0..STEPS {
+                let plain = drawn(&forest, cell, step, 1, Parts::default());
+                let all: Vec<_> = casting(1).flat_map(|layer| places(plain.get(layer))).collect();
+                let game = drawn(&forest, cell, step, 1, Parts::for_the_game());
+                let shade = places(game.solid());
+                let used = game.solid().indices.iter().max().map_or(0, |last| *last as usize + 1);
+                assert_eq!(used, game.solid().positions.len(), "no corner without a triangle");
+                thrown += shade.len();
+                solid += all.len();
+                let wide: Vec<_> = all.into_iter().filter(|corners| !is_thin(*corners)).collect();
+                let name = format!("step {step} of cell {cell}");
+                match step {
+                    0 => {
+                        let (trunks, rest) = wide.split_at(shade.len());
+                        assert_eq!(shade, trunks, "{name}");
+                        for corner in rest.iter().flatten() {
+                            // On the ridge, where nobody comes, the ground is as steep as a roof.
+                            let is_ridge = forest.land.outside(vec2(corner.x, corner.z)) > 0.0;
+                            let above = corner.y - forest.land.height(corner.x, corner.z);
+                            assert!(is_ridge || above < FLAT, "{name}: {corner} throws no shade");
+                        }
+                        flat += rest.len();
+                    }
+                    // Stems, see `tests/branches.rs`.
+                    1..WOOD => {}
+                    PROPS | BUILT => assert_eq!(shade, wide, "{name}"),
+                    WOOD | PERCHED.. => assert!(shade.is_empty(), "{name}"),
+                }
+            }
+        }
+        println!("{thrown} triangles throw the shade of {solid}, {flat} are flat on the ground");
+        assert!(thrown > 10_000 && flat > 5_000);
+        assert!(2 * thrown < solid, "{thrown} triangles for the shade of {solid}");
+    }
+
+    /// Close to the hero things are drawn more finely than what throws their shade. So nothing may be missing there, or it would stand in the sun
+    /// without a shade; and nothing may stick out farther than the light tolerates, or there would be dark spots on its sunny side.
+    #[test]
+    fn what_is_close_by_throws_the_shade_of_the_second_level() {
+        /// Metres from the middle of what is drawn to its shade, at most. The brim of a hat of a mushroom is that wide.
+        const AWAY: f32 = 0.35;
+        /// Metres by which the shade may lie outside of what is drawn: for one in a hundred, and at most. The light looks 14 cm above every
+        /// surface for what throws shade on it, and 5 cm farther to the sun.
+        const OUTSIDE: [f32; 2] = [0.14, 0.25];
+        let forest = Forest::grow(WorldData::of_the_game());
+        let middle = |[a, b, c]: &[Vec3; 3]| (*a + *b + *c) / 3.0;
+        // The nearest point of some triangles.
+        let nearest = |place: Vec3, all: &[[Vec3; 3]]| {
+            let points = all.iter().map(|corners| nearest_on(*corners, place));
+            points.min_by(|a, b| a.distance_squared(place).total_cmp(&b.distance_squared(place)))
+        };
+        let (mut outside, mut count) = (Vec::new(), 0);
+        for cell in (0..forest.land.grid.cell_count()).step_by(17) {
+            for step in [0, PROPS, BUILT] {
+                let wide = |level: usize| {
+                    let plain = drawn(&forest, cell, step, level, Parts::default());
+                    let layers = Layer::ALL
+                        .into_iter()
+                        .filter(|layer| layer.casts(&forest.land.data.levels[1]));
+                    let all = layers.flat_map(|layer| places(plain.get(layer)));
+                    all.filter(|corners| !is_thin(*corners)).collect::<Vec<_>>()
+                };
+                let shade = places(drawn(&forest, cell, step, 1, Parts::for_the_game()).solid());
+                let picture = wide(0);
+                let is_solid = |place: Vec3| {
+                    let ground = forest.land.height(place.x, place.z);
+                    // Roots on the ground throw none.
+                    step > 0 || place.y > ground + 0.3 && forest.land.outside(vec2(place.x, place.z)) <= 0.0
+                };
+                for place in picture.iter().map(middle).filter(|place| is_solid(*place)).step_by(3) {
+                    let from = nearest(place, &shade).map_or(f32::MAX, |point| point.distance(place));
+                    assert!(
+                        from < AWAY,
+                        "{place:.1} in step {step} of cell {cell} has its shade {from} m away"
+                    );
+                    count += 1;
+                }
+                // The other way round, all that is drawn counts, however thin it is.
+                let plain = drawn(&forest, cell, step, 0, Parts::default());
+                let all: Vec<_> = Layer::ALL.iter().flat_map(|layer| places(plain.get(*layer))).collect();
+                for corners in shade.iter().step_by(3) {
+                    let place = middle(corners);
+                    let Some(point) = nearest(place, &all) else {
+                        panic!("nothing is drawn at {place:.1} in step {step} of cell {cell}");
+                    };
+                    let out = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+                    let is_outside = (place - point).dot(out) > 0.0;
+                    outside.push(if is_outside { place.distance(point) } else { 0.0 });
+                }
+            }
+        }
+        outside.sort_by(f32::total_cmp);
+        let farthest = [outside[outside.len() * 99 / 100], outside[outside.len() - 1]];
+        println!(
+            "{count} places have their shade; {} of the shade are outside by {farthest:.3?} m",
+            outside.len()
+        );
+        assert!(
+            count > 5_000 && farthest[0] < OUTSIDE[0] && farthest[1] < OUTSIDE[1],
+            "{farthest:?}"
+        );
+    }
+
+    /// The point of a triangle that is nearest to a place.
+    fn nearest_on([a, b, c]: [Vec3; 3], place: Vec3) -> Vec3 {
+        let on_edge = |from: Vec3, to: Vec3| {
+            let way = to - from;
+            from + way * ((place - from).dot(way) / way.length_squared().max(1e-9)).clamp(0.0, 1.0)
+        };
+        let normal = (b - a).cross(c - a);
+        let is_above = |from: Vec3, to: Vec3| normal.cross(to - from).dot(place - from) >= 0.0;
+        if normal.length_squared() > 1e-12 && is_above(a, b) && is_above(b, c) && is_above(c, a) {
+            return place - normal * ((place - a).dot(normal) / normal.length_squared());
+        }
+        let edges = [on_edge(a, b), on_edge(b, c), on_edge(c, a)].into_iter();
+        edges
+            .min_by(|a, b| a.distance_squared(place).total_cmp(&b.distance_squared(place)))
+            .unwrap_or(a)
     }
 
     #[test]
@@ -640,7 +776,7 @@ mod tests {
             let starts = parts.layers.each_ref().map(Geometry::end);
             let at = Vec3::Y * height as f32;
             parts.at(Layer::Wood).disc(at, Vec3::Y, 1.0, 6, [255; 4]);
-            parts.throw(starts, level, 0.01);
+            parts.throw(starts, level);
         }
         let whole = places(parts.solid());
         let (vertices, indices) = parts.solid().end();

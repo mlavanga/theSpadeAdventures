@@ -239,3 +239,89 @@ fn branches_run_out_into_the_bark() {
         assert!(narrowest > 1.15, "level {number}: a branch has no collar: {narrowest}");
     }
 }
+
+/// Where the axis of a branch is nearest to a point: how far away, how thick the branch is there, and how many rings before.
+fn beside(axis: &[(Vec3, f32)], point: Vec3) -> (f32, f32, f32) {
+    let pieces = axis.windows(2).enumerate().map(|(index, ends)| {
+        let [(from, wide), (to, narrow)] = [ends[0], ends[1]];
+        let share = ((point - from).dot(to - from) / from.distance_squared(to).max(1e-9)).clamp(0.0, 1.0);
+        let far = from.lerp(to, share).distance(point);
+        (far, wide + (narrow - wide) * share, index as f32 + share)
+    });
+    pieces.min_by(|a, b| a.0.total_cmp(&b.0)).expect("a branch has pieces")
+}
+
+/// A branch throws its shade from a stem with few sides. If that stood out of the drawn wood, the sunny side of the branch would lie in its own
+/// shade, and if it were much thinner or elsewhere, the shade on the ground would not fit the branch above.
+#[test]
+fn a_branch_throws_its_shade_from_where_it_is_drawn() {
+    /// The light is looked up so far away from what it falls on: 1.8 points of 8 cm, the usual distance of the engine.
+    const LIFTED: f32 = 0.14;
+    let forest = Forest::grow(WorldData::small());
+    let axis = |rings: &[Vec<Vec3>]| -> Vec<(Vec3, f32)> {
+        let middle = |ring: &Vec<Vec3>| ring.iter().sum::<Vec3>() / ring.len() as f32;
+        rings
+            .iter()
+            .map(|ring| (middle(ring), ring[0].distance(middle(ring))))
+            .collect()
+    };
+    for (number, level) in forest.land.data.levels.iter().enumerate().take(2) {
+        let (mut all, mut without, mut outside, mut thinner) = (0, 0, Vec::new(), Vec::new());
+        let (mut stems, mut branches) = (0, 0);
+        for tree in trees(&forest) {
+            for branch in tree.branches.iter() {
+                let mut stem = Geometry::default();
+                tree.throw_branch(branch, &mut stem);
+                let wood = drawn(tree, branch, level);
+                (stems, branches) = (stems + stem.triangles(), branches + wood.triangles());
+                assert!(stem.normals.is_empty() && stem.colors.is_empty(), "nobody sees it");
+                all += 1;
+                if stem.indices.is_empty() {
+                    without += 1;
+                    assert!(branch.radius < 0.2, "a branch of {} m has no shade", branch.radius);
+                    continue;
+                }
+                // Three or four corners to a ring, and two triangles to every side of a piece.
+                let corners: Vec<Vec3> = stem.positions.iter().map(|place| Vec3::from(*place)).collect();
+                let sides = corners.len() - stem.triangles() / 2;
+                let stem = axis(&corners.chunks(sides).map(<[Vec3]>::to_vec).collect::<Vec<_>>());
+                let drawn = axis(&rings(&wood));
+                for step in 0..=20 {
+                    let along = (stem.len() - 1) as f32 * step as f32 / 20.0;
+                    let piece = (along as usize).min(stem.len() - 2);
+                    let share = along - piece as f32;
+                    let place = stem[piece].0.lerp(stem[piece + 1].0, share);
+                    let radius = stem[piece].1 + (stem[piece + 1].1 - stem[piece].1) * share;
+                    let (far, thick, ring) = beside(&drawn, place);
+                    // Up to there it is inside of the wood below, or in the collar.
+                    if ring > if drawn.len() > 5 { 3.0 } else { 1.0 } {
+                        outside.push(far + radius - thick);
+                        thinner.push(thick - radius);
+                    }
+                }
+            }
+        }
+        for list in [&mut outside, &mut thinner] {
+            list.sort_by(f32::total_cmp);
+        }
+        let most = |list: &[f32], share: f32| list[((list.len() - 1) as f32 * share) as usize];
+        println!(
+            "level {number}: {stems} triangles for the shade of {branches}, {without} of {all} branches are too thin for it; corners outside of \
+             the drawn wood: half {:.3} m, 95 % {:.3} m, at most {:.3} m; thinner than it: 95 % {:.3} m",
+            most(&outside, 0.5),
+            most(&outside, 0.95),
+            most(&outside, 1.0),
+            most(&thinner, 0.95),
+        );
+        assert!(3 * without < 2 * all, "{without} of {all} branches throw no shade");
+        assert!(most(&outside, 0.95) < LIFTED, "branches lie in their own shade");
+        assert!(
+            most(&thinner, 0.95) < 0.04,
+            "the shade is thinner than the branch by a point of the shadow map"
+        );
+        assert!(
+            stems < branches * [1, 3][number] / [3, 5][number],
+            "{stems} triangles for the shade of {branches}"
+        );
+    }
+}

@@ -150,6 +150,36 @@ fn no_branch_hangs_low_over_an_arena() {
     }
 }
 
+/// Neither does anything that only decorates: vines, their leaves, the shoots of the trees around and the fronds of the ferns. Only the bushes
+/// at its edge reach over it, no higher than to the breast, and the shoots of the branches above, no lower than the pillars are high.
+#[test]
+fn no_vine_and_no_leaf_hangs_low_over_an_arena() {
+    /// The steps that draw the undergrowth and the ground, which lie at the feet, and the things, of which only the pillars are left.
+    const AT_THE_FEET: std::ops::Range<usize> = STEPS - 29..STEPS - 13;
+    let forest = Forest::grow(WorldData::of_the_game());
+    let (land, mut parts) = (&forest.land, Parts::default());
+    for center in land.arenas() {
+        let ground = land.height(center.x, center.y);
+        let cells = 0..forest.cells.len();
+        let near = |cell: &usize| land.grid.cell_center(land.grid.cell(*cell)).distance(center) < Place::ARENA + 30.0;
+        for cell in cells.filter(near) {
+            for step in (0..STEPS).filter(|step| !AT_THE_FEET.contains(step)) {
+                parts.clear(Vec3::ZERO);
+                forest.draw(cell, step, 0, &mut parts);
+                for layer in Layer::ALL {
+                    for corner in parts.get(layer).positions.iter().map(|corner| Vec3::from(*corner)) {
+                        let (away, high) = (flat(corner).distance(center), corner.y - ground);
+                        assert!(
+                            away > Place::ARENA || !(1.5..5.2).contains(&high),
+                            "{layer:?} of step {step} hangs {high:.1} m above the arena at {center}, {away:.1} m from its middle"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// What is seen of a pillar is what is solid, from every side and at every level of detail.
 #[test]
 fn a_pillar_is_drawn_as_thick_as_it_is() {

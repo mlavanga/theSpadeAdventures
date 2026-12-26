@@ -102,7 +102,7 @@ pub(super) fn hut(pen: &Pen, tree: &Tree, hut: &Hut, parts: &mut Parts) {
         );
     }
     // Struts.
-    for i in 0..[7, 5, 4][far] {
+    for i in 0..[7, 7, 4][far] {
         let out = around(TAU * (i as f32 + 0.5) / 7.0);
         let strut = straight(
             at(-1.7) + out * (0.95 * tree.radius),

@@ -136,8 +136,16 @@ impl Branch {
         (0.13 * self.length).min(0.9)
     }
 
+    /// How much thinner it is at its end, as a share of its radius.
+    const TAPER: f32 = 0.82;
+
     pub fn radius_at(&self, share: f32) -> f32 {
-        self.radius * (1.0 - 0.82 * share)
+        self.radius * (1.0 - Self::TAPER * share)
+    }
+
+    /// The share of its length up to which it is thicker than this, and at most 1. Negative if it is thinner everywhere.
+    fn thicker_than(&self, radius: f32) -> f32 {
+        ((1.0 - radius / self.radius) / Self::TAPER).min(1.0)
     }
 
     /// The way it takes at a share of its length.
@@ -148,7 +156,7 @@ impl Branch {
     /// The part thicker than 25 cm, as straight pieces.
     fn solids(&self, solids: &mut Vec<Capsule>) {
         const THICK: f32 = 0.125;
-        let end = ((1.0 - THICK / self.radius) / 0.82).min(1.0);
+        let end = self.thicker_than(THICK);
         if end <= 0.05 {
             return;
         }

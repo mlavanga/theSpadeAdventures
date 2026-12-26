@@ -257,6 +257,66 @@ fn from_everywhere_the_forest_is_cheap_enough() {
     assert!(triangles <= 600_000, "{triangles} triangles");
 }
 
+/// Turns the view all the way round where the forest costs most: around the hero on a platform and on a vine, with the lens that opens at full
+/// speed, because it is still open when a hero lands. A block keeps its finer level for a few metres longer, so a view costs more if the camera
+/// comes from somewhere near, and the test above, which jumps from view to view, does not notice.
+///
+/// The places come from all platforms and vines of the map, measured in turns of 36 steps on 26 December 2026 (review and repair of W7): those
+/// with the most triangles and those with the most draw calls.
+#[test]
+fn whoever_turns_round_finds_the_forest_cheap_enough_as_well() {
+    /// What the camera looks at, half a metre above the head of the hero, and how many degrees it looks down.
+    const TURNS: [(Vec3, f32); 10] = [
+        (Vec3::new(16.119, 12.86, -223.095), 17.0),
+        (Vec3::new(27.723, 13.46, -230.651), 17.0),
+        (Vec3::new(-190.5, 13.06, 47.179), 17.0),
+        (Vec3::new(-176.385, 12.66, 53.919), 17.0),
+        (Vec3::new(-143.09, 13.06, -40.409), 17.0),
+        (Vec3::new(-221.6, 12.4, -188.7), 6.0),
+        (Vec3::new(-228.5, 12.4, -188.3), 6.0),
+        (Vec3::new(15.5, 12.8, -184.8), 6.0),
+        (Vec3::new(-144.143, 12.56, -11.454), 6.0),
+        (Vec3::new(-235.109, 12.06, 17.035), 6.0),
+    ];
+    const LENS: f32 = 69.0;
+    const STEPS: usize = 36;
+    let mut app = game(WorldData::of_the_game());
+    let mut lenses = app.world_mut().query::<&mut Projection>();
+    for mut projection in lenses.iter_mut(app.world_mut()) {
+        if let Projection::Perspective(perspective) = projection.as_mut() {
+            perspective.fov = LENS.to_radians();
+        }
+    }
+    let mut dearest = Vec::new();
+    for (at, down) in TURNS {
+        let mut worst = (0, 0, 0);
+        for step in 0..2 * STEPS {
+            let around = Quat::from_rotation_y((step as f32 + 0.5) / STEPS as f32 * TAU);
+            let ahead = around * Quat::from_rotation_x(-down.to_radians()) * Vec3::NEG_Z;
+            look(&mut app, at - 5.5 * ahead, at);
+            settle(&mut app);
+            assert_whole(&app);
+            // The first time round only brings the forest to where it is when somebody has looked around.
+            if step >= STEPS {
+                let [picture, shadow] = load(&mut app);
+                worst.0 = worst.0.max(picture.0 + shadow.0);
+                if picture.1 + shadow.1 > worst.1 {
+                    (worst.1, worst.2) = (picture.1 + shadow.1, step);
+                }
+            }
+        }
+        println!(
+            "{at:.0}: at most {} draws, {} triangles (step {})",
+            worst.0, worst.1, worst.2
+        );
+        dearest.push(worst);
+    }
+    let draws = dearest.iter().map(|worst| worst.0).max().unwrap_or_default();
+    let triangles = dearest.iter().map(|worst| worst.1).max().unwrap_or_default();
+    assert!(draws <= 250, "{draws} draw calls");
+    assert!(triangles <= 600_000, "{triangles} triangles");
+}
+
 /// The way of the story, close to the ground and faster than any hero: from the pond of the village to Fangaia, Cantiere, Tana, and back to
 /// the great tree.
 #[test]
@@ -656,6 +716,11 @@ fn the_sun_sees_every_block_once() {
             assert_eq!(level, shade.level, "{shade:?} is not alone");
         }
     }
-    let [near, far] = [0, 1].map(|wanted| levels.values().filter(|level| **level == wanted).count());
-    assert!(near > 0 && far > 0, "{near} near and {far} far shadows");
+    // Also where the first level is drawn: shade that changed there would jump around the hero.
+    let second = levels.values().filter(|level| **level == 1).count();
+    assert!(
+        second > 20 && second == levels.len(),
+        "{second} of {} shadows are of the second level",
+        levels.len()
+    );
 }

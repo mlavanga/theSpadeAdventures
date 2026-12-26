@@ -1,17 +1,22 @@
 //! Things that stand or lie around: how large they are and what of them is solid. `props.rs` draws them.
 
-use glam::{Vec2, Vec3, vec2, vec3};
+use glam::{Vec2, Vec3, vec2};
 use ts_collision::Capsule;
 use ts_core::Rng;
 use ts_worldgen::{Kind, Size};
+
+/// How high the lower side of the tracks of an engine is above its middle.
+pub(crate) const TRACK: f32 = 0.045;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Thing {
     pub kind: Kind,
     /// Its middle on the ground.
     pub at: Vec3,
-    /// Horizontal direction in which it points.
+    /// Direction in which it points. What is long follows the slope of the ground.
     pub ahead: Vec3,
+    /// Upwards for whoever stands on it. At a right angle to `ahead`, except for round things, whose top is wherever it is.
+    pub up: Vec3,
     /// Radius of what is round, or half of its height.
     pub size: f32,
     pub length: f32,
@@ -26,6 +31,7 @@ impl Thing {
             kind,
             at: Vec3::ZERO,
             ahead: rng.heading(),
+            up: Vec3::Y,
             size: rng.range(size.0, size.1),
             length: rng.range(length.0, length.1),
             seed: rng.bits(),
@@ -67,7 +73,7 @@ impl Thing {
 
     /// To the right of `ahead`.
     pub fn aside(&self) -> Vec3 {
-        vec3(-self.ahead.z, 0.0, self.ahead.x)
+        self.ahead.cross(self.up)
     }
 
     pub fn place(&self) -> Vec2 {
@@ -88,7 +94,7 @@ impl Thing {
     /// Axes of the logs of a pile: three below, two on them, one on top. All relative to `at`.
     pub fn logs(&self) -> [Vec3; 6] {
         let (step, rise) = (2.04 * self.size, 1.77 * self.size);
-        let log = |across: f32, layer: f32| self.aside() * (across * step) + Vec3::Y * (self.size * 0.9 + layer * rise);
+        let log = |across: f32, layer: f32| self.aside() * (across * step) + self.up * (self.size * 0.9 + layer * rise);
         [
             log(-1.0, 0.0),
             log(0.0, 0.0),
@@ -101,8 +107,27 @@ impl Thing {
 
     /// Joint and tip of the arm of an engine, relative to `at`.
     pub fn arm(&self) -> [Vec3; 2] {
-        let start = self.ahead * (0.28 * self.length) + Vec3::Y * 2.3;
-        [start, start + self.ahead * 4.2 + self.aside() * 0.8 + Vec3::Y * 1.6]
+        let start = self.ahead * (0.28 * self.length) + self.up * 2.3;
+        [start, start + self.ahead * 4.2 + self.aside() * 0.8 + self.up * 1.6]
+    }
+
+    /// Lines on which something heavy lies on the ground, relative to `at`: the lower edges of both tracks of an engine, and the lower sides of
+    /// the logs of a pile. Nothing else is so heavy that it sinks in.
+    pub fn soles(&self) -> Option<[[Vec3; 2]; 4]> {
+        let (half, lines) = match self.kind {
+            Kind::Engine => {
+                let edge = |aside: f32| self.aside() * aside + self.up * TRACK;
+                (0.33 * self.length, [-1.46, -0.84, 0.84, 1.46].map(edge))
+            }
+            Kind::Pile => {
+                let [left, middle, right, ..] = self.logs().map(|log| log - self.up * self.size);
+                // They slip a little when they are drawn.
+                (0.44 * self.length, [left, middle, middle, right])
+            }
+            _ => return None,
+        };
+        let long = self.ahead * half;
+        Some(lines.map(|line| [line - long, line + long]))
     }
 
     pub fn solids(&self, solids: &mut Vec<Capsule>) {
@@ -142,14 +167,14 @@ impl Thing {
                 }
             }
             Kind::Engine => {
-                let long = self.ahead * (0.5 * self.length - 0.7);
+                let (long, up) = (self.ahead * (0.5 * self.length - 0.7), self.up);
                 for side in [-1.0, 1.0] {
-                    let track = self.aside() * (side * 1.15) + Vec3::Y * 0.55;
+                    let track = self.aside() * (side * 1.15) + up * 0.55;
                     add(track - long, track + long, 0.62);
                 }
-                add(Vec3::Y * 1.35 - long, Vec3::Y * 1.35 + long * 0.8, 1.0);
+                add(up * 1.35 - long, up * 1.35 + long * 0.8, 1.0);
                 let cabin = self.ahead * (-0.24 * self.length);
-                add(cabin + Vec3::Y * 1.6, cabin + Vec3::Y * 2.5, 0.95);
+                add(cabin + up * 1.6, cabin + up * 2.5, 0.95);
                 let [joint, tip] = self.arm();
                 add(joint, tip, 0.24);
             }

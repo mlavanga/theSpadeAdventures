@@ -149,6 +149,7 @@ impl Planter<'_> {
             kind: piece.kind,
             at: land.on(at),
             ahead: vec3(cos, 0.0, sin),
+            up: Vec3::Y,
             size,
             length,
             seed: rng.bits(),
@@ -195,7 +196,33 @@ impl Planter<'_> {
                 thing.ahead = thing.ahead.with_y(0.0).normalize();
             }
         }
+        self.let_sink(&mut thing);
         self.cells[cell].things.push(thing);
+    }
+
+    /// What is heavy lies as flat on the ground as it can, and has sunk in so deep that no light falls through below it. Seen from above it
+    /// stays where it was.
+    fn let_sink(&self, thing: &mut Thing) {
+        /// The ground is measured at the ends of so many equal parts of a sole.
+        const PARTS: usize = 12;
+        if thing.soles().is_none() {
+            return;
+        }
+        let height = |offset: Vec3| self.land.height(thing.at.x + offset.x, thing.at.z + offset.z);
+        // How far the ground rises from the middle of the thing to one of its sides, measured near both ends of that side.
+        let rise = |way: Vec3, across: Vec3| {
+            let along = |line: Vec3| height(line + way) - height(line - way);
+            Vec3::Y * (0.25 * (along(across * 0.8) + along(across * -0.8)))
+        };
+        let (ahead, aside) = (thing.ahead * (0.33 * thing.length), thing.aside() * 1.3);
+        let (ahead, aside) = (ahead + rise(ahead, aside), aside + rise(aside, ahead));
+        (thing.ahead, thing.up) = (ahead.normalize(), aside.cross(ahead).normalize());
+        let points = thing.soles().into_iter().flatten().flat_map(|[from, to]| {
+            let share = |part: usize| part as f32 / PARTS as f32;
+            (0..=PARTS).map(move |part| from.lerp(to, share(part)))
+        });
+        let air = points.map(|point| thing.at.y + point.y - height(point));
+        thing.at.y -= air.fold(f32::MIN, f32::max) + 0.02;
     }
 
     fn plant_trees(&mut self, index: usize) {

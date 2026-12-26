@@ -96,22 +96,29 @@ pub(super) fn log(brush: &Brush, thing: &Thing, parts: &mut Parts) {
 /// What is left of a felled tree.
 pub(super) fn stump(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     let &Brush {
+        pen,
         far,
         sides,
         light,
         bark,
         moss,
         mossy,
-        ..
     } = brush;
     let top = thing.at + Vec3::Y * thing.length;
+    // Its roots go down into the ground, also where it falls away.
+    let ways = [(1.0, 0.0), (0.7, 0.7), (0.0, 1.0), (-0.7, 0.7)].map(|(x, z)| vec2(x, z) * (1.5 * thing.size));
+    let heights = ways.iter().flat_map(|way| [*way, -*way]).map(|way| {
+        let at = thing.place() + way;
+        pen.forest.land.height(at.x, at.y)
+    });
+    let fall = thing.at.y - heights.fold(thing.at.y, f32::min);
     let ring = |height: f32, wide: f32| Ring {
         center: thing.at + Vec3::Y * height,
         radius: wide * thing.size,
         v: height / 2.5,
     };
     let rings = [
-        ring(-0.4, 1.5),
+        ring(-(fall + 0.15).max(0.4), 1.5),
         ring(0.12, 1.22),
         ring(0.5 * thing.length, 1.04),
         ring(thing.length, 1.0),
@@ -130,7 +137,7 @@ pub(super) fn stump(brush: &Brush, thing: &Thing, parts: &mut Parts) {
 
 /// Logs piled up between posts.
 pub(super) fn pile(brush: &Brush, thing: &Thing, parts: &mut Parts) {
-    let &Brush { far, light, .. } = brush;
+    let &Brush { pen, far, light, .. } = brush;
     let half = thing.ahead * (0.5 * thing.length);
     let mut rng = Rng::new(thing.seed, "looks");
     for (index, at) in thing.logs().into_iter().enumerate() {
@@ -150,6 +157,7 @@ pub(super) fn pile(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     if far < 2 {
         for (along, side) in [(-0.6, -1.0), (0.6, -1.0), (-0.6, 1.0), (0.6, 1.0)] {
             let foot = thing.at + half * along + thing.aside() * (side * 3.2 * thing.size);
+            let foot = pen.forest.land.on(vec2(foot.x, foot.z));
             let post = straight(foot - Vec3::Y * 0.3, foot + Vec3::Y * 1.5, 0.08);
             parts.at(Layer::Wood).tube(&post, 5, 1.0, brush.wood(0.9));
         }

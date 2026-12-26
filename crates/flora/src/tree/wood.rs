@@ -17,6 +17,17 @@ const THICKEST: (f32, f32) = (0.62, 0.8);
 /// Most rings of a drawn branch.
 const MOST_RINGS: usize = 16;
 
+/// The stem that throws the shade of a branch ends where the branch gets as narrow as a point of the shadow map: 8 cm at the normal quality, of
+/// which this is half, because it is a radius. If that is the larger part of a branch, its leaves throw all of its shade.
+const THINNEST: f32 = 0.04;
+/// So long is one straight piece of a stem at most, in metres, unless it has the most pieces already.
+const PIECE: f32 = 1.6;
+const MOST_PIECES: usize = 4;
+/// From this radius on a stem has four sides instead of three, and how much farther from its middle the corners of both are, so that they are as
+/// wide on average as the branch.
+const THICK: f32 = 0.2;
+const CORNERS: [f32; 2] = [1.15, 1.05];
+
 /// One ring of the trunk.
 #[derive(Clone, Copy)]
 struct Slice {
@@ -359,10 +370,16 @@ impl Tree {
         geometry.weave(first, sides as u32 + 1, rings as u32);
     }
 
-    /// Draws what goes on from the roots over the ground, half buried and winding. Nobody stumbles over it.
-    pub fn draw_ground_roots(&self, geometry: &mut Geometry, land: &Land, light: f32, moss: Vec3, pieces: usize) {
-        /// Corners across, from one side over the top to the other.
-        const ACROSS: usize = 4;
+    /// Draws what goes on from the roots over the ground, half buried and winding, in so many pieces with so many corners across, from one side
+    /// over the top to the other. Nobody stumbles over it.
+    pub fn draw_ground_roots(
+        &self,
+        geometry: &mut Geometry,
+        land: &Land,
+        light: f32,
+        moss: Vec3,
+        (pieces, across): (usize, usize),
+    ) {
         let mut rng = Rng::new(u64::from(self.foot.z.to_bits()), "ground roots");
         for index in 0..self.roots {
             for _ in 0..2 {
@@ -383,19 +400,20 @@ impl Tree {
                     let at = place(share);
                     let along = (place(share + 0.05) - place(share - 0.05)).normalize_or(out);
                     let (radius, ground) = (thick * (1.0 - 0.8 * share), land.on(at));
-                    for corner in 0..ACROSS {
-                        let (up, side) = libm::sincosf(PI * corner as f32 / (ACROSS - 1) as f32);
-                        let across = vec3(along.y, 0.0, -along.x) * side;
+                    for corner in 0..across {
+                        let turned = corner as f32 / (across - 1) as f32;
+                        let (up, side) = libm::sincosf(PI * turned);
+                        let beside = vec3(along.y, 0.0, -along.x) * side;
                         // At its ends it dips into the ground.
                         let sunk = radius * (0.35 + 1.1 * (2.0 * share - 1.0).max(0.0));
-                        let point = ground + across * (1.5 * radius) + Vec3::Y * (up * radius - sunk);
-                        let normal = (across + Vec3::Y * (up + 0.2)).normalize();
-                        let uv = vec2(0.3 * corner as f32 / ACROSS as f32, 3.0 + share * long / 2.5);
+                        let point = ground + beside * (1.5 * radius) + Vec3::Y * (up * radius - sunk);
+                        let normal = (beside + Vec3::Y * (up + 0.2)).normalize();
+                        let uv = vec2(0.225 * turned, 3.0 + share * long / 2.5);
                         let color = self.bark.lerp(moss, 0.5 * up);
                         geometry.vertex(point, normal, uv, tint(color, light * (0.45 + 0.4 * up)));
                     }
                 }
-                geometry.weave(first, ACROSS as u32, pieces as u32 + 1);
+                geometry.weave(first, across as u32, pieces as u32 + 1);
             }
         }
     }
@@ -493,6 +511,44 @@ impl Tree {
             away,
             thick,
         }
+    }
+
+    /// How thick a branch is drawn compared with its radius: it leaves room for the wood out of which it grows, which has few sides and is
+    /// thinner between two of its corners.
+    fn fit(&self, branch: &Branch) -> f32 {
+        /// Distance from the axis to a side, compared with that to a corner.
+        const SIDE: f32 = 0.85;
+        let below = match branch.on {
+            Some((index, share)) => {
+                let parent = &self.branches[index];
+                self.fit(parent) * parent.radius_at(share)
+            }
+            None => self.radius_at((branch.from.y - self.foot.y) / self.height),
+        };
+        (THICKEST.0 * SIDE * below / branch.radius).min(1.0)
+    }
+
+    /// Adds what throws the shade of a branch to a mesh of nothing but places and triangles: a stem with few sides along its axis. In the points
+    /// of a shadow map nobody can tell the two apart. It is the same at every level of detail, so no shade moves when the picture changes, and
+    /// it costs a quarter of the branch that is drawn close by.
+    pub fn throw_branch(&self, branch: &Branch, solid: &mut Geometry) {
+        let fit = self.fit(branch);
+        let end = branch.thicker_than(THINNEST / fit);
+        if end < 0.5 {
+            return;
+        }
+        let pieces = (libm::ceilf(branch.length * end / PIECE) as usize).clamp(1, MOST_PIECES);
+        let is_thick = fit * branch.radius > THICK;
+        let wide = fit * CORNERS[usize::from(is_thick)];
+        let rings: [Ring; MOST_PIECES + 1] = std::array::from_fn(|i| {
+            let share = end * i as f32 / pieces as f32;
+            Ring {
+                center: branch.point(share),
+                radius: wide * branch.radius_at(share),
+                v: 0.0,
+            }
+        });
+        solid.stem(&rings[..=pieces], if is_thick { 4 } else { 3 });
     }
 
     /// Draws one branch. It grows out of the bark: its first ring lies on the wood below, as wide as its fibres run out into it and in

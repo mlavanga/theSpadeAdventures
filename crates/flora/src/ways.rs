@@ -5,8 +5,8 @@ use glam::{Vec2, Vec3, vec2};
 use ts_routes::{Ladder, Routes, Stop, Swing};
 use ts_worldgen::{Land, Near, Place};
 
-/// Up to this height above an arena no wood grows into it: its lord needs the room, and so does the camera that looks at him.
-const OVER_ARENA: f32 = 8.0;
+/// Up to this height above an arena no wood grows into it, and no vine hangs: its lord needs the room, and so does the camera that looks at him.
+pub(crate) const OVER_ARENA: f32 = 8.0;
 
 /// Finds the ways around a place, however many there are in the forest.
 pub(crate) struct Paths<'a> {

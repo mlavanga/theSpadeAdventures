@@ -4,13 +4,14 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, Vec3Swizzles, ivec2, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::{CELL, Habit, Kind, Leaf, Spot, noise, smooth};
+use ts_worldgen::{CELL, Habit, Kind, Leaf, Place, Spot, noise, smooth};
 
 use crate::draw::{Layer, Parts, Pen};
 use crate::forest::Forest;
 use crate::geometry::{Cut, Geometry, Ring, tint};
 use crate::thing::Thing;
 use crate::tree::{Branch, Tree, Twig};
+use crate::ways::OVER_ARENA;
 
 /// The cards of a leafy shoot, from the most important one: how far it turns away from the shoot, in radians, its length and where it
 /// begins, as shares of the shoot, and how far it is rolled around it.
@@ -23,6 +24,9 @@ const FAN: [(f32, f32, f32, f32); 4] = [
 
 /// How high above the ground a loose vine ends: above the eye of the camera, which floats up to 4 m behind the hero.
 pub(crate) const LOWEST_END: f32 = 5.0;
+
+/// How far a vine winds between the points at which its way is looked at, and how far its leaves stand out from it.
+const LEAF: f32 = 0.7;
 
 /// One plant that grows from a foot.
 #[derive(Clone, Copy)]
@@ -230,7 +234,11 @@ impl Pen<'_> {
             let color = fresh.lerp(vec3(1.0, 0.72, 0.38) * fresh.y, 1.0 - green);
             let tilt = rng.range(-0.25, 0.25);
             let across = (aside(out) + Vec3::Y * tilt).normalize();
-            geometry.frond(&spine[..points], across, 0.24 * reach, |share| {
+            let wide = 0.24 * reach;
+            if self.is_over_arena(end, wide) {
+                continue;
+            }
+            geometry.frond(&spine[..points], across, wide, |share| {
                 let normal = Vec3::Y + out * (0.8 * share - 0.1);
                 (
                     normal.normalize(),
@@ -238,6 +246,15 @@ impl Pen<'_> {
                 )
             });
         }
+    }
+
+    /// Whether something that reaches so far around a point hangs low over an arena.
+    fn is_over_arena(&self, point: Vec3, reach: f32) -> bool {
+        let land = &self.forest.land;
+        let mut near = land
+            .arenas()
+            .filter(|arena| arena.distance(point.xz()) < Place::ARENA + reach);
+        near.any(|arena| point.y - reach < land.on(arena).y + OVER_ARENA)
     }
 
     /// Distance from a place on the ground to the nearest trunk. Negative inside.
@@ -689,7 +706,7 @@ impl Pen<'_> {
         let routes = &self.forest.routes;
         let is_clear = (0..=10).all(|step| {
             let point = point(step as f32 / 10.0);
-            routes.clearance(point) > 1.8 && routes.rope_clearance(point) > 1.2
+            routes.clearance(point) > 1.8 && routes.rope_clearance(point) > 1.2 && !self.is_over_arena(point, LEAF)
         });
         if !is_clear {
             return;

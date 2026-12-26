@@ -9,7 +9,7 @@ use ts_worldgen::Kind;
 use super::{Brush, straight};
 use crate::draw::{Layer, Parts, Pen};
 use crate::geometry::{Geometry, Tint, across, tint};
-use crate::thing::Thing;
+use crate::thing::{TRACK, Thing};
 
 /// Colours of old machines: paint, rust, bare steel.
 const PAINT: Vec3 = vec3(0.92, 0.66, 0.24);
@@ -17,7 +17,7 @@ const RUST: Vec3 = vec3(0.72, 0.42, 0.26);
 const STEEL: Vec3 = vec3(0.56, 0.56, 0.58);
 
 pub(super) fn gear(brush: &Brush, thing: &Thing, parts: &mut Parts) {
-    let teeth = [12, 10, 7][brush.far];
+    let teeth = [12, 12, 7][brush.far];
     wheel(brush.pen, thing, teeth, 0.16, 0.42, RUST, parts.at(Layer::Metal));
 }
 
@@ -165,7 +165,7 @@ pub(super) fn engine(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     let mut rng = Rng::new(thing.seed, "looks");
     let light = pen.light(1.5);
     let (moss, mossy) = pen.moss();
-    let (x, z, y) = (thing.ahead, thing.aside(), Vec3::Y);
+    let (x, z, y) = (thing.ahead, thing.aside(), thing.up);
     let at = |ahead: f32, up: f32, aside: f32| thing.at + x * ahead + y * up + z * aside;
     let dirty = |color: Vec3, shade: f32| {
         move |normal: Vec3| {
@@ -188,7 +188,7 @@ pub(super) fn engine(brush: &Brush, thing: &Thing, parts: &mut Parts) {
             (-0.66, -0.5),
             (-0.88, -0.34),
         ];
-        let outline = track.map(|(ahead, up)| at(ahead * long, 0.52 + up * 0.95, side * 1.15));
+        let outline = track.map(|(ahead, up)| at(ahead * long, TRACK + (0.5 + up) * 0.95, side * 1.15));
         extrude(geometry, &outline, z * 0.31, dirty(STEEL * 0.62, 0.8));
         if pen.far < 2 {
             for i in 0..4 {

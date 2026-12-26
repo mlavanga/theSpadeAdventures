@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use glam::{Vec3, vec3};
+use glam::{Vec3, vec2, vec3};
 use ts_core::Rng;
 use ts_worldgen::noise;
 
@@ -33,16 +33,19 @@ pub(super) fn cocoon(brush: &Brush, thing: &Thing, parts: &mut Parts) {
 
 /// A few mushrooms that stand together.
 pub(super) fn mushrooms(brush: &Brush, thing: &Thing, parts: &mut Parts) {
-    let &Brush { far, light, .. } = brush;
+    let &Brush { pen, far, light, .. } = brush;
     if far >= 2 {
         return;
     }
     let mut rng = Rng::new(thing.seed, "looks");
     let hat = [vec3(0.95, 0.50, 0.24), vec3(0.98, 0.84, 0.62), vec3(0.80, 0.32, 0.26)][rng.below(3)];
-    for i in 0..[5, 3][far] {
+    // Close by they throw the shade of the second level, so none may be missing there.
+    for i in 0..5 {
         let foot = thing.at + rng.heading() * (0.35 * i as f32 * thing.size + 0.04);
         let size = thing.size * rng.range(0.45, 1.0);
-        let top = foot + Vec3::Y * (1.2 * size);
+        // Each has the ground below itself, which is not level. Where it slopes, the lower side of the stem reaches it as well.
+        let foot = pen.forest.land.on(vec2(foot.x, foot.z)) - Vec3::Y * (0.15 * size);
+        let top = foot + Vec3::Y * (1.35 * size);
         let geometry = parts.at(Layer::Stone);
         geometry.tube(&straight(foot, top, 0.18 * size), 5, 1.0, |_, _| {
             tint(vec3(0.96, 0.92, 0.80), 0.7 * light)

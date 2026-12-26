@@ -158,21 +158,21 @@
     ),
 
     // How finely blocks of cells are drawn, by their distance. ts_contracts::Detail::reach multiplies the distances.
-    // The first change happens close to the hero. So all plants and vines are the same before and after it, and the leaves always throw
-    // the shade of the second level, from cards that are not drawn.
+    // The first change happens close to the hero. So all plants and vines are the same before and after it, and everything throws the shade of
+    // the second level, also where the first one is drawn: no shade moves then, and it is one mesh for a block and not one for each of its cells.
     levels: (
         (
-            reach: 16.0, ground: 14, trunk: (18, 14), branch: (8, 8), liana: (5, 11), lianas: 1.0,
+            reach: 16.0, ground: 14, trunk: (18, 14), branch: (7, 7), liana: (5, 11), lianas: 1.0,
             leaf: (3.0, 1.0), crown: (2.0, 1.0), plants: 1.0, plant_size: 1.0, cards: 4, fronds: 13, perched: 3, climbing: 90,
-            wood_casts: true, small_casts: true, shade: None,
+            wood_casts: false, small_casts: false, shade: None,
         ),
         (
-            reach: 60.0, ground: 7, trunk: (12, 9), branch: (6, 5), liana: (3, 9), lianas: 1.0,
+            reach: 57.0, ground: 7, trunk: (12, 9), branch: (5, 5), liana: (3, 8), lianas: 1.0,
             leaf: (2.0, 1.15), crown: (1.0, 1.25), plants: 1.0, plant_size: 1.0, cards: 4, fronds: 13, perched: 3, climbing: 90,
             wood_casts: true, small_casts: true, shade: Some((1.0, 1.5)),
         ),
         (
-            reach: 120.0, ground: 4, trunk: (8, 6), branch: (4, 4), liana: (3, 5), lianas: 0.5,
+            reach: 120.0, ground: 4, trunk: (8, 6), branch: (4, 4), liana: (3, 5), lianas: 0.2,
             leaf: (0.6, 1.9), crown: (0.6, 1.6), plants: 0.26, plant_size: 1.8, cards: 2, fronds: 6, perched: 1, climbing: 12,
             wood_casts: false, small_casts: false, shade: None,
         ),
@@ -185,7 +185,13 @@
         // Nothing is seen beyond `view`. Whoever runs has a few seconds until he needs what is behind that.
         keep: 150.0,
         ahead: 16.0, behind: 14.0,
-        calm: 2.0, urgent: 2.0, loading: 40.0, sent: 250.0,
-        most: 230.0, hysteresis: 3.0,
+        calm: 2.0, urgent: 2.0, loading: 40.0,
+        // Whatever is larger becomes two meshes, and each costs a draw call in every frame. With 250 the leaves of every second cell close by
+        // were just beyond it, and some views took 267 calls, where 250 are allowed. A mesh of 350 takes the engine about 0.4 ms longer, once.
+        sent: 350.0,
+        most: 230.0,
+        // A finer block stays for so many metres more, or it would flicker at the border. Whoever turns the view all the way around sees all
+        // blocks that have stayed: every metre costs up to 15 000 triangles in the dearest view.
+        hysteresis: 2.0,
     ),
 )
