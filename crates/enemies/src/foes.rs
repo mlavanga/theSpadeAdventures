@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use ts_ai::{Brain, Field, Harm as Nature, Mood, Neighbour, Plan, Scene, Turns, is_at_altar, species};
-use ts_collision::{Nearby, STEP_SECONDS};
+use ts_collision::{Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
     Act, AppState, Body, Burst, Conditions, Deed, Defeat, Effect, Enemy, Harm, Hero, Hunted, Life, PlaySound, Realm,
     Respawn, Shake, SimSet, Sound, Strike, Wound,
@@ -15,13 +15,32 @@ use crate::shots;
 /// How long the defeated lie on the ground, and how long they take to dissolve.
 pub const LIES: f32 = 2.0;
 pub const DISSOLVES: f32 = 0.9;
+/// A lord lies there for so long. His fall is over at the first of these times, and what is left of [`LIES`] then takes until the second one.
+const SETTLED: f32 = 1.7;
+const LORD_LIES: f32 = 4.0;
 const STAGGERS: f32 = 0.45;
 /// Companions within this distance hear an alarm, in metres.
 const CALL: f32 = 16.0;
 /// Share of a push that is left after a second.
 const PUSH_LEFT: f32 = 0.004;
 /// Armour is put on anew in every step. `ts_combat` counts it down once before it looks, so it holds for one step and not for a second one.
-const ARMOUR: f32 = 1.5 * STEP_SECONDS;
+pub const ARMOUR: f32 = 1.5 * STEP_SECONDS;
+/// Water splashes under whoever has at least so much of it around his feet, in metres, and again after so many seconds of walking.
+const WET: f32 = 0.05;
+const TREADS: f32 = 0.45;
+
+/// Why somebody is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Role {
+    /// For the hero. He knows where he is.
+    Hunts,
+    /// The same, but because the lord of an arena has called him. He leaves with the lord.
+    Helps,
+    /// For an ancient seed: the number of his duty in `encounters().guards`. He stays around the place where he appears.
+    Guards(usize),
+    /// As the lord of an arena with this middle. He waits there until somebody wakes him up.
+    Reigns(Vec3),
+}
 
 /// An enemy of the running game. What everybody else has to know about it is in `Enemy`, `Body`, `Life`, `Act` and `Conditions`.
 #[derive(Component)]
@@ -44,10 +63,11 @@ pub struct Foe {
     pub blow: Vec3,
     /// Seconds since its defeat.
     pub down: Option<f32>,
-    /// The ancient seed that it guards.
-    pub guards: Option<usize>,
+    pub role: Role,
     /// For how long the hero has been too far away.
     pub lost: f32,
+    /// Seconds until the next splash as long as it is in the water, or `None` on dry ground.
+    wades: Option<f32>,
 }
 
 /// What the enemies share.
@@ -72,6 +92,47 @@ impl Foe {
     }
 }
 
+impl Foe {
+    /// The water that it throws up: where it gets into it, and then under its steps.
+    fn splash(&mut self, body: &Body, solids: &Solids) -> Option<Burst> {
+        let (feet, velocity) = (body.mover.feet, body.mover.velocity);
+        let Some(level) = solids.water(feet.x, feet.z).filter(|level| feet.y < level - WET) else {
+            self.wades = None;
+            return None;
+        };
+        let is_new = self.wades.is_none();
+        let left = self.wades.get_or_insert(0.0);
+        *left -= STEP_SECONDS;
+        if *left > 0.0 || !(is_new || velocity.with_y(0.0).length() > 0.5) {
+            return None;
+        }
+        *left = TREADS;
+        Some(Burst {
+            effect: Effect::Splash,
+            at: feet.with_y(level),
+            toward: velocity,
+        })
+    }
+
+    /// Goes down without a blow, because the one whom it helped has fallen or has gone home. Nobody has beaten it.
+    pub fn collapse(&mut self, commands: &mut Commands, own: Entity, act: &mut Act, turns: &mut Turns) {
+        self.down = Some(0.0);
+        turns.give_back(self.id);
+        act.begin(Deed::Down, LIES);
+        // From now on nobody aims at it, and it does not count any more.
+        commands.entity(own).remove::<Enemy>();
+    }
+
+    /// Seconds of its fall that pass within `seconds`. A lord lies there longer than the others before he dissolves.
+    fn passes(&self, down: f32, seconds: f32) -> f32 {
+        if self.kind.is_boss() && down >= SETTLED {
+            seconds * (LIES - SETTLED) / (LORD_LIES - SETTLED)
+        } else {
+            seconds
+        }
+    }
+}
+
 /// The deed that others see is the warning or the strike of the brain, with everything that holds it up. It ends when the brain has
 /// given it up. Staggering and falling come from blows, not from here.
 fn show(brain: &Brain, act: &mut Act) {
@@ -92,7 +153,7 @@ fn show(brain: &Brain, act: &mut Act) {
     }
 }
 
-/// Puts an enemy into the forest. It grows with the level of the hero. A guard has a post and the number of its seed.
+/// Puts an enemy into the forest. It grows with the level of the hero.
 pub fn appear(
     commands: &mut Commands,
     arena: &mut Arena,
@@ -100,13 +161,18 @@ pub fn appear(
     (trial, level): (&'static Trial, u32),
     feet: Vec3,
     look: Vec3,
-    guards: Option<usize>,
+    role: Role,
 ) -> Entity {
     let species = species(kind);
     let id = arena.next;
     arena.next += 1;
-    let mut brain = Brain::new(kind, id, seed, guards.map(|_| feet));
-    if guards.is_none() {
+    let post = match role {
+        Role::Hunts | Role::Helps => None,
+        Role::Guards(_) => Some(feet),
+        Role::Reigns(middle) => Some(middle),
+    };
+    let mut brain = Brain::new(kind, id, seed, post);
+    if post.is_none() {
         brain.alarm(feet + look);
     }
     let strength = trial.strength(level);
@@ -126,8 +192,9 @@ pub fn appear(
         hurt: 0.0,
         blow: Vec3::ZERO,
         down: None,
-        guards,
+        role,
         lost: 0.0,
+        wades: None,
     };
     let life = Life { now: full, full };
     commands
@@ -238,16 +305,22 @@ fn think(
     }
 }
 
-/// Everybody nearby learns where the hero is.
+/// Everybody nearby learns where the hero is, except a lord who waits: only who comes to him or strikes him wakes him up.
 fn alarm<'a>(foes: &mut dyn Iterator<Item = (Mut<'a, Foe>, &'a Body)>, at: Vec3, prey: Vec3) {
     for (mut foe, body) in foes {
-        if !foe.is_down() && !foe.brain.is_alert() && body.mover.feet.distance(at) < CALL {
+        let is_deaf = foe.is_down() || foe.brain.is_alert() || matches!(foe.role, Role::Reigns(_));
+        if !is_deaf && body.mover.feet.distance(at) < CALL {
             foe.brain.alarm(prey);
         }
     }
 }
 
-fn go(mut arena: ResMut<Arena>, realm: Res<Realm>, mut foes: Query<(&mut Foe, &mut Body, &Conditions)>) {
+fn go(
+    mut arena: ResMut<Arena>,
+    realm: Res<Realm>,
+    mut foes: Query<(&mut Foe, &mut Body, &Conditions)>,
+    mut bursts: MessageWriter<Burst>,
+) {
     let nearby = &mut arena.nearby;
     for (mut foe, mut body, conditions) in &mut foes {
         let foe = &mut *foe;
@@ -280,6 +353,7 @@ fn go(mut arena: ResMut<Arena>, realm: Res<Realm>, mut foes: Query<(&mut Foe, &m
             }
             let wish = (foe.plan.wish + push).with_y(0.0);
             body.mover.walk(&realm.solids, nearby, wish);
+            bursts.write_batch(foe.splash(&body, &realm.solids));
         }
     }
 }
@@ -340,7 +414,7 @@ pub fn slow(conditions: &mut Conditions, seconds: f32) {
 }
 
 /// Blows push, interrupt and alarm. The last one brings an enemy down.
-fn suffer(
+pub fn suffer(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
     mut wounds: MessageReader<Wound>,
@@ -388,32 +462,32 @@ fn suffer(
         if let Ok((mut foe, _, mut act)) = foes.get_mut(defeat.who)
             && !foe.is_down()
         {
-            foe.down = Some(0.0);
-            arena.turns.give_back(foe.id);
-            act.begin(Deed::Down, LIES);
-            // From now on nobody aims at it, and it does not count any more.
-            commands.entity(defeat.who).remove::<Enemy>();
+            foe.collapse(&mut commands, defeat.who, &mut act, &mut arena.turns);
         }
     }
 }
 
 /// Lets blows fade, and takes the defeated away.
-fn fall(mut commands: Commands, mut foes: Query<(Entity, &mut Foe, &Body)>, mut bursts: MessageWriter<Burst>) {
+pub fn fall(mut commands: Commands, mut foes: Query<(Entity, &mut Foe, &Body)>, mut bursts: MessageWriter<Burst>) {
     for (entity, mut foe, body) in &mut foes {
         foe.hurt = (foe.hurt - 3.5 * STEP_SECONDS).max(0.0);
-        let Some(down) = &mut foe.down else {
+        let Some(before) = foe.down else {
             continue;
         };
-        let before = *down;
-        *down += STEP_SECONDS;
-        if before < LIES && *down >= LIES {
+        let down = if before < LIES {
+            before + foe.passes(before, STEP_SECONDS)
+        } else {
+            before + STEP_SECONDS
+        };
+        foe.down = Some(down);
+        if before < LIES && down >= LIES {
             bursts.write(Burst {
                 effect: Effect::Vanish,
                 at: body.mover.feet + Vec3::Y * 0.4,
                 toward: Vec3::Y * body.mover.shape.height,
             });
         }
-        if *down >= LIES + DISSOLVES {
+        if down >= LIES + DISSOLVES {
             commands.entity(entity).despawn();
         }
     }

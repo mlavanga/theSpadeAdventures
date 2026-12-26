@@ -31,6 +31,7 @@ extern crate self as ts_enemies;
 
 mod ambush;
 pub mod body;
+mod boss;
 pub mod clay;
 mod foes;
 mod gleam;
@@ -59,6 +60,7 @@ impl Plugin for EnemiesPlugin {
     fn build(&self, app: &mut App) {
         rules(app);
         looks::build(app);
+        boss::dress(app);
     }
 }
 
@@ -66,21 +68,39 @@ impl Plugin for EnemiesPlugin {
 fn rules(app: &mut App) {
     app.init_resource::<kinds::Ready>();
     foes::build(app);
+    boss::build(app);
     ambush::build(app);
     shots::build(app);
 }
 
-/// Puts one enemy into the running game at once: for examples and for the development tools. It looks along `look` and hunts.
+/// Puts one enemy into the running game at once: for examples and for the development tools. It looks along `look` and hunts. A lord reigns there
+/// from now on, and his fight begins.
 pub fn summon(world: &mut World, kind: ts_core::EnemyKind, feet: Vec3, look: Vec3) -> Entity {
     let (difficulty, level) = world
         .get_resource::<ts_contracts::Game>()
         .map_or((ts_core::Difficulty::Medio, 1), |game| {
             (game.0.difficulty, game.0.level)
         });
+    let role = if kind.is_boss() {
+        foes::Role::Reigns(feet)
+    } else {
+        foes::Role::Hunts
+    };
     let foe = world.resource_scope(|world, mut arena: Mut<foes::Arena>| {
         let rules = (ts_rules::trial(difficulty), level);
-        foes::appear(&mut world.commands(), &mut arena, (kind, 1), rules, feet, look, None)
+        foes::appear(&mut world.commands(), &mut arena, (kind, 1), rules, feet, look, role)
     });
     world.flush();
+    if kind.is_boss() {
+        boss::enthrone(world, foe, feet + look);
+    }
     foe
+}
+
+/// The attack that an enemy announces or carries out now, by its place in `assets/data/enemies.ron`. For examples.
+pub fn attack_of(world: &World, foe: Entity) -> Option<u8> {
+    match world.get::<foes::Foe>(foe)?.brain.mood() {
+        ts_ai::Mood::Windup(index) | ts_ai::Mood::Strike(index) => Some(index),
+        _ => None,
+    }
 }

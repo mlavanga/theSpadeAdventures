@@ -31,8 +31,11 @@ const PATIENCE: f32 = 15.0;
 /// not aim at him meanwhile.
 const CALM: f32 = 1.5;
 /// What happens right now, and would be old after a fight.
-const NOW: [Key; 4] = [
+const NOW: [Key; 7] = [
     key!("avviso-imboscata"),
+    key!("capo-mapinguari-inizio"),
+    key!("capo-colosso_disboscatore-inizio"),
+    key!("capo-re_della_fangaia-inizio"),
     key!("storia-cuore"),
     key!("viaggio-interrotto"),
     key!("viaggio-fermo"),

@@ -19,8 +19,8 @@ use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_ai::{Mood, encounters};
 use ts_collision::{Capsule, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
-    Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Hunted, Life,
-    Loading, MainCamera, Realm, Respawn, SimSet, Strike, course,
+    Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Hunted, Keep,
+    Life, Loading, MainCamera, Realm, Respawn, SimSet, Strike, course,
 };
 use ts_contracts::{Burst, Phase, PlaySound, Sound};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
@@ -40,19 +40,29 @@ const ELDERS: [EnemyKind; 3] = [
 ];
 
 /// Who goes through the long fights: they walk or fly, and each of them moves in another way. Whoever cannot walk would not get through them.
-const TRIED: [EnemyKind; 4] = [ELDERS[0], ELDERS[1], ELDERS[2], EnemyKind::GiaguaroDOmbra];
+const TRIED: [EnemyKind; 5] = [
+    ELDERS[0],
+    ELDERS[1],
+    ELDERS[2],
+    EnemyKind::GiaguaroDOmbra,
+    EnemyKind::SentinellaTrivella,
+];
 
 /// Everything that was said during a test.
 #[derive(Resource, Default)]
-struct Heard {
-    banners: Vec<&'static str>,
-    vanished: usize,
-    defeated: usize,
+pub struct Heard {
+    pub banners: Vec<&'static str>,
+    pub vanished: usize,
+    pub defeated: usize,
+    /// How often the game was to be saved.
+    pub kept: usize,
+    /// What was to be seen: splashes, rings and drops.
+    pub bursts: Vec<Burst>,
     /// The hardest blow of an enemy.
     hardest: f32,
 }
 
-fn game(difficulty: Difficulty) -> App {
+pub fn game(difficulty: Difficulty) -> App {
     let mut app = App::new();
     app.add_plugins((TimePlugin, StatesPlugin, ContractsPlugin))
         .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
@@ -62,10 +72,17 @@ fn game(difficulty: Difficulty) -> App {
             |mut heard: ResMut<Heard>,
              mut banners: MessageReader<Banner>,
              mut bursts: MessageReader<Burst>,
+             mut keeps: MessageReader<Keep>,
              mut strikes: MessageReader<Strike>,
              mut defeats: MessageReader<Defeat>| {
                 heard.banners.extend(banners.read().map(|banner| banner.text));
-                heard.vanished += bursts.read().filter(|burst| burst.effect == Effect::Vanish).count();
+                heard.kept += keeps.read().count();
+                for burst in bursts.read() {
+                    match burst.effect {
+                        Effect::Vanish => heard.vanished += 1,
+                        _ => heard.bursts.push(*burst),
+                    }
+                }
                 heard.defeated += defeats.read().count();
                 let blows = strikes.read().filter(|strike| strike.by.is_some());
                 heard.hardest = blows.map(|strike| strike.damage).fold(heard.hardest, f32::max);
@@ -89,16 +106,16 @@ fn game(difficulty: Difficulty) -> App {
     app
 }
 
-fn switch<S: FreelyMutableState>(app: &mut App, state: S) {
+pub fn switch<S: FreelyMutableState>(app: &mut App, state: S) {
     app.world_mut().resource_mut::<NextState<S>>().set(state);
     app.update();
 }
 
-fn seconds(app: &mut App, seconds: f32) {
+pub fn seconds(app: &mut App, seconds: f32) {
     (0..(seconds * 60.0) as u32).for_each(|_| app.update());
 }
 
-fn hero(app: &mut App, at: Vec3, life: f32) -> Entity {
+pub fn hero(app: &mut App, at: Vec3, life: f32) -> Entity {
     app.world_mut().spawn(stand_in::hero(at, life)).id()
 }
 
@@ -632,7 +649,7 @@ fn whoever_gets_up_or_continues_at_an_altar_has_peace_until_he_strikes_or_leaves
     }
 }
 
-fn blow(app: &mut App, foe: Entity, damage: f32) {
+pub fn blow(app: &mut App, foe: Entity, damage: f32) {
     let at = app
         .world()
         .get::<Body>(foe)
@@ -984,7 +1001,9 @@ fn everything_is_prepared_while_loading_and_dressed_in_the_game() {
     let kinds = BODIES.len();
     assert_eq!(drawn(&mut app).1, 2 * kinds);
     let ready = &app.world().resource::<Ready>().0;
-    assert!(ready.len() == kinds && BODIES.iter().all(|kind| ready.contains(kind)));
+    let lords = EnemyKind::ALL.iter().filter(|kind| kind.is_boss());
+    assert!(BODIES.iter().chain(lords).all(|kind| ready.contains(kind)), "{ready:?}");
+    assert_eq!(ready.len(), kinds + 3);
     app.update();
     app.update();
     assert_eq!(drawn(&mut app), (0, 0), "specimens are left");
@@ -1049,9 +1068,14 @@ fn whose_file_is_damaged_or_missing_stays_away() {
             "{what}: the player waits for something that never comes"
         );
         let ready = &app.world().resource::<Ready>().0;
-        assert!(
-            ready.len() == BODIES.len() - 1 && !ready.contains(&kind),
-            "{what}: {ready:?}"
+        assert!(!ready.contains(&kind), "{what}: {ready:?}");
+        let (lords, others): (Vec<EnemyKind>, Vec<EnemyKind>) = ready.iter().partition(|kind| kind.is_boss());
+        assert_eq!(others.len(), BODIES.len() - 1, "{what}: {others:?}");
+        // Two lords borrow the body of the mud troll.
+        assert_eq!(
+            lords.len(),
+            if kind == EnemyKind::TrollDiFango { 1 } else { 3 },
+            "{what}: {lords:?}"
         );
         assert_eq!(drawn(&mut app).1, 2 * (BODIES.len() - 1), "{what}");
         // The game goes on, even with one of them in it.
@@ -1207,14 +1231,18 @@ fn whoever_has_no_body_is_not_sent() {
 }
 
 /// What `ts_combat` does and the stand-in does not: a blow counts double against whoever stands open and little against armour, which also keeps
-/// out a stun. Both run out.
-fn weigh(mut strikes: MessageMutator<Strike>, mut all: Query<&mut Conditions, With<Foe>>) {
-    for mut conditions in &mut all {
+/// out a stun. Both run out, and so does healing.
+fn weigh(mut strikes: MessageMutator<Strike>, mut all: Query<(&mut Conditions, &mut Life), With<Foe>>) {
+    for (mut conditions, mut life) in &mut all {
+        if conditions.healing > 0.0 && life.now > 0.0 {
+            life.now = (life.now + conditions.healing_rate * life.full * STEP_SECONDS).min(life.full);
+        }
+        conditions.healing = (conditions.healing - STEP_SECONDS).max(0.0);
         conditions.exposed = (conditions.exposed - STEP_SECONDS).max(0.0);
         conditions.guarded = (conditions.guarded - STEP_SECONDS).max(0.0);
     }
     for strike in strikes.read() {
-        let Ok(conditions) = all.get(strike.to) else {
+        let Ok((conditions, _)) = all.get(strike.to) else {
             continue;
         };
         let is_guarded = conditions.guarded > 0.0;
@@ -1233,7 +1261,7 @@ fn weigh(mut strikes: MessageMutator<Strike>, mut all: Query<&mut Conditions, Wi
 }
 
 /// The practice course with everything that makes openings and armour count.
-fn fair_game() -> App {
+pub fn fair_game() -> App {
     let mut app = game(Difficulty::Medio);
     app.add_systems(FixedUpdate, weigh.after(SimSet::Attack).before(SimSet::Damage));
     app
@@ -1246,16 +1274,16 @@ fn duel(app: &mut App, kind: EnemyKind, apart: f32) -> (Entity, Entity) {
     (prey, crate::summon(app.world_mut(), kind, from, at - from))
 }
 
-fn mood(app: &App, foe: Entity) -> Mood {
+pub fn mood(app: &App, foe: Entity) -> Mood {
     app.world().get::<Foe>(foe).expect("it is there").brain.mood()
 }
 
 /// The attack that has met nobody. Movements learn it, to lie on the chest or to be stuck in a trunk.
-fn missed(app: &App, foe: Entity) -> Option<u8> {
+pub fn missed(app: &App, foe: Entity) -> Option<u8> {
     app.world().get::<Foe>(foe).expect("it is there").missed
 }
 
-fn conditions(app: &mut App, who: Entity) -> Mut<'_, Conditions> {
+pub fn conditions(app: &mut App, who: Entity) -> Mut<'_, Conditions> {
     app.world_mut().get_mut::<Conditions>(who).expect("it is there")
 }
 

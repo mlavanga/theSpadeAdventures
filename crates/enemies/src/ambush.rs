@@ -4,20 +4,21 @@ use bevy::prelude::*;
 use ts_ai::{Comes, Director, Field, Hiding, Moment, Species, beside, encounters, is_at_altar, species};
 use ts_collision::{Nearby, STEP_SECONDS};
 use ts_contracts::{
-    AppState, Banner, Body, Game, Hero, Landmark, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound,
+    AppState, Banner, Body, BossFight, Game, Hero, Landmark, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound,
 };
 use ts_core::{EnemyKind, Family, Progress, Rng};
 use ts_quests::What;
 use ts_rules::trial;
 
-use crate::foes::{Arena, Foe, appear};
+use crate::boss::Throne;
+use crate::foes::{Arena, Foe, Role, appear};
 use crate::kinds::Ready;
 
 /// Enemies that know of the hero within this distance count as a fight, in metres.
 const FIGHT: f32 = 40.0;
 /// Steps between two looks for a hiding place, and steps after which a worse one will do: for an ambush one without a way to the
 /// hero, as some can fly or throw, and for guards one that the player sees.
-const LOOKS: u32 = 6;
+pub const LOOKS: u32 = 6;
 const CONTENT: u32 = 180;
 
 /// Who is out there, and why.
@@ -107,13 +108,17 @@ fn watch(
     let data = encounters();
     for (entity, mut foe, body) in &mut foes {
         let far = body.mover.feet.distance(hero.mover.feet);
-        if let Some(post) = foe.guards {
+        if let Role::Reigns(_) = foe.role {
+            // `boss` looks after him.
+            continue;
+        }
+        if let Role::Guards(post) = foe.role {
             let seed = realm.places.seeds[data.guards[post].seed];
             let post = &mut wild.posts[post];
             if foe.is_down() {
                 post.here = post.here.saturating_sub(1);
                 post.fallen += 1;
-                foe.guards = None;
+                foe.role = Role::Hunts;
             } else if seed.distance(hero.mover.feet) > data.leave && far > data.arrive {
                 post.here = post.here.saturating_sub(1);
                 commands.entity(entity).despawn();
@@ -132,7 +137,7 @@ fn watch(
 }
 
 /// What the player sees.
-fn hiding(hero: &Body, camera: Option<&Transform>) -> Hiding {
+pub fn hiding(hero: &Body, camera: Option<&Transform>) -> Hiding {
     Hiding {
         hero: hero.mover.feet,
         eye: camera.map_or(hero.mover.head() - hero.forward() * 5.0, |camera| camera.translation),
@@ -151,10 +156,14 @@ fn guard(
     heroes: Query<&Body, (With<Hero>, Without<Foe>)>,
     foes: Query<&Foe>,
     cameras: Query<&Transform, With<MainCamera>>,
+    fight: Res<BossFight>,
 ) {
     let Ok(hero) = heroes.single() else {
         return;
     };
+    if fight.0.is_some() {
+        return;
+    }
     let data = encounters();
     let mut room = data
         .most
@@ -201,7 +210,7 @@ fn guard(
             (trial(game.0.difficulty), game.0.level),
             place + rise(kind),
             rng.heading(),
-            Some(index),
+            Role::Guards(index),
         );
         post.here += 1;
         room -= 1;
@@ -209,7 +218,7 @@ fn guard(
 }
 
 /// How high above the ground a kind appears: just above it, or in the air.
-fn rise(kind: EnemyKind) -> Vec3 {
+pub fn rise(kind: EnemyKind) -> Vec3 {
     Vec3::Y * if species(kind).flies() { 1.4 } else { 0.05 }
 }
 
@@ -233,7 +242,7 @@ fn homes(landmarks: &[Landmark]) -> [Option<(Vec3, f32)>; 3] {
 
 /// Where somebody breaks out of the ground: so far from the hero as its kind wants it, and before the eyes of the player if that is possible.
 /// Whoever cannot walk has to see the hero from there.
-fn below(
+pub fn below(
     realm: &Realm,
     (field, nearby): (&mut Field, &mut Nearby),
     rng: &mut Rng,
@@ -259,6 +268,7 @@ fn ambush(
     ready: Res<Ready>,
     realm: Res<Realm>,
     game: Res<Game>,
+    throne: Res<Throne>,
     heroes: Query<&Body, (With<Hero>, Without<Foe>)>,
     foes: Query<(&Foe, &Body)>,
     cameras: Query<&Transform, With<MainCamera>>,
@@ -274,6 +284,12 @@ fn ambush(
         return;
     }
     let feet = hero.mover.feet;
+    let homes = homes(&realm.places.landmarks);
+    if throne.is_quiet(feet, &homes) {
+        // Time stands still for the director as long as a lord reigns here, and for a while after his fall.
+        wild.waits = None;
+        return;
+    }
     let alive = || foes.iter().filter(|(foe, _)| !foe.is_down());
     let fights = |(foe, body): &(&Foe, &Body)| foe.brain.is_alert() && body.mover.feet.distance(feet) < FIGHT;
     let trial = trial(game.0.difficulty);
@@ -282,7 +298,7 @@ fn ambush(
         hero: feet,
         level: game.0.level,
         altars: &realm.places.altars,
-        homes: homes(&realm.places.landmarks),
+        homes,
         ready: &ready.0,
         wanted: wanted(&game.0),
         enemies: alive().count(),
@@ -366,7 +382,7 @@ fn ambush(
             (trial, game.0.level),
             from,
             feet - from,
-            None,
+            Role::Hunts,
         );
         debug!("ambush: {foe} at {from}, the hero is at {feet}");
         if !wild.met.contains(&kind) {

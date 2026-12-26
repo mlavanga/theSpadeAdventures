@@ -362,7 +362,7 @@ impl Dress {
 /// value it paints black fur grey.
 fn mirror(kind: EnemyKind) -> f32 {
     match kind {
-        EnemyKind::GiaguaroDOmbra => 0.2,
+        EnemyKind::GiaguaroDOmbra | EnemyKind::Mapinguari => 0.2,
         _ => StandardMaterial::default().reflectance,
     }
 }

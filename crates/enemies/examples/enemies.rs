@@ -7,12 +7,14 @@
 //! and from 12 m. `sign-film` is a fight as the player sees it, and `ambush-film` an ambush with the jaguar as the director sends it. Both also
 //! write a list of their pictures, and this makes a film of them:
 //! `ffmpeg -f concat -i sign-film.txt -vf fps=30 -pix_fmt yuv420p sign-film.mp4`.
+//!
+//! `lord-<name>-pictures` shows a lord asleep, awake, with every attack and after his fall, and `lord-<name>-film` a whole fight against him.
 
 use std::fmt::Write;
 
 use bevy::prelude::*;
 use ts_collision::STEP_SECONDS;
-use ts_contracts::{Act, Deed, Harm, Loading, Respawn, SimSet};
+use ts_contracts::{Act, Deed, Harm, Landmark, Loading, Respawn, SimSet};
 use ts_contracts::{AppState, Body, Conditions, Course, Enemy, Game, Hero, Life, MainCamera, Realm, Stage, Strike};
 use ts_core::{Difficulty, EnemyKind, Family, HeroId};
 use ts_enemies::EnemiesPlugin;
@@ -47,6 +49,16 @@ fn main() {
     }
     if is_wanted("ambush-film") {
         ambush_film("ambush-film");
+    }
+    for lord in &LORDS {
+        let name = format!("lord-{}-pictures", lord.0.key());
+        if is_wanted(&name) {
+            lord_pictures(lord, &name);
+        }
+        let name = format!("lord-{}-film", lord.0.key());
+        if is_wanted(&name) {
+            lord_film(lord, &name);
+        }
     }
     for kind in &BODIES {
         for far in [4.0, 12.0] {
@@ -537,6 +549,180 @@ fn ambush_film(name: &str) {
     film.write();
 }
 
+/// The lords, and the landmarks in which they reign.
+const LORDS: [(EnemyKind, &str); 3] = [
+    (EnemyKind::Mapinguari, "luogo-radura"),
+    (EnemyKind::ColossoDisboscatore, "luogo-piazzale"),
+    (EnemyKind::ReDellaFangaia, "luogo-trono"),
+];
+
+/// An arena on the meadow behind the course whose lord is asleep, and the hero, whom nothing can hurt, on its rim.
+fn arena((lord, name): &(EnemyKind, &'static str)) -> (Stage, Entity, Entity, Vec3) {
+    let Set { mut stage, .. } = set(12.0);
+    let hero = prey(&mut stage);
+    let world = stage.world();
+    let mut realm = world.resource_mut::<Realm>();
+    let center = Vec3::new(0.0, realm.solids.ground(0.0, 58.0), 58.0);
+    realm.places.altars.clear();
+    realm.places.landmarks = vec![Landmark {
+        name,
+        center,
+        radius: 18.0,
+    }];
+    put(&mut stage, hero, center + Vec3::new(-19.0, 0.05, 4.0));
+    play(&mut stage, 0.3);
+    let world = stage.world();
+    let mut foes = world.query::<(Entity, &Enemy)>();
+    let own = foes
+        .iter(world)
+        .find(|(_, enemy)| enemy.kind == *lord)
+        .map(|(own, _)| own);
+    (
+        stage,
+        hero,
+        own.unwrap_or_else(|| panic!("{lord:?} is not there")),
+        center,
+    )
+}
+
+fn put(stage: &mut Stage, who: Entity, at: Vec3) {
+    let height = stage.world().resource::<Realm>().solids.ground(at.x, at.z);
+    if let Some(mut body) = stage.world().get_mut::<Body>(who) {
+        body.mover.feet = at.with_y(height + 0.02);
+    }
+}
+
+/// From the side of the hero, so far away and so much around him to the side.
+fn around(stage: &mut Stage, (hero, foe): (Entity, Entity), (far, turn, up): (f32, f32, f32)) {
+    let (his, its) = (feet(stage, hero), feet(stage, foe));
+    let toward = (his - its).with_y(0.0).normalize_or(Vec3::Z);
+    let out = Quat::from_rotation_y(turn) * toward * far;
+    look(stage, its + out + Vec3::Y * up, its + Vec3::Y * 2.3);
+}
+
+/// Asleep, roaring, every warning and every strike from 9 m away, and how he lies there.
+fn lord_pictures(lord: &(EnemyKind, &'static str), name: &str) {
+    let (mut stage, hero, foe, center) = arena(lord);
+    let both = (hero, foe);
+    let near = (8.5, 0.55, 1.7);
+    let show = |stage: &mut Stage, view: (f32, f32, f32), what: &str| {
+        around(stage, both, view);
+        picture(stage, &format!("{name}-{what}"));
+    };
+    play(&mut stage, 3.0);
+    show(&mut stage, near, "0-sleeps");
+    put(&mut stage, hero, center + Vec3::X * -12.0);
+    hit(&mut stage, both, 1.0);
+    play(&mut stage, 1.1);
+    show(&mut stage, near, "1-roars");
+    show(&mut stage, (8.5, 3.6, 3.0), "1-roars-behind");
+    show(&mut stage, (17.0, 0.1, 2.2), "1-roars-far");
+    let attacks = ts_ai::species(lord.0).attacks.len();
+    let mut seen: Vec<(u8, bool)> = Vec::new();
+    for step in 0..60 * 150 {
+        if step % 200 == 0 {
+            let far = [3.0, 8.0, 15.0, 6.5][step / 200 % 4];
+            let away = Quat::from_rotation_y(step as f32 * 0.013) * Vec3::Z * far;
+            let at = feet(&mut stage, foe) + away;
+            put(&mut stage, hero, center + (at - center).clamp_length_max(15.0));
+        }
+        if step == 200 * 8 {
+            // Now he also uses what he keeps for later.
+            let full = stage.world().get::<Life>(foe).map_or(0.0, |life| life.full);
+            hit(&mut stage, both, 0.4 * full);
+        }
+        play(&mut stage, 1.0 / 60.0);
+        let act = act(&mut stage, foe);
+        let index = mood(&mut stage, foe);
+        let Some(index) = index else { continue };
+        let is_strike = matches!(act.deed, Some(Deed::Attack(_)));
+        let is_time = if is_strike {
+            act.share() > 0.36
+        } else {
+            act.share() > 0.8
+        };
+        if is_time && !seen.contains(&(index, is_strike)) {
+            seen.push((index, is_strike));
+            show(&mut stage, near, &format!("2-attack-{index}-{}", u8::from(is_strike)));
+        }
+        if seen.len() == 2 * attacks {
+            break;
+        }
+    }
+    println!("{name}: {seen:?}");
+    for _ in 0..200 {
+        hit(&mut stage, both, 60.0);
+        play(&mut stage, 1.0 / 60.0);
+    }
+    show(&mut stage, near, "3-lies");
+    play(&mut stage, 1.0);
+    show(&mut stage, near, "4-dissolves");
+}
+
+/// The attack that he announces or carries out.
+fn mood(stage: &mut Stage, foe: Entity) -> Option<u8> {
+    ts_enemies::attack_of(stage.world(), foe)
+}
+
+/// The whole fight as the player sees it: the hero comes in, the lord wakes up and calls for help, the hero gets out of the way of every blow and
+/// strikes when the star shines, and at last the lord falls.
+fn lord_film(lord: &(EnemyKind, &'static str), name: &str) {
+    let (mut stage, hero, foe, center) = arena(lord);
+    let both = (hero, foe);
+    let mut film = Film::new(name);
+    film.last = clock(&mut stage);
+    let (start, mut struck, mut fallen) = (film.last, 0.0, None);
+    let mut eye: Option<(Vec3, Vec3)> = None;
+    let full = stage.world().get::<Life>(foe).map_or(0.0, |life| life.full);
+    while film.last - start < 46.0 && fallen.is_none_or(|fallen| film.last - fallen < 5.5) {
+        let (his, its) = (feet(&mut stage, hero), feet(&mut stage, foe));
+        let toward = (its - his).with_y(0.0);
+        let (far, toward) = (toward.length(), toward.normalize_or(Vec3::Z));
+        let act = act(&mut stage, foe);
+        if act.deed == Some(Deed::Down) && fallen.is_none() {
+            fallen = Some(film.last);
+        }
+        let is_open = is_open(&mut stage, foe) && fallen.is_none();
+        let seconds = film.last - start;
+        let way = if fallen.is_some() {
+            Vec3::ZERO
+        } else if is_time_to_flee(&mut stage, foe) {
+            Vec3::Y.cross(toward) * 6.0 - toward * 1.5
+        } else if is_open && far > 3.0 {
+            toward * 6.0
+        } else if far > 9.0 {
+            toward * if seconds < 4.0 { 3.0 } else { 5.0 }
+        } else if far < 4.5 && !is_open {
+            Vec3::Y.cross(toward) * 3.0 - toward * 2.0
+        } else {
+            Vec3::Y.cross(toward) * 2.5
+        };
+        // Not out of the arena.
+        let out = (his - center).with_y(0.0);
+        let way = if out.length() > 15.0 && way.dot(out) > 0.0 && seconds > 4.0 {
+            way - 1.3 * out.normalize() * way.length()
+        } else {
+            way
+        };
+        stage.world().resource_mut::<stand_in::Errand>().go = way;
+        let pause = if is_open { 0.45 } else { 0.8 };
+        if far < 4.2 && film.last - struck > pause && fallen.is_none() && seconds > 5.0 {
+            struck = film.last;
+            // A lord whose openings are rarer falls in the same time.
+            let hard = if lord.0 == EnemyKind::Mapinguari { 1.0 } else { 1.9 };
+            hit(&mut stage, both, hard * if is_open { 0.055 } else { 0.022 } * full);
+        }
+        let wanted = (his - toward * 6.2 + Vec3::Y * 2.9, his.lerp(its, 0.5) + Vec3::Y * 1.7);
+        let eye = eye.get_or_insert(wanted);
+        *eye = (eye.0.lerp(wanted.0, 0.14), eye.1.lerp(wanted.1, 0.18));
+        let (from, to) = *eye;
+        look(&mut stage, from, to);
+        film.shoot(&mut stage);
+    }
+    println!("{name}: he has fallen: {fallen:?}");
+    film.write();
+}
+
 /// The stand-in lets only what it knows run out.
 fn run_out(mut all: Query<&mut Conditions>) {
     for mut conditions in &mut all {
@@ -580,7 +766,14 @@ fn set(far: f32) -> Set {
             });
     });
     stage.play(0.1);
-    stage.play_until("all bodies", |world| world.resource::<Ready>().0.len() == BODIES.len());
+    let start = std::time::Instant::now();
+    stage.play_until("all bodies", |world| {
+        world.resource::<Ready>().0.len() == BODIES.len() + LORDS.len()
+    });
+    println!(
+        "everybody is dressed after {:.0} ms",
+        start.elapsed().as_secs_f32() * 1e3
+    );
     if std::env::var_os("CODE").is_some() {
         for kind in BODIES {
             let model = kinds::model(kind).unwrap_or_else(|| panic!("{kind:?} has no code"));

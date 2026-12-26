@@ -1,6 +1,7 @@
 //! The bodies and movements of all kinds, one file each. The next kind is one more file, one more line in each function and in [`BODIES`], and
 //! one more `assets/enemies/<key>.body`, which `--example bake` writes.
 
+mod drill;
 mod drone;
 mod jaguar;
 mod spider;
@@ -25,11 +26,12 @@ pub struct Thrown {
 }
 
 /// The kinds that have a body of their own. The others would wear that of their elder, but nobody sends them.
-pub const BODIES: [EnemyKind; 4] = [
+pub const BODIES: [EnemyKind; 5] = [
     EnemyKind::RagnoTessitore,
     EnemyKind::DroneSegatore,
     EnemyKind::TrollDiFango,
     EnemyKind::GiaguaroDOmbra,
+    EnemyKind::SentinellaTrivella,
 ];
 
 /// The kinds whose body is there. Nobody else is sent to the player.
@@ -56,6 +58,7 @@ pub fn model(kind: EnemyKind) -> Option<Model> {
         EnemyKind::DroneSegatore => Some(drone::model()),
         EnemyKind::TrollDiFango => Some(troll::model()),
         EnemyKind::GiaguaroDOmbra => Some(jaguar::model()),
+        EnemyKind::SentinellaTrivella => Some(drill::model()),
         _ => None,
     }
 }
@@ -67,6 +70,7 @@ pub fn motion(kind: EnemyKind) -> Box<dyn Motion> {
         EnemyKind::DroneSegatore => Box::new(drone::Drone::default()),
         EnemyKind::TrollDiFango => Box::new(troll::Troll::default()),
         EnemyKind::GiaguaroDOmbra => Box::new(jaguar::Jaguar::default()),
+        EnemyKind::SentinellaTrivella => Box::new(drill::Drill::default()),
         _ => motion(kind.elder()),
     }
 }
