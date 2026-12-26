@@ -56,6 +56,8 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
   with the real graphics chip, several at a time, for example `tools/invisible.sh node e2e/play.mjs --help`. `cargo xtask e2e` and
   `node e2e/tools/run-page.mjs` go there by themselves; `--visible` shows the window. Nothing started there outlives the command, not even a server
   in the background.
+- **Never touch the saved game of whoever sits here** (`~/.local/share/thespade-adventures`). On the invisible screen the desktop program has a folder of
+  its own; anywhere else start it with `THESPADE_STORAGE_FOLDER=<a folder of yours>`.
 - **Timing needs the real screen**, and there is one for everybody: from the repository root, start every timing run and every visible window as
   `flock target/browser.lock <command>`, for about two minutes at most. `cargo xtask bench` takes this lock itself: do not start it through `flock`.
 - Bundling the web program needs 4 GB of memory for half a minute. While others work, start it with `choom -n 900 --`, so that the kernel ends the

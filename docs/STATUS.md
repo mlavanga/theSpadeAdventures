@@ -35,7 +35,7 @@ four work at the same moment. On 26 December in the morning the owner set this o
 | | Result |
 |---|---|
 | Gates | `cargo xtask ci --quick`: 84 steps passed; the one that failed (a line too long in LEGGIMI) is repaired and its 70 tests pass |
-| App | whole trial on the virtual phone: new game, moving, home key, back key, process ended, *Continua* at the same place. On the Galaxy S26 Ultra ran the version of 11:12, which has the same files except the program itself |
+| App | whole trial on the virtual device, once at the size of a phone and once at that of a tablet (2136 x 3200): new game, moving, home key, back key, process ended, *Continua* at the same place. On the Galaxy S26 Ultra ran the version of 11:12, which has the same files except the program itself |
 | Server | 24 402 answers in 30 s without a failure, 15 MB of memory |
 | Desktop program | 85 s of play by keys, 796 MB from start to end, closes cleanly, asks for nothing above glibc 2.34 |
 | Loading in Chrome | title after 5.7 s, the second time after 3.7 s (limits 20 and 8) |

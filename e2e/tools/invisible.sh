@@ -7,8 +7,9 @@
 #
 # It is a second KWin without an output, with its own message bus and its own settings. The command reads and writes where this script does,
 # and the exit code is that of the command. Nothing that was started on this screen outlives the command, or the script if somebody kills it.
+# Saved games of the desktop program go to a folder that is deleted at the end, unless THESPADE_STORAGE_FOLDER names another one.
 set -u
-[ $# -gt 0 ] || { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -gt 0 ] || { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 for program in kwin_wayland systemd-run; do
   command -v $program > /dev/null || { echo "$0 needs $program: it works on Linux with KDE Plasma and systemd" >&2; exit 2; }
 done
@@ -42,6 +43,10 @@ END
   for name in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME; do
     if [ -n "${!name:-}" ]; then printf 'export %s=%q\n' "$name" "${!name}"; else echo "unset $name"; fi
   done
+  # The desktop program would go on with the saved game of whoever sits here. Whoever brings a home or a folder of their own keeps it.
+  if [ -z "${THESPADE_STORAGE_FOLDER:-}" ] && [ "$HOME" = "$(getent passwd "$(id -u)" | cut -d: -f6)" ]; then
+    printf 'export XDG_DATA_HOME=%q\n' "$folder/data"
+  fi
   printf '%q ' "$@"
   echo '<&6 >&7 2>&8 6<&- 7>&- 8>&-'
   printf 'echo $? > %q\n' "$folder/code"
