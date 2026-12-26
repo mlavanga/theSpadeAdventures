@@ -59,6 +59,27 @@ impara-altare = { $salva ->
         riempie le fiale di Linfa e salva la partita.
 }
 
+## Le stesse frasi per chi gioca con le dita, su telefono e tablet. Davanti c'è il disegno del pulsante o di una mano, e la frase è intera.
+## Una riga ha posto per circa 36 lettere.
+
+tocca-corri = Trascina il pollice a sinistra per correre
+tocca-scala = Tocca una scala di liane per salire
+tocca-liana = Tocca una liana fiorita per afferrarla
+tocca-lascia =
+    Tocca per lasciarti andare,
+    quando la liana ti porta in avanti
+tocca-ancora = Tocca in volo per afferrare un'altra liana
+tocca-attacca = Tocca per attaccare il nemico
+tocca-schiva =
+    Tocca per schivare,
+    quando sul nemico brilla una stella
+tocca-potere = Tocca per il superpotere { $potere }
+tocca-linfa = Tocca per bere la Linfa e curarti
+tocca-parla = Tocca per parlare con chi ti sta davanti
+tocca-mappa = Tocca per aprire la mappa
+tocca-scheda = Tocca per vedere il tuo eroe e gli incarichi
+tocca-visuale = Trascina a destra per girare la visuale
+
 ## Avvisi
 
 scoperta = Hai scoperto

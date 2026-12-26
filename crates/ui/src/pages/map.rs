@@ -1,8 +1,11 @@
 //! The map of the forest: the drawn sheet of [`crate::map`], and on it whatever is somewhere else tomorrow: the hero, the way, the names of
 //! the places that he has found. The game rests meanwhile, so nothing on it moves. [`Plan`] says what lies where, and this file draws it.
+//!
+//! Under fingers the sheet lies in a [`Frame`] and may be larger than that: [`View`] says which part of it can be seen.
 
 mod plan;
 
+use std::cmp::Ordering;
 use std::f32::consts::FRAC_PI_4;
 
 use bevy::ecs::system::SystemParam;
@@ -14,11 +17,12 @@ use ts_contracts::{Body, GoalAt, Hero, Journey, Landmark, Person, Realm};
 use ts_i18n::{Key, fill, key, text};
 
 use self::plan::{DOT, PLACE, Plan, SIDE, SPACING, STEP, Scene, Set, Written, ZONE};
-use super::{Facts, Parent, Slide, column, heading, hints, row, say, shade};
+use super::{ENDS, Facts, HEAD, Parent, Slide, column, heading, hints, row, say, shade, tap};
 use crate::flow::{Action, Chosen};
-use crate::items::{Sight, hand};
+use crate::items::{Sight, hand, is_of_a_finger};
 use crate::look::{GOLD, IVORY, MIST, Symbol, rim, strong, symbol, words};
 use crate::map::{Map, paper, pen};
+use crate::screen::Form;
 
 /// The way of the hero.
 const RED: Color = Color::srgb(0.62, 0.13, 0.08);
@@ -34,6 +38,7 @@ pub struct Land<'w, 's> {
     journey: Res<'w, Journey>,
     hero: Query<'w, 's, &'static Body, With<Hero>>,
     people: Query<'w, 's, &'static Transform, With<Person>>,
+    view: ResMut<'w, View>,
 }
 
 impl Land<'_, '_> {
@@ -49,11 +54,124 @@ impl Land<'_, '_> {
             (body.mover.feet, body.yaw)
         })
     }
+
+    /// The map opens with the hero in the middle and with room for names around him.
+    pub fn look_at_the_hero(&mut self, form: Form) {
+        let Some(realm) = self.realm.as_deref() else { return };
+        let frame = frame(form).size();
+        let hero = self.map.chart(realm).share(self.hero(realm).0);
+        let side = least(frame) * form.pick(1.0, 1.25);
+        *self.view = View { side, middle: hero }.within(frame);
+    }
 }
+
+/// The part of the sheet that fingers have chosen.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// Side of the whole sheet in pixels of the page
+    pub side: f32,
+    /// The point of the sheet in the middle of the frame, as a share of its side
+    pub middle: Vec2,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            side: SIDE,
+            middle: Vec2::splat(0.5),
+        }
+    }
+}
+
+/// The sheet always fills its frame. At most it is so many times as large as that needs.
+const MOST: f32 = 2.6;
+
+fn least(frame: Vec2) -> f32 {
+    frame.max_element()
+}
+
+impl View {
+    /// What lies under `from` moves to `to`, and the sheet grows. Both points count from the middle of the frame.
+    pub fn grip(&mut self, from: Vec2, to: Vec2, growth: f32, frame: Vec2) {
+        let point = self.middle + from / self.side;
+        self.side = (self.side * growth).clamp(least(frame), MOST * least(frame));
+        self.middle = point - to / self.side;
+        *self = self.within(frame);
+    }
+
+    /// Nothing but the sheet can be seen.
+    fn within(self, frame: Vec2) -> Self {
+        let side = self.side.clamp(least(frame), MOST * least(frame));
+        let edge = (0.5 * frame / side).min(Vec2::splat(0.5));
+        Self {
+            side,
+            middle: self.middle.clamp(edge, 1.0 - edge),
+        }
+    }
+
+    /// Where a sheet lies that was drawn with this side. Until it is drawn anew it grows like a picture.
+    fn transform(self, drawn: f32, frame: Vec2) -> UiTransform {
+        let middle = 0.5 * frame + (0.5 - self.middle) * self.side;
+        let way = middle - 0.5 * drawn;
+        UiTransform {
+            translation: Val2::px(way.x, way.y),
+            scale: Vec2::splat(self.side / drawn),
+            ..default()
+        }
+    }
+}
+
+/// The room of the sheet on a screen for fingers, in pixels of the page. The legend stands on its left.
+fn frame(form: Form) -> Rect {
+    let [left, edge] = form.pick([424.0, 20.0], [ENDS + LEGEND + 14.0, 12.0]);
+    Rect {
+        min: Vec2::new(left, edge),
+        max: form.room - Vec2::new(ENDS, edge),
+    }
+}
+
+/// Width of the legend on a phone
+const LEGEND: f32 = 232.0;
+
+/// The room in which the sheet moves.
+#[derive(Component)]
+pub struct Frame;
 
 /// The sheet that can be clicked, and whatever on it stands for a point of the world. The last one lies on top.
 #[derive(Component)]
-pub struct Paper(Vec<(Rect, Vec3)>);
+pub struct Paper {
+    things: Vec<(Rect, Vec3)>,
+    /// The side with which it was drawn.
+    pub side: f32,
+}
+
+impl Paper {
+    /// What is meant by a point of the sheet, given as shares of its side: the nearest thing within reach, or the ground.
+    pub fn place(&self, share: Vec2, reach: f32, map: &Map, realm: &Realm) -> Vec3 {
+        let at = share * self.side;
+        let far = |rect: &Rect| at.distance(at.clamp(rect.min, rect.max));
+        let within = self.things.iter().rev().filter(|(rect, _)| far(rect) <= reach);
+        let nearest = within.min_by(|(one, _), (other, _)| {
+            let middle = |rect: &Rect| at.distance(rect.center());
+            let (one, other) = ([far(one), middle(one)], [far(other), middle(other)]);
+            // Without any reach the one on top counts.
+            let by_middle = if reach > 0.0 {
+                one[1].total_cmp(&other[1])
+            } else {
+                Ordering::Equal
+            };
+            one[0].total_cmp(&other[0]).then(by_middle)
+        });
+        nearest.map_or_else(
+            || {
+                let chart = map.chart(realm);
+                let at = chart.land(share * chart.side);
+                Vec3::new(at.x, realm.solids.ground(at.x, at.y), at.y)
+            },
+            |(_, place)| *place,
+        )
+    }
+}
 
 /// What a sign on the map stands for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,9 +247,27 @@ impl Sign {
     }
 }
 
+/// Lays the sheet where the fingers want it.
+pub fn follow_the_view(
+    view: Res<View>,
+    form: Res<Form>,
+    frames: Query<(), With<Frame>>,
+    mut papers: Query<(&Paper, &mut UiTransform)>,
+) {
+    if frames.is_empty() || !view.is_changed() {
+        return;
+    }
+    for (paper, mut transform) in &mut papers {
+        transform.set_if_neq(view.transform(paper.side, frame(*form).size()));
+    }
+}
+
 pub fn map(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
+    let form = *facts.form;
     shade(sheet, 0.90);
-    hints(sheet, None, Some(back));
+    if !form.is_small {
+        hints(sheet, form, None, Some(back));
+    }
     let land = &facts.land;
     let Some(realm) = land.realm.as_deref() else { return };
     // Whatever has no name is part of a place that has one.
@@ -144,9 +280,13 @@ pub fn map(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
     let is_found = |landmark: &&Landmark| found.iter().any(|name| name == landmark.name);
     let places = named.clone().filter(|landmark| !landmark.is_zone());
     let (all, seen) = (places.clone().count() as u32, places.filter(is_found).count() as u32);
-    let name = |landmark: &Landmark| say(landmark.name, facts.running(), &facts.options.0, &[]);
+    let name = |landmark: &Landmark| say(facts, landmark.name, &[]);
+    let room = frame(form);
+    let view = land.view.within(room.size());
+    let drawn = if form.is_touch { view.side } else { SIDE };
     let plan = Plan::new(Scene {
         realm,
+        side: drawn,
         chart: land.map.chart(realm),
         hero: land.hero(realm),
         goal: land.goal.0,
@@ -159,6 +299,125 @@ pub fn map(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
             .collect(),
     });
 
+    let legend = |side: &mut Parent| {
+        let [size, gap] = form.pick([18.0, 12.0], [16.0, 8.0]);
+        let mut legend = |sign: Sign, label: Key| {
+            let room = Node {
+                width: px(34),
+                justify_content: JustifyContent::Center,
+                ..row(0.0)
+            };
+            side.spawn((row(gap), Pickable::IGNORE)).with_children(|line| {
+                line.spawn((room, Pickable::IGNORE))
+                    .with_children(|room| sign.draw(room, Node::default()));
+                line.spawn((words(text(label), size, IVORY), rim()));
+            });
+        };
+        legend(Sign::Hero(0.0), key!("mappa-tu"));
+        if land.goal.0.is_some() {
+            legend(Sign::Goal, key!("mappa-meta"));
+        }
+        legend(Sign::Altar, key!("mappa-altare"));
+        if !land.people.is_empty() {
+            legend(Sign::People, key!("mappa-persone"));
+        }
+        if seen < all {
+            legend(Sign::Unknown, key!("mappa-ignoto"));
+        }
+        let score = fill(
+            key!("mappa-trovati"),
+            &[("trovati", seen.into()), ("tutti", all.into())],
+        );
+        let below = Node {
+            margin: UiRect::top(px(form.pick(14, 5))),
+            ..default()
+        };
+        let size = form.pick(17.0, 15.0);
+        side.spawn((words(score, size, MIST), rim(), below.clone()));
+        if form.is_touch {
+            side.spawn((words(text(key!("mappa-dita")), size, MIST), rim(), below.clone()));
+        }
+        if land.map.travels {
+            let travels = if form.is_touch {
+                key!("mappa-viaggio-tocco")
+            } else {
+                key!("mappa-viaggio")
+            };
+            side.spawn((words(text(travels), size, MIST), rim(), below));
+        }
+    };
+    let paper_node = Node {
+        width: px(drawn),
+        height: px(drawn),
+        flex_shrink: 0.0,
+        ..default()
+    };
+    // Only for whoever is faster than the pen there is no picture.
+    let picture = land.map.picture.clone();
+    let ground = picture.is_none().then(|| BackgroundColor(paper()));
+    let draw = |sheet: &mut Parent, laid: UiTransform, node: Node| {
+        let mut paper_sheet = sheet.spawn((plan.paper(), node, laid));
+        if let Some(picture) = picture {
+            paper_sheet.insert(ImageNode::new(picture));
+        }
+        if let Some(ground) = ground {
+            paper_sheet.insert(ground);
+        }
+        if land.map.travels && !form.is_touch {
+            paper_sheet.insert(hand());
+        }
+        paper_sheet.with_children(|paper| plan.draw(paper));
+    };
+
+    if form.is_touch {
+        let side = Node {
+            position_type: PositionType::Absolute,
+            left: px(form.pick(64.0, ENDS)),
+            top: px(form.pick(0.0, HEAD + 4.0)),
+            bottom: form.pick(px(64), auto()),
+            width: px(form.pick(330.0, LEGEND)),
+            justify_content: form.pick(JustifyContent::Center, JustifyContent::FlexStart),
+            ..column(form.pick(9.0, 5.0))
+        };
+        if form.is_small {
+            let head = Node {
+                position_type: PositionType::Absolute,
+                left: px(ENDS),
+                top: px(10),
+                ..row(14.0)
+            };
+            sheet.spawn((head, Pickable::IGNORE)).with_children(|head| {
+                tap(head, Action::Back, None, form.finger());
+                head.spawn((strong(text(key!("mappa-titolo")), 27.0, IVORY), rim()));
+            });
+        }
+        sheet.spawn((side, slide, Pickable::IGNORE)).with_children(|side| {
+            if !form.is_small {
+                heading(side, key!("mappa-titolo"));
+            }
+            legend(side);
+        });
+        let place = Node {
+            position_type: PositionType::Absolute,
+            left: px(room.min.x),
+            top: px(room.min.y),
+            width: px(room.width()),
+            height: px(room.height()),
+            overflow: Overflow::clip(),
+            border_radius: BorderRadius::all(px(10)),
+            ..default()
+        };
+        sheet.spawn((Frame, place, Pickable::IGNORE)).with_children(|frame| {
+            let node = Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(0),
+                ..paper_node
+            };
+            draw(frame, view.transform(drawn, room.size()), node);
+        });
+        return;
+    }
     let both = Node {
         position_type: PositionType::Absolute,
         left: px(40),
@@ -177,59 +436,9 @@ pub fn map(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
         };
         both.spawn((side, Pickable::IGNORE)).with_children(|side| {
             heading(side, key!("mappa-titolo"));
-            let mut legend = |sign: Sign, label: Key| {
-                let room = Node {
-                    width: px(34),
-                    justify_content: JustifyContent::Center,
-                    ..row(0.0)
-                };
-                side.spawn((row(12.0), Pickable::IGNORE)).with_children(|line| {
-                    line.spawn((room, Pickable::IGNORE))
-                        .with_children(|room| sign.draw(room, Node::default()));
-                    line.spawn((words(text(label), 18.0, IVORY), rim()));
-                });
-            };
-            legend(Sign::Hero(0.0), key!("mappa-tu"));
-            if land.goal.0.is_some() {
-                legend(Sign::Goal, key!("mappa-meta"));
-            }
-            legend(Sign::Altar, key!("mappa-altare"));
-            if !land.people.is_empty() {
-                legend(Sign::People, key!("mappa-persone"));
-            }
-            if seen < all {
-                legend(Sign::Unknown, key!("mappa-ignoto"));
-            }
-            let score = fill(
-                key!("mappa-trovati"),
-                &[("trovati", seen.into()), ("tutti", all.into())],
-            );
-            let below = Node {
-                margin: UiRect::top(px(14)),
-                ..default()
-            };
-            side.spawn((words(score, 17.0, MIST), rim(), below.clone()));
-            if land.map.travels {
-                side.spawn((words(text(key!("mappa-viaggio")), 17.0, MIST), rim(), below));
-            }
+            legend(side);
         });
-
-        let paper_node = Node {
-            width: px(SIDE),
-            height: px(SIDE),
-            flex_shrink: 0.0,
-            ..default()
-        };
-        let mut paper_sheet = both.spawn((plan.paper(), paper_node));
-        match &land.map.picture {
-            Some(picture) => paper_sheet.insert(ImageNode::new(picture.clone())),
-            // Only for whoever is faster than the pen.
-            None => paper_sheet.insert(BackgroundColor(paper())),
-        };
-        if land.map.travels {
-            paper_sheet.insert(hand());
-        }
-        paper_sheet.with_children(|paper| plan.draw(paper));
+        draw(both, UiTransform::default(), paper_node);
     });
 }
 
@@ -243,7 +452,10 @@ impl Plan {
         let dots = self.dots.iter().map(|(at, place)| (square(*at, 2.0 * DOT), *place));
         let signs = self.signs.iter().filter(|set| !matches!(set.sign, Sign::Hero(_)));
         let signs = signs.map(|set| (square(set.middle, set.sign.look().0), set.place));
-        Paper(names.chain(dots).chain(signs).collect())
+        Paper {
+            things: names.chain(dots).chain(signs).collect(),
+            side: self.side,
+        }
     }
 
     fn draw(&self, sheet: &mut Parent) {
@@ -355,29 +567,22 @@ impl Written {
 /// The hero is to go where the player clicks on the map, as far as [`Map::travels`] allows it. A click on a sign or a name means its place.
 pub fn travel_where_the_map_is_clicked(
     mut click: On<PointerClick>,
+    form: Res<Form>,
     papers: Query<&Paper>,
     realm: Option<Res<Realm>>,
     map: Res<Map>,
     sight: Sight,
     mut chosen: MessageWriter<Chosen>,
 ) {
-    if !map.travels || click.button != PointerButton::Primary || !sight.is_clear() {
+    let is_other = click.button != PointerButton::Primary || is_of_a_finger(&form, click.pointer.id);
+    if !map.travels || is_other || !sight.is_clear() {
         return;
     }
-    let (Ok(Paper(things)), Some(realm), Some(hit)) = (papers.get(click.entity), realm, click.hit.position) else {
+    let (Ok(paper), Some(realm), Some(hit)) = (papers.get(click.entity), realm, click.hit.position) else {
         return;
     };
     // The engine counts from the middle of the sheet, in shares of its sides.
-    let share = hit.truncate() + 0.5;
-    let thing = things.iter().rev().find(|(rect, _)| rect.contains(share * SIDE));
-    let place = thing.map_or_else(
-        || {
-            let chart = map.chart(&realm);
-            let at = chart.land(share * chart.side);
-            Vec3::new(at.x, realm.solids.ground(at.x, at.y), at.y)
-        },
-        |(_, place)| *place,
-    );
+    let place = paper.place(hit.truncate() + 0.5, 0.0, &map, &realm);
     chosen.write(Chosen(Action::Travel(place)));
     click.propagate(false);
 }

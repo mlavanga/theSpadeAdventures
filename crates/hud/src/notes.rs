@@ -8,12 +8,13 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Banner, Body, Enemy, Game, Hero, SaveTrouble, Saving, Target};
+use ts_contracts::{Banner, Body, Enemy, Game, Hero, Phase, SaveTrouble, Saving, Target};
 use ts_core::Errand;
 use ts_i18n::{Key, fill, key, names, text};
 use ts_quests::LESSON;
 
 use crate::brush::Brush;
+use crate::form::{Form, Shapes};
 use crate::look::{DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol, words};
 
 /// Seconds to come and to go.
@@ -63,6 +64,8 @@ pub struct Notes {
     level: Row,
     /// Seconds for which the fight still goes on
     fight: f32,
+    /// How far the story has made room for the name of an enemy, from 0 to 1
+    aside: f32,
     /// How many of the places that the hero has found have got their note.
     named: usize,
     /// The quests as the player knows them
@@ -79,6 +82,7 @@ struct Plate {
 
 #[derive(Resource)]
 pub struct Board {
+    place: Entity,
     story: Plate,
     level: Plate,
     saving: Entity,
@@ -91,45 +95,13 @@ pub fn build(app: &mut App) {
 }
 
 pub fn hang(commands: &mut Commands, root: Entity) {
-    let place = Node {
-        position_type: PositionType::Absolute,
-        top: px(162),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    let place = commands.spawn((place, Pickable::IGNORE, ChildOf(root))).id();
-    let middle = Node {
-        align_items: AlignItems::Center,
-        min_width: px(560),
-        padding: UiRect::axes(px(90), px(10)),
-        ..default()
-    };
-    let story = plate(commands, place, middle, Dark::Middle);
-    let right = Node {
-        position_type: PositionType::Absolute,
-        right: px(0),
-        // Above the weapons and powers.
-        bottom: px(138),
-        align_items: AlignItems::FlexEnd,
-        padding: UiRect::new(px(110), px(28), px(10), px(10)),
-        ..default()
-    };
-    let level = plate(commands, root, right, Dark::Right);
-
-    let saving = Node {
-        position_type: PositionType::Absolute,
-        top: px(24),
-        right: px(28),
-        padding: UiRect::axes(px(14), px(7)),
-        border_radius: BorderRadius::all(px(10)),
-        align_items: AlignItems::Center,
-        column_gap: px(10),
-        ..default()
-    };
+    let place = (Node::default(), UiTransform::IDENTITY, Pickable::IGNORE);
+    let place = commands.spawn((place, ChildOf(root))).id();
+    let story = plate(commands, place, Dark::Middle);
+    let level = plate(commands, root, Dark::Right);
     let saving = commands
         .spawn((
-            saving,
+            Node::default(),
             BackgroundColor(NIGHT.with_alpha(0.86)),
             // It belongs to the pause and to the menu as well, and lies above them.
             GlobalZIndex(60),
@@ -141,6 +113,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         .id();
     let saving_text = commands.spawn((words("", 16.0, IVORY), ChildOf(saving))).id();
     commands.insert_resource(Board {
+        place,
         story,
         level,
         saving,
@@ -149,23 +122,102 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     });
 }
 
-fn plate(commands: &mut Commands, parent: Entity, node: Node, ground: Dark) -> Plate {
-    let node = Node {
-        flex_direction: FlexDirection::Column,
-        ..node
-    };
+fn plate(commands: &mut Commands, parent: Entity, ground: Dark) -> Plate {
     let looks = (dark(ground, GROUND), UiTransform::IDENTITY, Pickable::IGNORE);
-    let ground = commands.spawn((node, looks, ChildOf(parent))).id();
+    let ground = commands.spawn((Node::default(), looks, ChildOf(parent))).id();
     let above = commands.spawn((words("", 16.0, MIST), ChildOf(ground))).id();
-    let narrow = Node {
-        max_width: px(800),
-        ..default()
-    };
     let centred = TextLayout::justify(Justify::Center);
+    let text = strong("", 27.0, IVORY);
     let text = commands
-        .spawn((strong("", 27.0, IVORY), centred, rim(), narrow, ChildOf(ground)))
+        .spawn((text, centred, rim(), Node::default(), ChildOf(ground)))
         .id();
     Plate { ground, above, text }
+}
+
+/// Pixels by which the story goes down with fingers while the name of an enemy is at its place. With keys there is room for both.
+const ASIDE: f32 = 46.0;
+
+pub fn arrange(form: Res<Form>, board: Res<Board>, mut shapes: Shapes) {
+    shapes.node(
+        board.place,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(form.pick(162.0, 86.0)),
+            width: percent(100),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    );
+    shapes.node(
+        board.story.ground,
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            min_width: px(form.pick(560.0, 300.0)),
+            padding: form.pick(UiRect::axes(px(90), px(10)), UiRect::axes(px(60), px(5))),
+            ..default()
+        },
+    );
+    // Above the weapons and powers. With fingers it is between the buttons for the pages and those for the hero.
+    let (top, bottom) = form.pick((Val::Auto, px(138)), (px(124), Val::Auto));
+    shapes.node(
+        board.level.ground,
+        Node {
+            flex_direction: FlexDirection::Column,
+            position_type: PositionType::Absolute,
+            right: px(0),
+            top,
+            bottom,
+            align_items: AlignItems::FlexEnd,
+            padding: form.pick(
+                UiRect::new(px(110), px(28), px(10), px(10)),
+                UiRect::new(px(70), px(20), px(5), px(5)),
+            ),
+            ..default()
+        },
+    );
+    for (plate, width) in [
+        (board.story, form.pick(800.0, 460.0)),
+        (board.level, form.pick(800.0, 320.0)),
+    ] {
+        shapes.letters(plate.above, form.pick(16.0, 14.0));
+        shapes.letters(plate.text, form.pick(27.0, 20.0));
+        shapes.node(
+            plate.text,
+            Node {
+                max_width: px(width),
+                ..default()
+            },
+        );
+    }
+}
+
+/// How saving went is said on the pages as well, and there the upper right corner is free.
+pub fn place_saving(
+    form: Res<Form>,
+    phase: Option<Res<State<Phase>>>,
+    board: Res<Board>,
+    mut shapes: Shapes,
+    mut before: Local<Option<bool>>,
+) {
+    let is_below = form.is_touch() && phase.is_some_and(|phase| *phase.get() == Phase::Running);
+    if before.replace(is_below) == Some(is_below) {
+        return;
+    }
+    let (top, right) = if is_below { (82.0, 17.0) } else { (24.0, 28.0) };
+    shapes.node(
+        board.saving,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(top),
+            right: px(right),
+            padding: UiRect::axes(px(14), px(7)),
+            border_radius: BorderRadius::all(px(10)),
+            align_items: AlignItems::Center,
+            column_gap: px(10),
+            ..default()
+        },
+    );
 }
 
 /// Another game begins or goes on. Whoever goes on knows the places that this game has found so far, and its quests.
@@ -239,6 +291,7 @@ pub fn show_banners(
     board: Res<Board>,
     game: Option<Res<Game>>,
     trouble: Res<SaveTrouble>,
+    form: Res<Form>,
     target: Res<Target>,
     enemies: Query<&Transform, With<Enemy>>,
     heroes: Query<&Body, With<Hero>>,
@@ -285,6 +338,9 @@ pub fn show_banners(
         notes.fight - delta
     };
     let is_fight = notes.fight > 0.0;
+    let wanted = if form.is_touch() && enemy.is_some() { 1.0 } else { 0.0 };
+    notes.aside = approach(notes.aside, wanted, delta, COMES);
+    brush.shift(board.place, 0.0, (ASIDE * notes.aside).round());
     notes.story.show(board.story, is_fight, delta, &mut brush);
     // Nothing is in its way there.
     notes.level.show(board.level, false, delta, &mut brush);

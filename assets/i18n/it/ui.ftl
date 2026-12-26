@@ -5,16 +5,20 @@
 caricamento = La foresta si risveglia…
 consiglio-slancio = In volo, quando leggi «Afferra la liana», premi Invio: non perderai lo slancio.
 consiglio-armi = Ogni eroe porta due armi. Passa dall'una all'altra con i tasti 1 e 2.
-consiglio-altari = Avvicinati a un Altare: cura le tue ferite e salva la partita.
+consiglio-altari = Avvicinati a un Altare: cura le tue ferite, riempie le fiale di Linfa e salva la partita.
 consiglio-energia = I superpoteri consumano Energia, che torna da sola un po' alla volta.
 consiglio-schivata = Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con Spazio.
 consiglio-difficolta = Troppo facile? Troppo difficile? Puoi cambiare la difficoltà in ogni momento nelle Opzioni.
-consiglio-bussola = Segui il segno dorato sulla bussola: ti porta al prossimo Seme Antico.
+consiglio-bussola = Segui il segno dorato sulla bussola: ti porta alla prossima meta dell'incarico che hai scelto.
+consiglio-slancio-tocco = In volo, quando il pulsante grande mostra una liana, toccalo: non perderai lo slancio.
+consiglio-armi-tocco = Ogni eroe porta due armi. Passa dall'una all'altra con il pulsante che mostra quella a riposo.
+consiglio-schivata-tocco = Prima di colpire, ogni nemico si prepara. È il momento giusto per toccare il pulsante della schivata.
 
 ## Titolo
 
 titolo-motto = Il Cuore della Foresta si sta spegnendo
 titolo-inizio = Premi INVIO per iniziare
+titolo-tocca = Tocca per iniziare
 
 ## Menu principale
 
@@ -84,6 +88,7 @@ scheda-incarichi = Incarichi
 scheda-seguito = Indicato dalla bussola
 scheda-doni = Doni
 scheda-senza-doni = Ancora nessun dono: al villaggio qualcuno ha bisogno di te.
+scheda-doni-mai = Nessun dono: gli abitanti del villaggio se la sono cavata da soli.
 
 ## Mappa
 
@@ -96,6 +101,8 @@ mappa-ignoto = Luogo sconosciuto
 mappa-ignoto-segno = ?
 mappa-trovati = Luoghi scoperti: { $trovati } su { $tutti }
 mappa-viaggio = Fai clic su un punto: corri fin lì
+mappa-viaggio-tocco = Tocca un punto: corri fin lì
+mappa-dita = Un dito la sposta, due la ingrandiscono
 
 ## Opzioni
 
@@ -104,6 +111,7 @@ opzione-difficolta = Difficoltà
 opzione-difficolta-nota = Vale per i nemici che incontrerai da ora in poi.
 opzione-qualita = Qualità grafica
 opzione-qualita-nota = Automatica si adatta da sola alla velocità del tuo computer.
+opzione-qualita-nota-tocco = Automatica si adatta da sola alla velocità del tuo dispositivo.
 opzione-ritmo = Priorità
 opzione-ritmo-nota = Fluidità: 60 immagini al secondo. Nitidezza: 30, ma più definite.
 opzione-volume = Volume
@@ -112,6 +120,7 @@ opzione-scossa = Tremolio della visuale
 opzione-scossa-nota = Quanto trema la visuale quando i colpi sono forti.
 opzione-schermo = Schermo intero
 opzione-schermo-nota = Durante il gioco puoi usare anche il tasto F.
+opzione-schermo-nota-tocco = Nasconde le barre del browser e lascia più posto alla foresta.
 opzione-fluidita = Fluidità
 opzione-nitidezza = Nitidezza
 opzione-si = Sì
@@ -153,6 +162,33 @@ comando-mappa = Apri la mappa o la scheda dell'eroe
 comando-pausa = Pausa
 comando-schermo = Schermo intero
 
+## Comandi con le dita. Un pulsante si riconosce dal disegno che sta accanto alle parole.
+
+tocco-corri = Trascina il pollice nella parte sinistra dello schermo: corri dove lo spingi
+tocco-terreno = Tocca il terreno: corri fin lì. Tocca una scala di liane: sali fino in cima
+tocco-liana = Tocca una liana: corri, salta e afferrala
+tocco-nemico = Tocca un nemico per prenderlo di mira, una persona per parlarle
+tocco-visuale = Trascina nella parte destra: giri la visuale
+tocco-zoom = Allarga o avvicina due dita: la visuale si avvicina o si allontana
+tocco-azione = Il pulsante grande: attacca, afferra una liana, lasciati andare, raccogli un seme, parla
+tocco-poteri = I tuoi due superpoteri. L'anello mostra quando sono di nuovo pronti
+tocco-schiva = Schiva
+tocco-armi = Cambia arma: il pulsante mostra quella a riposo
+tocco-linfa = Bevi la Linfa e cura le ferite
+tocco-pagine = In alto a destra: la mappa, la scheda dell'eroe e la pausa
+
+# Come si chiamano i pulsanti dentro una frase, per esempio «premi { $azione } e lasciati andare».
+tocco-nome-azione = il pulsante grande
+tocco-nome-schivata = il pulsante della schivata
+tocco-nome-fiala = la fiala
+tocco-nome-armi = il pulsante delle armi
+tocco-nome-mappa = il pulsante della mappa
+tocco-nome-scheda = il pulsante della scheda
+tocco-nome-pausa = il pulsante della pausa
+
+# Come in gioco.ftl, ma senza tasti
+arma-arco-tocco = Colpisce da lontano. Tieni premuto il pulsante grande per tenderlo: il tiro carico trapassa i nemici.
+
 ## Riconoscimenti
 
 riconoscimenti-titolo = Riconoscimenti
@@ -193,6 +229,17 @@ guasto-finestra =
     Quasi sempre dipende dalla scheda grafica: aggiorna il suo driver e il sistema operativo, poi riavvia il computer. Se non basta, gioca nel browser: il programma si chiama thespade-server ed è nella stessa cartella.
 
     Dettaglio tecnico: { $motivo }
+guasto-telefono =
+    Il gioco si è fermato. La partita salvata non è andata persa: riapri il gioco e tocca Continua.
+
+    Se succede ogni volta, installa gli aggiornamenti di Android e riprova. Se non basta, apri il gioco nel browser o su un altro dispositivo.
+
+    Dettaglio tecnico: { $motivo }
+guasto-telefono-vecchio =
+    Questo dispositivo è troppo vecchio per il gioco: il suo chip grafico non conosce Vulkan. Apri il gioco nel browser o su un altro dispositivo.
+
+    Dettaglio tecnico: { $motivo }
+guasto-chiudi = Chiudi
 guasto-cartella =
     Il gioco non trova la cartella «assets», che deve stare accanto al programma.
 

@@ -42,9 +42,28 @@ pub enum Symbol {
     Talk,
     /// Linfa
     Flask,
+    /// In flower: somebody can swing on it.
+    Vine,
+    Ladder,
+    /// An open hand
+    LetGo,
+    /// The heart of the forest
+    Heart,
+    /// Somebody who darts away
+    Dodge,
+    Map,
+    /// The page of a hero with his quests
+    Sheet,
+    Pause,
+    /// A thumb leads the hero with it.
+    Stick,
+    /// A finger touches something once.
+    Tap,
+    /// A finger turns the view.
+    Swipe,
 }
 
-const LAST: [Symbol; 12] = [
+const LAST: [Symbol; 23] = [
     Symbol::Seed,
     Symbol::Emblem,
     Symbol::Marker,
@@ -57,6 +76,17 @@ const LAST: [Symbol; 12] = [
     Symbol::Failed,
     Symbol::Talk,
     Symbol::Flask,
+    Symbol::Vine,
+    Symbol::Ladder,
+    Symbol::LetGo,
+    Symbol::Heart,
+    Symbol::Dodge,
+    Symbol::Map,
+    Symbol::Sheet,
+    Symbol::Pause,
+    Symbol::Stick,
+    Symbol::Tap,
+    Symbol::Swipe,
 ];
 
 /// Pixels of one symbol, and symbols in a row.
@@ -229,6 +259,23 @@ const BOLT: &[(f32, f32)] = &[
     (16.7, 10.6),
     (12.7, 10.6),
 ];
+
+// A hand from below that points up with one finger, for whatever a finger does.
+const FINGER: Stroke = Add(Line(&[(9.2, 9.4), (9.2, 18.0)], 3.1));
+const FOLDED: [Stroke; 3] = [
+    Add(Line(&[(12.9, 14.0), (12.9, 18.0)], 2.9)),
+    Add(Line(&[(16.4, 14.8), (16.4, 18.4)], 2.8)),
+    Add(Line(&[(19.7, 15.9), (19.7, 18.8)], 2.6)),
+];
+const PALM: Stroke = Add(Area(&[
+    (7.7, 17.0),
+    (20.9, 17.6),
+    (20.9, 19.4),
+    (19.0, 23.6),
+    (10.6, 23.6),
+    (7.4, 20.6),
+]));
+const THUMB: Stroke = Add(Line(&[(4.9, 16.2), (8.8, 20.8)], 2.9));
 
 fn strokes(symbol: Symbol) -> &'static [Stroke] {
     match symbol {
@@ -525,6 +572,136 @@ fn strokes(symbol: Symbol) -> &'static [Stroke] {
             Cut(Area(&[(10.2, 5.0), (13.8, 5.0), (13.8, 10.0), (10.2, 10.0)]), 0.0),
             Twice(Line(&[(9.4, 8.4), (9.4, 4.4)], 1.7)),
             Add(Line(&[(8.0, 2.6), (16.0, 2.6)], 2.4)),
+        ],
+        Symbol::Vine => &[
+            Add(Curve([(14.6, 0.6), (8.4, 5.4), (16.0, 9.6), (12.0, 14.4)], 2.2)),
+            Add(Area(&[
+                (11.6, 5.2),
+                (8.6, 7.4),
+                (4.6, 6.8),
+                (2.2, 3.6),
+                (6.4, 2.4),
+                (9.6, 3.4),
+            ])),
+            Add(Area(&[
+                (13.4, 8.8),
+                (15.6, 6.4),
+                (19.4, 6.0),
+                (22.4, 8.2),
+                (18.8, 10.4),
+                (15.4, 10.6),
+            ])),
+            Cut(Disc((12.0, 17.6), 5.6), 0.0),
+            Add(Disc((12.0, 14.5), 2.25)),
+            Twice(Disc((8.95, 16.7), 2.25)),
+            Twice(Disc((10.1, 20.3), 2.25)),
+            Cut(Disc((12.0, 17.7), 1.5), 0.0),
+        ],
+        Symbol::Ladder => &[
+            Twice(Curve([(6.4, 0.8), (8.0, 8.0), (4.8, 16.0), (6.4, 23.2)], 2.1)),
+            Add(Line(&[(6.4, 4.4), (17.6, 4.4)], 1.8)),
+            Add(Line(&[(6.4, 9.5), (17.6, 9.5)], 1.8)),
+            Add(Line(&[(6.4, 14.6), (17.6, 14.6)], 1.8)),
+            Add(Line(&[(6.4, 19.7), (17.6, 19.7)], 1.8)),
+        ],
+        Symbol::LetGo => &[
+            Add(Line(&[(8.9, 13.6), (6.5, 5.6)], 2.7)),
+            Add(Line(&[(11.4, 13.0), (10.6, 2.6)], 2.7)),
+            Add(Line(&[(14.0, 13.0), (14.9, 3.2)], 2.7)),
+            Add(Line(&[(16.3, 14.2), (18.9, 6.9)], 2.5)),
+            Add(Area(&[
+                (7.5, 12.6),
+                (17.6, 13.2),
+                (17.2, 18.4),
+                (15.0, 23.4),
+                (9.8, 23.4),
+                (7.6, 20.0),
+            ])),
+            Add(Line(&[(3.4, 13.4), (8.8, 19.4)], 2.9)),
+        ],
+        // It has the veins of a leaf.
+        Symbol::Heart => &[
+            Twice(Disc((7.3, 7.6), 5.5)),
+            Add(Area(&[
+                (3.0, 11.0),
+                (12.0, 22.6),
+                (21.0, 11.0),
+                (16.7, 7.6),
+                (12.0, 7.2),
+                (7.3, 7.6),
+            ])),
+            Cut(Line(&[(12.0, 9.0), (12.0, 18.6)], 1.2), 0.0),
+            Cut(Line(&[(12.0, 13.2), (8.4, 9.6)], 1.1), 0.0),
+            Cut(Line(&[(12.0, 13.2), (15.6, 9.6)], 1.1), 0.0),
+            Cut(Line(&[(12.0, 17.0), (9.4, 14.4)], 1.1), 0.0),
+            Cut(Line(&[(12.0, 17.0), (14.6, 14.4)], 1.1), 0.0),
+        ],
+        Symbol::Dodge => &[
+            Add(Disc((17.4, 4.6), 2.7)),
+            Add(Line(&[(14.6, 8.8), (10.6, 14.2)], 3.7)),
+            Add(Line(&[(10.6, 14.4), (15.2, 16.8), (13.6, 22.2)], 2.6)),
+            Add(Line(&[(10.4, 14.6), (7.4, 18.8), (2.6, 19.8)], 2.6)),
+            Add(Line(&[(14.8, 8.4), (18.0, 12.0), (21.6, 10.8)], 2.1)),
+            Add(Line(&[(14.0, 8.0), (9.4, 6.6), (7.0, 9.6)], 2.1)),
+            Add(Line(&[(1.6, 4.4), (6.4, 4.4)], 1.5)),
+            Add(Line(&[(0.9, 9.2), (3.9, 9.2)], 1.5)),
+            Add(Line(&[(1.6, 14.0), (5.4, 14.0)], 1.5)),
+        ],
+        // Folded twice, with a way to a cross
+        Symbol::Map => &[
+            Add(Area(&[(1.4, 5.0), (8.1, 2.2), (8.1, 19.2), (1.4, 22.0)])),
+            Add(Area(&[(9.0, 2.2), (15.0, 5.0), (15.0, 22.0), (9.0, 19.2)])),
+            Add(Area(&[(15.9, 5.0), (22.6, 2.2), (22.6, 19.2), (15.9, 22.0)])),
+            Cut(Line(&[(3.6, 16.6), (5.8, 14.6)], 1.4), 0.0),
+            Cut(Line(&[(10.6, 11.6), (13.2, 12.8)], 1.4), 0.0),
+            Cut(Line(&[(17.5, 7.8), (20.9, 11.2)], 1.4), 0.0),
+            Cut(Line(&[(20.9, 7.8), (17.5, 11.2)], 1.4), 0.0),
+        ],
+        Symbol::Sheet => &[
+            Add(Area(&[(4.0, 1.4), (15.4, 1.4), (20.0, 6.0), (20.0, 22.6), (4.0, 22.6)])),
+            Cut(Disc((11.4, 6.6), 2.4), 0.0),
+            Cut(
+                Area(&[
+                    (6.8, 13.2),
+                    (7.6, 10.8),
+                    (9.6, 9.9),
+                    (13.2, 9.9),
+                    (15.2, 10.8),
+                    (16.0, 13.2),
+                ]),
+                0.0,
+            ),
+            Cut(Line(&[(7.4, 16.4), (16.6, 16.4)], 1.4), 0.0),
+            Cut(Line(&[(7.4, 19.6), (13.4, 19.6)], 1.4), 0.0),
+        ],
+        Symbol::Pause => &[Twice(Line(&[(7.7, 5.0), (7.7, 19.0)], 4.6))],
+        Symbol::Stick => &[
+            Add(Ring((12.0, 12.0), 10.4, 1.5)),
+            Add(Disc((12.0, 12.0), 4.0)),
+            Add(Area(&[(12.0, 3.0), (14.2, 6.0), (9.8, 6.0)])),
+            Add(Area(&[(12.0, 21.0), (14.2, 18.0), (9.8, 18.0)])),
+            Twice(Area(&[(3.0, 12.0), (6.0, 9.8), (6.0, 14.2)])),
+        ],
+        Symbol::Tap => &[
+            Add(Ring((9.2, 9.4), 5.0, 1.4)),
+            Add(Ring((9.2, 9.4), 8.2, 1.4)),
+            Cut(Area(&[(-2.0, 9.0), (26.0, 9.0), (26.0, 30.0), (-2.0, 30.0)]), 0.0),
+            FINGER,
+            FOLDED[0],
+            FOLDED[1],
+            FOLDED[2],
+            PALM,
+            THUMB,
+        ],
+        Symbol::Swipe => &[
+            Add(Line(&[(2.4, 3.6), (21.6, 3.6)], 1.7)),
+            Twice(Line(&[(5.0, 1.0), (2.4, 3.6), (5.0, 6.2)], 1.7)),
+            FINGER,
+            FOLDED[0],
+            FOLDED[1],
+            FOLDED[2],
+            PALM,
+            THUMB,
         ],
     }
 }

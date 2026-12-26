@@ -1,10 +1,11 @@
-//! Life, energy and level at the lower left, and the red edge of the screen.
+//! Life, energy and level at the lower left, with fingers at the upper left, and the red edge of the screen.
 
 use bevy::prelude::*;
 use ts_contracts::{Energy, Game, Hero, Life, Wound};
 use ts_rules::next_level;
 
 use crate::brush::Brush;
+use crate::form::{Form, Shapes};
 use crate::look::{ENERGY, GOLD, IVORY, LIFE, NIGHT, Symbol, approach, strong, symbol};
 
 /// Below this share of life the edge glows until the hero has recovered.
@@ -15,6 +16,12 @@ const FADES: f32 = 0.6;
 
 #[derive(Resource)]
 pub struct Vitals {
+    place: Entity,
+    medal: Entity,
+    badge: Entity,
+    bars: Entity,
+    /// Of life, energy and experience
+    tracks: [Entity; 3],
     emblem: Entity,
     level: Entity,
     life: Entity,
@@ -26,27 +33,23 @@ pub struct Vitals {
 #[derive(Component)]
 pub struct Edge;
 
-/// A track with a filling, each `Brush::fill`ed on its own. Returns the fillings.
-fn bar<const N: usize>(commands: &mut Commands, parent: Entity, size: Vec2, fillings: [Color; N]) -> [Entity; N] {
-    let round = BorderRadius::all(px(3));
-    let track = Node {
-        width: px(size.x),
-        height: px(size.y),
-        border: UiRect::all(px(1)),
-        border_radius: round,
-        overflow: Overflow::clip(),
-        ..default()
-    };
+/// One of the three bars
+#[derive(Component)]
+pub struct Track;
+
+/// A track with a filling, each `Brush::fill`ed on its own. Returns the track and the fillings.
+fn bar<const N: usize>(commands: &mut Commands, parent: Entity, fillings: [Color; N]) -> (Entity, [Entity; N]) {
     let track = commands
         .spawn((
-            track,
+            Track,
+            Node::default(),
             BackgroundColor(NIGHT.with_alpha(0.82)),
             BorderColor::all(IVORY.with_alpha(0.30)),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
         .id();
-    fillings.map(|color| {
+    let fillings = fillings.map(|color| {
         let filling = Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -55,7 +58,8 @@ fn bar<const N: usize>(commands: &mut Commands, parent: Entity, size: Vec2, fill
         };
         let looks = (BackgroundColor(color), UiTransform::IDENTITY, Pickable::IGNORE);
         commands.spawn((filling, looks, ChildOf(track))).id()
-    })
+    });
+    (track, fillings)
 }
 
 pub fn hang(commands: &mut Commands, root: Entity) {
@@ -73,67 +77,31 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         ChildOf(root),
     ));
 
-    let place = Node {
-        position_type: PositionType::Absolute,
-        left: px(28),
-        bottom: px(26),
-        align_items: AlignItems::Center,
-        column_gap: px(14),
-        ..default()
-    };
-    let place = commands.spawn((place, Pickable::IGNORE, ChildOf(root))).id();
-    let disc = |size: f32, border: f32| Node {
-        width: px(size),
-        height: px(size),
-        border: UiRect::all(px(border)),
-        border_radius: BorderRadius::MAX,
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    let medal = commands
-        .spawn((
-            disc(66.0, 2.0),
-            BackgroundColor(NIGHT.with_alpha(0.86)),
+    let place = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(root))).id();
+    let golden = |ground: Color| {
+        (
+            Node::default(),
+            BackgroundColor(ground),
             BorderColor::all(GOLD),
             Pickable::IGNORE,
-            ChildOf(place),
-        ))
-        .id();
+        )
+    };
+    let medal = commands.spawn((golden(NIGHT.with_alpha(0.86)), ChildOf(place))).id();
     let emblem = commands
         .spawn((symbol(Symbol::Emblem, 42.0, IVORY), ChildOf(medal)))
         .id();
-    let badge = Node {
-        position_type: PositionType::Absolute,
-        right: px(-8),
-        bottom: px(-6),
-        ..disc(28.0, 2.0)
-    };
-    let badge = commands
-        .spawn((
-            badge,
-            BackgroundColor(NIGHT),
-            BorderColor::all(GOLD),
-            Pickable::IGNORE,
-            ChildOf(medal),
-        ))
-        .id();
+    let badge = commands.spawn((golden(NIGHT), ChildOf(medal))).id();
     let level = commands.spawn((strong("", 15.0, GOLD), ChildOf(badge))).id();
-    let bars = Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(6),
-        ..default()
-    };
-    let bars = commands.spawn((bars, Pickable::IGNORE, ChildOf(place))).id();
-    let [ghost, life] = bar(
-        commands,
-        bars,
-        Vec2::new(270.0, 18.0),
-        [Color::srgb(0.95, 0.80, 0.62), LIFE],
-    );
-    let [energy] = bar(commands, bars, Vec2::new(226.0, 12.0), [ENERGY]);
-    let [experience] = bar(commands, bars, Vec2::new(226.0, 6.0), [GOLD]);
+    let bars = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(place))).id();
+    let (first, [ghost, life]) = bar(commands, bars, [Color::srgb(0.95, 0.80, 0.62), LIFE]);
+    let (second, [energy]) = bar(commands, bars, [ENERGY]);
+    let (third, [experience]) = bar(commands, bars, [GOLD]);
     commands.insert_resource(Vitals {
+        place,
+        medal,
+        badge,
+        bars,
+        tracks: [first, second, third],
         emblem,
         level,
         life,
@@ -141,6 +109,84 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         energy,
         experience,
     });
+}
+
+/// With fingers: how far the medal is from both edges, how large it is, and where the bars beside it end. The seeds stand above them.
+pub const CORNER: f32 = 16.0;
+pub const MEDAL: f32 = 60.0;
+pub const BARS: f32 = CORNER + MEDAL + 14.0;
+pub const END: Vec2 = Vec2::new(BARS + 186.0, CORNER + MEDAL);
+
+/// Thumbs cover the lower corners, so with fingers it is all at the upper left, and smaller.
+pub fn arrange(form: Res<Form>, vitals: Res<Vitals>, mut shapes: Shapes) {
+    let place = Node {
+        position_type: PositionType::Absolute,
+        column_gap: px(14),
+        ..default()
+    };
+    shapes.node(
+        vitals.place,
+        form.pick(
+            Node {
+                left: px(28),
+                bottom: px(26),
+                align_items: AlignItems::Center,
+                ..place.clone()
+            },
+            Node {
+                left: px(CORNER),
+                top: px(CORNER),
+                align_items: AlignItems::FlexEnd,
+                ..place
+            },
+        ),
+    );
+    let disc = |size: f32| Node {
+        width: px(size),
+        height: px(size),
+        border: UiRect::all(px(2)),
+        border_radius: BorderRadius::MAX,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    shapes.node(vitals.medal, disc(form.pick(66.0, MEDAL)));
+    shapes.symbol(vitals.emblem, form.pick(42.0, 38.0));
+    shapes.node(
+        vitals.badge,
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(-8),
+            bottom: px(form.pick(-6.0, -5.0)),
+            ..disc(form.pick(28.0, 26.0))
+        },
+    );
+    shapes.letters(vitals.level, form.pick(15.0, 14.0));
+    shapes.node(
+        vitals.bars,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(form.pick(6.0, 3.0)),
+            ..default()
+        },
+    );
+    let sizes = form.pick(
+        [(270.0, 18.0), (226.0, 12.0), (226.0, 6.0)],
+        [(END.x - BARS, 15.0), (154.0, 10.0), (154.0, 6.0)],
+    );
+    for (track, (width, height)) in vitals.tracks.into_iter().zip(sizes) {
+        shapes.node(
+            track,
+            Node {
+                width: px(width),
+                height: px(height),
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(3)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        );
+    }
 }
 
 pub fn show(

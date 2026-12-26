@@ -90,24 +90,29 @@ pub fn cap(label: Key, size: f32) -> impl Bundle {
 /// A picture of a key with nothing on it yet.
 pub fn blank_cap(size: f32) -> impl Bundle {
     (
-        Node {
-            min_width: px(size * 1.9),
-            height: px(size * 1.75),
-            padding: UiRect::axes(px(size * 0.5), Val::ZERO),
-            border: UiRect {
-                bottom: px(3),
-                ..UiRect::all(px(1.5))
-            },
-            border_radius: BorderRadius::all(px(size * 0.36)),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            flex_shrink: 0.0,
-            ..default()
-        },
+        cap_node(size),
         BackgroundColor(KEY),
         BorderColor::all(KEY_EDGE),
         Pickable::IGNORE,
     )
+}
+
+/// The shape of a key for letters of this size.
+pub fn cap_node(size: f32) -> Node {
+    Node {
+        min_width: px(size * 1.9),
+        height: px(size * 1.75),
+        padding: UiRect::axes(px(size * 0.5), Val::ZERO),
+        border: UiRect {
+            bottom: px(3),
+            ..UiRect::all(px(1.5))
+        },
+        border_radius: BorderRadius::all(px(size * 0.36)),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.0,
+        ..default()
+    }
 }
 
 /// What is written on the keys of an Italian keyboard.

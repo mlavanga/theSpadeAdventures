@@ -1,16 +1,18 @@
 //! What the hero can do now: both weapons and both powers at the lower right, his Linfa beside his life, and what Enter does at the lower
-//! middle.
+//! middle, all of it with its keys. For fingers there is `pads` instead.
 
+use std::borrow::Cow;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Body, Conditions, Energy, Game, Hero, Life, MainAction, Recharge, Vines};
+use ts_contracts::{Body, Conditions, Energy, Game, Hero, Life, MainAction, Means, Recharge, Vines};
 use ts_core::{Control, PersonId};
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
 use crate::caps::cap;
 use crate::eye::{Eye, size};
+use crate::form::Only;
 use crate::look::{Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol};
 
 /// One weapon, one power, or the Linfa.
@@ -86,7 +88,9 @@ fn hang_flask(commands: &mut Commands, root: Entity) -> (Slot, Entity) {
         bottom: px(20),
         ..default()
     };
-    let place = commands.spawn((place, Pickable::IGNORE, ChildOf(root))).id();
+    let place = commands
+        .spawn((place, Only(Means::Keys), Pickable::IGNORE, ChildOf(root)))
+        .id();
     let slot = slot(commands, place, 42.0, Control::Cura);
     let badge = Node {
         position_type: PositionType::Absolute,
@@ -115,7 +119,9 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         column_gap: px(12),
         ..default()
     };
-    let row = commands.spawn((row, Pickable::IGNORE, ChildOf(root))).id();
+    let row = commands
+        .spawn((row, Only(Means::Keys), Pickable::IGNORE, ChildOf(root)))
+        .id();
     let weapons = WEAPONS.map(|control| slot(commands, row, 54.0, control));
     let gap = Node {
         width: px(12),
@@ -156,9 +162,8 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         justify_content: JustifyContent::Center,
         ..default()
     };
-    let middle = commands
-        .spawn((middle, UiTransform::IDENTITY, Pickable::IGNORE, ChildOf(root)))
-        .id();
+    let middle = (middle, UiTransform::IDENTITY, Only(Means::Keys), Pickable::IGNORE);
+    let middle = commands.spawn((middle, ChildOf(root))).id();
     let prompt = Node {
         align_items: AlignItems::Center,
         column_gap: px(12),
@@ -287,7 +292,12 @@ pub struct Sap {
     flash: f32,
 }
 
-/// It is gone when nothing is left. Its frame shines as soon as nothing of a whole flask would be wasted.
+/// Whether nothing of a whole flask would be wasted.
+pub fn is_welcome(life: &Life, conditions: &Conditions) -> bool {
+    life.now > 0.0 && life.share() <= 1.0 - ts_rules::flask().share && conditions.healing <= 0.0
+}
+
+/// It is gone when nothing is left. Its frame shines as soon as it is welcome.
 pub fn show_flask(
     time: Res<Time<Real>>,
     hands: Res<Hands>,
@@ -303,9 +313,7 @@ pub fn show_flask(
         brush.write(hands.flasks, flasks.to_string());
     }
     brush.show(slot.column, flasks > 0);
-    let is_welcome = heroes.iter().any(|(life, conditions)| {
-        life.now > 0.0 && life.share() <= 1.0 - ts_rules::flask().share && conditions.healing <= 0.0
-    });
+    let is_welcome = heroes.iter().any(|(life, conditions)| is_welcome(life, conditions));
     brush.image(slot.symbol, Some(Symbol::Flask.area()));
     brush.tint(slot.symbol, if is_welcome { GOLD } else { IVORY.with_alpha(0.8) });
     brush.edge(slot.frame, if is_welcome { GOLD } else { IVORY.with_alpha(0.28) });
@@ -313,21 +321,16 @@ pub fn show_flask(
     brush.grow(slot.frame, 1.0 + 0.14 * shown.flash);
 }
 
-pub fn show_action(
-    hands: Res<Hands>,
-    action: Res<MainAction>,
-    vines: Res<Vines>,
-    heroes: Query<&Body, With<Hero>>,
-    mut brush: Brush,
-    mut shown: Local<Option<(Key, Option<PersonId>)>>,
-) {
-    let mut person = None;
-    let label = match *action {
+/// What Enter or the big button does, in words, and with whom.
+pub type Says = (Key, Option<PersonId>);
+
+pub fn says(action: MainAction, vines: &Vines, hero: Option<&Body>) -> Says {
+    let label = match action {
         MainAction::Attack => key!("invio-attacca"),
         MainAction::Grab(vine) => {
             // A ladder leads to its other end.
             let ladder = vines.0.get(vine).filter(|vine| vine.is_ladder);
-            match ladder.zip(heroes.iter().next()) {
+            match ladder.zip(hero) {
                 Some((ladder, hero)) if hero.mover.feet.y < ladder.anchor.midpoint(ladder.tip).y => key!("invio-sali"),
                 Some(_) => key!("invio-scendi"),
                 None => key!("invio-afferra"),
@@ -336,20 +339,32 @@ pub fn show_action(
         MainAction::LetGo => key!("invio-lascia"),
         MainAction::TakeSeed(_) => key!("invio-seme"),
         MainAction::Rekindle => key!("invio-cuore"),
-        MainAction::Talk(who) => {
-            person = Some(who);
-            key!("invio-parla")
-        }
+        MainAction::Talk(who) => return (key!("invio-parla"), Some(who)),
     };
-    if shown.replace((label, person)) == Some((label, person)) {
+    (label, None)
+}
+
+pub fn in_words((label, person): Says) -> Cow<'static, str> {
+    match person {
+        Some(who) => fill(label, &[("nome", text(names::person(who)).into())]).into(),
+        None => text(label),
+    }
+}
+
+pub fn show_action(
+    hands: Res<Hands>,
+    action: Res<MainAction>,
+    vines: Res<Vines>,
+    heroes: Query<&Body, With<Hero>>,
+    mut brush: Brush,
+    mut shown: Local<Option<Says>>,
+) {
+    let now = says(*action, &vines, heroes.iter().next());
+    if shown.replace(now) == Some(now) {
         return;
     }
     let color = if *action == MainAction::Attack { IVORY } else { GOLD };
-    let words = match person {
-        Some(who) => fill(label, &[("nome", text(names::person(who)).into())]).into(),
-        None => text(label),
-    };
-    brush.write(hands.action, words);
+    brush.write(hands.action, in_words(now));
     brush.letters(hands.action, color);
 }
 

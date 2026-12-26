@@ -1,4 +1,7 @@
 //! What every page shows. A page is drawn anew when it comes on top or when something on it has changed, never per frame.
+//!
+//! Every page has two forms. The large one is made for a computer, and a tablet has the same with larger things to press and without keys. On a
+//! phone there is a third of the room: [`small`] puts the name and the way back at the top, and the rest scrolls.
 
 mod character;
 mod heroes;
@@ -14,14 +17,15 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::ecs::system::{EntityCommands, SystemParam};
 use bevy::prelude::*;
 use ts_contracts::{Energy, Game, Hero, Life, Options, Phase, SaveTrouble, SavedGame, Speech, Talk};
-use ts_core::{Control, Difficulty, PersonId, Progress, SEEDS, Settings};
+use ts_core::{Control, Difficulty, PersonId, Progress, SEEDS, WeaponId};
 use ts_i18n::{Key, Value, fill, key, names, text};
 
+use crate::fingers::{Rolled, SOFT, Soft};
 use crate::flow::{Action, Candidate, Page, Pages};
 use crate::items::{Item, Press, Shine, hand};
 use crate::look::{self, DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, cap, keys, rim, strong, symbol, words};
 use crate::options::{Wish, difficulty};
-use crate::screen::FullScreen;
+use crate::screen::{Form, FullScreen};
 
 pub use lists::effect;
 pub use map::travel_where_the_map_is_clicked;
@@ -42,6 +46,8 @@ pub struct Facts<'w, 's> {
     candidate: Res<'w, Candidate>,
     talk: Res<'w, Talk>,
     hero: Query<'w, 's, (&'static Life, &'static Energy), With<Hero>>,
+    form: Res<'w, Form>,
+    rolled: ResMut<'w, Rolled>,
     full_screen: FullScreen<'w, 's>,
     land: map::Land<'w, 's>,
 }
@@ -113,7 +119,7 @@ pub struct Sheet;
 pub fn show(
     mut commands: Commands,
     mut pages: ResMut<Pages>,
-    facts: Facts,
+    mut facts: Facts,
     mut shown: Local<Option<Page>>,
     mut seen: Local<Seen>,
     sheets: Query<Entity, With<Sheet>>,
@@ -121,7 +127,7 @@ pub fn show(
     let page = pages.top();
     let is_new = *shown != page;
     let has_changed = facts.differ(page, &mut seen);
-    if !(is_new || has_changed || pages.is_stale) {
+    if !(is_new || has_changed || pages.is_stale || facts.form.is_changed()) {
         return;
     }
     pages.is_stale = false;
@@ -135,8 +141,14 @@ pub fn show(
         Page::Talk if has_changed => pages.light(0),
         // Whoever presses Enter to get on with the game changes nothing, unless the compass shows nothing at all.
         Page::Sheet if is_new => pages.light(character::followed(&facts)),
+        Page::Map if is_new => facts.land.look_at_the_hero(*facts.form),
         _ => {}
     }
+    if is_new {
+        *facts.rolled = Rolled::default();
+    }
+    let facts = &facts;
+    let form = *facts.form;
     // For the way back from pages that open over the game as well as over the menu of the pause
     let back = if pages.is_over_another() {
         key!("aiuto-indietro")
@@ -147,22 +159,23 @@ pub fn show(
     sheet.with_children(|sheet| {
         let slide = || Slide::new(is_new);
         match page {
-            Page::Title => menus::title(sheet),
-            Page::Menu => menus::menu(sheet, slide(), &facts),
-            Page::Pause => menus::pause(sheet, slide(), &facts),
-            Page::Sheet => character::character(sheet, slide(), &facts, back),
-            Page::Map => map::map(sheet, slide(), &facts, back),
-            Page::Talk => talk::talk(sheet, slide(), &facts),
-            Page::Heroes => heroes::heroes(sheet, slide(), &facts),
-            Page::Trial => heroes::trial(sheet, slide(), &facts),
-            Page::Options => options::options(sheet, slide(), &facts),
-            Page::Powers => lists::powers(sheet, slide(), &facts),
-            Page::Controls => lists::controls(sheet, slide()),
-            Page::Credits => lists::credits(sheet, slide()),
-            Page::Replace => questions::replace(sheet, &facts),
-            Page::Conflict => questions::conflict(sheet, &facts),
-            Page::Fallen => questions::fallen(sheet, &facts),
-            Page::Won => questions::won(sheet, &facts),
+            Page::Title => menus::title(sheet, form),
+            Page::Menu => menus::menu(sheet, slide(), facts),
+            Page::Pause => menus::pause(sheet, slide(), facts),
+            Page::Sheet => character::character(sheet, slide(), facts, back),
+            Page::Map => map::map(sheet, slide(), facts, back),
+            Page::Talk => talk::talk(sheet, slide(), facts),
+            Page::Heroes => heroes::heroes(sheet, slide(), facts),
+            Page::Trial => heroes::trial(sheet, slide(), facts),
+            Page::Options => options::options(sheet, slide(), facts),
+            Page::Powers => lists::powers(sheet, slide(), facts),
+            Page::Controls if form.is_touch => lists::gestures(sheet, slide(), facts),
+            Page::Controls => lists::controls(sheet, slide(), form),
+            Page::Credits => lists::credits(sheet, slide(), facts),
+            Page::Replace => questions::replace(sheet, facts),
+            Page::Conflict => questions::conflict(sheet, facts),
+            Page::Fallen => questions::fallen(sheet, facts),
+            Page::Won => questions::won(sheet, facts),
         }
     });
 }
@@ -205,6 +218,70 @@ fn page() -> Node {
         justify_content: JustifyContent::Center,
         ..column(4.0)
     }
+}
+
+/// Pixels at both ends of a phone where nothing stands, because its camera looks out there. And those at the top for the name of the page.
+const ENDS: f32 = 44.0;
+const HEAD: f32 = 74.0;
+
+/// The page of a phone: its name and the way back in one line, and below it the room for everything else.
+fn small(sheet: &mut Parent, slide: Slide, title: Key, content: impl FnOnce(&mut Parent)) {
+    let size = HEAD - 19.0;
+    let head = Node {
+        position_type: PositionType::Absolute,
+        left: px(ENDS),
+        top: px(10),
+        height: px(size),
+        ..row(16.0)
+    };
+    sheet.spawn((full(), slide, Pickable::IGNORE)).with_children(|page| {
+        page.spawn((head, Pickable::IGNORE)).with_children(|head| {
+            tap(head, Action::Back, None, size);
+            head.spawn((strong(text(title), 30.0, IVORY), rim()));
+        });
+        page.spawn((below(HEAD), Pickable::IGNORE)).with_children(content);
+    });
+}
+
+/// The room of a small page below so many pixels.
+fn below(top: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: px(ENDS),
+        right: px(ENDS),
+        top: px(top),
+        bottom: px(12),
+        ..column(0.0)
+    }
+}
+
+/// Something to press for fingers: the way back, or past what somebody says. The arrow points there.
+fn tap(parent: &mut Parent, action: Action, label: Option<Key>, size: f32) {
+    let is_back = label != Some(key!("aiuto-salta"));
+    let node = Node {
+        min_width: px(size),
+        height: px(size),
+        padding: UiRect::horizontal(px(14)),
+        border_radius: BorderRadius::all(px(12)),
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.0,
+        ..row(9.0)
+    };
+    let arrow = |tap: &mut Parent| {
+        let turn = UiTransform::from_scale(Vec2::new(if is_back { -1.0 } else { 1.0 }, 1.0));
+        tap.spawn((symbol(Symbol::Chevron, 20.0, IVORY), turn));
+    };
+    parent.spawn((Press(action), Soft, node)).with_children(|tap| {
+        if is_back {
+            arrow(tap);
+        }
+        if let Some(label) = label {
+            tap.spawn(strong(text(label), 18.0, IVORY));
+        }
+        if !is_back {
+            arrow(tap);
+        }
+    });
 }
 
 /// Darkens the whole forest evenly.
@@ -256,32 +333,39 @@ fn line(width: f32) -> impl Bundle {
     )
 }
 
-/// One of the choices of a menu, large and below each other.
-fn entry(parent: &mut Parent, index: usize, label: Key, action: Action) {
+/// One of the choices of a menu, large and below each other. On a phone there are two in a line.
+fn entry(parent: &mut Parent, form: Form, index: usize, label: Key, action: Action) {
+    let [width, height, edge, size] = form.pick([390.0, 50.0, 20.0, 26.0], [204.0, form.finger(), 13.0, 22.0]);
     let node = Node {
-        width: px(390),
-        height: px(50),
-        padding: UiRect::horizontal(px(20)),
+        width: px(width),
+        height: px(height),
+        padding: UiRect::horizontal(px(edge)),
         ..default()
     };
     parent
-        .spawn(choice(index, action, node))
-        .with_child((label_of(index, text(label), 26.0), rim()));
+        .spawn(choice(form, index, action, node))
+        .with_child((label_of(index, text(label), size), rim()));
 }
 
-/// Something in a list that can be chosen: a golden edge on its left when it is lit.
-fn choice(index: usize, action: Action, node: Node) -> impl Bundle {
+/// Something in a list that can be chosen: a golden edge on its left when it is lit. For fingers a soft ground says where it is.
+fn choice(form: Form, index: usize, action: Action, node: Node) -> impl Bundle {
+    let ground = if form.is_touch {
+        [SOFT, GOLD.with_alpha(0.30)]
+    } else {
+        [GOLD.with_alpha(0.0), GOLD.with_alpha(0.10)]
+    };
     (
         Item { index, action },
         hand(),
         Shine {
             item: index,
             text: None,
-            ground: Some([GOLD.with_alpha(0.0), GOLD.with_alpha(0.10)]),
+            ground: Some(ground),
             edge: Some([GOLD.with_alpha(0.0), GOLD]),
         },
         Node {
             border: UiRect::left(px(4)),
+            border_radius: BorderRadius::all(px(if form.is_touch { 8 } else { 0 })),
             align_items: AlignItems::Center,
             ..node
         },
@@ -299,7 +383,7 @@ fn label_of(index: usize, label: impl Into<String>, size: f32) -> impl Bundle {
 }
 
 /// A button with a frame, for questions.
-fn button(parent: &mut Parent, index: usize, label: Key, action: Action) {
+fn button(parent: &mut Parent, form: Form, index: usize, label: Key, action: Action) {
     parent.spawn((
         Item { index, action },
         hand(),
@@ -310,9 +394,9 @@ fn button(parent: &mut Parent, index: usize, label: Key, action: Action) {
             edge: Some([IVORY.with_alpha(0.28), GOLD]),
         },
         Node {
-            min_width: px(230),
-            height: px(54),
-            padding: UiRect::horizontal(px(26)),
+            min_width: px(form.pick(230, 200)),
+            height: px(form.finger().max(54.0)),
+            padding: UiRect::horizontal(px(form.pick(26, 20))),
             border: UiRect::all(px(2)),
             border_radius: BorderRadius::all(px(9)),
             align_items: AlignItems::Center,
@@ -322,21 +406,27 @@ fn button(parent: &mut Parent, index: usize, label: Key, action: Action) {
         BackgroundColor(NIGHT),
         BorderColor::all(IVORY),
         children![(
-            strong(text(label), 21.0, IVORY),
+            strong(text(label), form.pick(21.0, 20.0), IVORY),
             Shine::text(index, IVORY.with_alpha(0.85), GOLD),
         )],
     ));
 }
 
-/// What the keys do on this page, at its lower edge.
-fn hints(sheet: &mut Parent, choose: Option<Key>, back: Option<Key>) {
+/// What the keys do on this page, at its lower edge. For fingers only the way back is there, as large as they need it.
+fn hints(sheet: &mut Parent, form: Form, choose: Option<Key>, back: Option<Key>) {
     let place = Node {
         position_type: PositionType::Absolute,
-        left: px(64),
-        bottom: px(24),
+        left: px(if form.is_touch { 60 } else { 64 }),
+        bottom: px(if form.is_touch { 10 } else { 24 }),
         ..row(30.0)
     };
     sheet.spawn((place, Pickable::IGNORE)).with_children(|hints| {
+        if form.is_touch {
+            if back.is_some() {
+                tap(hints, Action::Back, back, form.finger());
+            }
+            return;
+        }
         if let Some(label) = choose {
             hints.spawn(way_on(label));
         }
@@ -436,6 +526,7 @@ fn caption(title: Key) -> impl Bundle {
 /// A weapon or a superpower: its picture, its name, what is written on its key, and what it does.
 fn skill<'a>(
     plate: &'a mut Parent,
+    form: Form,
     sign: Symbol,
     name: Key,
     on_key: Option<String>,
@@ -455,7 +546,7 @@ fn skill<'a>(
         skill.spawn((texts, Pickable::IGNORE)).with_children(|texts| {
             texts.spawn((row(10.0), Pickable::IGNORE)).with_children(|head| {
                 head.spawn(strong(text(name), 19.0, IVORY));
-                if let Some(label) = on_key {
+                if let Some(label) = on_key.filter(|_| !form.is_touch) {
                     head.spawn((look::blank_cap(11.0), children![strong(label, 11.0, IVORY)]));
                 }
             });
@@ -471,21 +562,54 @@ fn sign(person: PersonId) -> Symbol {
 }
 
 /// A text of the village: it may call the hero by name and name the keys that the player uses. `name` comes from data.
-fn say(name: &str, game: Option<&Progress>, settings: &Settings, more: &[(&'static str, Value)]) -> String {
+fn say(facts: &Facts, name: &str, more: &[(&'static str, Value)]) -> String {
     let Some(key) = Key::find(name) else {
         warn!("no text {name}");
         return name.into();
     };
+    let game = facts.running();
     let hero = game.map(|game| ("nome", text(names::hero(game.hero)).into()));
-    let caps = Control::ALL
-        .iter()
-        .map(|control| (control.key(), look::keyboard::label(settings, *control).into()));
+    let caps = Control::ALL.iter().map(|control| {
+        let label = if facts.form.is_touch {
+            on_glass(*control, game)
+        } else {
+            look::keyboard::label(&facts.options.0, *control)
+        };
+        (control.key(), label.into())
+    });
     let values: Vec<_> = hero.into_iter().chain(caps).chain(more.iter().cloned()).collect();
     fill(key, &values)
 }
 
+/// What a finger touches instead of the key of this control, as it stands in a sentence. The superpowers have the names of the hero's own.
+fn on_glass(control: Control, game: Option<&Progress>) -> String {
+    let power = |slot: usize| game.map(|game| names::power(game.hero.powers()[slot]));
+    let key = match control {
+        Control::PotereUno => power(0).unwrap_or(key!("comando-potere-uno")),
+        Control::PotereDue => power(1).unwrap_or(key!("comando-potere-due")),
+        Control::Schiva => key!("tocco-nome-schivata"),
+        Control::Cura => key!("tocco-nome-fiala"),
+        Control::ArmaUno | Control::ArmaDue => key!("tocco-nome-armi"),
+        Control::Mappa => key!("tocco-nome-mappa"),
+        Control::Scheda => key!("tocco-nome-scheda"),
+        Control::Pausa => key!("tocco-nome-pausa"),
+        _ => key!("tocco-nome-azione"),
+    };
+    text(key).into_owned()
+}
+
+/// What a weapon is good for. The one that is drawn by holding a key names that key.
+fn weapon_use(form: Form, weapon: WeaponId) -> String {
+    let key = if form.is_touch && weapon == WeaponId::ArcoDiOssidiana {
+        key!("arma-arco-tocco")
+    } else {
+        names::weapon_use(weapon)
+    };
+    text(key).into_owned()
+}
+
 /// Who plays, how far the game has come and how long it has taken, and what has to be known about it.
-fn summary(parent: &mut Parent, title: Key, progress: &Progress, note: Option<Key>) {
+fn summary(parent: &mut Parent, form: Form, title: Key, progress: &Progress, note: Option<Key>) {
     let minutes = (progress.seconds_played / 60.0) as u32;
     let lines = [
         fill(key!("partita-livello"), &[("livello", progress.level.into())]),
@@ -503,8 +627,29 @@ fn summary(parent: &mut Parent, title: Key, progress: &Progress, note: Option<Ke
             &[("ore", (minutes / 60).into()), ("minuti", (minutes % 60).into())],
         ),
     ];
-    let who = [names::hero(progress.hero), names::hero_role(progress.hero)].map(text);
-    let [name, role] = who;
+    let who = [names::hero(progress.hero), names::hero_role(progress.hero)];
+    if form.is_small {
+        parent.spawn(narrow_plate()).with_children(|plate| {
+            plate.spawn(strong(text(title), 15.0, GOLD));
+            plate.spawn((row(10.0), Pickable::IGNORE)).with_children(|line| {
+                line.spawn(symbol(Symbol::Hero(progress.hero), 34.0, IVORY));
+                let [name, role] = who.map(text);
+                line.spawn((
+                    column(0.0),
+                    Pickable::IGNORE,
+                    children![strong(name, 20.0, IVORY), words(role, 14.5, MIST)],
+                ));
+            });
+            for line in lines {
+                plate.spawn(words(line, 15.0, MIST));
+            }
+            if let Some(note) = note {
+                plate.spawn(words(text(note), 14.5, IVORY));
+            }
+        });
+        return;
+    }
+    let [name, role] = who.map(text);
     let who = fill(key!("partita-eroe"), &[("nome", name.into()), ("ruolo", role.into())]);
     parent
         .spawn(plate(Node {
@@ -541,8 +686,25 @@ fn note_width(above: f32) -> Node {
     }
 }
 
+/// The ground of a summary on a phone.
+fn narrow_plate() -> impl Bundle {
+    plate(Node {
+        width: px(270),
+        padding: UiRect::axes(px(18), px(12)),
+        ..column(3.0)
+    })
+}
+
 /// What is wrong, and what the player can do.
-fn warning(parent: &mut Parent, title: Key, about: Key) {
+fn warning(parent: &mut Parent, form: Form, title: Key, about: Key) {
+    if form.is_small {
+        parent.spawn(narrow_plate()).with_children(|plate| {
+            plate.spawn(symbol(Symbol::Failed, 26.0, DANGER));
+            plate.spawn(strong(text(title), 18.0, IVORY));
+            plate.spawn(words(text(about), 14.5, MIST));
+        });
+        return;
+    }
     parent
         .spawn(plate(Node {
             padding: UiRect::axes(px(26), px(20)),

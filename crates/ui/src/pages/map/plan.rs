@@ -7,7 +7,7 @@ use ts_contracts::{Landmark, Realm};
 use super::Sign;
 use crate::map::{Badge, Chart, Name, Room, Spot, rooms_for, spread};
 
-/// Side of the sheet on the page.
+/// Side of the sheet on the page of a computer.
 pub const SIDE: f32 = 636.0;
 /// Edge of the sheet that stays free of names.
 const EDGE: f32 = 12.0;
@@ -27,6 +27,8 @@ const TOGETHER: f32 = 20.0;
 pub struct Scene<'a> {
     pub realm: &'a Realm,
     pub chart: Chart,
+    /// Side of the sheet on the page. Signs and names keep their size on a larger one and have more room.
+    pub side: f32,
     /// Where he stands and where he looks.
     pub hero: (Vec3, f32),
     pub goal: Option<Vec3>,
@@ -41,17 +43,18 @@ pub struct Scene<'a> {
 
 impl Scene<'_> {
     pub fn pixel(&self, at: Vec3) -> Vec2 {
-        self.chart.share(at) * SIDE
+        self.chart.share(at) * self.side
     }
 
     /// So many pixels of the drawn sheet on the page.
     fn length(&self, pixels: f32) -> f32 {
-        pixels * SIDE / self.chart.side
+        pixels * self.side / self.chart.side
     }
 }
 
 /// Everything that lies on the sheet.
 pub struct Plan {
+    pub side: f32,
     /// The dots of the way.
     pub way: Vec<Vec2>,
     /// The places that were found and are not shown by their altar, and where they are in the world.
@@ -83,7 +86,8 @@ impl Plan {
     pub fn new(scene: Scene) -> Self {
         let signs = signs(&scene);
         let way = way(&scene);
-        let mut room = Room::new(SIDE, EDGE);
+        let side = scene.side;
+        let mut room = Room::new(side, EDGE);
         // Nothing covers the compass that is painted on the sheet.
         let (compass, around) = scene.chart.compass();
         room.take(scene.length(1.0) * compass, Vec2::splat(1.5 * scene.length(around)));
@@ -101,7 +105,7 @@ impl Plan {
             room.spare(*dot, Vec2::splat(2.0 * STEP));
         }
         for sketch in scene.sketches {
-            room.spare(*sketch * SIDE, Vec2::splat(SKETCH));
+            room.spare(*sketch * side, Vec2::splat(SKETCH));
         }
         let mut dots = Vec::new();
         let mut names = Vec::new();
@@ -140,6 +144,7 @@ impl Plan {
             place: landmark.center,
         };
         Self {
+            side,
             way,
             dots,
             signs,

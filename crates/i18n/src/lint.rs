@@ -42,7 +42,7 @@ fn files(folder: &Path, ending: &str, found: &mut Vec<PathBuf>) {
 /// The lines of the game itself: no comments, and nothing from the first test on.
 fn code(path: &Path) -> Vec<(usize, String)> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let is_test = path.file_name().is_some_and(|name| name == "tests.rs");
+    let is_test = path.iter().any(|part| part == "tests" || part == "tests.rs");
     let lines = text
         .lines()
         .enumerate()

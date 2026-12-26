@@ -64,6 +64,8 @@ fn note(
     told.travels.extend(travels.read());
 }
 
+mod touch;
+
 struct Player(App);
 
 impl Player {
@@ -327,66 +329,14 @@ impl Player {
         std::mem::take(&mut self.0.world_mut().resource_mut::<Told>().follows)
     }
 
-    /// These quests of the [`village`] are open, and the others are finished.
+    /// These quests are open, and the others are finished.
     fn accept(&mut self, open: &[&str]) {
-        let errands = village::quests().iter().map(|quest| Errand {
+        let errands = ts_quests::quests().iter().map(|quest| Errand {
             name: quest.name.into(),
             step: if open.contains(&quest.name) { 0 } else { Errand::DONE },
             count: 0,
         });
         self.0.world_mut().resource_mut::<Game>().0.errands = errands.collect();
-    }
-}
-
-/// Answers for `ts_quests`, whose list is still empty, with two quests out of `docs/design/adventure.md`. As soon as that has them, this module can
-/// go, together with the last line of `pages/character.rs`: the tests below find both of them there under the same names.
-pub mod village {
-    use std::sync::LazyLock;
-
-    use ts_core::{Errand, PersonId, Progress};
-    pub use ts_quests::SEEDS;
-    use ts_quests::{Open, Quest, Task, What};
-
-    /// Nobody has written these texts yet. So the page shows their names, which are the words themselves.
-    static QUESTS: LazyLock<[Quest; 2]> = LazyLock::new(|| {
-        [
-            (
-                PersonId::Ambra,
-                ["rami", "Voci tra i rami", "Scaccia i Mostri", "Piuma di Falco"],
-            ),
-            (
-                PersonId::Zeno,
-                ["ferri", "Cuori di rame", "Abbatti i Robot", "Cuore di Rame"],
-            ),
-        ]
-        .map(|(giver, [name, title, says, gift])| Quest {
-            name,
-            giver,
-            title,
-            worth: 80,
-            gift: Some(gift),
-            tasks: vec![Task { what: What::Talk, says }],
-        })
-    });
-
-    pub fn quests() -> &'static [Quest] {
-        &*QUESTS
-    }
-
-    pub fn open(game: &Progress) -> impl Iterator<Item = Open> {
-        quests().iter().filter_map(|quest| {
-            let errand = game.errand(quest.name).filter(|errand| errand.step != Errand::DONE)?;
-            Some(Open {
-                quest,
-                task: errand.step.into(),
-                count: errand.count,
-                of: 3,
-            })
-        })
-    }
-
-    pub fn followed(game: &Progress) -> Option<Open> {
-        open(game).find(|open| game.follows.as_deref() == Some(open.quest.name))
     }
 }
 
@@ -1260,9 +1210,9 @@ fn a_quest_is_followed_from_the_sheet() {
         (false, &[][..], None, None),
         (false, &["rami"], None, Some(["semi", "rami"])),
         (false, &["rami"], Some("rami"), Some(["rami", "semi"])),
-        (true, &["rami"], None, Some(["rami", "rami"])),
-        // The one that it has shown is finished.
-        (true, &["rami"], Some("ferri"), Some(["rami", "rami"])),
+        // Now the compass shows whatever is left.
+        (true, &["rami"], None, None),
+        (true, &["rami"], Some("ferri"), None),
         (true, &["rami"], Some("rami"), None),
         (true, &["rami", "ferri"], None, Some(["rami", "ferri"])),
         (true, &["rami", "ferri"], Some("ferri"), Some(["ferri", "rami"])),
@@ -1276,17 +1226,15 @@ fn a_quest_is_followed_from_the_sheet() {
             let lit = choice.map(|[lit, _]| title(lit));
             assert_eq!(player.lit(), Vec::from_iter(lit), "{case}");
             assert_eq!(player.find("Scegli").is_some(), choice.is_some(), "{case}");
-            if let Some([lit, chosen]) = choice {
+            if let Some([_, chosen]) = choice {
                 if way == "pointer" {
                     player.click(title(chosen));
-                } else if lit == chosen {
-                    player.press(&[Enter]);
                 } else {
                     player.press(&[ArrowDown, Enter]);
                 }
                 assert_eq!(player.follows(), [Follow(chosen)], "{case}");
                 // The story does it, and the marker is seen to move.
-                let follows = Some(chosen).filter(|name| *name != village::SEEDS);
+                let follows = Some(chosen).filter(|name| *name != ts_quests::SEEDS);
                 player.0.world_mut().resource_mut::<Game>().0.follows = follows.map(String::from);
                 player.wait(0.2);
                 let [marker, words] =

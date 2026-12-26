@@ -1,26 +1,45 @@
-//! Pictures of the display during the game: `cargo run -p ts_hud --example display -- [folder] [width] [height]`, by default 1280 x 720 in
-//! `artifacts/full/A8`. First every hint in the order of a first game, then the village and its quests, a fight, a wound and a fall.
+//! Pictures of the display during the game: `cargo run -p ts_hud --example display -- [folder] [width] [height] [density]`, by default
+//! 1280 x 720 in `artifacts/full/A8`. First every hint in the order of a first game, then the village and its quests, a fight, a wound and a
+//! fall. With a density, such as `915 412 2.6` for a phone, it is the display for fingers, and there are fewer pictures.
+//!
+//! Beside the name of every picture stands how many draw calls the display needs, and for fingers how many it would need with keys at the
+//! same moment.
 //!
 //! The forest is the practice course, and capsules stand in for the hero, for Mirta and for an enemy.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bevy::camera::RenderTarget;
+use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::ecs::component::Mutable;
 use bevy::prelude::*;
+use bevy::render::render_phase::{PhaseItem, ViewSortedRenderPhases};
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::ui_render::TransparentUi;
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
-    Act, AppState, Banner, Body, Course, Deed, Does, Enemy, Energy, FrameInput, Game, Harm, Hero, Landmark, Life,
-    MainAction, MainCamera, Person, Realm, Recharge, Saving, Stage, Strike, Target, Vines, Way, Wound,
+    Act, AppState, Banner, Body, Course, Deed, Does, Enemy, Energy, Fingers, FrameInput, Game, Harm, Hero, Landmark,
+    Life, MainAction, MainCamera, Means, Person, Realm, Recharge, Saving, Stage, Strike, TOUCH_DESIGN, Target, Vines,
+    Way, Wound,
 };
-use ts_core::{EnemyKind, Errand, HeroId, PersonId, Progress};
+use ts_core::{Control, EnemyKind, Errand, HeroId, PersonId, Progress};
 use ts_hud::HudPlugin;
 use ts_i18n::{Key, key, text};
 
-#[derive(Resource)]
-struct Canvas(Handle<Image>);
+/// What the camera draws on. A screenshot has to name it with its density, or it finds nothing and stays black.
+#[derive(Resource, Clone)]
+struct Canvas(RenderTarget);
+
+/// Draw calls of the display in the last picture.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+fn count(phases: Res<ViewSortedRenderPhases<TransparentUi>>) {
+    let items = phases.values().flat_map(|phase| phase.items.values());
+    let calls = items.filter(|item| !item.batch_range().is_empty()).count();
+    CALLS.store(calls, Ordering::Relaxed);
+}
 
 /// From the hero to the camera, and to what it looks at.
 const EYE: Vec3 = Vec3::new(1.2, 2.6, 5.5);
@@ -36,21 +55,40 @@ struct Show {
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let folder = arguments.next().unwrap_or("artifacts/full/A8".into());
-    let mut number = |or: u32| arguments.next().and_then(|text| text.parse().ok()).unwrap_or(or);
-    let size = UVec2::new(number(1280), number(720));
+    let mut number = |or: f32| arguments.next().and_then(|text| text.parse().ok()).unwrap_or(or);
+    let size = Vec2::new(number(1280.0), number(720.0));
+    let density = number(0.0);
+    let is_touch = density > 0.0;
     let mut stage = Stage::new(|app| {
         app.add_plugins((Course(HeroId::Ambra), HudPlugin))
             .add_systems(OnEnter(AppState::InGame), people);
-        let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
-        let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(Canvas(image.clone()));
+        let scale_factor = if is_touch { density } else { 1.0 };
+        let pixels = (size * scale_factor).round().as_uvec2();
+        let image = Image::new_target_texture(pixels.x, pixels.y, TextureFormat::Rgba8UnormSrgb, None);
+        let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        let canvas = Canvas(RenderTarget::Image(ImageRenderTarget { handle, scale_factor }));
+        app.insert_resource(canvas.clone());
         // The game does this in `ts_ui`.
-        let scale = size.as_vec2() / Vec2::new(1280.0, 720.0);
-        app.insert_resource(UiScale(scale.min_element()));
+        app.insert_resource(UiScale(if is_touch {
+            (size / TOUCH_DESIGN).min_element().clamp(0.8, 1.6)
+        } else {
+            (size / Vec2::new(1280.0, 720.0)).min_element()
+        }));
+        if is_touch {
+            app.insert_resource(Means::Touch);
+        }
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(
+                Render,
+                count
+                    .after(RenderSystems::PrepareBindGroups)
+                    .before(RenderSystems::Cleanup),
+            );
+        }
         app.world_mut().spawn((
             MainCamera,
             Camera3d::default(),
-            RenderTarget::Image(image.into()),
+            canvas.0,
             IsDefaultUiCamera,
             Transform::default(),
         ));
@@ -65,9 +103,13 @@ fn main() {
         hero: hero.expect("there is a hero"),
         enemy: enemy.expect("there is an enemy"),
     };
-    show.first_minutes();
-    show.village();
-    show.fight();
+    if is_touch {
+        show.fingers(size);
+    } else {
+        show.first_minutes();
+        show.village();
+        show.fight();
+    }
 }
 
 /// A quest at one of its tasks.
@@ -80,6 +122,91 @@ fn errand(name: &str, step: u8, count: u32) -> Errand {
 }
 
 impl Show {
+    /// What a phone or a tablet of this size shows: a hint, at rest, at a ladder, on a vine, in front of a person, and in a fight.
+    fn fingers(&mut self, size: Vec2) {
+        let world = self.stage.world();
+        let start = world.resource::<Realm>().places.start;
+        let vines = world.resource::<Vines>().0.clone();
+        let ladder = vines.iter().position(|vine| vine.is_ladder).expect("there is a ladder");
+        self.stand(start, 1.8);
+        self.hint("1-hint-run", key!("tocca-corri"));
+        for _ in 0..40 {
+            self.of_hero(|body: &mut Body| body.mover.feet.x -= 0.1);
+            self.stage.play(1.0 / 60.0);
+        }
+        self.game(|game| {
+            game.sap = 3;
+            game.errands = vec![errand("passi", Errand::DONE, 0), errand("rami", 0, 0)];
+            game.follows = Some("rami".into());
+        });
+        self.stage.play(5.0);
+        self.picture("2-at-rest");
+
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Grab(ladder);
+        self.stand(vines[ladder].tip + Vec3::new(-0.6, -0.4, 6.0), 1.6);
+        self.hint("3-ladder", key!("tocca-scala"));
+        self.of_hero(|way: &mut Way| *way = Way::Climb(4, 4.0));
+        self.stage.play(0.3);
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Grab(2);
+        self.stand(Vec3::new(-2.0, 10.0, -36.0 - 2.4), 1.8);
+        self.hint("4-vine", key!("tocca-liana"));
+        self.of_hero(|way: &mut Way| *way = Way::Vine(2));
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::LetGo;
+        self.stand(vines[2].tip - Vec3::Y * 2.0, 1.6);
+        self.hint("5-let-go", key!("tocca-lascia"));
+        self.of_hero(|way: &mut Way| *way = Way::Free);
+        *self.stage.world().resource_mut::<MainAction>() = MainAction::Talk(PersonId::Mirta);
+        self.stand(start, 2.0);
+        self.hint("6-person", key!("tocca-parla"));
+
+        // One thumb runs, the other one is on the dodge, and the first power recharges.
+        self.meet();
+        let (hero, enemy) = (self.hero, self.enemy);
+        let world = self.stage.world();
+        *world.resource_mut::<MainAction>() = MainAction::Attack;
+        *world.resource_mut::<Target>() = Target(Some(enemy));
+        let middle = size * Vec2::new(0.16, 0.70);
+        *world.resource_mut::<Fingers>() = Fingers {
+            stick: Some([middle, middle + Vec2::new(26.0, -30.0)]),
+            pads: vec![Control::Schiva],
+        };
+        world.entity_mut(enemy).insert(Life { now: 41.0, full: 60.0 });
+        world.entity_mut(hero).insert((
+            Life { now: 58.0, full: 100.0 },
+            Energy { now: 34.0, full: 100.0 },
+            Recharge {
+                left: [7.4, 0.0],
+                whole: [12.0, 8.0],
+            },
+        ));
+        self.stage.play(1.4);
+        self.picture("7-fight");
+
+        // As much at once as ever: a long word, two notes, saving, and the energy is gone.
+        let world = self.stage.world();
+        *world.resource_mut::<Fingers>() = Fingers::default();
+        *world.resource_mut::<Target>() = Target(None);
+        *world.resource_mut::<MainAction>() = MainAction::Rekindle;
+        *world.resource_mut::<Saving>() = Saving::Busy;
+        world.write_message(Banner { text: "avviso-livello" });
+        world.write_message(Banner { text: "storia-cuore" });
+        world.entity_mut(hero).insert(Energy { now: 3.0, full: 100.0 });
+        self.stage.play(1.2);
+        self.picture("8-busy");
+
+        // The goal lies behind him at the left, so its marker stands at the end of the compass.
+        let world = self.stage.world();
+        *world.resource_mut::<Saving>() = Saving::Idle;
+        *world.resource_mut::<MainAction>() = MainAction::Attack;
+        let mut cameras = world.query_filtered::<&mut Transform, With<MainCamera>>();
+        for mut camera in cameras.iter_mut(world) {
+            camera.rotate_y(-2.2);
+        }
+        self.stage.play(6.0);
+        self.picture("9-goal-behind");
+    }
+
     /// Every hint, as soon as it is needed.
     fn first_minutes(&mut self) {
         let world = self.stage.world();
@@ -347,12 +474,27 @@ impl Show {
     fn picture(&mut self, name: &str) {
         let path = Path::new(&self.folder).join(format!("{name}.png"));
         std::fs::create_dir_all(&self.folder).expect("the folder can be created");
-        let canvas = self.stage.world().resource::<Canvas>().0.clone();
-        let mut shot = self.stage.world().spawn(Screenshot::image(canvas));
+        let Canvas(canvas) = self.stage.world().resource::<Canvas>().clone();
+        let mut shot = self.stage.world().spawn(Screenshot(canvas));
         let shot = shot.observe(save_to_disk(path.clone())).id();
         self.stage
             .play_until("the picture", |world| world.get_entity(shot).is_err());
-        println!("{}", path.display());
+        let calls = CALLS.load(Ordering::Relaxed);
+        print!("{}: {calls} draw calls", path.display());
+        if *self.stage.world().resource::<Means>() == Means::Touch {
+            let keys = self.with(Means::Keys);
+            println!(", {keys} with keys, {} with fingers again", self.with(Means::Touch));
+            assert!(calls <= keys + 6, "the display for fingers costs too much");
+        } else {
+            println!();
+        }
+    }
+
+    /// Draw calls after the player has changed to these means.
+    fn with(&mut self, means: Means) -> usize {
+        *self.stage.world().resource_mut::<Means>() = means;
+        self.stage.play(0.1);
+        CALLS.load(Ordering::Relaxed)
     }
 }
 

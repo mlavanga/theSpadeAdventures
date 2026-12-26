@@ -36,7 +36,8 @@ pub struct Map {
 }
 
 pub fn build(app: &mut App) {
-    app.insert_resource(Map::new());
+    app.insert_resource(Map::new())
+        .init_resource::<crate::pages::map::View>();
 }
 
 impl Map {

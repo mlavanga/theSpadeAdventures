@@ -8,7 +8,9 @@ use ts_i18n::key;
 use crate::brush::Brush;
 use crate::caps::say;
 use crate::eye::size;
+use crate::form::{Form, Shapes};
 use crate::look::{GOLD, IVORY, NIGHT, Symbol, approach, blend, symbol, words};
+use crate::vitals;
 
 /// Seconds for which the line shines after something of it has been done.
 const SHINES: f32 = 1.6;
@@ -21,42 +23,60 @@ pub struct Line {
 }
 
 pub fn hang(commands: &mut Commands, root: Entity) {
-    let plate = Node {
-        position_type: PositionType::Absolute,
-        left: px(LEFT),
-        top: px(TOP),
-        padding: UiRect::new(px(9), px(14), px(4), px(4)),
-        border_radius: BorderRadius::all(px(10)),
-        align_items: AlignItems::Center,
-        column_gap: px(8),
-        ..default()
-    };
     let looks = (
         BackgroundColor(NIGHT.with_alpha(0.80)),
         Visibility::Hidden,
         Pickable::IGNORE,
     );
-    let plate = commands.spawn((plate, looks, ChildOf(root))).id();
+    let plate = commands.spawn((Node::default(), looks, ChildOf(root))).id();
     let sign = commands.spawn((symbol(Symbol::Seed, 24.0, GOLD), ChildOf(plate))).id();
-    let narrow = Node {
-        max_width: px(WIDTH),
-        ..default()
-    };
-    let words = commands.spawn((words("", 16.0, IVORY), narrow, ChildOf(plate))).id();
+    let words = commands
+        .spawn((words("", 16.0, IVORY), Node::default(), ChildOf(plate)))
+        .id();
     commands.insert_resource(Line { plate, sign, words });
 }
 
-/// Below the seeds, which end here, and beside the compass.
-const LEFT: f32 = 28.0;
-const TOP: f32 = 80.0;
-const SEEDS_END: Vec2 = Vec2::new(182.0, 72.0);
-const WIDTH: f32 = 330.0;
+/// Below the seeds, or with fingers below life and seeds, and beside the compass. The first one is its corner, the second one that of what is
+/// above it.
+fn corners(form: Form) -> [Vec2; 2] {
+    form.pick(
+        [Vec2::new(28.0, 80.0), Vec2::new(182.0, 72.0)],
+        [Vec2::new(vitals::CORNER, 86.0), vitals::END],
+    )
+}
+
+pub fn arrange(form: Res<Form>, line: Res<Line>, mut shapes: Shapes) {
+    let [corner, _] = corners(*form);
+    shapes.node(
+        line.plate,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(corner.x),
+            top: px(corner.y),
+            padding: UiRect::new(px(9), px(14), px(form.pick(4.0, 3.0)), px(form.pick(4.0, 3.0))),
+            border_radius: BorderRadius::all(px(10)),
+            align_items: AlignItems::Center,
+            column_gap: px(8),
+            ..default()
+        },
+    );
+    shapes.symbol(line.sign, form.pick(24.0, 20.0));
+    shapes.letters(line.words, form.pick(16.0, 15.0));
+    shapes.node(
+        line.words,
+        Node {
+            max_width: px(form.pick(330.0, 290.0)),
+            ..default()
+        },
+    );
+}
 
 impl Line {
-    /// The seeds and this line, if it is there, from the upper left corner to here: nothing else may lie on them.
-    pub fn room(&self, shown: &Shown, nodes: &Query<&ComputedNode>) -> Vec2 {
+    /// What is above it and this line, if it is there, from the upper left corner to here: nothing else may lie on them.
+    pub fn room(&self, form: Form, shown: &Shown, nodes: &Query<&ComputedNode>) -> Vec2 {
+        let [corner, above] = corners(form);
         let node = nodes.get(self.plate).ok().filter(|_| shown.task.is_some());
-        node.map_or(SEEDS_END, |node| SEEDS_END.max(Vec2::new(LEFT, TOP) + size(node)))
+        node.map_or(above, |node| above.max(corner + size(node)))
     }
 }
 
@@ -128,16 +148,17 @@ pub fn show(
     line: Res<Line>,
     game: Option<Res<Game>>,
     options: Res<Options>,
+    form: Res<Form>,
     mut brush: Brush,
     mut shown: ResMut<Shown>,
 ) {
-    let task = game.and_then(|game| task(&game.0));
-    let before = std::mem::replace(&mut shown.task, task);
-    brush.show(line.plate, task.is_some());
-    let Some(task) = task else { return };
-    if before != Some(task) || options.is_changed() {
+    let found = game.and_then(|game| Some((task(&game.0)?, game.0.hero)));
+    let before = std::mem::replace(&mut shown.task, found.map(|(task, _)| task));
+    brush.show(line.plate, found.is_some());
+    let Some((task, hero)) = found else { return };
+    if before != Some(task) || options.is_changed() || form.is_changed() {
         let values = [("fatti", task.count.into()), ("tutti", task.of.into())];
-        brush.write(line.words, say(task.says, &options.0, &values));
+        brush.write(line.words, say(task.says, *form, &options.0, hero, &values));
         brush.image(line.sign, Some(sign(task.giver).area()));
     }
     let has_gone_on = before

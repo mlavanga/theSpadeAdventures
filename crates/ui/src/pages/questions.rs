@@ -8,9 +8,10 @@ use ts_core::Progress;
 use ts_i18n::{Key, fill, key, names, text};
 
 use super::motion::{later, rise};
-use super::{Facts, Parent, button, column, full, heading, hints, line, plate, row, shade, summary};
+use super::{ENDS, Facts, Parent, button, column, full, heading, hints, line, plate, row, shade, summary};
 use crate::flow::Action;
 use crate::look::{DANGER, GOLD, IVORY, MIST, Symbol, rim, strong, symbol, words};
+use crate::screen::Form;
 
 /// Seconds until the words appear, and until the answers do.
 const FALLEN: [f32; 2] = [0.9, 1.9];
@@ -42,11 +43,14 @@ fn paragraph(parent: &mut Parent, words_of: impl Into<String>, size: f32, width:
     ));
 }
 
-/// What Enter does, as soon as it does it.
-fn hints_later(sheet: &mut Parent, seconds: f32, back: Option<Key>) {
+/// What Enter does, as soon as it does it. For fingers the answers say everything.
+fn hints_later(sheet: &mut Parent, form: Form, seconds: f32, back: Option<Key>) {
+    if form.is_touch {
+        return;
+    }
     sheet
         .spawn((full(), later(seconds), Pickable::IGNORE))
-        .with_children(|sheet| hints(sheet, Some(key!("aiuto-conferma")), back));
+        .with_children(|sheet| hints(sheet, form, Some(key!("aiuto-conferma")), back));
 }
 
 /// A question about a game that may be lost.
@@ -64,7 +68,60 @@ struct Question {
 }
 
 impl Question {
-    fn ask(self, sheet: &mut Parent) {
+    /// On a phone the game that may be lost stands beside the words.
+    fn ask_on_a_phone(self, sheet: &mut Parent, form: Form) {
+        shade(sheet, 0.88);
+        let ground = Node {
+            width: px((form.room.x - 2.0 * ENDS).min(860.0)),
+            padding: UiRect::axes(px(24), px(16)),
+            align_items: AlignItems::Center,
+            ..column(16.0)
+        };
+        sheet.spawn((middle(0.0), Pickable::IGNORE)).with_children(|middle| {
+            middle.spawn(plate(ground)).with_children(|plate| {
+                let both = Node {
+                    width: percent(100),
+                    ..row(24.0)
+                };
+                plate.spawn((both, Pickable::IGNORE)).with_children(|both| {
+                    let said = Node {
+                        flex_grow: 1.0,
+                        flex_basis: px(0),
+                        ..column(10.0)
+                    };
+                    both.spawn((
+                        said,
+                        Pickable::IGNORE,
+                        children![
+                            strong(text(self.title), 25.0, GOLD),
+                            words(text(self.about), 18.0, IVORY.with_alpha(0.9)),
+                        ],
+                    ));
+                    if let Some(game) = &self.game {
+                        let beside = Node {
+                            flex_shrink: 0.0,
+                            ..default()
+                        };
+                        both.spawn((beside, Pickable::IGNORE))
+                            .with_children(|beside| summary(beside, form, self.name, game, None));
+                    }
+                });
+                plate
+                    .spawn((row(20.0), later(self.pause), Pickable::IGNORE))
+                    .with_children(|answers| {
+                        for (index, (label, action)) in self.answers.into_iter().enumerate() {
+                            button(answers, form, index, label, action);
+                        }
+                    });
+            });
+        });
+    }
+
+    fn ask(self, sheet: &mut Parent, form: Form) {
+        if form.is_small {
+            self.ask_on_a_phone(sheet, form);
+            return;
+        }
         shade(sheet, 0.88);
         sheet.spawn((middle(0.0), Pickable::IGNORE)).with_children(|middle| {
             middle
@@ -81,7 +138,7 @@ impl Question {
                     ));
                     paragraph(plate, text(self.about), 19.0, 640.0);
                     if let Some(game) = &self.game {
-                        summary(plate, self.name, game, None);
+                        summary(plate, form, self.name, game, None);
                     }
                     let answers = Node {
                         margin: UiRect::top(px(8)),
@@ -91,12 +148,12 @@ impl Question {
                         .spawn((answers, later(self.pause), Pickable::IGNORE))
                         .with_children(|answers| {
                             for (index, (label, action)) in self.answers.into_iter().enumerate() {
-                                button(answers, index, label, action);
+                                button(answers, form, index, label, action);
                             }
                         });
                 });
         });
-        hints_later(sheet, self.pause, self.back);
+        hints_later(sheet, form, self.pause, self.back);
     }
 }
 
@@ -130,7 +187,7 @@ pub fn replace(sheet: &mut Parent, facts: &Facts) {
         // The player has opened it and is in no hurry.
         pause: 0.0,
     };
-    question.ask(sheet);
+    question.ask(sheet, *facts.form);
 }
 
 pub fn conflict(sheet: &mut Parent, facts: &Facts) {
@@ -146,10 +203,11 @@ pub fn conflict(sheet: &mut Parent, facts: &Facts) {
         back: None,
         pause: CONFLICT,
     };
-    question.ask(sheet);
+    question.ask(sheet, *facts.form);
 }
 
 pub fn fallen(sheet: &mut Parent, facts: &Facts) {
+    let form = *facts.form;
     let hero = facts.running().map_or("", |game| game.hero.key());
     let (center, edge) = (
         Color::srgba(0.05, 0.01, 0.01, 0.86),
@@ -161,7 +219,11 @@ pub fn fallen(sheet: &mut Parent, facts: &Facts) {
         .spawn((middle(14.0), later(FALLEN[0]), Pickable::IGNORE))
         .with_children(|middle| {
             middle.spawn((
-                strong(fill(key!("caduta-titolo"), &[("eroe", hero.into())]), 68.0, DANGER),
+                strong(
+                    fill(key!("caduta-titolo"), &[("eroe", hero.into())]),
+                    form.pick(68.0, 54.0),
+                    DANGER,
+                ),
                 rim(),
             ));
             middle.spawn(line(120.0));
@@ -175,26 +237,32 @@ pub fn fallen(sheet: &mut Parent, facts: &Facts) {
             ));
             middle
                 .spawn((row(0.0), later(FALLEN[1]), Pickable::IGNORE))
-                .with_children(|answer| button(answer, 0, key!("caduta-avanti"), Action::Rise));
+                .with_children(|answer| button(answer, form, 0, key!("caduta-avanti"), Action::Rise));
         });
 }
 
 pub fn won(sheet: &mut Parent, facts: &Facts) {
+    let form = *facts.form;
+    let size = form.pick(21.0, 17.0);
     let (center, edge) = (
         Color::srgba(0.16, 0.115, 0.04, 0.88),
         Color::srgba(0.01, 0.028, 0.018, 0.97),
     );
     rise(sheet, center, edge, 1.6);
     sheet
-        .spawn((middle(12.0), later(WON[0]), Pickable::IGNORE))
+        .spawn((middle(form.pick(12.0, 7.0)), later(WON[0]), Pickable::IGNORE))
         .with_children(|middle| {
-            middle.spawn(symbol(Symbol::Seed, 84.0, GOLD));
-            heading(middle, key!("fine-titolo"));
-            paragraph(middle, text(key!("fine-radici")), 21.0, 720.0);
-            paragraph(middle, text(key!("fine-pace")), 21.0, 720.0);
+            middle.spawn(symbol(Symbol::Seed, form.pick(84.0, 50.0), GOLD));
+            if form.is_small {
+                middle.spawn((strong(text(key!("fine-titolo")), 30.0, IVORY), rim()));
+            } else {
+                heading(middle, key!("fine-titolo"));
+            }
+            paragraph(middle, text(key!("fine-radici")), size, 720.0);
+            paragraph(middle, text(key!("fine-pace")), size, 720.0);
             if let Some(game) = facts.running() {
                 let name = text(names::hero(game.hero));
-                paragraph(middle, fill(key!("fine-grazie"), &[("nome", name.into())]), 21.0, 720.0);
+                paragraph(middle, fill(key!("fine-grazie"), &[("nome", name.into())]), size, 720.0);
                 let minutes = (game.seconds_played / 60.0) as u32;
                 let facts = [
                     fill(key!("partita-livello"), &[("livello", game.level.into())]),
@@ -207,23 +275,23 @@ pub fn won(sheet: &mut Parent, facts: &Facts) {
                 middle
                     .spawn((
                         Node {
-                            margin: UiRect::vertical(px(12)),
+                            margin: UiRect::vertical(px(form.pick(12, 5))),
                             ..row(44.0)
                         },
                         Pickable::IGNORE,
                     ))
                     .with_children(|line| {
                         for fact in facts {
-                            line.spawn((words(fact, 18.0, MIST), rim()));
+                            line.spawn((words(fact, form.pick(18.0, 16.0), MIST), rim()));
                         }
                     });
             }
             middle
                 .spawn((row(20.0), later(WON[1]), Pickable::IGNORE))
                 .with_children(|answers| {
-                    button(answers, 0, key!("pausa-menu"), Action::Leave);
-                    button(answers, 1, key!("fine-resta"), Action::Resume);
+                    button(answers, form, 0, key!("pausa-menu"), Action::Leave);
+                    button(answers, form, 1, key!("fine-resta"), Action::Resume);
                 });
         });
-    hints_later(sheet, WON[1], None);
+    hints_later(sheet, form, WON[1], None);
 }

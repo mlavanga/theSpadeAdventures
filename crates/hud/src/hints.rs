@@ -7,7 +7,8 @@
 //! ([`Scene::is_asked`]).
 //!
 //! The next hint: a value in [`Hint`] and in [`ALL`], how it looks and how long it stays ([`Hint::about`]), when it is needed
-//! ([`Scene::needs`]), and how one sees that the player knows it ([`Scene::shows`]). Its text is in `assets/i18n/it/hud.ftl`.
+//! ([`Scene::needs`]), and how one sees that the player knows it ([`Scene::shows`]). Its text is in `assets/i18n/it/hud.ftl`. Whoever plays
+//! with his fingers is told in other words ([`Hint::by_finger`]), and what he has learnt that way counts for the keys as well.
 
 use bevy::prelude::*;
 use ts_arsenal::Spell;
@@ -22,8 +23,9 @@ use ts_quests::{LESSON, What};
 use crate::brush::Brush;
 use crate::caps::{Cap, letters};
 use crate::compass;
+use crate::form::{Form, Shapes};
 use crate::goal::Goal;
-use crate::look::{GOLD, IVORY, KEY, KEY_EDGE, NIGHT, Symbol, approach, blank_cap, keys, symbol, words};
+use crate::look::{GOLD, IVORY, KEY, KEY_EDGE, NIGHT, Symbol, approach, blank_cap, cap_node, keys, symbol, words};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hint {
@@ -77,6 +79,8 @@ enum Sign {
     /// What the pointer does, by its name
     Pointer(Key),
     Picture(Symbol, Color),
+    /// The button that a finger presses, with this picture on it
+    Button(Symbol, Color),
 }
 
 struct About {
@@ -124,6 +128,28 @@ impl Hint {
             Self::Sheet => about(Sign::Key(Control::Scheda), key!("impara-scheda"), 2.0, 10.0),
             Self::Map => about(Sign::Key(Control::Mappa), key!("impara-mappa"), 2.0, 10.0),
         }
+    }
+
+    /// What stands there for somebody who plays with his fingers, if it is something else: the button to press or a hand, and the words.
+    fn by_finger(self, hero: &Hero) -> Option<(Sign, Key)> {
+        let hand = |symbol| Sign::Picture(symbol, IVORY);
+        let button = |symbol| Sign::Button(symbol, GOLD);
+        Some(match self {
+            Self::Drink => (button(Symbol::Flask), key!("tocca-linfa")),
+            Self::Strike => (button(Symbol::Weapon(hero.weapon())), key!("tocca-attacca")),
+            Self::Dodge => (button(Symbol::Dodge), key!("tocca-schiva")),
+            Self::Power(slot) => (button(Symbol::Power(hero.power(slot))), key!("tocca-potere")),
+            Self::LetGo => (button(Symbol::LetGo), key!("tocca-lascia")),
+            Self::Catch => (button(Symbol::Vine), key!("tocca-ancora")),
+            Self::Talk => (button(Symbol::Talk), key!("tocca-parla")),
+            Self::Run => (hand(Symbol::Stick), key!("tocca-corri")),
+            Self::Climb => (hand(Symbol::Tap), key!("tocca-scala")),
+            Self::Grab => (hand(Symbol::Tap), key!("tocca-liana")),
+            Self::Look => (hand(Symbol::Swipe), key!("tocca-visuale")),
+            Self::Sheet => (button(Symbol::Sheet), key!("tocca-scheda")),
+            Self::Map => (button(Symbol::Map), key!("tocca-mappa")),
+            Self::Goal | Self::Altar => return None,
+        })
     }
 
     /// Seconds after which it is said again to somebody who has read it and still has not done it. Without climbing nobody gets to the
@@ -225,6 +251,8 @@ pub struct Hints {
     rests: f32,
     /// Whether the player has done what is there
     is_done: bool,
+    /// Colour of the picture before its words
+    ink: Color,
     trail: Trail,
 }
 
@@ -245,34 +273,32 @@ impl Plate {
     }
 }
 
+/// The words of every hint for somebody who plays with his fingers.
+#[cfg(test)]
+pub fn for_fingers(hero: &Hero) -> Vec<String> {
+    let words = ALL.map(|hint| hint.by_finger(hero).map_or(hint.about().text, |(_, words)| words));
+    words.map(|words| text(words).into_owned()).into()
+}
+
 pub fn build(app: &mut App) {
     app.init_resource::<Hints>();
 }
 
-/// Size of the letters on a key, and of a picture in its place.
+/// Size of the letters on a key, and of a picture in its place. For fingers the size of a button, of the picture on it, and of a hand.
 const LETTERS: f32 = 15.0;
 const PICTURE: f32 = 30.0;
+const BUTTON: f32 = 38.0;
+const ON_BUTTON: f32 = 24.0;
+const HAND: f32 = 36.0;
 
 pub fn hang(commands: &mut Commands, root: Entity) {
-    let plate = Node {
-        position_type: PositionType::Absolute,
-        left: px(28),
-        // Above the life.
-        bottom: px(114),
-        padding: UiRect::new(px(13), px(18), px(10), px(10)),
-        border: UiRect::left(px(3)),
-        border_radius: BorderRadius::right(px(9)),
-        align_items: AlignItems::Center,
-        column_gap: px(13),
-        ..default()
-    };
     let looks = (
         BackgroundColor(NIGHT.with_alpha(GROUND)),
         BorderColor::all(GOLD),
         UiTransform::IDENTITY,
         Pickable::IGNORE,
     );
-    let plate = commands.spawn((plate, looks, ChildOf(root))).id();
+    let plate = commands.spawn((Node::default(), looks, ChildOf(root))).id();
     let sign = Node {
         justify_content: JustifyContent::Center,
         align_items: AlignItems::Center,
@@ -284,18 +310,11 @@ pub fn hang(commands: &mut Commands, root: Entity) {
     let letters = commands.spawn((letters(Cap::Other(None), LETTERS), ChildOf(cap))).id();
     let picture = commands
         .spawn((symbol(Symbol::Marker, PICTURE, GOLD), ChildOf(sign)))
-        .insert(Node {
-            position_type: PositionType::Absolute,
-            width: px(PICTURE),
-            height: px(PICTURE),
-            ..default()
-        })
+        .insert(picture(PICTURE))
         .id();
-    let narrow = Node {
-        max_width: px(390),
-        ..default()
-    };
-    let text = commands.spawn((words("", 18.0, IVORY), narrow, ChildOf(plate))).id();
+    let text = commands
+        .spawn((words("", 18.0, IVORY), Node::default(), ChildOf(plate)))
+        .id();
     commands.insert_resource(Plate {
         plate,
         cap,
@@ -303,6 +322,67 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         picture,
         text,
     });
+}
+
+/// It lies on the key or on the button, in the middle.
+fn picture(size: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: px(size),
+        height: px(size),
+        ..default()
+    }
+}
+
+/// Above the life, and with fingers below the task, above the thumb that leads the hero.
+pub fn arrange(form: Res<Form>, plate: Res<Plate>, mut shapes: Shapes) {
+    let place = Node {
+        position_type: PositionType::Absolute,
+        border: UiRect::left(px(3)),
+        border_radius: BorderRadius::right(px(9)),
+        align_items: AlignItems::Center,
+        column_gap: px(form.pick(13.0, 11.0)),
+        ..default()
+    };
+    shapes.node(
+        plate.plate,
+        form.pick(
+            Node {
+                left: px(28),
+                bottom: px(114),
+                padding: UiRect::new(px(13), px(18), px(10), px(10)),
+                ..place.clone()
+            },
+            Node {
+                left: px(16),
+                top: px(138),
+                padding: UiRect::new(px(10), px(14), px(6), px(6)),
+                ..place
+            },
+        ),
+    );
+    shapes.node(
+        plate.cap,
+        form.pick(
+            cap_node(LETTERS),
+            Node {
+                width: px(BUTTON),
+                height: px(BUTTON),
+                border: UiRect::all(px(1.5)),
+                border_radius: BorderRadius::MAX,
+                flex_shrink: 0.0,
+                ..default()
+            },
+        ),
+    );
+    shapes.letters(plate.text, form.pick(18.0, 16.0));
+    shapes.node(
+        plate.text,
+        Node {
+            max_width: px(form.pick(390.0, 280.0)),
+            ..default()
+        },
+    );
 }
 
 const GROUND: f32 = 0.84;
@@ -537,7 +617,7 @@ pub fn show(
     (time, plate, trouble): (Res<Time>, Res<Plate>, Res<SaveTrouble>),
     (game, realm, vines): (Option<Res<Game>>, Option<Res<Realm>>, Res<Vines>),
     (input, target, action): (Res<FrameInput>, Res<Target>, Res<MainAction>),
-    (goal, goal_at): (Res<Goal>, Res<GoalAt>),
+    (goal, goal_at, form): (Res<Goal>, Res<GoalAt>, Res<Form>),
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<(
         &Hero,
@@ -554,6 +634,7 @@ pub fn show(
     mut options: ResMut<Options>,
     mut hints: ResMut<Hints>,
     mut brush: Brush,
+    mut shapes: Shapes,
     mut caps: Query<&mut Cap>,
 ) {
     let (Some(game), Some(realm), Some(hero)) = (game, realm, heroes.iter().next()) else {
@@ -608,8 +689,15 @@ pub fn show(
         aside,
         trail: hints.trail,
     };
-    if let Some(hint) = hints.choose(&scene, delta) {
+    let mut hint = hints.choose(&scene, delta);
+    if form.is_changed() {
+        // The one that is there goes on in other words.
+        hint = hints.shown.map(|shown| ALL[shown]);
+    }
+    if let Some(hint) = hint {
         let About { sign, text: line, .. } = hint.about();
+        let by_finger = form.is_touch().then(|| hint.by_finger(hero)).flatten();
+        let (sign, line) = by_finger.unwrap_or((sign, line));
         let line = match hint {
             Hint::Power(slot) => {
                 let power = text(names::power(hero.power(slot)));
@@ -619,18 +707,22 @@ pub fn show(
             _ => text(line),
         };
         brush.write(plate.text, line);
-        let (letters, picture) = match sign {
+        let hand = form.pick(PICTURE, HAND);
+        let (letters, shown) = match sign {
             Sign::Key(control) => (Cap::Of(control), None),
             Sign::Pointer(name) => (Cap::Other(Some(name)), None),
-            Sign::Picture(picture, _) => (Cap::Other(None), Some(picture)),
+            Sign::Picture(picture, ink) => (Cap::Other(None), Some((picture, ink, hand))),
+            Sign::Button(picture, ink) => (Cap::Other(None), Some((picture, ink, ON_BUTTON))),
         };
         if let Ok(mut cap) = caps.get_mut(plate.letters) {
             *cap = letters;
         }
-        brush.show(plate.cap, picture.is_none());
-        brush.show(plate.picture, picture.is_some());
-        if let Some(picture) = picture {
-            brush.image(plate.picture, Some(picture.area()));
+        brush.show(plate.cap, !matches!(sign, Sign::Picture(..)));
+        brush.show(plate.picture, shown.is_some());
+        if let Some((symbol, ink, size)) = shown {
+            brush.image(plate.picture, Some(symbol.area()));
+            shapes.node(plate.picture, picture(size));
+            hints.ink = ink;
         }
     }
     draw(&hints, &plate, &mut brush);
@@ -638,9 +730,9 @@ pub fn show(
 
 fn draw(hints: &Hints, plate: &Plate, brush: &mut Brush) {
     brush.show(plate.plate, hints.share > 0.0);
-    let Some(shown) = hints.shown.filter(|_| hints.share > 0.0) else {
+    if hints.shown.is_none() || hints.share <= 0.0 {
         return;
-    };
+    }
     let share = hints.share;
     let fade = |color: Color| color.with_alpha(color.alpha() * share);
     // Well done.
@@ -651,8 +743,6 @@ fn draw(hints: &Hints, plate: &Plate, brush: &mut Brush) {
     brush.edge(plate.cap, fade(KEY_EDGE));
     brush.letters(plate.letters, fade(IVORY));
     brush.letters(plate.text, fade(words));
-    if let Sign::Picture(_, color) = ALL[shown].about().sign {
-        brush.tint(plate.picture, fade(color));
-    }
+    brush.tint(plate.picture, fade(hints.ink));
     brush.shift(plate.plate, -20.0 * (1.0 - share).powi(2), 0.0);
 }

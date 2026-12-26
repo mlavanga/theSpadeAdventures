@@ -5,6 +5,7 @@ use ts_contracts::{AppState, Loading};
 use ts_i18n::{Key, key, text};
 
 use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, approach, strong, symbol, words};
+use crate::screen::Form;
 
 /// The name under which this part reports to [`Loading`].
 const PART: &str = "ui";
@@ -14,15 +15,20 @@ const TIP_SECONDS: f32 = 6.0;
 /// Seconds until the forest is visible behind the title.
 const LIFTS: f32 = 0.9;
 
-const TIPS: [Key; 7] = [
-    key!("consiglio-altari"),
-    key!("consiglio-slancio"),
-    key!("consiglio-armi"),
-    key!("consiglio-energia"),
-    key!("consiglio-schivata"),
-    key!("consiglio-bussola"),
-    key!("consiglio-difficolta"),
+/// With keys and for fingers
+pub const TIPS: [[Key; 2]; 7] = [
+    [key!("consiglio-altari"); 2],
+    [key!("consiglio-slancio"), key!("consiglio-slancio-tocco")],
+    [key!("consiglio-armi"), key!("consiglio-armi-tocco")],
+    [key!("consiglio-energia"); 2],
+    [key!("consiglio-schivata"), key!("consiglio-schivata-tocco")],
+    [key!("consiglio-bussola"); 2],
+    [key!("consiglio-difficolta"); 2],
 ];
+
+fn tip(form: Form, number: usize) -> String {
+    text(TIPS[number % TIPS.len()][usize::from(form.is_touch)]).into_owned()
+}
 
 #[derive(Component)]
 pub struct Cover;
@@ -38,7 +44,11 @@ pub fn build(app: &mut App) {
     app.add_systems(Startup, cover);
 }
 
-fn cover(mut commands: Commands) {
+fn cover(mut commands: Commands, form: Res<Form>) {
+    lay(&mut commands, *form, 0);
+}
+
+fn lay(commands: &mut Commands, form: Form, number: usize) {
     let glow = RadialGradient {
         stops: vec![
             ColorStop::new(Color::srgb(0.06, 0.13, 0.085), percent(0)),
@@ -91,7 +101,7 @@ fn cover(mut commands: Commands) {
             BackgroundGradient::from(glow),
             Pickable::IGNORE,
             children![
-                symbol(Symbol::Emblem, 104.0, GOLD),
+                symbol(Symbol::Emblem, form.pick(104.0, 76.0), GOLD),
                 (
                     strong(text(key!("titolo")), 50.0, IVORY),
                     Node {
@@ -103,12 +113,12 @@ fn cover(mut commands: Commands) {
                 words(text(key!("caricamento")), 17.0, MIST),
                 (
                     Tip,
-                    words(text(TIPS[0]), 19.0, IVORY),
+                    words(tip(form, number), 19.0, IVORY),
                     TextLayout::justify(Justify::Center),
                     Node {
                         position_type: PositionType::Absolute,
-                        bottom: px(64),
-                        max_width: px(820),
+                        bottom: px(form.pick(64, 26)),
+                        max_width: px(form.pick(820.0, form.room.x - 120.0)),
                         ..default()
                     },
                 ),
@@ -121,6 +131,7 @@ pub fn draw(
     mut commands: Commands,
     time: Res<Time<Real>>,
     state: Res<State<AppState>>,
+    form: Res<Form>,
     mut loading: ResMut<Loading>,
     mut frames: Local<u32>,
     mut seconds: Local<f32>,
@@ -133,7 +144,14 @@ pub fn draw(
         return;
     };
     let delta = time.delta_secs();
-    if *state.get() != AppState::Loading {
+    let is_loading = *state.get() == AppState::Loading;
+    if is_loading && form.is_changed() && !form.is_added() {
+        // Another screen, or somebody has touched this one.
+        commands.entity(cover).despawn();
+        lay(&mut commands, *form, (*seconds / TIP_SECONDS) as usize);
+        return;
+    }
+    if !is_loading {
         for inside in &insides {
             commands.entity(inside).despawn();
         }
@@ -158,8 +176,8 @@ pub fn draw(
     *seconds += delta;
     let now = (*seconds / TIP_SECONDS) as usize;
     if now != before {
-        for mut tip in &mut tips {
-            tip.0 = text(TIPS[now % TIPS.len()]).into_owned();
+        for mut words in &mut tips {
+            words.0 = tip(*form, now);
         }
     }
 }

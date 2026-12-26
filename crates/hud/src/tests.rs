@@ -16,6 +16,8 @@ use ts_quests::{LESSON, What};
 
 use super::*;
 
+mod fingers;
+
 struct Test(App);
 
 /// In the middle of a deed that lasts for a while.
@@ -33,6 +35,11 @@ impl Test {
     }
 
     fn of(id: HeroId) -> Self {
+        Self::with(Self::parts(), id, ())
+    }
+
+    /// What the display needs of the engine.
+    fn parts() -> App {
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -40,19 +47,33 @@ impl Test {
             AssetPlugin::default(),
             ImagePlugin::default(),
             TransformPlugin,
-            ContractsPlugin,
         ))
-        .init_asset::<Font>()
-        .add_plugins(HudPlugin)
-        .insert_resource(TimeUpdateStrategy::ManualDuration(
-            std::time::Duration::from_secs(1) / 60,
-        ));
+        .init_asset::<Font>();
+        app
+    }
+
+    /// With more or fewer parts of the engine, and whatever else the camera needs.
+    fn with(app: App, id: HeroId, camera: impl Bundle) -> Self {
+        let mut test = Self::loading(app, id, camera);
+        // Loading ends by itself.
+        test.play(0.5);
+        test.go(AppState::InGame);
+        test
+    }
+
+    /// Before the first picture
+    fn loading(mut app: App, id: HeroId, camera: impl Bundle) -> Self {
+        app.add_plugins((ContractsPlugin, HudPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs(1) / 60,
+            ));
         let (realm, vines) = course();
         let start = realm.places.start;
         app.insert_resource(realm)
             .insert_resource(vines)
             .insert_resource(Game(Progress::new(id, Difficulty::Facile, 1)));
-        app.world_mut().spawn((MainCamera, Transform::from_translation(start)));
+        app.world_mut()
+            .spawn((MainCamera, Transform::from_translation(start), camera));
         app.world_mut().spawn((
             Hero { id, held: 0 },
             Way::default(),
@@ -67,11 +88,7 @@ impl Test {
         ));
         app.finish();
         app.cleanup();
-        let mut test = Self(app);
-        // Loading ends by itself.
-        test.play(0.5);
-        test.go(AppState::InGame);
-        test
+        Self(app)
     }
 
     fn play(&mut self, seconds: f32) {
@@ -1311,6 +1328,22 @@ fn every_key_on_the_display_is_the_one_that_the_player_has_chosen() {
     test.teaches("U", "per il superpotere Scossa Tellurica");
     test.choose_key(Control::PotereUno, "KeyZ");
     test.teaches("Z", "per il superpotere Scossa Tellurica");
+}
+
+/// Right after loading the display showed the key of before for a moment.
+#[test]
+fn the_keys_of_the_player_are_there_from_the_first_picture_on() {
+    let mut test = Test::loading(Test::parts(), HeroId::Toro, ());
+    let key = Bound {
+        code: "KeyU".into(),
+        label: String::new(),
+    };
+    let mut options = test.0.world_mut().resource_mut::<Options>();
+    options.0.bind(Control::PotereUno, key);
+    test.play(1.0 / 60.0);
+    assert_eq!(*test.0.world().resource::<State<AppState>>().get(), AppState::Loading);
+    assert!(test.shows("U") && test.shows("Maiusc"), "behind the loading screen");
+    assert!(!test.shows("Tab"));
 }
 
 const EVERYTHING: [&str; 16] = [

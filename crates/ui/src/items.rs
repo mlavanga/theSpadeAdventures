@@ -1,21 +1,25 @@
 //! What can be chosen on a page: which item is lit, and how keys and pointer reach it. There is one row of items per page. The arrows go
 //! through it, the pointer lights what it touches, Enter or a click chooses. Nothing can be chosen before it can be seen ([`Sight`]).
+//!
+//! Fingers have their own rules: `fingers.rs`.
 
 use bevy::ecs::system::SystemParam;
 use bevy::picking::cursor::{CursorIconPlugin, EntityCursor};
-use bevy::picking::pointer::PointerButton;
+use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 use ts_contracts::{Options, PlaySound, Sound};
 use ts_core::Control;
 
 use crate::curtain::{Cloth, Curtain};
+use crate::fingers::Hand;
 use crate::flow::{Action, Chosen, Page, Pages};
 use crate::loading::Cover;
 use crate::look::keyboard::is_pressed;
 use crate::look::{approach, blend};
 use crate::options::Change;
 use crate::pages::{Glance, travel_where_the_map_is_clicked};
+use crate::screen::Form;
 
 /// Counted from 0 on every page, from the first one to the last. Whatever is only there sometimes keeps its number for itself, so that the
 /// others keep theirs.
@@ -224,11 +228,13 @@ fn pushed(keys: &ButtonInput<KeyCode>, delta: f32, held: &mut Option<f32>) -> Op
 /// Only when it moves: a pointer that rests somewhere does not disturb whoever uses the keys.
 fn light_what_the_pointer_touches(
     moved: On<PointerMove>,
+    form: Res<Form>,
     items: Query<&Item>,
     mut pages: ResMut<Pages>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
-    if let Ok(item) = items.get(moved.entity)
+    if !is_of_a_finger(&form, moved.pointer.id)
+        && let Ok(item) = items.get(moved.entity)
         && item.index != pages.lit()
     {
         // The words may be lit already, in the place of others that are not there. From now on they are meant themselves.
@@ -242,15 +248,21 @@ fn light_what_the_pointer_touches(
     }
 }
 
+/// Whether `fingers.rs` answers for this pointer. As long as the player uses fingers that is every one: a browser calls a pen a mouse.
+pub fn is_of_a_finger(form: &Form, pointer: PointerId) -> bool {
+    form.is_touch || pointer.is_touch()
+}
+
 fn choose_what_is_clicked(
     mut click: On<PointerClick>,
+    form: Res<Form>,
     items: Query<&Item>,
     presses: Query<&Press>,
     sight: Sight,
     mut pages: ResMut<Pages>,
     mut chosen: MessageWriter<Chosen>,
 ) {
-    if click.button != PointerButton::Primary || !sight.is_clear() {
+    if click.button != PointerButton::Primary || is_of_a_finger(&form, click.pointer.id) || !sight.is_clear() {
         return;
     }
     if let Ok(item) = items.get(click.entity) {
@@ -263,10 +275,12 @@ fn choose_what_is_clicked(
     }
 }
 
-/// Lets the lit item light up and the others fade.
+/// Lets the lit item light up and the others fade. Under fingers nothing is lit but what one of them touches right now, and the hero who can
+/// be seen.
 pub fn shine(
     time: Res<Time<Real>>,
     pages: Res<Pages>,
+    (form, hand): (Res<Form>, Res<Hand>),
     items: Query<&Item>,
     mut glow: ResMut<Glow>,
     mut page: Local<Option<Page>>,
@@ -287,7 +301,11 @@ pub fn shine(
     let count = items.iter().map(|item| item.index + 1).max().unwrap_or(0);
     glow.0.resize(count, 0.0);
     let mut has_changed = !fresh.is_empty();
-    let lit = lit(&pages, items);
+    let lit = if form.is_touch && *page != Some(Page::Heroes) {
+        hand.pressed().and_then(|(_, item)| item)
+    } else {
+        lit(&pages, items)
+    };
     for (index, share) in glow.0.iter_mut().enumerate() {
         let goal = if Some(index) == lit { 1.0 } else { 0.0 };
         if *share != goal {

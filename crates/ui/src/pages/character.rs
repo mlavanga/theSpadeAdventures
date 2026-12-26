@@ -1,17 +1,19 @@
 //! The sheet of the hero. On the left what he is and carries, on the right what he was asked to do and what he got for it.
 
 use bevy::prelude::*;
-use ts_core::{Control, PersonId, Progress, SEEDS, Settings};
+use ts_core::{Control, PersonId, Progress, SEEDS};
 use ts_i18n::{Key, fill, key, names, text};
 use ts_rules::Gift;
 
 use super::{
     Facts, Parent, Slide, bar, caption, choice, column, effect, heading, hints, label_of, page, plate, row, say, shade,
-    sign, skill,
+    sign, skill, small, weapon_use,
 };
+use crate::fingers::list;
 use crate::flow::Action;
 use crate::look::keyboard::{cap_of, label};
 use crate::look::{ENERGY, GOLD, IVORY, LIFE, MIST, Symbol, strong, symbol, words};
+use crate::screen::Form;
 
 /// Widths of the two halves. The left one has the longer sentences.
 const HALVES: [f32; 2] = [610.0, 530.0];
@@ -46,7 +48,7 @@ fn place_of_the_followed_one(game: &Progress) -> usize {
     place.map_or(0, |place| place + 1)
 }
 
-fn errands(game: &Progress, settings: &Settings) -> Vec<Errand> {
+fn errands(facts: &Facts, game: &Progress) -> Vec<Errand> {
     let seeds = game.seed_count();
     let task = if seeds < SEEDS {
         "incarico-semi-trova"
@@ -56,13 +58,8 @@ fn errands(game: &Progress, settings: &Settings) -> Vec<Errand> {
     let story = (!game.is_won).then(|| Errand {
         index: 0,
         giver: PersonId::Mirta,
-        title: say("incarico-semi", Some(game), settings, &[]),
-        task: say(
-            task,
-            Some(game),
-            settings,
-            &[("fatti", seeds.into()), ("tutti", SEEDS.into())],
-        ),
+        title: say(facts, "incarico-semi", &[]),
+        task: say(facts, task, &[("fatti", seeds.into()), ("tutti", SEEDS.into())]),
         name: ts_quests::SEEDS,
     });
     let others = ts_quests::open(game).enumerate().map(|(place, open)| {
@@ -71,15 +68,15 @@ fn errands(game: &Progress, settings: &Settings) -> Vec<Errand> {
         Errand {
             index: place + 1,
             giver: open.quest.giver,
-            title: say(open.quest.title, Some(game), settings, &[]),
-            task: say(task, Some(game), settings, &progress),
+            title: say(facts, open.quest.title, &[]),
+            task: say(facts, task, &progress),
             name: open.quest.name,
         }
     });
     story.into_iter().chain(others).collect()
 }
 
-fn gifts(game: &Progress, settings: &Settings) -> Vec<Given> {
+fn gifts(facts: &Facts, game: &Progress) -> Vec<Given> {
     let finished = ts_quests::quests().iter().filter(|quest| game.has_finished(quest.name));
     let given = finished.filter_map(|quest| {
         let name = quest.gift?;
@@ -91,8 +88,8 @@ fn gifts(game: &Progress, settings: &Settings) -> Vec<Given> {
         };
         Some(Given {
             by: quest.giver,
-            name: say(name, Some(game), settings, &[]),
-            effect: say(&format!("{name}-effetto"), Some(game), settings, &[value]),
+            name: say(facts, name, &[]),
+            effect: say(facts, &format!("{name}-effetto"), &[value]),
         })
     });
     given.collect()
@@ -101,29 +98,31 @@ fn gifts(game: &Progress, settings: &Settings) -> Vec<Given> {
 pub fn character(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
     shade(sheet, 0.90);
     let Some(game) = facts.running() else { return };
-    let settings = &facts.options.0;
-    let (errands, gifts) = (errands(game, settings), gifts(game, settings));
+    let form = *facts.form;
+    let (errands, gifts) = (errands(facts, game), gifts(facts, game));
     let followed = place_of_the_followed_one(game);
-    // Whatever the compass does not show can be chosen, also when it is the only quest: once the story is told, nothing else leads there.
+    // Whatever the compass does not show can be chosen.
     let is_choice = errands.iter().any(|errand| errand.index != followed);
-    sheet.spawn((page(), slide, Pickable::IGNORE)).with_children(|page| {
-        heading(page, key!("scheda-titolo"));
+    let halves = |page: &mut Parent| {
         let both = Node {
             align_items: AlignItems::Stretch,
-            column_gap: px(20),
+            column_gap: px(form.pick(20, 12)),
             ..default()
         };
         page.spawn((both, Pickable::IGNORE)).with_children(|both| {
+            // On a phone they share what there is.
             let half = |width: f32| {
                 plate(Node {
-                    width: px(width),
-                    padding: UiRect::axes(px(22), px(12)),
+                    width: form.pick(px(width), auto()),
+                    flex_grow: form.pick(0.0, 1.0),
+                    flex_basis: form.pick(auto(), px(0)),
+                    padding: UiRect::axes(px(form.pick(22, 18)), px(12)),
                     ..column(5.0)
                 })
             };
             both.spawn(half(HALVES[0])).with_children(|half| {
                 hero(half, game, facts.vigour(game));
-                abilities(half, game, settings);
+                abilities(half, facts, game);
             });
             both.spawn(half(HALVES[1])).with_children(|half| {
                 half.spawn(caption(key!("scheda-incarichi")));
@@ -138,19 +137,35 @@ pub fn character(sheet: &mut Parent, slide: Slide, facts: &Facts, back: Key) {
                     ));
                 }
                 for errand in &errands {
-                    entry(half, errand, errand.index == followed, is_choice);
+                    entry(half, form, errand, errand.index == followed, is_choice);
                 }
                 half.spawn(caption(key!("scheda-doni")));
                 for given in &gifts {
                     gift(half, given);
                 }
                 if gifts.is_empty() {
-                    half.spawn(words(text(key!("scheda-senza-doni")), 15.5, MIST));
+                    // After the ending nobody asks for anything any more.
+                    let none = if game.is_won {
+                        key!("scheda-doni-mai")
+                    } else {
+                        key!("scheda-senza-doni")
+                    };
+                    half.spawn(words(text(none), 15.5, MIST));
                 }
             });
         });
+    };
+    if form.is_small {
+        small(sheet, slide, key!("scheda-titolo"), |page| {
+            list(page, &facts.rolled, column(0.0), halves);
+        });
+        return;
+    }
+    sheet.spawn((page(), slide, Pickable::IGNORE)).with_children(|page| {
+        heading(page, key!("scheda-titolo"));
+        halves(page);
     });
-    hints(sheet, is_choice.then_some(key!("aiuto-scegli")), Some(back));
+    hints(sheet, form, is_choice.then_some(key!("aiuto-scegli")), Some(back));
 }
 
 /// Who it is, how strong, and how much of that is left.
@@ -189,7 +204,8 @@ fn hero(half: &mut Parent, game: &Progress, [life, energy]: [[f32; 2]; 2]) {
 }
 
 /// What he heals and fights with, and the keys for it.
-fn abilities(half: &mut Parent, game: &Progress, settings: &Settings) {
+fn abilities(half: &mut Parent, facts: &Facts, game: &Progress) {
+    let (form, settings) = (*facts.form, &facts.options.0);
     let room = ts_rules::boon(game).flasks;
     half.spawn((row(12.0), Pickable::IGNORE)).with_children(|line| {
         line.spawn((row(1.0), Pickable::IGNORE)).with_children(|flasks| {
@@ -203,7 +219,9 @@ fn abilities(half: &mut Parent, game: &Progress, settings: &Settings) {
             &[("piene", game.sap.into()), ("tutte", room.into())],
         );
         line.spawn(words(count, 16.0, IVORY));
-        line.spawn(cap_of(settings, Control::Cura, 11.0));
+        if !form.is_touch {
+            line.spawn(cap_of(settings, Control::Cura, 11.0));
+        }
     });
     half.spawn(caption(key!("eroi-armi")));
     for (weapon, control) in game
@@ -212,9 +230,9 @@ fn abilities(half: &mut Parent, game: &Progress, settings: &Settings) {
         .into_iter()
         .zip([Control::ArmaUno, Control::ArmaDue])
     {
-        let about = text(names::weapon_use(weapon));
+        let about = weapon_use(form, weapon);
         let key = Some(label(settings, control));
-        skill(half, Symbol::Weapon(weapon), names::weapon(weapon), key, about);
+        skill(half, form, Symbol::Weapon(weapon), names::weapon(weapon), key, about);
     }
     half.spawn(caption(key!("eroi-superpoteri")));
     for (power, control) in game
@@ -224,19 +242,29 @@ fn abilities(half: &mut Parent, game: &Progress, settings: &Settings) {
         .zip([Control::PotereUno, Control::PotereDue])
     {
         let key = Some(label(settings, control));
-        skill(half, Symbol::Power(power), names::power(power), key, effect(power));
+        skill(
+            half,
+            form,
+            Symbol::Power(power),
+            names::power(power),
+            key,
+            effect(power),
+        );
     }
 }
 
 /// Whoever chooses a quest is led there by the compass. If it does so already, he only wants to get on. Without a choice the quest is only
 /// read, and Enter leads back as well.
-fn entry(half: &mut Parent, errand: &Errand, is_followed: bool, is_choice: bool) {
+fn entry(half: &mut Parent, form: Form, errand: &Errand, is_followed: bool, is_choice: bool) {
+    // A finger that touches it again does not want to leave.
+    let is_choice = is_choice && !(form.is_touch && is_followed);
     let action = if is_followed {
         Action::Back
     } else {
         Action::Follow(errand.name)
     };
     let node = Node {
+        min_height: px(form.finger()),
         padding: UiRect::new(px(10), px(10), px(5), px(6)),
         // The golden edge stands outside, and the symbols below each other.
         margin: UiRect::horizontal(px(-14)),
@@ -247,9 +275,15 @@ fn entry(half: &mut Parent, errand: &Errand, is_followed: bool, is_choice: bool)
         ..default()
     };
     let mut line = if is_choice {
-        half.spawn(choice(errand.index, action, node))
+        half.spawn(choice(form, errand.index, action, node))
     } else {
-        half.spawn((node, Pickable::IGNORE))
+        // Without any light the golden words say which one the compass shows.
+        let ground = if form.is_touch && is_followed {
+            GOLD.with_alpha(0.12)
+        } else {
+            Color::NONE
+        };
+        half.spawn((node, BackgroundColor(ground), Pickable::IGNORE))
     };
     line.with_children(|line| {
         line.spawn(symbol(sign(errand.giver), 34.0, GOLD));
@@ -304,8 +338,3 @@ fn gift(half: &mut Parent, given: &Given) {
         ],
     ));
 }
-
-/// In the tests this module answers for `ts_quests`, with two quests of its own. It stands at the end because the check of the texts in
-/// `ts_i18n` reads a file only as far as its first test.
-#[cfg(test)]
-use crate::tests::village as ts_quests;

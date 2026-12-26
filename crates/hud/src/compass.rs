@@ -9,13 +9,17 @@ use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
 use crate::eye::Eye;
+use crate::form::{Form, Shapes};
 use crate::goal::Goal;
 use crate::look::{Dark, GOLD, IVORY, LIFE, NIGHT, Symbol, dark, rim, strong, symbol, words};
-use crate::task;
+use crate::{pads, task, vitals};
 
-/// Width of the compass. It shows a little more than half a turn, so that east and west are there while the camera looks north.
+/// Width of the compass. It shows a little more than half a turn, so that east and west are there while the camera looks north. With fingers
+/// the life stands beside it, and it shows less.
 const WIDTH: f32 = 460.0;
-const HALF: f32 = WIDTH / 2.0;
+const NARROW: f32 = 240.0;
+/// Its ground gets brighter towards both ends, and there the marker is lost before the sky. So with fingers the ground goes on so far.
+const BEYOND: f32 = 40.0;
 const PIXELS_PER_RADIAN: f32 = WIDTH / (1.16 * PI);
 /// Angle between two marks.
 const MARK: f32 = FRAC_PI_2 / PER_QUARTER as f32;
@@ -25,6 +29,11 @@ const QUARTERS: i32 = 3;
 
 #[derive(Resource)]
 pub struct Compass {
+    place: Entity,
+    board: Entity,
+    window: Entity,
+    needle: Entity,
+    holder: Entity,
     strip: Entity,
     /// And where each of them is on the strip
     letters: [(Entity, f32); 2 * QUARTERS as usize + 1],
@@ -37,48 +46,22 @@ pub struct Compass {
     rise_metres: Entity,
     target: Entity,
     target_name: Entity,
+    target_track: Entity,
     target_life: Entity,
     /// Above the head of the enemy
     pointer: Entity,
+    row: Entity,
     seeds: [Entity; SEEDS as usize],
 }
 
 pub fn hang(commands: &mut Commands, root: Entity) {
-    let place = Node {
-        position_type: PositionType::Absolute,
-        top: px(18),
-        left: percent(50),
-        margin: UiRect::left(px(-HALF)),
-        width: px(WIDTH),
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        ..default()
-    };
-    let place = commands.spawn((place, Pickable::IGNORE, ChildOf(root))).id();
-    let board = Node {
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        padding: UiRect::bottom(px(5)),
-        ..default()
-    };
+    let place = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(root))).id();
     let ground = dark(Dark::Middle, 0.88);
-    let board = commands.spawn((board, ground, Pickable::IGNORE, ChildOf(place))).id();
-    let window = Node {
-        width: px(WIDTH),
-        height: px(34),
-        overflow: Overflow::clip(),
-        ..default()
-    };
-    let window = commands.spawn((window, Pickable::IGNORE, ChildOf(board))).id();
-    let strip = Node {
-        position_type: PositionType::Absolute,
-        left: px(HALF),
-        height: percent(100),
-        ..default()
-    };
-    let strip = commands
-        .spawn((strip, UiTransform::IDENTITY, Pickable::IGNORE, ChildOf(window)))
-        .id();
+    let board = (Node::default(), ground, Pickable::IGNORE, ChildOf(place));
+    let board = commands.spawn(board).id();
+    let window = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(board))).id();
+    let strip = (Node::default(), UiTransform::IDENTITY, Pickable::IGNORE);
+    let strip = commands.spawn((strip, ChildOf(window))).id();
     let marks = QUARTERS * PER_QUARTER;
     for index in (-marks..=marks).filter(|index| index % PER_QUARTER != 0) {
         mark(commands, strip, index);
@@ -88,23 +71,10 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         (mark(commands, strip, index), along(index))
     });
     // The way that the camera looks.
-    let needle = Node {
-        position_type: PositionType::Absolute,
-        left: px(HALF - 1.0),
-        bottom: px(0),
-        width: px(2),
-        height: px(7),
-        ..default()
-    };
-    commands.spawn((needle, BackgroundColor(IVORY), Pickable::IGNORE, ChildOf(window)));
+    let needle = (Node::default(), BackgroundColor(IVORY), Pickable::IGNORE);
+    let needle = commands.spawn((needle, ChildOf(window))).id();
 
-    let holder = Node {
-        width: px(WIDTH),
-        height: px(20),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    let holder = commands.spawn((holder, Pickable::IGNORE, ChildOf(board))).id();
+    let holder = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(board))).id();
     let marker = commands
         .spawn((
             symbol(Symbol::Marker, 20.0, GOLD),
@@ -137,34 +107,18 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         .id();
     let rise_metres = commands.spawn((words("", 16.0, IVORY), rim(), ChildOf(rise))).id();
 
-    let target = Node {
-        margin: UiRect::top(px(8)),
-        padding: UiRect::axes(px(18), px(6)),
-        border_radius: BorderRadius::all(px(9)),
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        row_gap: px(5),
-        ..default()
-    };
     let target = commands
         .spawn((
-            target,
+            Node::default(),
             BackgroundColor(NIGHT.with_alpha(0.84)),
             Pickable::IGNORE,
             ChildOf(place),
         ))
         .id();
     let target_name = commands.spawn((strong("", 17.0, IVORY), ChildOf(target))).id();
-    let track = Node {
-        width: px(240),
-        height: px(9),
-        border_radius: BorderRadius::all(px(3)),
-        overflow: Overflow::clip(),
-        ..default()
-    };
-    let track = commands
+    let target_track = commands
         .spawn((
-            track,
+            Node::default(),
             BackgroundColor(IVORY.with_alpha(0.14)),
             Pickable::IGNORE,
             ChildOf(target),
@@ -181,22 +135,13 @@ pub fn hang(commands: &mut Commands, root: Entity) {
             BackgroundColor(LIFE),
             UiTransform::IDENTITY,
             Pickable::IGNORE,
-            ChildOf(track),
+            ChildOf(target_track),
         ))
         .id();
 
-    let row = Node {
-        position_type: PositionType::Absolute,
-        left: px(28),
-        top: px(22),
-        padding: UiRect::axes(px(12), px(6)),
-        border_radius: BorderRadius::all(px(12)),
-        column_gap: px(8),
-        ..default()
-    };
     let row = commands
         .spawn((
-            row,
+            Node::default(),
             BackgroundColor(NIGHT.with_alpha(0.80)),
             Pickable::IGNORE,
             ChildOf(root),
@@ -221,6 +166,11 @@ pub fn hang(commands: &mut Commands, root: Entity) {
             .id()
     });
     commands.insert_resource(Compass {
+        place,
+        board,
+        window,
+        needle,
+        holder,
         strip,
         letters,
         marker,
@@ -231,10 +181,126 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         rise_metres,
         target,
         target_name,
+        target_track,
         target_life,
         pointer,
+        row,
         seeds,
     });
+}
+
+fn width(form: Form) -> f32 {
+    form.pick(WIDTH, NARROW)
+}
+
+pub fn arrange(form: Res<Form>, compass: Res<Compass>, mut shapes: Shapes) {
+    let width = width(*form);
+    let half = 0.5 * width;
+    let beyond = form.pick(0.0, BEYOND);
+    shapes.node(
+        compass.place,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(form.pick(18.0, 8.0)),
+            left: percent(50),
+            margin: UiRect::left(px(-half - beyond)),
+            width: px(width + 2.0 * beyond),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.board,
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            padding: UiRect::new(px(beyond), px(beyond), px(0), px(5)),
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.window,
+        Node {
+            width: px(width),
+            height: px(form.pick(34.0, 28.0)),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.strip,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(half),
+            height: percent(100),
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.needle,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(half - 1.0),
+            bottom: px(0),
+            width: px(2),
+            height: px(form.pick(7.0, 5.0)),
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.holder,
+        Node {
+            width: px(width),
+            height: px(20),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.target,
+        Node {
+            margin: UiRect::top(px(form.pick(8.0, 3.0))),
+            padding: UiRect::axes(px(18), px(form.pick(6.0, 4.0))),
+            border_radius: BorderRadius::all(px(9)),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(form.pick(5.0, 3.0)),
+            ..default()
+        },
+    );
+    shapes.letters(compass.target_name, form.pick(17.0, 16.0));
+    shapes.node(
+        compass.target_track,
+        Node {
+            width: px(form.pick(240.0, 200.0)),
+            height: px(9),
+            border_radius: BorderRadius::all(px(3)),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    );
+    // With fingers the bars of the hero are right below the seeds.
+    let place = form.pick(
+        Vec2::new(28.0, 22.0),
+        Vec2::new(vitals::BARS - 2.0, vitals::CORNER - 6.0),
+    );
+    let inside = form.pick(Vec2::new(12.0, 6.0), Vec2::new(8.0, 2.0));
+    shapes.node(
+        compass.row,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(place.x),
+            top: px(place.y),
+            padding: UiRect::axes(px(inside.x), px(inside.y)),
+            border_radius: BorderRadius::all(px(12)),
+            column_gap: px(form.pick(8.0, 5.0)),
+            ..default()
+        },
+    );
+    for seed in compass.seeds {
+        shapes.symbol(seed, form.pick(38.0, 22.0));
+    }
 }
 
 /// Pixels from the north to a mark on the strip.
@@ -332,11 +398,13 @@ pub fn show(
     goal: Res<Goal>,
     at: Res<GoalAt>,
     realm: Option<Res<Realm>>,
+    form: Res<Form>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<&Transform, With<Hero>>,
     mut brush: Brush,
     mut told: Local<Told>,
 ) {
+    let half = 0.5 * width(*form);
     let (Some(camera), Some(hero)) = (cameras.iter().next(), heroes.iter().next()) else {
         return;
     };
@@ -345,7 +413,7 @@ pub fn show(
     brush.shift(compass.strip, turned, 0.0);
     // Cut off at the end, an O would be a C.
     for (letter, at) in compass.letters {
-        brush.show(letter, (at + turned).abs() < HALF - 11.0);
+        brush.show(letter, (at + turned).abs() < half - 11.0);
     }
     let place = at.0;
     brush.show(compass.marker, place.is_some());
@@ -357,7 +425,7 @@ pub fn show(
     if let Some(place) = place {
         let way = place - hero.translation;
         let x = aside(way, camera.forward().into()) * PIXELS_PER_RADIAN;
-        let x = x.clamp(-HALF + 10.0, HALF - 10.0);
+        let x = x.clamp(-half + 10.0, half - 10.0);
         brush.shift(compass.marker, x.round(), 0.0);
         now.metres = rounded(way.length());
         now.rise = rise(way.y, before.rise);
@@ -378,19 +446,51 @@ pub fn show(
     }
 }
 
+/// What the arrow of an enemy must not lie on.
+#[derive(Clone, Copy)]
+struct Taken {
+    /// Pixels at the lower edge: the hero, his bars, his weapons and his powers come first.
+    below: f32,
+    /// From this corner to here stand the seeds and the task, and with fingers the life.
+    upper_left: Vec2,
+    /// And so far from these two corners the buttons for fingers.
+    upper_right: Vec2,
+    lower_right: Vec2,
+}
+
+impl Taken {
+    fn by(form: Form, upper_left: Vec2) -> Self {
+        let [upper_right, lower_right] = pads::taken(form);
+        Self {
+            below: form.pick(130.0, 76.0),
+            upper_left,
+            upper_right,
+            lower_right,
+        }
+    }
+}
+
 /// Where the arrow of an enemy stands, and how far it is turned. Over his head it points down. If he is out of the picture, or as good as,
-/// it stays at the edge and points to him. `aside` is the angle from where the camera looks to him, for the one behind it. The seeds and
-/// the task take the upper left corner as far as `taken`.
-fn held(head: Option<Vec2>, aside: f32, screen: Vec2, taken: Vec2) -> (Vec2, f32) {
-    // At the lower edge the bars, the weapons and the powers come first.
-    let (first, last) = (Vec2::new(30.0, 48.0), screen - Vec2::new(30.0, 130.0));
+/// it stays at the edge and points to him. `aside` is the angle from where the camera looks to him, for the one behind it.
+fn held(head: Option<Vec2>, aside: f32, screen: Vec2, taken: Taken) -> (Vec2, f32) {
+    let (first, last) = (Vec2::new(30.0, 48.0), screen - Vec2::new(30.0, taken.below));
     // From the side to the middle of the lower edge while he goes behind the camera
     let behind = || screen * Vec2::new(0.5 + 1.5 * aside.sin(), 0.5 - 1.5 * aside.cos());
     let head = head.unwrap_or_else(behind);
     let mut place = head.clamp(first, last.max(first));
-    let free = taken + Vec2::new(0.5 * POINTER, POINTER);
+    // Below or above of what stands in the corners, not on it
+    let near = Vec2::new(0.5 * POINTER, POINTER);
+    let free = taken.upper_left + near;
     if place.x < free.x && place.y < free.y {
-        // Below them, not on them
+        place.y = free.y;
+    }
+    let from_right = screen.x - place.x;
+    let free = taken.upper_right + near;
+    if from_right < free.x && place.y < free.y {
+        place.y = free.y;
+    }
+    let free = Vec2::new(taken.lower_right.x + near.x, screen.y - taken.lower_right.y);
+    if from_right < free.x && place.y > free.y {
         place.y = free.y;
     }
     let way = head - place;
@@ -411,7 +511,7 @@ pub fn show_target(
     compass: Res<Compass>,
     target: Res<Target>,
     enemies: Query<(&Enemy, &Life, Option<&Body>, Option<&Transform>)>,
-    (line, task): (Res<task::Line>, Res<task::Shown>),
+    (form, line, task): (Res<Form>, Res<task::Line>, Res<task::Shown>),
     nodes: Query<&ComputedNode>,
     eye: Eye,
     mut brush: Brush,
@@ -428,7 +528,7 @@ pub fn show_target(
         if let (Some(body), Some(transform)) = (body, transform) {
             let head = transform.translation + Vec3::Y * (body.mover.shape.height + ABOVE);
             let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
-            let taken = line.room(&task, &nodes);
+            let taken = Taken::by(*form, line.room(*form, &task, &nodes));
             place = aside
                 .zip(eye.screen())
                 .map(|(aside, screen)| held(eye.see(head), aside, screen, taken));
@@ -468,6 +568,11 @@ impl Compass {
         self.goal
     }
 
+    /// What is dark behind it
+    pub fn ground(&self) -> Entity {
+        self.board
+    }
+
     pub fn pointer(&self) -> Entity {
         self.pointer
     }
@@ -483,6 +588,8 @@ impl Compass {
 
 #[cfg(test)]
 mod tests {
+    use ts_contracts::Means;
+
     use super::*;
 
     /// After a roll the troll was below the picture, and nothing told where.
@@ -491,7 +598,7 @@ mod tests {
         let screen = Vec2::new(1280.0, 720.0);
         // The longest line of a quest, in two rows
         let taken = Vec2::new(412.0, 130.0);
-        let held = |head: Option<Vec2>, aside: f32| held(head, aside, screen, taken);
+        let held = |head: Option<Vec2>, aside: f32| held(head, aside, screen, Taken::by(Form::default(), taken));
         let over = Vec2::new(500.0, 300.0);
         assert_eq!(held(Some(over), 0.0), (over, 0.0));
         let inner = Rect::new(20.0, 40.0, 1260.0, 600.0);
@@ -522,6 +629,42 @@ mod tests {
         for step in 1..=100 {
             let far = around(step).distance(around(step - 1));
             assert!(far < 65.0, "{far} pixels at step {step}");
+        }
+    }
+
+    #[test]
+    fn the_arrow_of_an_enemy_never_lies_on_what_a_finger_presses() {
+        for (screen, dp) in [
+            ((900.0, 437.8), 1.2162),
+            ((932.7, 420.0), 1.0194),
+            ((900.0, 562.5), 0.7031),
+        ] {
+            let screen = Vec2::from(screen);
+            let form = Form {
+                means: Means::Touch,
+                dp,
+                lift: if screen.y > 500.0 { 60.0 * dp } else { 0.0 },
+            };
+            let upper_left = Vec2::new(320.0, 112.0);
+            let taken = Taken::by(form, upper_left);
+            let corners = [
+                Rect::from_corners(Vec2::ZERO, upper_left),
+                Rect::from_corners(
+                    Vec2::X * screen,
+                    Vec2::new(screen.x - taken.upper_right.x, taken.upper_right.y),
+                ),
+                Rect::from_corners(screen, screen - taken.lower_right),
+            ];
+            for step in 0..200 {
+                let aside = PI * (step as f32 / 100.0 - 1.0);
+                for head in [None, Some(screen * (0.5 + 0.8 * Vec2::new(aside.sin(), -aside.cos())))] {
+                    let (place, _) = held(head, aside, screen, taken);
+                    let arrow = Rect::from_corners(place - Vec2::new(17.0, 35.0), place + Vec2::X * 17.0);
+                    for corner in corners {
+                        assert!(arrow.intersect(corner).is_empty(), "{place} on {screen}: {corner:?}");
+                    }
+                }
+            }
         }
     }
 

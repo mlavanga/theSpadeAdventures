@@ -4,9 +4,13 @@
 //! Everything is created once, while loading, and stays. Systems only write what has changed, and only move things (`UiTransform`)
 //! instead of laying them out again. All of it lets the pointer through, because `ts_input` counts everything else as interface.
 //!
-//! - The next thing to show: its nodes and its system in one of the modules, the nodes hung up in [`hang`], the system registered below.
+//! There are two displays, for keys and for fingers (`ts_contracts::Means`), and the player may change at any moment: see `form`.
+//!
+//! - The next thing to show: its nodes in one of the modules, hung up in [`hang`], their places for both displays in its `arrange`, and its
+//!   system registered below.
 //! - The next enemy, power, weapon, place or quest appears by itself. The next goal: `goal::Goal`. The next hint: `hints::Hint`.
-//! - What a part of the display does is a `ts_core::Control`. Which key that is, is written in `caps` alone.
+//! - What a part of the display does is a `ts_core::Control`. Which key that is, is written in `caps` alone. What a finger presses for it is in
+//!   `pads`.
 //! - Colours, letters and symbols come from `crates/ui/src/look`, the texts from `assets/i18n/it/hud.ftl`, those of the quests from
 //!   `dialoghi.ftl`.
 
@@ -14,12 +18,14 @@ mod brush;
 mod caps;
 mod compass;
 mod eye;
+mod form;
 mod goal;
 mod hands;
 mod hints;
 #[path = "../../ui/src/look/mod.rs"]
 pub mod look;
 mod notes;
+mod pads;
 mod task;
 mod vitals;
 
@@ -27,6 +33,7 @@ mod vitals;
 mod tests;
 
 use bevy::prelude::*;
+use bevy::ui::UiSystems;
 use ts_contracts::{AppState, Loading, Phase, SaveTrouble, ShowSet};
 use ts_i18n::Value;
 
@@ -50,9 +57,23 @@ impl Plugin for HudPlugin {
         hints::build(app);
         app.init_resource::<UiScale>()
             .init_resource::<goal::Goal>()
+            .init_resource::<form::Form>()
             .world_mut()
             .resource_mut::<Loading>()
             .report(PART, 0.0);
+        let arrange = || {
+            let parts = (
+                form::choose,
+                vitals::arrange,
+                pads::arrange,
+                compass::arrange,
+                task::arrange,
+                notes::arrange,
+                hints::arrange,
+            );
+            let arrange = parts.chain().run_if(resource_changed::<form::Form>);
+            (form::fit, arrange).chain()
+        };
         let show = (
             (vitals::show, vitals::redden).chain(),
             (
@@ -62,10 +83,12 @@ impl Plugin for HudPlugin {
                 hands::show_action,
                 hands::clear_the_hero,
             )
-                .chain(),
+                .chain()
+                .run_if(not(form::is_touch)),
+            (pads::show, pads::show_stick).chain().run_if(form::is_touch),
             (compass::show, compass::show_target, compass::show_seeds, task::show).chain(),
             (notes::name_places, notes::name_quests, notes::show_banners).chain(),
-            (hints::show, caps::write).chain(),
+            hints::show,
         );
         app.add_systems(Startup, hang)
             .add_systems(
@@ -76,14 +99,20 @@ impl Plugin for HudPlugin {
             .add_systems(
                 Update,
                 (
+                    arrange(),
+                    notes::place_saving,
                     appear,
                     goal::choose.run_if(in_state(AppState::InGame)),
                     show.chain().run_if(in_state(Phase::Running)),
+                    // Always, so that the keys are right behind the loading screen and after a pause.
+                    caps::write,
                     notes::show_saving.run_if(not(in_state(AppState::Loading))),
                 )
                     .chain()
                     .in_set(ShowSet::Interface),
-            );
+            )
+            // Once more, because `ts_ui` may have set another scale since then.
+            .add_systems(PostUpdate, arrange().before(UiSystems::Prepare));
     }
 }
 
@@ -97,6 +126,7 @@ fn hang(mut commands: Commands) {
     let root = commands.spawn((Display, root, GlobalZIndex(10), Pickable::IGNORE)).id();
     vitals::hang(&mut commands, root);
     hands::hang(&mut commands, root);
+    pads::hang(&mut commands, root);
     compass::hang(&mut commands, root);
     task::hang(&mut commands, root);
     notes::hang(&mut commands, root);

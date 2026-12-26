@@ -118,6 +118,7 @@ fn on_many_maps(realm: &Realm, mut check: impl FnMut(&Plan, &dyn Fn(Vec3) -> Vec
         let plan = Plan::new(Scene {
             realm,
             chart,
+            side: SIDE,
             hero: (feet, 0.0),
             goal,
             route: &route,

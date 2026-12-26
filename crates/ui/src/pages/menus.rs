@@ -5,13 +5,14 @@ use ts_contracts::SaveTrouble;
 use ts_i18n::{Key, key, text};
 
 use super::motion::{Pulse, Slide};
-use super::{Facts, Parent, column, entry, full, heading, hints, line, side_shade, summary, warning};
+use super::{ENDS, Facts, Parent, column, entry, full, heading, hints, line, row, side_shade, summary, warning};
 use crate::flow::{Action, Page};
 use crate::items::Item;
 use crate::look::{self, Dark, GOLD, IVORY, MIST, Symbol, rim, strong, symbol, words};
+use crate::screen::Form;
 
 /// Name of the game over the living forest. A click anywhere is as good as Enter.
-pub fn title(sheet: &mut Parent) {
+pub fn title(sheet: &mut Parent, form: Form) {
     for (dark, alpha, height) in [(Dark::Top, 0.80, 74.0), (Dark::Bottom, 0.82, 40.0)] {
         let place = Node {
             position_type: PositionType::Absolute,
@@ -25,13 +26,18 @@ pub fn title(sheet: &mut Parent) {
     let whole = Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
-        padding: UiRect::top(px(92)),
+        padding: UiRect::top(px(form.pick(92, 44))),
         ..full()
     };
     let start = Node {
         position_type: PositionType::Absolute,
-        bottom: px(76),
+        bottom: px(form.pick(76, 40)),
         ..default()
+    };
+    let begin = if form.is_touch {
+        key!("titolo-tocca")
+    } else {
+        key!("titolo-inizio")
     };
     let item = Item {
         index: 0,
@@ -41,9 +47,9 @@ pub fn title(sheet: &mut Parent) {
         item,
         whole,
         children![
-            symbol(Symbol::Emblem, 128.0, GOLD),
+            symbol(Symbol::Emblem, form.pick(128.0, 88.0), GOLD),
             (
-                strong(text(key!("titolo")), 84.0, IVORY),
+                strong(text(key!("titolo")), form.pick(84.0, 62.0), IVORY),
                 rim(),
                 Node {
                     margin: UiRect::top(px(10)),
@@ -51,16 +57,23 @@ pub fn title(sheet: &mut Parent) {
                 }
             ),
             line(220.0),
-            (words(text(key!("titolo-motto")), 24.0, IVORY.with_alpha(0.86)), rim()),
-            (Pulse, strong(text(key!("titolo-inizio")), 28.0, GOLD), rim(), start),
+            (
+                words(
+                    text(key!("titolo-motto")),
+                    form.pick(24.0, 21.0),
+                    IVORY.with_alpha(0.86)
+                ),
+                rim()
+            ),
+            (Pulse, strong(text(begin), 28.0, GOLD), rim(), start),
         ],
     ));
 }
 
-fn list(gap: f32) -> Node {
+fn list(form: Form, gap: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,
-        left: px(60),
+        left: px(form.pick(60.0, ENDS)),
         top: px(0),
         bottom: px(0),
         justify_content: JustifyContent::Center,
@@ -68,17 +81,35 @@ fn list(gap: f32) -> Node {
     }
 }
 
-/// The choices below each other. Each keeps its number, whether the one before it is there or not.
-fn entries<const N: usize>(list: &mut Parent, choices: [(Key, Action, bool); N]) {
-    for (index, (label, action, is_there)) in choices.into_iter().enumerate() {
-        if is_there {
-            entry(list, index, label, action);
+/// The choices below each other, on a phone two in a line. Each keeps its number, whether the one before it is there or not.
+fn entries<const N: usize>(list: &mut Parent, form: Form, choices: [(Key, Action, bool); N]) {
+    let node = Node {
+        flex_wrap: FlexWrap::Wrap,
+        max_width: px(form.pick(390, 2 * 204 + 8)),
+        column_gap: px(8),
+        row_gap: px(form.pick(4, 8)),
+        ..default()
+    };
+    list.spawn((node, Pickable::IGNORE)).with_children(|list| {
+        for (index, (label, action, is_there)) in choices.into_iter().enumerate() {
+            if is_there {
+                entry(list, form, index, label, action);
+            }
         }
-    }
+    });
 }
 
 /// Where the summary of a game stands beside a list.
-fn beside() -> Node {
+fn beside(form: Form) -> Node {
+    if form.is_small {
+        return Node {
+            position_type: PositionType::Absolute,
+            right: px(ENDS),
+            top: px(0),
+            bottom: px(0),
+            ..row(0.0)
+        };
+    }
     Node {
         position_type: PositionType::Absolute,
         right: px(64),
@@ -88,6 +119,7 @@ fn beside() -> Node {
 }
 
 pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
+    let form = *facts.form;
     side_shade(sheet, Dark::Left, 0.97, 90.0);
     let saved = facts.to_continue();
     let choices = [
@@ -100,47 +132,53 @@ pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         // A page in the browser is closed by the browser.
         (key!("menu-esci"), Action::Quit, cfg!(not(target_arch = "wasm32"))),
     ];
-    sheet.spawn((list(4.0), slide, Pickable::IGNORE)).with_children(|list| {
-        list.spawn((
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(16),
-                margin: UiRect::bottom(px(4)),
-                ..default()
-            },
-            Pickable::IGNORE,
-            children![
-                symbol(Symbol::Emblem, 60.0, GOLD),
-                (strong(text(key!("titolo")), 38.0, IVORY), rim()),
-            ],
-        ));
-        list.spawn((
-            Node {
-                height: px(14),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ));
-        entries(list, choices);
-    });
-    sheet.spawn((beside(), Pickable::IGNORE)).with_children(|place| {
+    sheet
+        .spawn((list(form, 4.0), slide, Pickable::IGNORE))
+        .with_children(|list| {
+            list.spawn((
+                Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(16),
+                    margin: UiRect::bottom(px(4)),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                children![
+                    symbol(Symbol::Emblem, form.pick(60.0, 46.0), GOLD),
+                    (strong(text(key!("titolo")), form.pick(38.0, 30.0), IVORY), rim()),
+                ],
+            ));
+            list.spawn((
+                Node {
+                    height: px(14),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            entries(list, form, choices);
+        });
+    sheet.spawn((beside(form), Pickable::IGNORE)).with_children(|place| {
         let title = key!("partita-titolo");
         match (&saved, *facts.trouble) {
-            (Some(game), SaveTrouble::Restored) => summary(place, title, game, Some(key!("partita-copia"))),
-            (Some(game), SaveTrouble::TooNew) => summary(place, title, game, Some(key!("partita-senza"))),
-            (Some(game), _) => summary(place, title, game, None),
-            (None, SaveTrouble::TooNew) => warning(place, key!("partita-recente"), key!("partita-recente-testo")),
-            (None, SaveTrouble::Lost) => warning(place, key!("partita-rovinata"), key!("partita-rovinata-testo")),
+            (Some(game), SaveTrouble::Restored) => summary(place, form, title, game, Some(key!("partita-copia"))),
+            (Some(game), SaveTrouble::TooNew) => summary(place, form, title, game, Some(key!("partita-senza"))),
+            (Some(game), _) => summary(place, form, title, game, None),
+            (None, SaveTrouble::TooNew) => warning(place, form, key!("partita-recente"), key!("partita-recente-testo")),
+            (None, SaveTrouble::Lost) => {
+                warning(place, form, key!("partita-rovinata"), key!("partita-rovinata-testo"));
+            }
             (None, _) => {}
         }
     });
-    hints(sheet, Some(key!("aiuto-scegli")), None);
+    hints(sheet, form, Some(key!("aiuto-scegli")), None);
 }
 
 pub fn pause(sheet: &mut Parent, slide: Slide, facts: &Facts) {
+    let form = *facts.form;
     super::shade(sheet, 0.60);
     side_shade(sheet, Dark::Left, 0.97, 90.0);
-    sheet.spawn((list(4.0), slide, Pickable::IGNORE)).with_children(|list| {
+    let place = list(form, 4.0);
+    sheet.spawn((place, slide, Pickable::IGNORE)).with_children(|list| {
         heading(list, key!("pausa-titolo"));
         let choices = [
             (key!("pausa-riprendi"), Action::Resume, true),
@@ -152,7 +190,7 @@ pub fn pause(sheet: &mut Parent, slide: Slide, facts: &Facts) {
             (key!("menu-comandi"), Action::Open(Page::Controls), true),
             (key!("pausa-menu"), Action::Leave, true),
         ];
-        entries(list, choices);
+        entries(list, form, choices);
         let note = if facts.can_save() {
             key!("pausa-nota")
         } else {
@@ -161,16 +199,18 @@ pub fn pause(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         list.spawn((
             words(text(note), 16.0, MIST),
             Node {
-                max_width: px(366),
-                margin: UiRect::new(px(24), px(0), px(6), px(0)),
+                max_width: px(form.pick(366, 400)),
+                margin: UiRect::new(px(form.pick(24, 4)), px(0), px(6), px(0)),
                 ..default()
             },
         ));
     });
     if let Some(progress) = facts.running() {
-        sheet.spawn((beside(), Pickable::IGNORE)).with_children(|place| {
-            summary(place, key!("partita-titolo"), progress, None);
+        sheet.spawn((beside(form), Pickable::IGNORE)).with_children(|place| {
+            summary(place, form, key!("partita-titolo"), progress, None);
         });
     }
-    hints(sheet, Some(key!("aiuto-scegli")), Some(key!("aiuto-riprendi")));
+    // For fingers the first one of the choices leads back.
+    let back = (!form.is_touch).then_some(key!("aiuto-riprendi"));
+    hints(sheet, form, Some(key!("aiuto-scegli")), back);
 }
