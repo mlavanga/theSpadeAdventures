@@ -40,13 +40,22 @@ const ELDERS: [EnemyKind; 3] = [
 ];
 
 /// Who goes through the long fights: they walk or fly, and each of them moves in another way. Whoever cannot walk would not get through them.
-const TRIED: [EnemyKind; 5] = [
+const TRIED: [EnemyKind; 6] = [
     ELDERS[0],
     ELDERS[1],
     ELDERS[2],
     EnemyKind::GiaguaroDOmbra,
     EnemyKind::SentinellaTrivella,
+    EnemyKind::TrollDelleRadici,
 ];
+
+/// Seconds until somebody who comes out of the ground stands on it.
+fn emerges(kind: EnemyKind) -> f32 {
+    match ts_ai::species(kind).comes {
+        ts_ai::Comes::Rises { lasts, .. } => lasts,
+        ts_ai::Comes::Runs => 0.0,
+    }
+}
 
 /// Everything that was said during a test.
 #[derive(Resource, Default)]
@@ -349,6 +358,8 @@ fn seen(app: &mut App, prey: Entity, known: &mut Vec<Entity>) -> Vec<(EnemyKind,
 
 #[test]
 fn a_whole_ambush_comes_from_out_of_sight() {
+    // Whoever comes out of the ground does so in front of the hero.
+    let party: Vec<EnemyKind> = TRIED.into_iter().filter(|kind| emerges(*kind) == 0.0).collect();
     let mut rng = Rng::new(5, "ambushes");
     for round in 0..40 {
         let mut app = game(Difficulty::Medio);
@@ -357,9 +368,9 @@ fn a_whole_ambush_comes_from_out_of_sight() {
         if let Some(mut body) = app.world_mut().get_mut::<Body>(prey) {
             body.turn_to(look - at, std::f32::consts::PI);
         }
-        app.world_mut().resource_mut::<Ready>().0 = TRIED.to_vec();
+        app.world_mut().resource_mut::<Ready>().0.clone_from(&party);
         app.update();
-        crate::ambush::call(app.world_mut(), TRIED.to_vec());
+        crate::ambush::call(app.world_mut(), party.clone());
         let mut known = Vec::new();
         for _ in 0..5 * 60 {
             app.update();
@@ -368,7 +379,7 @@ fn a_whole_ambush_comes_from_out_of_sight() {
                 break;
             }
         }
-        assert_eq!(known.len(), TRIED.len(), "round {round}");
+        assert_eq!(known.len(), party.len(), "round {round}");
     }
 }
 
@@ -672,7 +683,7 @@ fn blows_push_and_stagger_and_the_defeated_dissolve_after_two_seconds() {
         let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 3.0, 26.0));
         hero(&mut app, at, 1e5);
         let foe = crate::summon(app.world_mut(), *kind, from, at - from);
-        seconds(&mut app, 0.2);
+        seconds(&mut app, 0.2 + emerges(*kind));
         let full = app.world().get::<Life>(foe).map_or(0.0, |life| life.full);
         let before = app.world().get::<Body>(foe).map_or(Vec3::ZERO, |body| body.mover.feet);
         blow(&mut app, foe, 0.3 * full);
@@ -1706,7 +1717,7 @@ fn whoever_falls_shakes_the_ground_once_on_every_screen() {
             let from = ground(&app, 0.0, 26.0);
             let foe = crate::summon(app.world_mut(), kind, from, at - from);
             let play = |app: &mut App, seconds: f32| (0..(seconds * rate as f32) as u32).for_each(|_| app.update());
-            play(&mut app, 0.3);
+            play(&mut app, 0.3 + emerges(kind));
             blow(&mut app, foe, 1e6);
             app.world_mut().resource_mut::<Thuds>().0 = 0;
             play(&mut app, 1.8);

@@ -359,10 +359,11 @@ impl Dress {
 }
 
 /// How much a body reflects like a mirror, as in [`StandardMaterial::reflectance`]. The haze of the forest shines from all sides: with the usual
-/// value it paints black fur grey.
+/// value it paints black fur grey, and wet mud silver at its edges.
 fn mirror(kind: EnemyKind) -> f32 {
     match kind {
         EnemyKind::GiaguaroDOmbra | EnemyKind::Mapinguari => 0.2,
+        EnemyKind::ReDellaFangaia => 0.3,
         _ => StandardMaterial::default().reflectance,
     }
 }

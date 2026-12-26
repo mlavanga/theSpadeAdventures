@@ -35,6 +35,7 @@ mod boss;
 pub mod clay;
 mod foes;
 mod gleam;
+mod guise;
 pub mod kinds;
 mod looks;
 pub mod maths;
@@ -60,7 +61,7 @@ impl Plugin for EnemiesPlugin {
     fn build(&self, app: &mut App) {
         rules(app);
         looks::build(app);
-        boss::dress(app);
+        guise::build(app);
     }
 }
 

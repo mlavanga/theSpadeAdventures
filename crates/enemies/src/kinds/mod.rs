@@ -4,8 +4,10 @@
 mod drill;
 mod drone;
 mod jaguar;
+mod roots;
 mod spider;
 mod troll;
+mod troll_frame;
 
 use bevy::prelude::*;
 use ts_core::EnemyKind;
@@ -26,12 +28,13 @@ pub struct Thrown {
 }
 
 /// The kinds that have a body of their own. The others would wear that of their elder, but nobody sends them.
-pub const BODIES: [EnemyKind; 5] = [
+pub const BODIES: [EnemyKind; 6] = [
     EnemyKind::RagnoTessitore,
     EnemyKind::DroneSegatore,
     EnemyKind::TrollDiFango,
     EnemyKind::GiaguaroDOmbra,
     EnemyKind::SentinellaTrivella,
+    EnemyKind::TrollDelleRadici,
 ];
 
 /// The kinds whose body is there. Nobody else is sent to the player.
@@ -59,6 +62,7 @@ pub fn model(kind: EnemyKind) -> Option<Model> {
         EnemyKind::TrollDiFango => Some(troll::model()),
         EnemyKind::GiaguaroDOmbra => Some(jaguar::model()),
         EnemyKind::SentinellaTrivella => Some(drill::model()),
+        EnemyKind::TrollDelleRadici => Some(roots::model()),
         _ => None,
     }
 }
@@ -71,6 +75,7 @@ pub fn motion(kind: EnemyKind) -> Box<dyn Motion> {
         EnemyKind::TrollDiFango => Box::new(troll::Troll::default()),
         EnemyKind::GiaguaroDOmbra => Box::new(jaguar::Jaguar::default()),
         EnemyKind::SentinellaTrivella => Box::new(drill::Drill::default()),
+        EnemyKind::TrollDelleRadici => Box::new(roots::Roots::default()),
         _ => motion(kind.elder()),
     }
 }
@@ -82,6 +87,7 @@ pub fn eyes(kind: EnemyKind) -> LinearRgba {
         EnemyKind::DroneSegatore => LinearRgba::rgb(7.0, 0.35, 0.05),
         EnemyKind::TrollDiFango => LinearRgba::rgb(3.6, 1.7, 0.12),
         EnemyKind::GiaguaroDOmbra => LinearRgba::rgb(0.10, 3.0, 2.5),
+        EnemyKind::TrollDelleRadici => LinearRgba::rgb(3.8, 0.95, 0.03),
         _ => eyes(kind.elder()),
     }
 }

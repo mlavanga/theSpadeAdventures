@@ -1,6 +1,6 @@
 //! Troll di Fango: 2.8 m of muscles, mud and moss, with arms down to the knees.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 
 use bevy::prelude::*;
 use ts_ai::{Form, Mood};
@@ -8,95 +8,43 @@ use ts_core::Rng;
 use ts_enemies::clay::{Clay, Spot};
 use ts_enemies::maths::{self, about_x, about_y, about_z};
 use ts_enemies::noise::{self, layers, step};
-use ts_enemies::rig::{Foot, Model, Motion, Now, Signs, bend, bone, ease};
-use ts_enemies::shape::{Hold, Look, Point, Ring, Shape};
+use ts_enemies::rig::{Model, Motion, Now, Signs, ease};
+use ts_enemies::shape::{Hold, Look, Ring, Shape};
 use ts_enemies::skin::Grain;
 
-const HIPS: usize = 0;
-const BELLY: usize = 1;
-const CHEST: usize = 2;
-const HEAD: usize = 3;
-const JAW: usize = 4;
-/// Upper arm, forearm, hand and fingers, first on the right.
-const ARMS: [usize; 2] = [5, 9];
-/// Thigh, shin and foot.
-const LEGS: [usize; 2] = [13, 16];
+use super::troll_frame::{
+    self as frame, ARMS, BELLY, Build, CHEST, DAZED, Frame, Goal, HEAD, HIPS, JAW, Key, LEGS, REEL, sign, tuft,
+};
+
 /// Mud in the right hand. It is there only while it is thrown.
-const MUD: usize = 19;
-const BONES: usize = 20;
+const MUD: usize = frame::BONES;
+const BONES: usize = frame::BONES + 1;
 
-const PELVIS: Vec3 = vec3(0.0, 1.02, 0.06);
-const WAIST: Vec3 = vec3(0.0, 1.22, 0.05);
-const RIBS: Vec3 = vec3(0.0, 1.55, 0.06);
 const NECK: Vec3 = vec3(0.0, 2.12, -0.20);
-const BROW: Vec3 = vec3(0.0, 2.31, -0.52);
-const CHIN: Vec3 = vec3(0.0, 2.17, -0.38);
-const UPPER_ARM: f32 = 0.64;
-const FOREARM: f32 = 0.64;
-const THIGH: f32 = 0.48;
-const SHIN: f32 = 0.46;
-const ANKLE: f32 = 0.13;
-
-fn shoulder(sign: f32) -> Vec3 {
-    vec3(0.60 * sign, 2.02, 0.02)
-}
-
-fn hip(sign: f32) -> Vec3 {
-    vec3(0.25 * sign, 1.0, 0.06)
-}
-
-fn stance(sign: f32) -> Vec3 {
-    vec3(0.36 * sign, 0.0, -0.02)
-}
-
-/// Pose of the model: the arms are spread, so that nothing melts together that does not belong together.
-fn reach(sign: f32) -> Vec3 {
-    vec3(1.28 * sign, 1.10, -0.16)
-}
-
-fn sign(index: usize) -> f32 {
-    if index == 0 { 1.0 } else { -1.0 }
-}
-
-/// Bones of an arm between the shoulder and the wrist. `curl` closes the fingers.
-fn arm(bones: &mut [Transform], index: usize, shoulder: Vec3, wrist: Vec3, pole: Vec3, front: Vec3, curl: f32) {
-    let (elbow, wrist) = bend(shoulder, wrist, UPPER_ARM, FOREARM, pole);
-    let first = ARMS[index];
-    bones[first] = bone(shoulder, elbow, front);
-    bones[first + 1] = bone(elbow, wrist, front);
-    let hand = bone(wrist, wrist + (wrist - elbow), front);
-    bones[first + 2] = hand;
-    // Fingers begin at the knuckles.
-    bones[first + 3] = hand * Transform::from_xyz(0.0, 0.17, 0.0).with_rotation(about_x(curl));
-}
-
-fn leg(bones: &mut [Transform], index: usize, hip: Vec3, sole: Vec3, turn: Quat) {
-    let ankle = sole + Vec3::Y * ANKLE;
-    let (knee, ankle) = bend(hip, ankle, THIGH, SHIN, turn * vec3(0.25 * sign(index), 0.0, -1.0));
-    let first = LEGS[index];
-    bones[first] = bone(hip, knee, turn * Vec3::NEG_Z);
-    bones[first + 1] = bone(knee, ankle, turn * Vec3::NEG_Z);
-    bones[first + 2] = Transform::from_translation(ankle).with_rotation(turn);
-}
+const BUILD: Build = Build {
+    pelvis: vec3(0.0, 1.02, 0.06),
+    waist: vec3(0.0, 1.22, 0.05),
+    ribs: vec3(0.0, 1.55, 0.06),
+    neck: NECK,
+    brow: vec3(0.0, 2.31, -0.52),
+    chin: vec3(0.0, 2.17, -0.38),
+    shoulder: vec3(0.60, 2.02, 0.02),
+    hip: vec3(0.25, 1.0, 0.06),
+    stance: vec3(0.36, 0.0, -0.02),
+    reach: vec3(1.28, 1.10, -0.16),
+    upper_arm: 0.64,
+    forearm: 0.64,
+    palm: 0.17,
+    thigh: 0.48,
+    shin: 0.46,
+    ankle: 0.13,
+    back: 0.44,
+    grows: 1.0,
+    stride: 0.85,
+};
 
 fn bind() -> Vec<Transform> {
-    let mut bones = vec![Transform::IDENTITY; BONES];
-    for (index, at) in [(HIPS, PELVIS), (BELLY, WAIST), (CHEST, RIBS), (HEAD, NECK), (JAW, CHIN)] {
-        bones[index] = Transform::from_translation(at);
-    }
-    for index in 0..2 {
-        let sign = sign(index);
-        arm(
-            &mut bones,
-            index,
-            shoulder(sign),
-            reach(sign),
-            vec3(0.3 * sign, 0.0, 1.0),
-            Vec3::NEG_Z,
-            0.0,
-        );
-        leg(&mut bones, index, hip(sign), stance(sign), Quat::IDENTITY);
-    }
+    let mut bones = BUILD.bind(1);
     bones[MUD] = Transform::from_translation(palm(&bones));
     bones
 }
@@ -629,27 +577,6 @@ fn splash() -> Shape {
     shape
 }
 
-/// Some strands of moss: narrow, pointed, hanging down.
-fn tuft(shape: &mut Shape, rng: &mut Rng, root: &Point, look: Look) {
-    let along = root.normal.cross(Vec3::Y).normalize_or(Vec3::X);
-    for _ in 0..4 {
-        let from = root.at + along * rng.range(-0.05, 0.05) - root.normal * 0.012;
-        let out = (root.normal + rng.heading() * 0.4).normalize();
-        let length = rng.range(0.07, 0.24);
-        let across = (along + rng.heading() * 0.6).normalize() * rng.range(0.006, 0.013);
-        let tip = from + out * (0.03 + 0.22 * length) - Vec3::Y * length;
-        let shade = rng.range(0.3, 1.0);
-        let ids = [(from - across, 0.8), (from + across, 0.8), (tip, 1.25)].map(|(at, light)| {
-            shape.point(Point {
-                at,
-                look: look.shaded(light * shade),
-                ..*root
-            })
-        });
-        shape.triangles.push(ids);
-    }
-}
-
 pub fn grain() -> Grain {
     let bends = noise::Tile::new(6, 3, 13);
     let cracks = noise::Cells::new(9, 5);
@@ -677,24 +604,6 @@ pub fn grain() -> Grain {
     }
 }
 
-/// Where the hands and the trunk are at a moment of a movement, in the space of the body.
-#[derive(Clone, Copy, Debug)]
-struct Key {
-    /// Right and left wrist.
-    hands: [Vec3; 2],
-    /// Trunk: bent forward, turned to the left, and lowered.
-    lean: f32,
-    twist: f32,
-    low: f32,
-    curl: f32,
-}
-
-impl Default for Key {
-    fn default() -> Self {
-        REST
-    }
-}
-
 const REST: Key = Key {
     hands: [vec3(0.86, 0.92, -0.26), vec3(-0.86, 0.92, -0.26)],
     lean: 0.10,
@@ -702,33 +611,6 @@ const REST: Key = Key {
     low: 0.0,
     curl: 0.75,
 };
-
-impl Key {
-    fn mix(self, other: Self, share: f32) -> Self {
-        let share = share.clamp(0.0, 1.0);
-        let share = share * share * (3.0 - 2.0 * share);
-        Self {
-            hands: [0, 1].map(|i| self.hands[i].lerp(other.hands[i], share)),
-            lean: self.lean.lerp(other.lean, share),
-            twist: self.twist.lerp(other.twist, share),
-            low: self.low.lerp(other.low, share),
-            curl: self.curl.lerp(other.curl, share),
-        }
-    }
-
-    /// The key at a share of a movement that passes through some others.
-    fn along(keys: &[(f32, Self)], share: f32) -> Self {
-        let next = keys.iter().position(|(at, _)| share < *at).unwrap_or(keys.len());
-        match next {
-            0 => keys[0].1,
-            next if next == keys.len() => keys[next - 1].1,
-            next => {
-                let ((from, one), (to, other)) = (keys[next - 1], keys[next]);
-                one.mix(other, (share - from) / (to - from))
-            }
-        }
-    }
-}
 
 const PULL: Key = Key {
     hands: [vec3(1.12, 2.25, 0.62), vec3(-0.55, 1.45, -0.85)],
@@ -793,50 +675,21 @@ const ROAR: Key = Key {
     low: 0.05,
     curl: 0.4,
 };
-const REEL: Key = Key {
-    hands: [vec3(1.15, 1.75, -0.3), vec3(-1.1, 1.5, -0.35)],
-    lean: -0.4,
-    twist: 0.35,
-    low: 0.1,
-    curl: 0.3,
-};
-const FLUNG: Key = Key {
-    hands: [vec3(1.35, 1.9, -0.25), vec3(-1.35, 1.75, -0.1)],
-    lean: 0.0,
-    ..REEL
-};
-/// On its back. What lies behind it here is the ground.
-const LIMP: Key = Key {
-    hands: [vec3(1.60, 1.55, BACK - 0.13), vec3(-1.30, 2.75, BACK - 0.13)],
-    lean: 0.0,
-    twist: 0.0,
-    low: 0.1,
-    curl: 0.55,
-};
-/// How far the back is behind the middle: so high lies the troll after its fall.
-const BACK: f32 = 0.44;
-const DAZED: Key = Key {
-    hands: [vec3(0.72, 0.72, -0.5), vec3(-0.72, 0.72, -0.5)],
-    lean: 0.45,
-    twist: 0.0,
-    low: 0.24,
-    curl: 0.4,
-};
-
-#[derive(Default)]
 pub struct Troll {
-    key: Key,
-    feet: [Foot; 2],
-    /// Which foot steps next.
-    turn: usize,
-    /// Sway of the hips and swing of the arms.
-    stride: f32,
-    gaze: Vec2,
-    jaw: f32,
+    frame: Frame,
     mud: f32,
-    ahead: f32,
     /// How much of its strike was over in the picture before.
     struck: f32,
+}
+
+impl Default for Troll {
+    fn default() -> Self {
+        Self {
+            frame: Frame::new(REST),
+            mud: 0.0,
+            struck: 0.0,
+        }
+    }
 }
 
 impl Motion for Troll {
@@ -845,25 +698,26 @@ impl Motion for Troll {
     }
 
     fn pose(&mut self, now: &Now, bones: &mut [Transform]) -> Signs {
-        let delta = now.delta;
-        let velocity = now.own_velocity();
-        let speed = velocity.with_y(0.0).length();
         let form = now.attack.map(|(_, attack)| attack.form);
         let mut signs = Signs {
             glow: 1.0 + 0.1 * (now.age * 1.9).sin(),
             ..default()
         };
         let is_slam = matches!(form, Some(Form::Swipe { arc }) if arc > 2.0);
-        let (mut goal, mut rate) = (REST, 7.0);
-        let (mut jaw, mut mud) = (0.06 + 0.04 * (now.age * 1.6).sin(), 0.0);
+        let mut goal = Goal {
+            key: REST,
+            rate: 7.0,
+            jaw: 0.06 + 0.04 * (now.age * 1.6).sin(),
+        };
+        let mut mud = 0.0;
         if !matches!(now.mood, Mood::Strike(_)) {
             self.struck = 0.0;
         }
         match now.mood {
             Mood::Windup(_) => {
-                (jaw, rate) = (0.55, 11.0);
+                (goal.jaw, goal.rate) = (0.55, 11.0);
                 signs.glow = 1.4 + 2.2 * now.share;
-                goal = match form {
+                goal.key = match form {
                     Some(Form::Throw { .. }) => {
                         mud = step(0.3, 0.42, now.share);
                         Key::along(&[(0.0, REST), (0.36, SCOOP), (0.48, SCOOP), (0.95, AIM)], now.share)
@@ -873,8 +727,8 @@ impl Motion for Troll {
                 };
             }
             Mood::Strike(_) => {
-                (jaw, rate) = (0.4, 30.0);
-                goal = match form {
+                (goal.jaw, goal.rate) = (0.4, 30.0);
+                goal.key = match form {
                     Some(Form::Throw { .. }) => {
                         mud = if now.share < 0.35 { 1.0 } else { 0.0 };
                         Key::along(&[(0.0, AIM), (0.38, TOSS), (0.7, TOSS), (1.0, REST)], now.share)
@@ -888,187 +742,16 @@ impl Motion for Troll {
                 }
                 self.struck = now.share;
             }
-            Mood::Recover => (goal, jaw, rate) = (REST.mix(DAZED, 0.5), 0.25, 5.0),
-            Mood::Reel => (goal, jaw, rate) = (REEL, 0.45, 13.0),
+            Mood::Recover => (goal.key, goal.jaw, goal.rate) = (REST.mix(DAZED, 0.5), 0.25, 5.0),
+            Mood::Reel => (goal.key, goal.jaw, goal.rate) = (REEL, 0.45, 13.0),
             _ => {}
         }
-        if now.is_stunned {
-            goal = DAZED;
-            goal.twist = 0.3 * (now.age * 2.6).sin();
-            goal.lean += 0.12 * (now.age * 3.7).sin();
-            jaw = 0.35;
-            signs.glow = 0.3 + 0.25 * (now.age * 13.0).sin();
-        }
-        let down = now.down.unwrap_or(0.0);
-        // Falls on its back, faster and faster.
-        let fall = if now.down.is_some() {
-            (down / 0.85).min(1.0).powi(2)
-        } else {
-            0.0
-        };
-        let limp = step(0.7, 1.05, down);
-        if now.down.is_some() {
-            // The arms fly up while it falls, and drop to the ground right after the body.
-            goal = if down < 0.7 { FLUNG } else { LIMP };
-            (jaw, rate) = (0.5, 9.0);
-            signs.glow = (1.0 - down).max(0.0);
-            if down >= 0.85 && down - delta < 0.85 {
-                signs.thud = Some((now.place * vec3(0.0, 0.0, 1.3), 1.0));
-            }
-        }
-        self.key = {
-            let share = 1.0 - (-rate * delta).exp();
-            let key = self.key;
-            Key {
-                hands: [0, 1].map(|i| key.hands[i].lerp(goal.hands[i], share)),
-                lean: key.lean.lerp(goal.lean, share),
-                twist: key.twist.lerp(goal.twist, share),
-                low: key.low.lerp(goal.low, share),
-                curl: key.curl.lerp(goal.curl, share),
-            }
-        };
-        ease(&mut self.jaw, jaw, 12.0, delta);
-        ease(&mut self.mud, mud, 25.0, delta);
-        ease(&mut self.ahead, velocity.z.clamp(-4.0, 4.0), 5.0, delta);
-
-        if let Some(at) = self.walk(now, velocity, speed) {
-            signs.thud = signs.thud.or(Some((at, 0.12 + 0.05 * speed)));
-        }
-        let back = now.place.rotation.inverse();
-        let soles = [0, 1].map(|i| back * (self.feet[i].at - now.place.translation));
-        // The weight goes over the foot that stands.
-        let lifted = [0, 1].map(|i| {
-            if self.feet[i].stands() {
-                0.0
-            } else {
-                (self.feet[i].share * PI).sin()
-            }
-        });
-        ease(&mut self.stride, lifted[1] - lifted[0], 10.0, delta);
-
-        let key = self.key;
-        let breath = 0.012 * (now.age * 1.7).sin();
-        let middle = soles[0].midpoint(soles[1]);
-        let lean = key.lean - 0.05 * self.ahead + 0.02 * (now.age * 1.7).sin() - 0.22 * now.hurt * now.blow.z;
-        let twist = key.twist + 0.13 * self.stride * (speed / 3.0).min(1.0);
-        let sway = 0.09 * self.stride;
-        let jerk = now.blow * (0.10 * now.hurt * now.hurt);
-        let hips = Transform::from_translation(
-            PELVIS
-                + vec3(
-                    0.5 * middle.x + sway,
-                    0.5 * middle.y - key.low - 0.05 * self.stride.abs() + 0.5 * breath,
-                    0.35 * middle.z + 0.20 * key.lean.max(0.0),
-                )
-                + jerk,
-        )
-        .with_rotation(
-            Quat::from_rotation_y(0.4 * twist)
-                * Quat::from_rotation_z(0.06 * self.stride)
-                * Quat::from_rotation_x(-0.25 * lean),
-        );
-        let turn = |share: f32| {
-            Quat::from_rotation_y(share * twist)
-                * Quat::from_rotation_z(-0.05 * self.stride + 0.2 * now.hurt * now.blow.x)
-                * Quat::from_rotation_x(-share * lean)
-        };
-        let belly = hips * Transform::from_translation(WAIST - PELVIS).with_rotation(turn(0.35));
-        let chest = belly
-            * Transform::from_translation(RIBS - WAIST)
-                .with_rotation(turn(0.45))
-                .with_scale(vec3(1.0, 1.0, 1.0 + 2.0 * breath));
-        bones[HIPS] = hips;
-        bones[BELLY] = belly;
-        bones[CHEST] = chest;
-        // The head looks at the hero.
-        let gaze = now
-            .prey
-            .filter(|_| now.down.is_none() && !now.is_stunned)
-            .map_or(Vec2::ZERO, |prey| {
-                let way = chest.rotation.inverse() * (prey + Vec3::Y * 1.3 - chest.translation);
-                let up = way.y - (NECK.y - RIBS.y);
-                vec2(
-                    (-way.x).atan2(-way.z).clamp(-0.9, 0.9),
-                    up.atan2(vec2(way.x, way.z).length()).clamp(-0.6, 0.7),
-                )
-            });
-        // It falls back and to the side when nobody holds it any longer.
-        let gaze = if down > 0.7 { vec2(0.45, 0.85) } else { gaze };
-        ease(&mut self.gaze, gaze, 5.0, delta);
-        let nod = if now.is_stunned {
-            -0.5 + 0.2 * (now.age * 3.0).cos()
-        } else {
-            0.0
-        };
-        let look = Quat::from_rotation_y(self.gaze.x) * Quat::from_rotation_x(self.gaze.y + nod + 0.5 * self.jaw - 0.1);
-        let head = chest
-            * Transform::from_translation(NECK - RIBS)
-                .with_rotation(look)
-                .with_scale(vec3(1.0, 1.0, 1.0 / chest.scale.z));
-        bones[HEAD] = head;
-        signs.eyes = head * (BROW - NECK);
-        bones[JAW] = head * Transform::from_translation(CHIN - NECK).with_rotation(Quat::from_rotation_x(-self.jaw));
-        for index in 0..2 {
-            let s = sign(index);
-            let at = chest * (shoulder(s) - RIBS);
-            // Arms swing against the legs.
-            let swing = vec3(0.0, 0.05 * self.stride.abs(), 0.42 * s * self.stride) * (speed / 2.5).min(1.0);
-            let hand = key.hands[index] + swing + vec3(sway, -0.4 * key.low, 0.0) + jerk;
-            let pole = chest.rotation * vec3(0.55 * s, -0.25, 1.0 - 1.2 * limp);
-            let front = chest.rotation * vec3(0.35 * -s, 0.35, -1.0);
-            arm(bones, index, at, hand, pole, front, key.curl);
-            let at = hips * (hip(s) - PELVIS);
-            let tread = if self.feet[index].stands() {
-                0.0
-            } else {
-                0.5 * (self.feet[index].share * PI).sin()
-            };
-            // The heels drop to the ground, one leg stays bent.
-            let sole = vec3(0.44 * s, 0.04 + 0.26 * index as f32, BACK - 0.16);
-            leg(
-                bones,
-                index,
-                at,
-                soles[index].lerp(sole, limp),
-                Quat::from_rotation_y(-(0.16 + 0.5 * limp) * s) * Quat::from_rotation_x(-tread),
-            );
-        }
+        self.frame.succumb(&BUILD, now, DAZED, &mut goal, &mut signs);
+        ease(&mut self.mud, mud, 25.0, now.delta);
+        self.frame.stand(&BUILD, now, &goal, &mut signs, bones);
         bones[MUD] = Transform::from_translation(palm(bones)).with_scale(Vec3::splat(self.mud.max(0.001)));
-
-        if fall > 0.0 {
-            // Around the heels, and down until the back lies on the ground.
-            let turn = Quat::from_rotation_x(fall * (FRAC_PI_2 - 0.06));
-            let bounce = 0.06 * step(0.85, 0.95, down) * (1.0 - step(0.95, 1.15, down));
-            let shift = Transform::from_translation(vec3(0.0, (BACK - 0.25) * fall + bounce, 0.25)).with_rotation(turn)
-                * Transform::from_translation(vec3(0.0, 0.0, -0.25));
-            for bone in bones.iter_mut() {
-                *bone = shift * *bone;
-            }
-        }
+        BUILD.lay_down(now, bones);
         signs
-    }
-}
-
-impl Troll {
-    /// Moves the feet, one after the other. Returns where one has just come down.
-    fn walk(&mut self, now: &Now, velocity: Vec3, speed: f32) -> Option<Vec3> {
-        let seconds = (0.95 / speed.max(0.5)).clamp(0.3, 0.46);
-        let slack = if speed > 0.3 { 0.12 } else { 0.22 };
-        let mut thud = None;
-        for index in 0..2 {
-            let s = sign(index);
-            let goal = now.place * (stance(s) + velocity.with_y(0.0) * (0.85 * seconds));
-            let goal = goal.with_y(now.ground(goal));
-            let may = index == self.turn && self.feet[1 - index].stands() && now.down.is_none();
-            if self.feet[index].step(goal, slack, may, seconds, 0.16 + 0.03 * speed, now.delta) {
-                self.turn = 1 - index;
-                thud = Some(self.feet[index].at);
-            } else if self.feet[index].stands() && index == self.turn && may {
-                // It stands well already, so it is the turn of the other one.
-                self.turn = 1 - index;
-            }
-        }
-        thud.filter(|_| speed > 0.8)
     }
 }
 
