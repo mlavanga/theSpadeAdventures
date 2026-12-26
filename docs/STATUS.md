@@ -3,11 +3,12 @@
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
 **Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`). `main` holds the state of 26 December 2026, noon: the large forest,
-the new minds and signs of the enemies, the display and pages for fingers, the app for Android. App, desktop program and server in `dist/` of both laptops are built from it.
+new minds for the enemies, signs over them, the display and pages for fingers, the app for Android. The jaguar is written but not sent to the player yet, the three lords sleep, water
+still looks like mud. App, desktop program and server in `dist/` of both laptops are built from it.
 The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is
 `docs/workflow/full/README.md`. The work happens in the git worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the
-gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** the owner decides when the
-large run goes on: `day-26-a.json`, then `day-26-b.json` (below).
+gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** the run
+`day-26-c.json` (below), which the owner has asked for on 26 December, 11:49; then judges, repairs and packages.
 
 ## The full game: 26 December
 
@@ -25,8 +26,8 @@ four work at the same moment. On 26 December in the morning the owner set this o
 | Run (`docs/workflow/full/`) | Content | State |
 |---|---|---|
 | Round 1 and `last-day-a` to `last-day-h` | Ground, generator, light, heroes, people, quests, dialogue, map, keys, far ways, enemies and powers from files, packages; ways, streaming, waking up, crowns (W3, W5, W6, F2), light of the heroes (M4), display (A8), fingers (T1), voices and music (E15), people talk (A9), murmurs (A2), the app (N1) | done, on `full-game` |
-| `day-26-a.json` | P1 script for the phone, T2, T3, **W7 the new map**, N1's loose ends, E9 minds, K6 weight, E5 Giaguaro, E17 signs, M3 leaves | **paused at 10:45 on the owner's wish**. E9 is finished and reviewed. What the others had written is completed, passes all gates and is in `main`, but nobody else has reviewed it: the run starts with that |
-| `day-26-b.json` | T4 the trial by touch, **M5 water**, **E10 the three lords**, K2 journeys, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, A12 their quest, E16 fair fights, Q1 the whole way and the guide | when the parts they build on are ready |
+| `day-26-a.json`, `day-26-b.json` | The two runs planned for this day | the first was paused at 10:45 on the owner's wish, for the app and the second laptop. E9 (minds of the enemies) is finished and reviewed. What the others had written was completed by the integrator, passes all gates and is in `main`, but nobody else has reviewed it |
+| `day-26-c.json` | Both in one: E5 Giaguaro into the game with all signs, **M5 water**, K2 journeys, **E10 the three lords**, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, W7 last look at all 22 places, N1 review of the app and the hole of the camera, K6 films, T4 trial by touch, A12 the lords' quest, E16 fair fights, Q1 the whole way and the guide. Each part begins with the review of what was completed this morning | in work since noon |
 | End | Judges and repairs, packages for all systems, final report | |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
