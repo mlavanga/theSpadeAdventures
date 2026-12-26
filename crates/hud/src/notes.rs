@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use ts_contracts::{Banner, Body, Enemy, Game, Hero, Phase, SaveTrouble, Saving, Target};
+use ts_contracts::{Banner, Body, Enemy, Game, Hero, Journey, Phase, SaveTrouble, Saving, Target};
 use ts_core::Errand;
 use ts_i18n::{Key, fill, key, names, text};
 use ts_quests::LESSON;
@@ -46,6 +46,15 @@ const NOW: [Key; 10] = [
     key!("viaggio-interrotto"),
     key!("viaggio-fermo"),
 ];
+/// What whoever comes near a lord should know. As soon as the fight has begun it is old.
+const BEFORE: [Key; 6] = [
+    key!("storia-mapinguari-prima-1"),
+    key!("storia-mapinguari-prima-2"),
+    key!("storia-colosso-prima-1"),
+    key!("storia-colosso-prima-2"),
+    key!("storia-re-prima-1"),
+    key!("storia-re-prima-2"),
+];
 /// How dark it is behind the words.
 const GROUND: f32 = 0.88;
 /// Seconds that the result of saving stays.
@@ -60,6 +69,8 @@ struct Note {
     patience: f32,
     /// It is about this very moment, and the others make way for it.
     is_now: bool,
+    /// It is one of [`BEFORE`].
+    is_warning: bool,
 }
 
 impl Note {
@@ -177,8 +188,10 @@ fn plate(commands: &mut Commands, parent: Entity, ground: Dark) -> Plate {
     Plate { ground, above, text }
 }
 
-/// Pixels by which the story goes down with fingers while the name of an enemy is at its place. With keys there is room for both.
-const ASIDE: f32 = 46.0;
+/// Pixels by which the story goes down with fingers while the name of an enemy or the line of a journey is at its place. With keys there is
+/// room for both.
+const BELOW_A_NAME: f32 = 46.0;
+const BELOW_A_LINE: f32 = 30.0;
 
 pub fn arrange(form: Res<Form>, board: Res<Board>, mut shapes: Shapes) {
     shapes.node(
@@ -287,6 +300,7 @@ pub fn name_places(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
             text: text(name),
             patience: PATIENCE,
             is_now: false,
+            is_warning: false,
         });
     }
 }
@@ -313,6 +327,7 @@ pub fn name_quests(game: Option<Res<Game>>, mut notes: ResMut<Notes>) {
                     text: text(name),
                     patience: PATIENCE,
                     is_now: false,
+                    is_warning: false,
                 });
             }
         };
@@ -337,7 +352,7 @@ pub fn show_banners(
     game: Option<Res<Game>>,
     trouble: Res<SaveTrouble>,
     form: Res<Form>,
-    (target, rival): (Res<Target>, Res<Rival>),
+    (target, rival, journey): (Res<Target>, Res<Rival>, Res<Journey>),
     enemies: Query<&Transform, With<Enemy>>,
     heroes: Query<&Body, With<Hero>>,
     mut banners: MessageReader<Banner>,
@@ -369,6 +384,7 @@ pub fn show_banners(
                 text: text.into(),
                 patience: if is_now { 0.0 } else { PATIENCE },
                 is_now,
+                is_warning: BEFORE.contains(&key),
             });
         }
     }
@@ -391,10 +407,16 @@ pub fn show_banners(
         true => Moment::Fight,
         false => Moment::Calm,
     };
-    let is_named = is_duel || enemy.is_some();
-    let wanted = if form.is_touch() && is_named { 1.0 } else { 0.0 };
-    notes.aside = approach(notes.aside, wanted, delta, COMES);
-    brush.shift(board.place, 0.0, (ASIDE * notes.aside).round());
+    if is_duel {
+        notes.story.waiting.retain(|note| !note.is_warning);
+    }
+    let wanted = match form.is_touch() {
+        true if is_duel || enemy.is_some() => BELOW_A_NAME,
+        true if journey.to.is_some() => BELOW_A_LINE,
+        _ => 0.0,
+    };
+    notes.aside = approach(notes.aside, wanted / BELOW_A_NAME, delta, COMES);
+    brush.shift(board.place, 0.0, (BELOW_A_NAME * notes.aside).round());
     notes.story.show(board.story, moment, delta, &mut brush);
     // Nothing is in its way there.
     notes.level.show(board.level, Moment::Calm, delta, &mut brush);

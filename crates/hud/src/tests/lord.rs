@@ -171,6 +171,26 @@ fn a_lord_is_announced_at_once_and_the_story_waits_for_his_end() {
     assert_eq!(told.len(), 2, "{told:?}");
 }
 
+/// Whoever runs into the arena has not read to the end what he should know before the fight. After it nobody needs that any more.
+#[test]
+fn a_warning_does_not_come_back_after_the_fight() {
+    let warnings = ["storia-mapinguari-prima-1", "storia-mapinguari-prima-2"];
+    let words = warnings.map(|name| &*text(Key::find(name).expect("there is one")).into_owned().leak());
+    let mut test = Test::new();
+    for name in warnings {
+        test.banner(name);
+    }
+    test.play(1.0);
+    assert!(test.shows(words[0]));
+    test.rise(EnemyKind::Mapinguari, 17.0);
+    test.banner("capo-mapinguari-inizio");
+    test.play(20.0);
+    test.set(BossFight(None));
+    test.aim(None);
+    let nothing: [&str; 0] = [];
+    assert_eq!(test.comes(20.0, &words), nothing);
+}
+
 #[test]
 fn a_power_carries_as_many_dots_as_its_rank() {
     for means in [Means::Keys, Means::Touch] {

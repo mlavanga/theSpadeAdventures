@@ -13,8 +13,8 @@
 use bevy::prelude::*;
 use ts_arsenal::Spell;
 use ts_contracts::{
-    Act, Body, Conditions, Deed, Enemy, Energy, FrameInput, Game, GoalAt, Hero, Life, MainAction, MainCamera, Options,
-    Panel, Realm, Recharge, SaveTrouble, Target, Vine, Vines, Way,
+    Act, Body, Conditions, Deed, Enemy, Energy, FrameInput, Game, GoalAt, Hero, Journey, Life, MainAction, MainCamera,
+    Options, Panel, Realm, Recharge, SaveTrouble, Target, Vine, Vines, Way,
 };
 use ts_core::{Control, Errand, Progress};
 use ts_i18n::{Key, fill, key, names, text};
@@ -645,7 +645,7 @@ pub fn show(
     (time, plate, trouble): (Res<Time>, Res<Plate>, Res<SaveTrouble>),
     (game, realm, vines): (Option<Res<Game>>, Option<Res<Realm>>, Res<Vines>),
     (input, target, action): (Res<FrameInput>, Res<Target>, Res<MainAction>),
-    (goal, goal_at, form, rival): (Res<Goal>, Res<GoalAt>, Res<Form>, Res<Rival>),
+    (goal, goal_at, form, rival, journey): (Res<Goal>, Res<GoalAt>, Res<Form>, Res<Rival>, Res<Journey>),
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<(
         &Hero,
@@ -757,7 +757,7 @@ pub fn show(
             hints.ink = ink;
         }
     }
-    let lower = if form.is_touch() && rival.0.is_some() {
+    let lower = if form.is_touch() && (rival.0.is_some() || journey.to.is_some()) {
         LOWER
     } else {
         0.0
@@ -765,7 +765,8 @@ pub fn show(
     draw(&hints, &plate, lower, &mut brush);
 }
 
-/// Pixels by which the hints stand lower with fingers in the fight with a lord: what is told of him needs the whole width of a phone.
+/// Pixels by which the hints stand lower with fingers in the fight with a lord and on a journey: the story is lower too, and needs the whole
+/// width of a phone.
 const LOWER: f32 = 32.0;
 
 fn draw(hints: &Hints, plate: &Plate, lower: f32, brush: &mut Brush) {

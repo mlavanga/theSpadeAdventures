@@ -237,6 +237,17 @@ fn show(folder: &str, size: Screen, only: &Only) {
             &["risposta-accetto", "risposta-dopo"],
             "26-talk-question",
         ),
+        (
+            PersonId::Mirta,
+            "dialogo-mirta-signori-attesa",
+            &[
+                "risposta-mapinguari",
+                "risposta-colosso",
+                "risposta-re",
+                "risposta-ciao",
+            ],
+            "27-talk-four",
+        ),
     ] {
         let speech = Speech {
             who,

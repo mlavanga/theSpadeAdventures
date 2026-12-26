@@ -12,6 +12,7 @@ use bevy::window::{ExitCondition, WindowResolution};
 use bevy::winit::WinitPlugin;
 use ts_contracts::{Fingers, Means, Pad, TOUCH_DESIGN};
 use ts_core::{PowerId, WeaponId};
+use ts_i18n::key;
 
 use super::*;
 use crate::caps::Cap;
@@ -268,6 +269,29 @@ fn the_bar_of_a_lord_has_its_place_on_every_screen() {
         assert_eq!(glass.arrow(), None, "nobody needs an arrow to find him");
         glass.turn_to(EnemyKind::ColossoDisboscatore, PI);
         assert!(glass.arrow().is_some(), "he is behind the hero");
+    }
+}
+
+/// The line below the compass says how far he still has to go, and the story has two lines of its own to tell.
+#[test]
+fn the_story_leaves_the_line_of_a_journey_free() {
+    let screens = SCREENS.map(|screen| (screen, Means::Touch));
+    let screens = screens.into_iter().chain([((1280, 720, 1.0), Means::Keys)]);
+    for (screen, means) in screens {
+        let mut glass = Glass::new(screen);
+        if means == Means::Keys {
+            glass.test.set(UiScale(1.0));
+            glass.test.set(means);
+        }
+        glass.test.set(Journey {
+            to: Some(course().0.places.heart),
+            metres: 363.0,
+            ..default()
+        });
+        glass.test.banner("storia-compito");
+        glass.test.play(1.2);
+        assert!(glass.test.shows("In viaggio · 365 m") && glass.test.shows(&text(key!("storia-compito"))));
+        glass.nothing_is_covered(4);
     }
 }
 

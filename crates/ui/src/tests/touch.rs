@@ -317,7 +317,18 @@ fn every_page_on(screen: (u32, u32, f32), has_large_texts: bool) {
     }
     player.tap_on("Riprendi");
     assert_eq!(player.phase(), Phase::Running);
-    for (text, answers) in [("partita-recente-testo", GO_ON), ("partita-recente-testo", YES_NO)] {
+    // The most that anybody can be asked: about every lord who still lives.
+    let lords = &[
+        "risposta-mapinguari",
+        "risposta-colosso",
+        "risposta-re",
+        "risposta-ciao",
+    ];
+    for (text, answers) in [
+        ("partita-recente-testo", GO_ON),
+        ("partita-recente-testo", YES_NO),
+        ("dialogo-mirta-signori-attesa", lords),
+    ] {
         player.hear(text, answers);
         player.wait(0.6);
         player.check_for_fingers("conversation");
@@ -400,6 +411,27 @@ fn the_loading_page_has_the_form_of_a_phone() {
         assert!(tip - wait > 32.0, "{} pixels between the two lines", tip - wait);
         player.check_for_fingers("loading");
     }
+}
+
+/// On a phone the choices stand two in a line, whatever its pixels do to the last digit of a width. One below the other the last ones would
+/// end below the screen, and nobody could leave the game.
+#[test]
+fn every_choice_of_the_pause_is_there_on_every_phone() {
+    let mut player = Player::on(PHONE, Some(saved()));
+    player.tap_on("Tocca per iniziare");
+    player.tap_on("Continua");
+    player.interrupt();
+    let mut wrong = Vec::new();
+    for density in [2.0_f32, 2.625, 3.0, 3.5] {
+        for width in (648..=960).step_by(28) {
+            player.take(((width as f32 * density) as u32, (390.0 * density) as u32, density));
+            let [first, second, last] = ["Riprendi", "Salva", "Torna al menu"].map(|words| player.spot(words).y);
+            if (first - second).abs() > 1.0 || first < 0.0 || last > 390.0 {
+                wrong.push((width, density, first, second, last));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} screens: {wrong:?}", wrong.len());
 }
 
 #[test]

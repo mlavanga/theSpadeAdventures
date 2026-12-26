@@ -85,7 +85,8 @@ fn list(form: Form, gap: f32) -> Node {
 fn entries<const N: usize>(list: &mut Parent, form: Form, choices: [(Key, Action, bool); N]) {
     let node = Node {
         flex_wrap: FlexWrap::Wrap,
-        max_width: px(form.pick(390, 2 * 204 + 8)),
+        // One pixel more than two of them need: on every fifth screen their widths, rounded to its pixels, add up to more than their sum.
+        max_width: px(form.pick(390, 2 * 204 + 8 + 1)),
         column_gap: px(8),
         row_gap: px(form.pick(4, 8)),
         ..default()
