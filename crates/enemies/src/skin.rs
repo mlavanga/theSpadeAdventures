@@ -68,17 +68,9 @@ impl Finish {
         };
         let surface = texels(&|x, y| [0.0, if x < 0.5 { 2.0 * x } else { 0.15 }, y]);
         let glow = texels(&|x, _| [(2.0 * x - 1.0).max(0.0); 3]);
-        let mut add = |texels| {
-            images.add(image(
-                STEPS,
-                texels,
-                TextureFormat::Rgba8Unorm,
-                ImageAddressMode::ClampToEdge,
-            ))
-        };
         Self {
-            surface: add(surface),
-            glow: add(glow),
+            surface: images.add(table(surface)),
+            glow: images.add(table(glow)),
         }
     }
 
@@ -152,6 +144,17 @@ fn place(index: usize) -> Vec2 {
     vec2((index % SIZE) as f32 + 0.5, (index / SIZE) as f32 + 0.5) / SIZE as f32
 }
 
+/// Nobody looks at this image: it only says how rough or bright something is. In smaller versions both would be mixed, and thin metal in the
+/// distance would shine like the eyes.
+fn table(texels: Vec<[f32; 4]>) -> Image {
+    let mut table = image(STEPS, texels, TextureFormat::Rgba8Unorm, ImageAddressMode::ClampToEdge);
+    table.texture_descriptor.mip_level_count = 1;
+    if let Some(bytes) = &mut table.data {
+        bytes.truncate(4 * STEPS * STEPS);
+    }
+    table
+}
+
 /// An image with all its smaller versions. The browser cannot make them, and without them surfaces glitter in the distance.
 fn image(size: usize, texels: Vec<[f32; 4]>, format: TextureFormat, address: ImageAddressMode) -> Image {
     let extent = Extent3d {
@@ -219,6 +222,13 @@ mod tests {
         let dull = finish(&Look::new([255; 3], 1.0, 0.0));
         let bright = finish(&Look::glowing([255; 3], 1.0));
         assert!(dull.x < 0.5 - 1.0 / STEPS as f32 && bright.x == 1.0);
+        // Far away neither: there is no smaller version in which the two halves touch.
+        let mut images = Assets::default();
+        let Finish { surface, glow } = Finish::new(&mut images);
+        for table in [surface, glow].map(|table| images.get(&table).unwrap()) {
+            assert_eq!(table.texture_descriptor.mip_level_count, 1);
+            assert_eq!(table.data.as_ref().map(Vec::len), Some(STEPS * STEPS * 4));
+        }
     }
 
     #[test]
