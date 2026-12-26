@@ -1,6 +1,6 @@
 # The game against the owner's requirements
 
-One line for every sentence of `videogame_specs.md`, with what proves it. The numbers P1 to S7 are those of `videogame_plan.md` §3.
+One line for every sentence of `videogame_specs.md`, with what proves it. The numbers P1 to S7 are those of `plan/videogame_plan.md` §3.
 
 **State: draft of 24 December 2026, 23:20.** The tests named here exist and run in the gates (`cargo xtask ci`). The measurements are those of the base game;
 the finished full game is measured again before this page is final. A line that still waits for something says so.
