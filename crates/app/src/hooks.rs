@@ -799,6 +799,7 @@ mod desktop {
             "ArrowDown" => (KeyCode::ArrowDown, Key::ArrowDown),
             "ArrowLeft" => (KeyCode::ArrowLeft, Key::ArrowLeft),
             "ArrowRight" => (KeyCode::ArrowRight, Key::ArrowRight),
+            // Those of the usual scheme, two that are free, and one that belongs to the browser.
             "KeyW" => letter(KeyCode::KeyW, "w"),
             "KeyA" => letter(KeyCode::KeyA, "a"),
             "KeyS" => letter(KeyCode::KeyS, "s"),
@@ -806,9 +807,16 @@ mod desktop {
             "KeyQ" => letter(KeyCode::KeyQ, "q"),
             "KeyE" => letter(KeyCode::KeyE, "e"),
             "KeyF" => letter(KeyCode::KeyF, "f"),
+            "KeyG" => letter(KeyCode::KeyG, "g"),
+            "KeyH" => letter(KeyCode::KeyH, "h"),
+            "KeyM" => letter(KeyCode::KeyM, "m"),
+            "KeyC" => letter(KeyCode::KeyC, "c"),
             "KeyP" => letter(KeyCode::KeyP, "p"),
+            "KeyJ" => letter(KeyCode::KeyJ, "j"),
+            "KeyL" => letter(KeyCode::KeyL, "l"),
             "Digit1" => letter(KeyCode::Digit1, "1"),
             "Digit2" => letter(KeyCode::Digit2, "2"),
+            "F5" => (KeyCode::F5, Key::F5),
             _ => return None,
         })
     }

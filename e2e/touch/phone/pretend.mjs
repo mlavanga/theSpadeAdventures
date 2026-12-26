@@ -9,7 +9,7 @@ const BUTTONS = {
   CharacterSelect: ['eroe-ambra', 'eroe-zeno'],
   Trial: ['prova-titolo', 'difficolta-facile'],
   Paused: ['pausa-titolo', 'pausa-riprendi', 'pausa-salva', 'pausa-scheda', 'pausa-mappa', 'menu-opzioni', 'menu-comandi'],
-  Map: ['mappa-titolo'], Sheet: ['scheda-titolo'], Controls: ['comandi-titolo'], Options: ['opzioni-titolo', 'opzione-qualita'],
+  Map: ['mappa-titolo'], Sheet: ['scheda-titolo'], Controls: ['comandi-titolo'], Options: ['opzioni-titolo', 'opzioni-immagine', 'opzione-qualita'],
 }
 const LEVELS = ['auto', 'basso', 'medio', 'alto']
 

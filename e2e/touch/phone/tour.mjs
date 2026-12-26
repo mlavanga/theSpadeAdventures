@@ -349,7 +349,8 @@ export class Tour {
     if (hand.state.settings.quality === level) return
     await this.toForest()
     await hand.back('the pause', isIn('InGame', 'Paused'))
-    await hand.choose('menu-opzioni', 'the options', state => hand.find(state, 'opzione-qualita'))
+    await hand.choose('menu-opzioni', 'the options', state => hand.find(state, 'opzioni-immagine'))
+    await hand.choose('opzioni-immagine', 'the options of the picture', state => hand.find(state, 'opzione-qualita'))
     await hand.choose('opzione-qualita', `the quality ${level}`, state => state.settings.quality === level)
     await this.toForest()
   }

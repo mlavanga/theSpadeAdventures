@@ -76,13 +76,22 @@ export class Player {
     }
   }
 
+  /** The engine takes a click only if the pointer was there one frame earlier, however long a frame takes on a busy computer. */
   async click(at) {
     await this.run(false)
     await this.pointAt(at)
-    await sleep(40)
+    await this.frames(2)
     await this.run(true)
-    await sleep(60)
+    await this.frames(2)
     await this.run(false)
+  }
+
+  /** Waits for so many more frames, but not for ever: if the game stands still, whoever waits for its answer finds out. */
+  async frames(count, seconds = 1.5) {
+    const end = Date.now() + seconds * 1000 * this.patience
+    const before = (await this.look())?.frame ?? 0
+    do await sleep(20)
+    while (((await this.look())?.frame ?? 0) < before + count && Date.now() < end)
   }
 
   async letGoOfEverything() {
