@@ -1,7 +1,7 @@
 //! Where shafts of light meet the ground, and at which height a trunk stands in their way: a small map of the world for `air.wesl`.
 //! A shaft that ran into a trunk would end there in a hard edge, so it fades before.
 
-use bevy::math::{Vec2, Vec3, Vec3Swizzles, vec2};
+use bevy::math::{FloatExt, Vec2, Vec3, Vec3Swizzles, vec2};
 use bevy::prelude::Image;
 use bevy::render::render_resource::{ShaderType, TextureFormat};
 use ts_contracts::Realm;
@@ -9,8 +9,11 @@ use ts_quality::graphics;
 
 use super::pictures::image;
 
-/// Texels per side.
-const SIDE: usize = 256;
+/// Texels per side: a trunk of the large world is two of them wide.
+const SIDE: usize = 512;
+/// Points per side at which the height of the ground is looked up, because that takes the most time. A shaft fades over metres, so between them
+/// the ground may be even.
+const POINTS: usize = 256;
 /// Thinner things only shade a part of a shaft.
 const TRUNK: f32 = 0.4;
 /// Half of the width of a shaft, on average.
@@ -58,11 +61,23 @@ impl Beams {
         let axis = to_sun.xz() / to_sun.y;
         let step = size / SIDE as f32;
         let place = |index: usize| (index as f32 + 0.5) * step - 0.5 * size;
+        let apart = size / (POINTS - 1) as f32;
+        let point = |index: usize| index as f32 * apart - 0.5 * size;
+        let points: Vec<f32> = (0..POINTS * POINTS)
+            .map(|index| ground(point(index % POINTS), point(index / POINTS)))
+            .collect();
+        let ground = |at: Vec2| {
+            let at = ((at + 0.5 * size) / apart).clamp(Vec2::ZERO, Vec2::splat(POINTS as f32 - 1.001));
+            let (corner, share) = (at.floor(), at.fract());
+            let first = corner.y as usize * POINTS + corner.x as usize;
+            let row = |first: usize| points[first].lerp(points[first + 1], share.x);
+            row(first).lerp(row(first + POINTS), share.y)
+        };
         let mut heights = vec![(0.0, f32::MAX); SIDE * SIDE];
         for (index, (height, _)) in heights.iter_mut().enumerate() {
             let at = vec2(place(index % SIDE), place(index / SIDE));
-            let guess = at + axis * ground(at.x, at.y);
-            *height = ground(guess.x, guess.y);
+            // Where the shaft meets the ground depends on how high the ground is there. Every time it is asked again it gets closer.
+            *height = (0..3).fold(0.0, |height, _| ground(at + axis * height));
         }
         for (foot, top, radius) in trunks {
             let [from, to] = [foot, top].map(|point| point.xz() - axis * point.y);
@@ -137,6 +152,28 @@ mod tests {
             for free in [beside, behind].map(|place| at(&beams, &texels, place).1) {
                 assert!(free > graphics().light.shafts.high.1, "{free}");
             }
+        }
+    }
+
+    /// The ground is measured at fewer points than the map has texels, and still a shaft ends on it, up to the edge of the world.
+    #[test]
+    fn a_shaft_ends_on_the_ground_of_a_hill() {
+        let to_sun = Vec3::from(graphics().light.to_sun);
+        let axis = to_sun.xz() / to_sun.y;
+        let hill = |x: f32, z: f32| 12.0 + 5.0 * (x * 0.05).sin() + 4.0 * (z * 0.04).cos();
+        let mut beams = Beams {
+            size: 728.0,
+            ..Beams::new()
+        };
+        let texels = beams.survey(hill, std::iter::empty());
+        for step in 0..500 {
+            let at_ground = vec2(step as f32 * 1.37 - 340.0, 330.0 - step as f32 * 1.29);
+            let height = hill(at_ground.x, at_ground.y);
+            let (found, _) = at(&beams, &texels, at_ground - axis * height);
+            assert!(
+                (found - height).abs() < 0.8,
+                "{found} instead of {height} at {at_ground}"
+            );
         }
     }
 }

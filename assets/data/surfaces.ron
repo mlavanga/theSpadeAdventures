@@ -1,18 +1,19 @@
-// How the surfaces of the forest behave in the light (`ts_materials`), and at the end the heroes. What is not named is 0, except `repeat`, which
-// is 1, and `anisotropy`, which is 2.
+// How the surfaces of the forest behave in the light and in the wind (`ts_materials`), and at the end the heroes. What is not named is 0, except
+// `repeat`, which is 1, `anisotropy`, which is 2, and `even`, which is 1000.
 //   repeat: how often the picture lies on one unit of the texture coordinates, which is 3.5 m on the ground and on bark and about
 //   1 m on everything else.
 //   anisotropy: how many samples are taken of a picture seen at a flat angle: 1, 2, 4, 8 or 16. They cost most of what the ground costs: on an
 //   Intel UHD 8 instead of 2 on the ground make every frame 1.5 ms longer. sharper: near the eye, by how many of its smaller versions a picture is
 //   read sharper than its pixels are apart. 0.5 does nearly the same for about a quarter of the price. Nobody has tried more than 0.6: too
 //   much of it flickers.
-//   moss: how much of it grows, 1 is thick. gloss: how wet it is, 1 is water. relief: height of the bumps in metres. sway: how far
-//   the wind moves it, in metres. again: the picture is laid over itself at this many times its size, so that it neither repeats
-//   far away nor blurs close by; variety: how strongly. whole: where the larger picture is higher, it hides the smaller one, so that its
-//   leaves and clods stay whole; the larger the number, the sharper their edges. 0: it only makes the smaller one lighter and darker.
-//   tone: how much the colour changes from tree to tree. foot: how dark it is
-//   where a trunk meets the ground and a branch its trunk. stem: pixels by which thin stems grow in the distance, so that they do
-//   not break up into dashes. glow: light of its own.
+//   moss: how much of it grows, 1 is thick. gloss: how wet it is, 1 is water. relief: height of the bumps in metres.
+//   again: the picture is laid over itself at this many times its size, so that it neither repeats far away nor blurs close by; variety: how
+//   strongly. whole: where the larger picture is higher, it hides the smaller one, so that its leaves and clods stay whole; the larger the
+//   number, the sharper their edges. 0: it only makes the smaller one lighter and darker.
+//   tone: how much the colour changes from tree to tree. foot: how dark it is where a trunk meets the ground and a branch its trunk. stem: pixels
+//   by which thin stems grow in the distance, so that they do not break up into dashes. glow: light of its own.
+//   even: metres after which the leaves in the picture of a twig are equally bright, or they would glitter there. clear: how much of the bright
+//   air behind a leaf shines through it.
 //   wet: what it is like where the alpha of the vertex colour is 0; at 255 it is dry, as everything else in this file says. dark: which share
 //   of its light it loses in the sun; in the shade it is little more than half of that. gloss: of the water that lies on it, which shines
 //   together with the surface below and never instead of it. puddles: up to which height of its relief water stands in it on average, 1 is the
@@ -22,12 +23,25 @@
         wet: (dark: 0.45, gloss: 0.7, puddles: 0.5)),
     bark: (repeat: 1.7, moss: 0.38, gloss: 0.20, relief: 0.050, again: 0.37, variety: 0.50, tone: 1.0, foot: 0.5, stem: 0.6,
         wet: (dark: 0.45, gloss: 0.8, puddles: 0.0)),
-    leaves: (anisotropy: 1, gloss: 0.12, sway: 0.045),
+    leaves: (anisotropy: 1, gloss: 0.12, even: 90.0, clear: 0.9),
     grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, stem: 0.6, glow: (0.023, 0.050, 0.008)),
     planks: (repeat: 0.5, moss: 0.10, gloss: 0.14, relief: 0.026, again: 0.37, variety: 0.30, wet: (dark: 0.4, gloss: 0.6, puddles: 0.5)),
     stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35, stem: 0.6, wet: (dark: 0.35, gloss: 0.6, puddles: 0.3)),
     mud: (repeat: 1.4, gloss: 1.0, relief: 0.030, again: 0.31, variety: 0.35),
     metal: (repeat: 0.7, moss: 0.12, gloss: 0.45, relief: 0.012, again: 2.7, variety: 0.35, wet: (dark: 0.2, gloss: 0.8, puddles: 0.2)),
+    // The wind in the leaves. A card of leaves stands still at its foot, and its tips move the most. to: where it blows to, east and south.
+    //   bough, leaf: by how many metres a bough bends with all its leaves, and by how many each leaf trembles for itself; how many times per second.
+    //   turn: by how many radians a leaf turns per metre that it moves. By their light one sees from afar how a gust runs through the crowns.
+    //   gusts: they run through the forest, so many metres per second, and so many metres apart. weak, strong: by what they multiply both
+    //   movements between two gusts and in the middle of one. (bough + leaf) * strong may not be more than 0.17 m: farther from its bough a leaf
+    //   would fly.
+    wind: (
+        to: (-0.74, -0.67),
+        bough: (reach: 0.09, often: 0.25),
+        leaf: (reach: 0.012, often: 4.0),
+        turn: 3.0,
+        gusts: (speed: 6.0, apart: 45.0, weak: 0.35, strong: 1.6),
+    ),
     // Heroes and the people of the village. flesh is their skin with hair and eyes, cloth what is cut from the body, kit everything else.
     //   soft: how far the light goes around into the dark, for red, green and blue. In skin the red goes the furthest.
     //   gloss: how much it mirrors, where 1 is what its picture says. relief: how strong the bumps of its picture are. fuzz: the soft bright edge

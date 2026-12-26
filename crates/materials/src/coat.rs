@@ -16,6 +16,7 @@ pub struct Coats {
     pub stone: Coat,
     pub mud: Coat,
     pub metal: Coat,
+    pub wind: Wind,
     pub figures: Figures,
 }
 
@@ -29,13 +30,14 @@ pub struct Coat {
     pub moss: f32,
     pub gloss: f32,
     pub relief: f32,
-    pub sway: f32,
     pub again: f32,
     pub variety: f32,
     pub whole: f32,
     pub tone: f32,
     pub foot: f32,
     pub stem: f32,
+    pub even: f32,
+    pub clear: f32,
     pub glow: [f32; 3],
     pub wet: Wet,
 }
@@ -47,6 +49,33 @@ pub struct Wet {
     pub dark: f32,
     pub gloss: f32,
     pub puddles: f32,
+}
+
+/// The wind in the leaves. The fields are explained in `surfaces.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wind {
+    pub to: (f32, f32),
+    pub bough: Swing,
+    pub leaf: Swing,
+    pub turn: f32,
+    pub gusts: Gusts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Swing {
+    pub reach: f32,
+    pub often: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gusts {
+    pub speed: f32,
+    pub apart: f32,
+    pub weak: f32,
+    pub strong: f32,
 }
 
 /// Heroes and the people of the village. The fields are explained in `surfaces.ron`.
@@ -83,13 +112,14 @@ impl Default for Coat {
             moss: 0.0,
             gloss: 0.0,
             relief: 0.0,
-            sway: 0.0,
             again: 0.0,
             variety: 0.0,
             whole: 0.0,
             tone: 0.0,
             foot: 0.0,
             stem: 0.0,
+            even: 1000.0,
+            clear: 0.0,
             glow: [0.0; 3],
             wet: Wet::default(),
         }

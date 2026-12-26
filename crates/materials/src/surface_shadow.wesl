@@ -5,7 +5,8 @@ import bevy_pbr::{
     render::{mesh_functions, view_transformations::position_world_to_clip},
 };
 import bevy_render::globals::Globals;
-import ts_materials::light::{Light, hang, plant, sway};
+import ts_materials::leaves::{hang, plant, sway};
+import ts_materials::light::Light;
 
 // The shadow pass has it in another place than the main pass.
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -19,7 +20,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let world_from_local = mesh_functions::get_world_from_local(packed.instance_index);
     var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(vertex.position, 1.0));
     @if(FOLIAGE)
-    world += vec4(sway(world.xyz, light.coat.w * hang(vertex.uv, vertex.color.a), globals.time), 0.0);
+    world += vec4(sway(light.wind, light.gusts, world.xyz, hang(vertex.uv, vertex.color.a), globals.time), 0.0);
 
     var out: VertexOutput;
     out.world_position = world;

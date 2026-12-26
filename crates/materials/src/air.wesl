@@ -5,6 +5,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::{globals, view},
     view_transformations::position_world_to_clip,
 };
+import ts_materials::leaves::gust;
 import ts_materials::light::{Light, air_light, footprint, glade, haze, shown};
 
 // Shafts of light: see beams.rs.
@@ -47,6 +48,8 @@ const FOOT: f32 = 3.0;
 const SHAFTS: f32 = 62.0;
 const MOTES: f32 = 13.0;
 const LEAVES: vec3<f32> = vec3(26.0, 15.0, 26.0);
+// Metres per second by which the wind carries falling leaves along.
+const CARRIED: f32 = 0.6;
 // Change of the share in which a piece appears.
 const FADING: f32 = 0.1;
 
@@ -160,7 +163,11 @@ fn vertex(packed: Vertex) -> Varying {
     let fall = time * (0.45 + 0.4 * chance);
     let turn = time * (1.1 + 1.6 * chance) + chance * 50.0;
     let swing = vec3(sin(turn * 0.7) * 0.5, -fall, cos(turn * 0.55) * 0.5);
-    let world = wrap(vertex.position + swing / LEAVES, LEAVES, eye);
+    // The wind takes it along, in a gust faster than between two of them.
+    let gusts = numbers.light.gusts;
+    let ahead = vec3(gusts.x, 0.0, gusts.y) * inverseSqrt(dot(gusts.xy, gusts.xy));
+    var world = wrap(vertex.position + (swing + ahead * (CARRIED * time)) / LEAVES, LEAVES, eye);
+    world += ahead * (CARRIED * gust(gusts, world.x, world.z, time));
     // Two axes of the card that tumble.
     let along = normalize(vec3(cos(turn), 0.6 * sin(turn * 1.3), sin(turn)));
     let across = normalize(cross(along, vec3(0.3 * sin(turn * 0.9), 1.0, 0.4)));

@@ -16,9 +16,8 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG)
 import bevy_pbr::render::mesh_view_bindings::fog;
-import ts_materials::light::{
-    GAPS, Light, air_light, closed, footprint, glade, hang, has_fallen, is_twig, mist, plant, shown, sway, under_roof,
-};
+import ts_materials::leaves::{from_afar, hang, has_fallen, is_twig, plant, stir, sway};
+import ts_materials::light::{GAPS, Light, air_light, closed, footprint, glade, mist, shown, under_roof};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> light: Light;
 // rgb colour, a: coverage of leaves, or else the height of the relief from 0 to 1
@@ -93,18 +92,21 @@ fn vertex(packed: Vertex) -> Varying {
     let world_from_local = mesh_functions::get_world_from_local(packed.instance_index);
     var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(vertex.position, 1.0)).xyz;
     // Meshes are only moved, never turned or scaled.
-    let normal = vertex.normal;
-    let toward = dot(normal, light.to_sun.xyz);
+    var normal = vertex.normal;
 
     var out: Varying;
     @if(FOLIAGE) {
-        world += sway(world, light.coat.w * hang(vertex.uv, vertex.color.a), globals.time);
+        let moved = sway(light.wind, light.gusts, world.xyz, hang(vertex.uv, vertex.color.a), globals.time);
+        world += moved;
+        // Leaves turn when they move, so one sees by their light how a gust runs through the crowns, also where the way itself is less than a pixel.
+        normal = normalize(normal + moved * light.coat.w);
     } @else {
         // Stems thinner than a pixel would break up into dashes. On a trunk nobody sees half a pixel.
         let ahead = -dot(world - view.world_position, view.world_from_view[2].xyz);
         let pixel = 2.0 * max(ahead, 0.0) / (view.clip_from_view[1][1] * view.main_pass_viewport.w);
         world += normal * (light.own.z * pixel);
     }
+    let toward = dot(normal, light.to_sun.xyz);
     let way = view.world_position - world;
     let foot = footprint(light, world);
     let open = glade(foot);
@@ -129,13 +131,19 @@ fn vertex(packed: Vertex) -> Varying {
         let kind = sin(world.x * 0.19 + 1.3) * sin(world.z * 0.23) * 0.5 + 0.5;
         let dull = vec3(dot(vertex.color.rgb, vec3(0.30, 0.55, 0.15)));
         let fresh = mix(dull, vertex.color.rgb, 0.74) * mix(vec3(0.94, 1.12, 1.00), vec3(1.44, 1.30, 0.88), kind);
-        out.tint = vec4(fresh * shade_on(normal, toward) * (0.95 + 0.22 * open), open);
+        // Bright air behind a leaf shines through it as well, or the crowns before the sun would be black wherever no sun gets to them. Behind what
+        // one looks down at is the ground, and it is dark.
+        let clear = select(light.sharp.z * saturate(1.0 - 1.5 * to_eye.y), 0.0, has_fallen(vertex.color.a));
+        let behind = out.mist.rgb * vec3(0.75, 1.0, 0.25) * clear;
+        out.tint = vec4(fresh * (shade_on(normal, toward) * (0.95 + 0.22 * open) + behind), open);
         let shine = light.coat.y * pow(saturate(dot(normal, normalize(to_eye + light.to_sun.xyz))), 9.0);
         // The shine is white, so it is measured against the light that it gets here.
         let green = fresh.g * (lit + 1.38 * through);
         out.normal = vec4(fresh * light.sun.rgb * (lit + through * vec3(1.02, 1.38, 0.36)), shine * lit / max(green, 0.05));
     } @else {
-        out.uv = vec4(vertex.uv * light.grain.z, foot / GAPS);
+        // The leaves of the roof move in the wind, and so do the spots of light between their shadows.
+        let spots = foot + stir(light.wind, light.gusts, foot.x, foot.y, globals.time);
+        out.uv = vec4(vertex.uv * light.grain.z, spots / GAPS);
         out.world = vec4(world + (normal + light.to_sun.xyz) * light.to_sun.w, out.position.w);
         // The first drops change a surface the most.
         out.way = vec4(way, 1.0 - vertex.color.a * vertex.color.a);
@@ -268,14 +276,14 @@ fn finish(color: vec3<f32>, position: vec4<f32>, air: vec4<f32>) -> vec4<f32> {
     return vec4(seen, 1.0);
 }
 
-// How much is left of a twig: it lies on a flat card, and from its edge that is a long green streak. Far away nobody sees that, and there
-// the trees need every leaf. `square`: metres to the eye, times themselves.
+// How much is left of a twig: it lies on a flat card, and from its edge that is a long green streak. `square`: metres to the eye, times
+// themselves.
 @if(FOLIAGE)
 fn turned(way: vec4<f32>, square: f32) -> f32 {
     let flat = cross(dpdx(way.xyz), dpdy(way.xyz));
     let ahead = dot(flat, way.xyz);
     let facing = ahead * ahead / max(dot(flat, flat) * square, 1.0e-20);
-    return max(smoothstep(0.006, 0.09, facing), max(square / 1200.0 - 0.33, 1.0 - way.w));
+    return max(smoothstep(0.006, 0.09, facing), max(from_afar(square), 1.0 - way.w));
 }
 
 // Whether a leaf before the hero is drawn at this pixel: they open around him, as wide and as high as he is with his weapon, and thin out
@@ -297,12 +305,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if in.sight.z > 0.1 {
         left *= aside(in);
     }
-    if left < light.sun.a {
+    // Right before the eye a fern would cover half of the picture: it thins out over the last metre and a bit.
+    let grain = fract(dot(vec2(171.0, 231.0), in.position.xy) * (1.0 / 71.0));
+    if left < light.sun.a || square < 1.0 + 4.0 * grain {
         discard;
     }
     let sun = sunlight(in, 1.0);
-    // Leaves that lie on top are brighter in the photograph, so they also get more of the light.
-    let top = min(dot(base.rgb, LUMA) * light.grain.w, 2.5);
+    // Leaves that lie on top are brighter in the photograph, so they also get more of the light. In the distance, where a leaf is smaller than a pixel,
+    // that would only glitter.
+    let top = mix(min(dot(base.rgb, LUMA) * light.grain.w, 2.5), 1.0, min(square * light.sharp.y, 1.0));
     let color = base.rgb * (0.45 + 0.55 * top) * (in.tint.rgb + in.normal.rgb * sun)
         + in.normal.rgb * (sun * in.normal.a * top * top);
     return finish(color, in.position, air_before(in, farness(in.way.xyz)));

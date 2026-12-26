@@ -1,6 +1,6 @@
 //! The light of `assets/data/graphics.ron` as the shaders of this crate get it.
 
-use std::f32::consts::LOG2_E;
+use std::f32::consts::{LOG2_E, TAU};
 use std::path::{Path, PathBuf};
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
@@ -9,7 +9,7 @@ use bevy::render::render_resource::ShaderType;
 use bevy::shader::Shader;
 use ts_quality::graphics;
 
-use super::coat::Coat;
+use super::coat::{Coat, coats};
 use super::pictures::CUT_OFF;
 
 /// Metres by which shadow lookups move off a surface, against stripes.
@@ -32,12 +32,18 @@ pub struct Light {
     zenith: Vec4,
     soak: Vec4,
     sharp: Vec4,
+    wind: Vec4,
+    gusts: Vec4,
 }
 
 impl Light {
     pub fn new(coat: Coat) -> Self {
         let light = &graphics().light;
         let with = |color: [f32; 3], last: f32| Vec3::from(color).extend(last);
+        let wind = &coats().wind;
+        let (gusts, strong) = (wind.gusts, wind.gusts.strong);
+        // From one gust to the next it is once around.
+        let way = Vec2::from(wind.to).normalize_or(Vec2::X) * (TAU / gusts.apart);
         Self {
             to_sun: with(light.to_sun, SHADOW_OFFSET),
             sun: with(light.sun, CUT_OFF),
@@ -45,15 +51,27 @@ impl Light {
             sky: with(light.sky, light.closed),
             bounce: with(light.bounce, light.mist * LOG2_E),
             haze: with(light.haze, light.mist_height),
-            coat: vec4(coat.moss, coat.gloss, coat.relief, coat.sway),
+            coat: vec4(coat.moss, coat.gloss, coat.relief, wind.turn),
             glow: with(coat.glow, light.side),
             cool: with(light.cool, 1.0 / light.clear_at(1.0)),
             own: vec4(coat.tone, coat.foot, coat.stem, light.mist_from),
             glare: with(light.glare, light.glare_focus),
             zenith: with(light.zenith, 1.0),
             soak: vec4(coat.wet.dark, coat.wet.gloss, coat.wet.puddles, coat.whole),
-            sharp: vec4(coat.sharper, 0.0, 0.0, 0.0),
+            sharp: vec4(coat.sharper, coat.even.powi(-2), coat.clear, 0.0),
+            wind: vec4(
+                wind.bough.reach * strong,
+                wind.bough.often * TAU,
+                wind.leaf.reach * strong,
+                wind.leaf.often * TAU,
+            ),
+            gusts: vec4(way.x, way.y, gusts.speed * TAU / gusts.apart, gusts.weak / strong),
         }
+    }
+
+    #[cfg(test)]
+    pub fn wind(&self) -> [Vec4; 2] {
+        [self.wind, self.gusts]
     }
 
     /// `mean` is how bright the picture of the surface is on average, in linear light.
@@ -70,17 +88,16 @@ impl Light {
     }
 }
 
-/// `light.wesl`, which the other shaders import, has to stay loaded.
+/// The shaders that others import have to stay loaded.
 #[derive(Resource)]
-struct Library(#[expect(dead_code, reason = "held, never read")] Handle<Shader>);
+struct Library(#[expect(dead_code, reason = "held, never read")] [Handle<Shader>; 2]);
 
 pub fn plugin(app: &mut App) {
     embed(app, "light.wesl", include_str!("light.wesl"));
-    let shader = app
-        .world()
-        .resource::<AssetServer>()
-        .load("embedded://ts_materials/light.wesl");
-    app.insert_resource(Library(shader));
+    embed(app, "leaves.wesl", include_str!("leaves.wesl"));
+    let files = app.world().resource::<AssetServer>();
+    let shaders = ["light", "leaves"].map(|name| files.load(format!("embedded://ts_materials/{name}.wesl")));
+    app.insert_resource(Library(shaders));
 }
 
 /// Like `embedded_asset!`, but under a name that does not depend on the module.
@@ -118,22 +135,8 @@ mod tests {
     #[test]
     fn the_shaders_read_the_light_in_the_order_in_which_it_is_written() {
         let written = fields(include_str!("light.rs"), "pub struct Light {");
-        assert_eq!(written.len(), 14);
+        assert_eq!(written.len(), 16);
         assert_eq!(written, fields(include_str!("light.wesl"), "struct Light {"));
-    }
-
-    /// The mesh says with a number from 0 to 255 which leaf it shows, and the shader gets it as a share of 255: 16 to 31 are the same 16 leaves,
-    /// but they have fallen and lie still.
-    #[test]
-    fn the_last_leaf_that_hangs_is_told_from_the_first_that_has_fallen() {
-        let shader = include_str!("light.wesl");
-        let line = shader.lines().find(|line| line.contains("return number > ")).unwrap();
-        let (numbers, _) = line.split_once("return number > ").unwrap().1.split_once(';').unwrap();
-        let (last, all) = numbers.split_once(" / ").unwrap();
-        let limit = last.parse::<f32>().unwrap() / all.parse::<f32>().unwrap();
-        assert!(15.0 / 255.0 < limit && limit < 16.0 / 255.0, "{limit}");
-        // The picture has four leaves in a row and repeats: what lies four rows further down is the same leaf.
-        assert!(shader.contains("fn plant(") && shader.contains("floor(index * 0.25)"));
     }
 
     /// `closed` in `light.wesl` counts how often the haze halves what is seen, which is cheaper than exp(-far (1 + 0.35 far)) and must be

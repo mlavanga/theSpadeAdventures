@@ -13,6 +13,8 @@ mod beams;
 mod coat;
 mod feet;
 mod figure;
+#[cfg(test)]
+mod leaves;
 mod light;
 mod loading;
 mod paint;

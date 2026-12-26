@@ -14,7 +14,7 @@ struct Light {
     bounce: vec4<f32>,
     // rgb light of the haze, w: height in metres after which a third of the mist is left
     haze: vec4<f32>,
-    // The coat of a surface: moss, gloss, relief in metres, sway in metres
+    // The coat of a surface: moss, gloss, relief in metres. w: by how many radians a leaf turns per metre that the wind moves it
     coat: vec4<f32>,
     // rgb light of its own, w: how much more light the side towards the sun gets in the shade, and the other one less
     glow: vec4<f32>,
@@ -30,8 +30,14 @@ struct Light {
     // A surface that is quite wet: how much darker it is, its gloss, and up to which height of its relief water stands in it. w: how sharply the
     // larger picture lies on the smaller one where it is higher
     soak: vec4<f32>,
-    // x: by how many of its smaller versions a picture is read sharper than its pixels are apart. The other three are free
+    // x: by how many of its smaller versions a picture is read sharper than its pixels are apart. y: 1 / the metres, times themselves, after which
+    // leaves in the picture of a twig no longer differ in brightness. z: how much of the light behind a leaf shines through it. The last one is free
     sharp: vec4<f32>,
+    // The wind in the middle of a gust: metres by which it moves a leaf with its bough, and radians per second of that. zw: the same for the leaf alone
+    wind: vec4<f32>,
+    // xy the way of the gusts, in radians per metre, z how fast they run, in radians per second, w which share of their strength is left between
+    // two of them
+    gusts: vec4<f32>,
 }
 
 // Where the light that reaches a point would meet height 0. All patterns of light are drawn there, so they follow the sun.
@@ -103,40 +109,4 @@ fn shown(color: vec3<f32>, position: vec2<f32>) -> vec3<f32> {
     let curve = below_white * mat3x3(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602);
     // 1.016540 is where the curve ends, and the noise lies around 0.
     return (1.016540 - 0.5 / 255.0) - curve + noise * (1.0 / 255.0);
-}
-
-// The picture of a leaf or a plant: `number` / 255, four in a row. It repeats, so 16 to 31 show the same leaves once more: these have fallen.
-fn plant(uv: vec2<f32>, number: f32) -> vec2<f32> {
-    let index = round(number * 255.0);
-    let row = floor(index * 0.25);
-    // Below every picture there is a free border.
-    return (vec2(index - 4.0 * row, row) + uv * vec2(1.0, 0.9375)) * 0.25;
-}
-
-// Whether it is a picture of a twig, and not one of a plant on the ground.
-fn is_twig(number: f32) -> bool {
-    let index = round(number * 255.0);
-    return index == 0.0 || (index > 3.5 && index < 7.5);
-}
-
-// Whether it is a leaf that lies on the ground.
-fn has_fallen(number: f32) -> bool {
-    return number > 15.5 / 255.0;
-}
-
-// How far the wind moves it: twigs as a whole, while the plants of the ground stand still at their foot, and what has fallen lies still.
-fn hang(uv: vec2<f32>, number: f32) -> f32 {
-    return select(select(1.0 - uv.y, 1.0, is_twig(number)), 0.0, has_fallen(number));
-}
-
-// Wind: where leaves that hang here are at the moment.
-fn sway(point: vec3<f32>, amount: f32, time: f32) -> vec3<f32> {
-    let phase = point.x * 0.35 + point.z * 0.27;
-    let gust = 0.65 + 0.35 * sin(time * 0.43 + phase * 0.21);
-    let swing = vec3(
-        sin(time * 1.31 + phase + point.y * 0.5),
-        0.4 * sin(time * 2.17 + phase * 1.7),
-        cos(time * 1.13 + phase * 1.3),
-    );
-    return swing * (amount * gust);
 }
