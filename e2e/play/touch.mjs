@@ -28,8 +28,8 @@ export function screenOf(name) {
   return density > 0 ? { size: [width, height], density, pixels: [Math.round(width * density), Math.round(height * density)] } : null
 }
 
-// What crates/hud/src/pads.rs, crates/hud/src/form.rs and assets/data/camera.ron say. The state of the game does not tell where its
-// buttons are; as soon as it does, in `pads`, that counts.
+// What crates/hud/src/pads.rs, crates/hud/src/form.rs and assets/data/camera.ron say. The state of the game tells where its buttons are, in
+// `pads`, and that counts: they move if the camera of a phone would lie on them. The numbers are for a moment without buttons, and for tests.
 
 /** The keys of the buttons, the big one first, and their sizes in the hand. The second weapon shares its button with the first one. */
 const BUTTONS = ['Enter', 'Tab', 'ShiftLeft', 'Space', 'KeyH', 'Digit2', 'KeyC', 'KeyM', 'Escape']
@@ -53,7 +53,8 @@ export const scaleOf = ([width, height]) => Math.min(1.6, Math.max(0.8, Math.min
 
 /** The buttons for fingers on a screen of this size: by their keys, the middle and the width in logical pixels. `sap`: flasks of Linfa. */
 export function padsOf([width, height], { sap = 0, pads = null } = {}) {
-  if (pads) return Object.fromEntries(pads.map(({ key, at, size }) => [key, { at, size }]))
+  // One button changes the weapon, and it has the key of the one that he would get.
+  if (pads?.length) return Object.fromEntries(pads.map(({ key, at, size }) => [key === 'Digit1' ? 'Digit2' : key, { at, size }]))
   const dp = 1 / scaleOf([width, height])
   const [edge, gap, lift] = [EDGE * dp, GAP * dp, height > TABLET ? LIFT * dp : 0]
   const size = SIZES.map(length => Math.max(length * Math.min(dp, 1), SMALLEST * dp))

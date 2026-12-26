@@ -39,8 +39,9 @@ use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 use serde::{Deserialize, Serialize};
 use ts_contracts::{
-    Act, AppState, Body, Detail, Enemy, Energy, Game, Harm, Hero, ImageSize, LONGEST_FRAME, Life, Loading, MainAction,
-    MainCamera, Options, Person, Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines, Way,
+    Act, AppState, Body, Detail, Enemy, Energy, Game, Harm, Hero, ImageSize, Journey, LONGEST_FRAME, Life, Loading,
+    MainAction, MainCamera, Options, Pad, Person, Phase, Realm, Recharge, SavedGame, Saving, Strike, Target, Vines,
+    Way,
 };
 use ts_core::{EnemyKind, Progress, Settings};
 
@@ -93,6 +94,10 @@ pub struct State {
     pub pixels: Option<[u32; 2]>,
     /// Every text that can be seen, with its middle and its size on the canvas: click there to press a button.
     pub texts: Vec<TextState>,
+    /// The buttons for fingers that can be seen.
+    pub pads: Vec<PadState>,
+    /// Metres that are left of the way that the hero goes by himself, or nothing if the player leads him.
+    pub journey: Option<f32>,
     /// The holes of the screen: left, top, right and bottom, as `size` counts.
     pub holes: Vec<[f32; 4]>,
     /// What the player should read or press and lies under one of them.
@@ -160,6 +165,16 @@ pub struct TextState {
     pub text: String,
     pub at: [f32; 2],
     pub size: [f32; 2],
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PadState {
+    /// The key that does the same, by its name in `KeyboardEvent.code`.
+    pub key: String,
+    /// Its middle.
+    pub at: [f32; 2],
+    /// How wide it is.
+    pub size: f32,
 }
 
 /// Times between frames, in milliseconds, and where they were spent.
@@ -455,6 +470,7 @@ struct Sight<'w, 's> {
     saved: Res<'w, SavedGame>,
     saving: Res<'w, Saving>,
     options: Res<'w, Options>,
+    journey: Res<'w, Journey>,
     measurement: Res<'w, Measurement>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     camera: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<MainCamera>>,
@@ -478,6 +494,16 @@ struct Sight<'w, 's> {
         's,
         (
             &'static Text,
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            &'static InheritedVisibility,
+        ),
+    >,
+    pads: Query<
+        'w,
+        's,
+        (
+            &'static Pad,
             &'static ComputedNode,
             &'static UiGlobalTransform,
             &'static InheritedVisibility,
@@ -602,6 +628,12 @@ fn describe(sight: &Sight) -> State {
             .iter()
             .filter_map(|text| visible_text(text, per_pixel))
             .collect(),
+        pads: sight
+            .pads
+            .iter()
+            .filter_map(|pad| visible_pad(pad, &sight.options.0, per_pixel))
+            .collect(),
+        journey: sight.journey.to.map(|_| sight.journey.metres),
         holes: window.map(|window| sight.hidden.holes(window)).unwrap_or_default(),
         hidden: window.map(|window| sight.hidden.names(window)).unwrap_or_default(),
         measured: sight.measurement.result,
@@ -623,6 +655,19 @@ fn visible_text(
         text: text.0.clone(),
         at: (place.translation * per_pixel).to_array(),
         size: size.to_array(),
+    })
+}
+
+fn visible_pad(
+    (pad, node, place, visibility): (&Pad, &ComputedNode, &UiGlobalTransform, &InheritedVisibility),
+    settings: &Settings,
+    per_pixel: f32,
+) -> Option<PadState> {
+    let size = node.size().x * per_pixel;
+    (visibility.get() && size > 0.0).then(|| PadState {
+        key: settings.code_of(pad.0).into(),
+        at: (place.translation * per_pixel).to_array(),
+        size,
     })
 }
 
@@ -882,6 +927,37 @@ mod tests {
             let game = &world.resource::<Game>().0;
             assert_eq!((game.level, game.experience), (level, 0));
         }
+    }
+
+    #[test]
+    fn a_script_hears_where_the_buttons_are_and_which_key_does_the_same() {
+        use ts_core::{Bound, Control};
+
+        let mut settings = Settings::default();
+        let key = Bound {
+            code: "KeyK".into(),
+            label: "K".into(),
+        };
+        settings.bind(Control::Cura, key);
+        // Three pixels of the screen are one of the window.
+        let node = ComputedNode {
+            size: Vec2::splat(180.0),
+            ..default()
+        };
+        let place = UiGlobalTransform::from_translation(Vec2::new(2400.0, 900.0));
+        let look = |control, visibility: &InheritedVisibility| {
+            visible_pad((&Pad(control), &node, &place, visibility), &settings, 1.0 / 3.0)
+        };
+        for (control, key) in [(Control::Cura, "KeyK"), (Control::Azione, "Enter")] {
+            let pad = look(control, &InheritedVisibility::VISIBLE).expect("a button");
+            assert_eq!(pad.key, key);
+            assert!(
+                (Vec2::from(pad.at) - Vec2::new(800.0, 300.0)).length() < 0.01,
+                "{pad:?}"
+            );
+            assert!((pad.size - 60.0).abs() < 0.01, "{pad:?}");
+        }
+        assert_eq!(look(Control::Cura, &InheritedVisibility::HIDDEN), None);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

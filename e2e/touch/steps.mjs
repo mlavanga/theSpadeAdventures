@@ -17,6 +17,8 @@ import { scaleOf } from '../play/touch.mjs'
 const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
 export const isRunning = state => state.screen === 'InGame' && state.phase === 'Running' && Boolean(state.hero)
 const isPaused = isIn('InGame', 'Paused')
+/** He goes somewhere by himself, or the way there is still being looked for. */
+const isOnHisWay = state => typeof state?.journey === 'number'
 const usual = (name, more = {}) => ({ ...STEPS.find(step => step.name === name), ...more })
 /** Pages fly in and out for a moment. */
 const SETTLED_MS = 700
@@ -368,8 +370,8 @@ export const TRIAL = [
       const go = async (what, metres, tap) => {
         const from = player.state.hero.at
         const isTime = player.nowAndThen({ milliseconds: 3000 })
-        await player.until(`the hero on his way after a tap on ${what}`, state => isRunning(state) && flatDistance(state.hero.at, from) > metres, {
-          seconds: 40, meanwhile: async state => { if (flatDistance(state.hero?.at ?? from, from) < 1 && isTime(state)) await tap() },
+        await player.until(`the hero on his way after a tap on ${what}`, state => isRunning(state) && isOnHisWay(state) && flatDistance(state.hero.at, from) > metres, {
+          seconds: 40, meanwhile: async state => { if (!isOnHisWay(state) && isTime(state)) await tap() },
         })
         await picture(what)
         await player.pointAhead(turned([0, 0, 1], (await player.view()) ?? 0))
@@ -381,7 +383,7 @@ export const TRIAL = [
         const { at } = (await stand(player)).hero
         await sleep(2000)
         const after = await player.look()
-        if (flatDistance(at, after.hero.at) > 1) throw new Error(`the thumb has not stopped him on his way from ${what}`)
+        if (isOnHisWay(after) || flatDistance(at, after.hero.at) > 1) throw new Error(`the thumb has not stopped him on his way from ${what}`)
         player.note(`${what}: on his way, and the thumb stops him`)
       }
       // In a new game the golden marker shows Mirta, who stands nearby.
