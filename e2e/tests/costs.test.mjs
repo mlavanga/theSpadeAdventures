@@ -11,12 +11,12 @@ test('the work of a program counts on all its threads, and nobody guesses which 
   const worker = 'while (true);'
   const program = spawn(process.execPath, ['-e', `new (require('node:worker_threads').Worker)('${worker}', { eval: true })`])
   try {
-    await sleep(700)
-    const before = costs()
-    await sleep(700)
-    const after = costs()
-    assert.ok(after.processor - before.processor > 100, `${after.processor - before.processor} ms`)
-    assert.deepEqual([after.game, after.drawing], [null, null])
+    // Starting alone costs a fifth of this (190 ms). While others need the computer as well, it takes longer.
+    const wanted = 1000
+    let found = costs()
+    for (const end = Date.now() + 30_000; found.processor < wanted && Date.now() < end; found = costs()) await sleep(50)
+    assert.ok(found.processor >= wanted, `${found.processor} ms`)
+    assert.deepEqual([found.game, found.drawing], [null, null])
   } finally {
     program.kill('SIGKILL')
   }

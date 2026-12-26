@@ -663,7 +663,10 @@ fn nobody_gets_a_server_without_a_window() {
         assert!(begin.elapsed().as_secs() < 10, "no terminal was opened");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert_eq!(fs::read_to_string(&note).unwrap(), format!("{} --window\n", server.display()));
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        format!("{} --window\n", server.display())
+    );
 
     // That terminal shows nothing either. It must not open one after the other.
     let output = start(&["--window"]);
