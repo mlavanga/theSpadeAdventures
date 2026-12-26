@@ -136,7 +136,7 @@ Ambra, Toro, Iara, Zeno and Mirta keep their names.
 
 | Italian | English | Spanish |
 |---|---|---|
-| Invio, Tab, Maiusc, Esc, Spazio | Enter, Tab, Shift, Esc, Space | Intro, Tab, Mayús, Esc, Espacio |
+| Invio, Tab, Maiusc, Esc, Spazio | Enter, Tab, Shift, Esc, Space | Enter, Tab, Mayús, Esc, Espacio |
 | Freccia su, giù, sinistra, destra | Up, Down, Left, Right arrow | Flecha arriba, abajo, izquierda, derecha |
 | Backspace, Canc, Ins | Backspace, Del, Ins | Retroceso, Supr, Insert |
 | Inizio, Fine, Pag su, Pag giù | Home, End, PgUp, PgDn | Inicio, Fin, Re Pág, Av Pág |

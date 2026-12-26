@@ -18,7 +18,7 @@ consiglio-schivata-tocco = Todo enemigo se prepara antes de golpear: es el momen
 ## Title
 
 titolo-motto = El Corazón de la Selva se está apagando
-titolo-inizio = Pulsa INTRO para empezar
+titolo-inizio = Pulsa ENTER para empezar
 titolo-tocca = Toca para empezar
 
 ## Main menu
@@ -188,7 +188,7 @@ grado-larghezza = Ancho
 grado-durata = Duración
 grado-rallenta = Ralentiza durante
 grado-stordisce = Aturde durante
-grado-blocco = Bloquea robots durante
+grado-blocco = Bloquea Robots durante
 grado-richiamo = Atrae en un radio de
 grado-cura = Vida recuperada
 grado-sciami = Grupos de luciérnagas
@@ -206,8 +206,8 @@ comando-bersaglio = En un enemigo: lo fijas como objetivo y, si hace falta, corr
 comando-salta = En una liana: corres, saltas y la agarras
 comando-scala = En una escalera de lianas: corres y subes hasta arriba
 comando-persona = En una persona: corres hasta ella. Con otro clic le hablas
-comando-lontano = Lejos, en la brújula o en el mapa: el héroe va por su cuenta
-comando-azione = Atacar, agarrar una liana, soltarse, recoger una semilla, hablar
+comando-lontano = Lejos, en la brújula o el mapa: viaje automático
+comando-azione = Atacar, agarrar una liana, soltarse, recoger una Semilla, hablar
 comando-potere-uno = Primer superpoder
 comando-potere-due = Segundo superpoder
 comando-schiva = Esquivar
@@ -229,13 +229,13 @@ tocco-liana = Toca una liana: corres, saltas y la agarras
 tocco-nemico = Toca a un enemigo para fijarlo como objetivo o a una persona para hablarle
 tocco-visuale = Arrastra por la parte derecha: giras la cámara
 tocco-zoom = Separa o junta dos dedos: la cámara se acerca o se aleja
-tocco-azione = El botón grande: atacar, agarrar una liana, soltarse, recoger una semilla, hablar
+tocco-azione = El botón grande: atacar, agarrar una liana, soltarse, recoger una Semilla, hablar
 tocco-poteri = Tus dos superpoderes. El anillo muestra cuándo vuelven a estar listos
 tocco-schiva = Esquivar
 tocco-armi = Cambiar de arma: el botón muestra la que no usas
 tocco-linfa = Beber Savia y curar las heridas
 tocco-pagine = Arriba a la derecha: el mapa, la ficha del héroe y la pausa
-tocco-viaggio = Toca la brújula o un punto lejano: el héroe va por su cuenta
+tocco-viaggio = Toca la brújula o un punto lejano: viaje automático
 
 # What the buttons are called inside a sentence, for example «pulsa { $azione } y suéltate».
 tocco-nome-azione = el botón grande
@@ -274,7 +274,7 @@ domanda-nuova-si = Sí, empezar de cero
 domanda-nuova-no = No, volver atrás
 domanda-senza = ¿Quieres jugar sin guardar?
 domanda-senza-testo = Aquí hay una partida guardada con una versión más reciente del juego. Para no dañarla, esta versión no guardará tu nueva partida.
-domanda-senza-si = Sí, jugar igualmente
+domanda-senza-si = Sí, jugar de todos modos
 domanda-altra = ¿Quieres empezar otra partida?
 domanda-altra-testo = Esta partida no está guardada: si empiezas otra, se perderá. La nueva tampoco se guardará, para no dañar la de la versión más reciente.
 conflitto = Otro dispositivo ha guardado una partida

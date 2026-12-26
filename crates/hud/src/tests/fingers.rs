@@ -735,12 +735,12 @@ fn the_stick_lies_under_the_thumb_and_goes_with_it() {
 fn hints_speak_of_fingers_and_what_is_learnt_counts_for_both() {
     let mut test = Test::touched();
     test.play(1.5);
-    test.teaches("", "Trascina il pollice a sinistra per correre");
+    test.teaches("", "Trascina il pollice sinistro per correre");
     // In the middle of it the player touches a key, and then the glass again.
     test.set(Means::Keys);
     test.teaches("Clic", "sul terreno per correre fin lì");
     test.set(Means::Touch);
-    test.teaches("", "Trascina il pollice a sinistra per correre");
+    test.teaches("", "Trascina il pollice sinistro per correre");
     for _ in 0..240 {
         test.hero(|body: &mut Body| body.mover.feet.x += 0.05, 0.0);
         test.play(1.0 / 60.0);

@@ -36,15 +36,15 @@ impara-corri = en el suelo para correr hasta allí
 impara-scala = en una escalera de lianas para subir
 impara-liana = en una liana en flor para agarrarla
 impara-lascia =
-    para soltarte,
+    para soltarte
     cuando la liana te lleve hacia adelante
 impara-ancora = en vuelo para agarrar otra liana
 impara-attacca = para atacar al enemigo
 impara-schiva =
-    para esquivar al enemigo,
+    para esquivar al enemigo
     cuando brille sobre él una estrella amarilla
 impara-apertura =
-    para golpear al enemigo con doble fuerza,
+    para golpear al enemigo con doble fuerza
     cuando brille sobre él una estrella azul
 impara-potere-uno = para el superpoder { $potere }
 impara-potere-due = para el superpoder { $potere }
@@ -54,7 +54,7 @@ impara-mappa = para abrir el mapa
 impara-scheda = para ver a tu héroe y las misiones
 impara-meta =
     Clic en la señal dorada de arriba:
-    el héroe va por su cuenta al próximo destino.
+    el héroe irá al próximo destino.
 impara-visuale =
     para girar la cámara,
     o bien Alt y arrastra
@@ -74,22 +74,22 @@ tocca-corri = Arrastra el pulgar izquierdo para correr
 tocca-scala = Toca una escalera de lianas para subir
 tocca-liana = Toca una liana en flor para agarrarla
 tocca-lascia =
-    Toca para soltarte,
+    Toca para soltarte
     cuando la liana te lleve hacia adelante
 tocca-ancora = Toca en vuelo para agarrar otra liana
 tocca-attacca = Toca para atacar al enemigo
 tocca-schiva =
-    Toca para esquivar al enemigo,
+    Toca para esquivar al enemigo
     cuando brille sobre él una estrella amarilla
 tocca-apertura =
-    Toca para golpear con doble fuerza,
+    Toca para golpear con doble fuerza
     cuando brille sobre el enemigo una estrella azul
 tocca-potere = Toca para usar el superpoder { $potere }
 tocca-linfa = Toca para beber Savia y curarte
 tocca-parla = Toca para hablar con quien esté cerca
 tocca-mappa = Toca para abrir el mapa
 tocca-scheda = Toca para ver a tu héroe y las misiones
-tocca-visuale = Arrastra el pulgar derecho para girar la cámara
+tocca-visuale = Gira la cámara con el pulgar derecho
 tocca-meta =
     Toca la señal dorada de arriba:
     el héroe irá al próximo destino.

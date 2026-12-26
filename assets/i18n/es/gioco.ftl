@@ -19,7 +19,7 @@ eroe-iara-storia = Los ríos le hablan y ella les responde. Cura las heridas y l
 
 eroe-zeno = Zeno
 eroe-zeno-ruolo = el Inventor
-eroe-zeno-storia = Desmonta las máquinas invasoras y hace maravillas con ellas. Ningún robot está a salvo cerca de él.
+eroe-zeno-storia = Desmonta las máquinas invasoras y hace maravillas con ellas. Ningún Robot está a salvo cerca de él.
 
 ## Who lives in the village. The guardians have the names of the heroes.
 
@@ -35,13 +35,13 @@ arma-lame_gemelle-uso = Tres golpes en un suspiro. Ideales cuerpo a cuerpo.
 arma-martello_sismico = Martillo Sísmico
 arma-martello_sismico-uso = Lento y devastador: golpea de frente y a los lados, empuja y aturde.
 arma-ascia_bipenne = Hacha Doble
-arma-ascia_bipenne-uso = Dos tajos amplios, ideales contra varios enemigos a la vez.
+arma-ascia_bipenne-uso = Dos hachazos amplios, ideales contra varios enemigos a la vez.
 arma-bastone_delle_maree = Bastón de las Mareas
 arma-bastone_delle_maree-uso = Lanza esferas de agua que persiguen a su objetivo y empapan a quien esté al lado.
 arma-falce_di_luna = Hoz de Luna
 arma-falce_di_luna-uso = Golpes amplios a media distancia. El tercero es un giro completo.
 arma-guanto_voltaico = Guante Voltaico
-arma-guanto_voltaico-uso = Puños eléctricos: la descarga salta al más cercano.
+arma-guanto_voltaico-uso = Puños eléctricos: la descarga salta a otro enemigo.
 arma-balestra_a_rampino = Ballesta de Garfio
 arma-balestra_a_rampino-uso = Un dardo potente, con un garfio que arrastra hacia ti a los enemigos ligeros.
 
@@ -61,7 +61,7 @@ potere-marea_curativa-effetto = Recuperas el { $cura }% de la Vida en { $durata 
 potere-spirito_dell_anaconda = Espíritu de la Anaconda
 potere-spirito_dell_anaconda-effetto = Una serpiente de agua avanza { $lunghezza } m en línea recta: hiere y empuja a los enemigos.
 potere-impulso_emp = Pulso EMP
-potere-impulso_emp-effetto = Una descarga en un radio de { $raggio } m: bloquea a los robots { $blocco } s y duplica el daño que reciben. Los demás se llevan un chispazo.
+potere-impulso_emp-effetto = Una descarga en un radio de { $raggio } m: bloquea a los Robots { $blocco } s y duplica el daño que reciben. Los demás se llevan un chispazo.
 potere-sciame_di_lucciole = Enjambre de Luciérnagas
 potere-sciame_di_lucciole-effetto = Durante { $durata } s, luciérnagas mecánicas distraen y desgastan a los enemigos.
 
@@ -138,7 +138,7 @@ lingua-es = Español
 
 ## Keys, as they stand on Spanish keyboards
 
-tasto-invio = Intro
+tasto-invio = Enter
 tasto-tab = Tab
 tasto-maiusc = Mayús
 tasto-esc = Esc

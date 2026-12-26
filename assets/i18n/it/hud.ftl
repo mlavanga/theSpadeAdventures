@@ -70,7 +70,7 @@ impara-altare = { $salva ->
 ## Le stesse frasi per chi gioca con le dita, su telefono e tablet. Davanti c'è il disegno del pulsante o di una mano, e la frase è intera.
 ## Una riga ha posto per circa 36 lettere.
 
-tocca-corri = Trascina il pollice a sinistra per correre
+tocca-corri = Trascina il pollice sinistro per correre
 tocca-scala = Tocca una scala di liane per salire
 tocca-liana = Tocca una liana fiorita per afferrarla
 tocca-lascia =
@@ -89,7 +89,7 @@ tocca-linfa = Tocca per bere la Linfa e curarti
 tocca-parla = Tocca per parlare con chi ti sta davanti
 tocca-mappa = Tocca per aprire la mappa
 tocca-scheda = Tocca per vedere il tuo eroe e gli incarichi
-tocca-visuale = Trascina a destra per girare la visuale
+tocca-visuale = Gira la visuale con il pollice destro
 tocca-meta =
     Tocca il segno dorato in alto:
     l'eroe va da solo alla prossima meta.

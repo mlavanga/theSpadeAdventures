@@ -19,7 +19,7 @@ eroe-iara-storia = Rivers speak to her, and she answers. She heals wounds and hu
 
 eroe-zeno = Zeno
 eroe-zeno-ruolo = the Inventor
-eroe-zeno-storia = He takes the invaders' machines apart and turns them into marvels. No robot is safe around him.
+eroe-zeno-storia = He takes the invaders' machines apart and turns them into marvels. No Robot is safe around him.
 
 ## Who lives in the village. The guardians have the names of the heroes.
 
@@ -33,7 +33,7 @@ arma-arco_di_ossidiana-uso = Strikes from afar. Hold { $azione } to draw it: a c
 arma-lame_gemelle = Twin Blades
 arma-lame_gemelle-uso = Three quick cuts, one after another. Perfect up close.
 arma-martello_sismico = Seismic Hammer
-arma-martello_sismico-uso = Slow and devastating: hits in front and to the sides, knocks back, and stuns.
+arma-martello_sismico-uso = Slow and devastating: hits in front and to the sides, knocks enemies back, and stuns them.
 arma-ascia_bipenne = Double Axe
 arma-ascia_bipenne-uso = Two wide swings, ideal against several enemies at once.
 arma-bastone_delle_maree = Staff of Tides

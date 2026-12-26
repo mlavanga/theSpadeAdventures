@@ -188,7 +188,7 @@ grado-larghezza = Width
 grado-durata = Duration
 grado-rallenta = Slows for
 grado-stordisce = Stuns for
-grado-blocco = Shuts robots down for
+grado-blocco = Shuts Robots down for
 grado-richiamo = Draws enemies within
 grado-cura = Health restored
 grado-sciami = Groups of fireflies
@@ -307,9 +307,9 @@ guasto-cartella =
 
     If the game folder is still inside a ZIP archive, extract the whole archive first. If you copied only the program, copy the entire folder.
 guasto-lento =
-    This computer is drawing with its processor instead of its graphics card, and the game will be extremely slow.
+    This computer is drawing with its processor instead of its graphics card, so the game will be extremely slow.
 
-    Install or update the driver of the graphics card, then restart the computer. If that doesn't help, this computer has no suitable graphics card: open the game from another computer at home.
+    Install or update the graphics card driver, then restart the computer. If that doesn't help, this computer has no suitable graphics card: open the game from another computer at home.
 
 ## Defeat
 

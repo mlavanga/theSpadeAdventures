@@ -26,7 +26,7 @@ dialogo-mirta-inizio-3 = A Seed trusts only one pair of hands. So you go alone, 
 dialogo-mirta-inizio-4 = But first, show me how you move among the branches. Climb up to our platform: the vine ladder hangs from the big trunk.
 dialogo-mirta-scala = The vine ladder hangs from the big trunk. Just point to it: your hands will do the rest.
 dialogo-mirta-liana = From the platform, point to a flowering vine. When it swings you forward, press { $azione } and let go.
-dialogo-mirta-magia = Now for your superpowers: { $potere_uno } is the first, { $potere_due } the second. You can't hurt anyone here.
+dialogo-mirta-magia = Now for your superpowers: first { $potere_uno }, then { $potere_due }. You can't hurt anyone here.
 dialogo-mirta-pronto = I've seen enough: the vines trust you. Here, take this.
 dialogo-mirta-salta = Hardheaded, like everyone in the Company. At least take this with you.
 dialogo-mirta-linfa = It's Sap from the Great Ceiba. When your strength runs low, press { $cura } and drink. Every Altar will refill your vials.
@@ -59,7 +59,7 @@ dialogo-mirta-colosso-dopo-2 = Some of the stumps in that Field are older than I
 dialogo-mirta-re-1 = The King of the Mire thinks he owns every puddle. When he raises his arms, the earth shakes: keep your distance.
 dialogo-mirta-re-2 = After the blow he's defenseless for a moment: run right at him. And if the mud starts bubbling under your feet, jump clear.
 dialogo-mirta-re-dopo-1 = The King without his crown… The frogs partied all night. I didn't sleep a wink, and for once I'm not complaining.
-dialogo-mirta-re-dopo-2 = Do wipe that mud off, though. We just swept in here.
+dialogo-mirta-re-dopo-2 = Do wipe that mud off, though. We just swept the floor.
 
 ## Ambra, the Huntress: few words, a little mockery, open ears
 
@@ -127,7 +127,7 @@ incarico-passi-torna = Go back to Mirta
 
 incarico-rami = Voices in the Branches
 incarico-rami-mostri = Drive off the Monsters: { $fatti } of { $tutti }
-incarico-rami-liane = Swing from vine to vine, off the ground: { $fatti } of { $tutti }
+incarico-rami-liane = Swing on vines, don't touch the ground: { $fatti } of { $tutti }
 incarico-rami-torna = Go back to Ambra
 
 incarico-campana = The Stolen Bell

@@ -25,8 +25,8 @@ dialogo-mirta-inizio-2 = Tres Semillas Antiguas le daban vida. Una acabó en el 
 dialogo-mirta-inizio-3 = Una Semilla confía en una sola mano: por eso vas tú, mientras el resto de la Compañía de las Espadas defiende la aldea.
 dialogo-mirta-inizio-4 = Pero antes, muéstrame cómo te mueves entre las ramas. Sube a nuestra plataforma: la escalera de lianas cuelga del tronco grande.
 dialogo-mirta-scala = La escalera de lianas cuelga del tronco grande. Basta con señalarla: del resto se encargan las manos.
-dialogo-mirta-liana = Desde la plataforma, elige una liana en flor. Cuando te lleve hacia adelante, pulsa { $azione } y suéltate.
-dialogo-mirta-magia = Ahora, tus superpoderes: primero { $potere_uno } y después { $potere_due }. Aquí no le haces daño a nadie.
+dialogo-mirta-liana = Desde la plataforma, señala una liana en flor. Cuando te lleve hacia adelante, pulsa { $azione } y suéltate.
+dialogo-mirta-magia = Ahora, tus superpoderes: primero { $potere_uno } y después { $potere_due }. Sin miedo: aquí no le harás daño a nadie.
 dialogo-mirta-pronto = Ya he visto bastante: las lianas confían en ti. Toma esto.
 dialogo-mirta-salta = Cabeza dura, como todos en la Compañía. Al menos llévate esto.
 dialogo-mirta-linfa = Es Savia de la Gran Ceiba. Cuando te falten las fuerzas, pulsa { $cura } y bebe. Cada Altar vuelve a llenarte los frascos.
@@ -88,7 +88,7 @@ dialogo-toro-fine = He llorado un poquito. Pero no se lo digas a los demás.
 
 ## Iara, the Water Shaman: speaks in pictures and is never in a hurry
 
-dialogo-iara-offerta-1 = El agua lo recuerda todo, { $nome }. Recuerda también a quien la ha olvidado.
+dialogo-iara-offerta-1 = El agua lo recuerda todo, { $nome }. Incluso a quien la ha olvidado.
 dialogo-iara-offerta-2 = Los Altares nacieron de los manantiales. Ahora su luz es débil, porque ya nadie se detiene a escucharlos.
 dialogo-iara-offerta-3 = Detente en tres Altares distintos. Basta un momento: el agua reconoce a quien sabe esperar.
 dialogo-iara-rinvio = El agua tiene paciencia. Yo también.
