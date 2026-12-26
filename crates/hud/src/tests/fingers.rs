@@ -295,6 +295,42 @@ fn the_story_leaves_the_line_of_a_journey_free() {
     }
 }
 
+/// Some quests need a long line, and beside the camera of a phone everything at the left begins farther to the right. In the app the story lay on
+/// the end of "Trova i Semi Antichi: 1 su 3".
+#[test]
+fn the_story_leaves_the_line_of_the_quest_free() {
+    let [short, long] = [key!("storia-primo-seme"), key!("storia-colosso-prima-2")];
+    for screen in SCREENS {
+        let mut glass = Glass::new(screen);
+        let (plate, _) = glass.test.0.world().resource::<crate::task::Line>().parts();
+        let story = glass.test.0.world().resource::<crate::notes::Board>().story();
+        for (quest, camera, says) in [(None, 0.0, long), (None, 30.0, short), (Some("rami"), 30.0, long)] {
+            if let Some(quest) = quest {
+                glass.test.asks(quest, 1, 0);
+            }
+            // What came before is forgotten.
+            glass.test.set(crate::notes::Notes::default());
+            let world = glass.test.0.world_mut();
+            world.get_mut::<Node>(plate).expect("it is there").margin.left = px(camera);
+            // Both come when he takes a seed.
+            glass.test.banner("avviso-livello");
+            glass.test.banner(says.name());
+            glass.test.play(1.0);
+            assert!(glass.test.shows(&text(says)), "{says:?}");
+            glass.nothing_is_covered(6);
+            let [line, words] = [plate, story].map(|part| glass.place(part).expect("it is there"));
+            // Beside it, and as near to the middle as that allows.
+            let apart = words.min.x - line.max.x;
+            let aside = words.center().x - 0.5 * glass.size.x;
+            assert!(apart > 0.0, "{says:?} at {words:?} beside {line:?} on {}", glass.size);
+            assert!(
+                aside < 1.0 || apart < 14.0 * glass.scale,
+                "{aside} aside, {apart} apart"
+            );
+        }
+    }
+}
+
 /// It lay on the compass and on the name as soon as the head of the enemy was there.
 #[test]
 fn the_arrow_of_an_enemy_leaves_the_compass_and_his_name_free() {

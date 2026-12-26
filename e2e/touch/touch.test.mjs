@@ -43,6 +43,9 @@ test('without Linfa there is no button for it, and the game itself knows better 
   assert.ok(padsOf(SCREENS.phone.size, { sap: 1 }).KeyH)
   const told = padsOf(SCREENS.phone.size, { pads: [{ key: 'Enter', at: [700, 300], size: 90 }] })
   assert.deepEqual(told, { Enter: { at: [700, 300], size: 90 } })
+  // The game calls them by its own keys, the steps by those that a person would press.
+  const names = ['KeyP', 'Digit1', 'KeyM'].map(key => ({ key, at: [0, 0], size: 50 }))
+  assert.deepEqual(Object.keys(padsOf(SCREENS.phone.size, { pads: names })), ['Escape', 'Digit2', 'KeyM'])
 })
 
 test('a thumb goes up to run ahead, to the left to run to the left', () => {

@@ -6,6 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 use ts_contracts::{Body, Enemy, Game, GoalAt, Hero, Journey, Life, MainCamera, Phase, Realm, Target, Travel};
 use ts_core::SEEDS;
 use ts_i18n::{Key, fill, key, names, text};
@@ -608,7 +609,7 @@ pub fn show_target(
     (target, rival): (Res<Target>, Res<lord::Rival>),
     enemies: Query<(&Enemy, &Life, Option<&Body>, Option<&Transform>)>,
     (form, line, task): (Res<Form>, Res<task::Line>, Res<task::Shown>),
-    nodes: Query<&ComputedNode>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
     eye: Eye,
     mut brush: Brush,
     mut shown: Local<Option<Entity>>,
@@ -627,7 +628,7 @@ pub fn show_target(
             let height = body.mover.shape.height;
             let head = transform.translation + Vec3::Y * (height + ABOVE);
             let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
-            let part = |node: Entity| nodes.get(node).map(size).unwrap_or_default();
+            let part = |node: Entity| nodes.get(node).map(|(node, _)| size(node)).unwrap_or_default();
             // Hidden ones have a size as well.
             let below = match rival.0 {
                 Some(_) => part(plate.ground()),

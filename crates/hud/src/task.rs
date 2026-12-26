@@ -1,13 +1,14 @@
 //! What is to be done now, in one line below the seeds: the task of the quest that the compass shows, and for whom.
 
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 use ts_contracts::{Game, Options};
 use ts_core::{PersonId, Progress, SEEDS};
 use ts_i18n::key;
 
 use crate::brush::Brush;
 use crate::caps::say;
-use crate::eye::size;
+use crate::eye::place;
 use crate::form::{Form, Shapes};
 use crate::look::{GOLD, IVORY, NIGHT, Symbol, approach, blend, symbol, words};
 use crate::lord::Rival;
@@ -73,11 +74,15 @@ pub fn arrange(form: Res<Form>, line: Res<Line>, mut shapes: Shapes) {
 }
 
 impl Line {
+    /// Where it is, if it is there.
+    pub fn place(&self, shown: &Shown, nodes: &Query<(&ComputedNode, &UiGlobalTransform)>) -> Option<Rect> {
+        nodes.get(self.plate).ok().filter(|_| shown.is_there).map(place)
+    }
+
     /// What is above it and this line, if it is there, from the upper left corner to here: nothing else may lie on them.
-    pub fn room(&self, form: Form, shown: &Shown, nodes: &Query<&ComputedNode>) -> Vec2 {
-        let [corner, above] = corners(form);
-        let node = nodes.get(self.plate).ok().filter(|_| shown.is_there);
-        node.map_or(above, |node| above.max(corner + size(node)))
+    pub fn room(&self, form: Form, shown: &Shown, nodes: &Query<(&ComputedNode, &UiGlobalTransform)>) -> Vec2 {
+        let [_, above] = corners(form);
+        self.place(shown, nodes).map_or(above, |line| above.max(line.max))
     }
 }
 

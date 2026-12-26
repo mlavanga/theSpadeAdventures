@@ -2,6 +2,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 use ts_contracts::MainCamera;
 
 use crate::Display;
@@ -34,6 +35,11 @@ impl Eye<'_, '_> {
         let screen = self.screen()?;
         is_ahead.then(|| (Vec2::new(seen.x, -seen.y) + Vec2::ONE) / 2.0 * screen)
     }
+}
+
+/// Where a node was drawn last, in pixels of the design. Beside the camera of a phone that is another place than the one that it was given.
+pub fn place((node, place): (&ComputedNode, &UiGlobalTransform)) -> Rect {
+    Rect::from_center_size(place.translation * node.inverse_scale_factor, size(node))
 }
 
 /// Size of a node in pixels of the design.

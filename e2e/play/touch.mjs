@@ -53,8 +53,8 @@ export const scaleOf = ([width, height]) => Math.min(1.6, Math.max(0.8, Math.min
 
 /** The buttons for fingers on a screen of this size: by their keys, the middle and the width in logical pixels. `sap`: flasks of Linfa. */
 export function padsOf([width, height], { sap = 0, pads = null } = {}) {
-  // One button changes the weapon, and it has the key of the one that he would get.
-  if (pads?.length) return Object.fromEntries(pads.map(({ key, at, size }) => [key === 'Digit1' ? 'Digit2' : key, { at, size }]))
+  // One button changes the weapon, and it has the key of the one that he would get. The one for the pause is Escape here.
+  if (pads?.length) return Object.fromEntries(pads.map(({ key, at, size }) => [key === 'Digit1' ? 'Digit2' : SAME[key] ?? key, { at, size }]))
   const dp = 1 / scaleOf([width, height])
   const [edge, gap, lift] = [EDGE * dp, GAP * dp, height > TABLET ? LIFT * dp : 0]
   const size = SIZES.map(length => Math.max(length * Math.min(dp, 1), SMALLEST * dp))

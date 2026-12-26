@@ -8,15 +8,18 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 use ts_contracts::{Banner, Body, Enemy, Game, Hero, Journey, Phase, SaveTrouble, Saving, Target};
 use ts_core::Errand;
 use ts_i18n::{Key, fill, key, names, text};
 use ts_quests::{LESSON, lords};
 
 use crate::brush::Brush;
+use crate::eye::{Eye, place};
 use crate::form::{Form, Shapes};
 use crate::look::{DANGER, Dark, GOLD, IVORY, MIST, NIGHT, Symbol, approach, dark, rim, strong, symbol, words};
 use crate::lord::Rival;
+use crate::task;
 
 /// Seconds to come and to go.
 const COMES: f32 = 0.3;
@@ -111,6 +114,8 @@ pub struct Notes {
     fight: f32,
     /// How far the story has made room for the name of an enemy, from 0 to 1
     aside: f32,
+    /// By how much of `FAR` it stands to the right of the middle, because the line of the quest ends there
+    beside: f32,
     /// How many of the places that the hero has found have got their note.
     named: usize,
     /// The quests as the player knows them
@@ -183,6 +188,11 @@ fn plate(commands: &mut Commands, parent: Entity, ground: Dark) -> Plate {
 /// room for both.
 const BELOW_A_NAME: f32 = 46.0;
 const BELOW_A_LINE: f32 = 30.0;
+/// Pixels between the line of the quest and the words of the story, which with fingers stand side by side. Whoever reads them sees them glide
+/// there, over `FAR` in the time in which they come. New ones start there: as long as they are as faint as this.
+const BESIDE: f32 = 12.0;
+const FAR: f32 = 200.0;
+const FAINT: f32 = 0.2;
 
 pub fn arrange(form: Res<Form>, board: Res<Board>, mut shapes: Shapes) {
     shapes.node(
@@ -205,8 +215,8 @@ pub fn arrange(form: Res<Form>, board: Res<Board>, mut shapes: Shapes) {
             ..default()
         },
     );
-    // Above the weapons and powers. With fingers it is between the buttons for the pages and those for the hero.
-    let (top, bottom) = form.pick((Val::Auto, px(138)), (px(124), Val::Auto));
+    // Above the weapons and powers. With fingers it is between the buttons for the pages and those for the hero, below two lines of the story.
+    let (top, bottom) = form.pick((Val::Auto, px(138)), (px(142), Val::Auto));
     shapes.node(
         board.level.ground,
         Node {
@@ -344,6 +354,9 @@ pub fn show_banners(
     trouble: Res<SaveTrouble>,
     form: Res<Form>,
     (target, rival, journey): (Res<Target>, Res<Rival>, Res<Journey>),
+    (line, task): (Res<task::Line>, Res<task::Shown>),
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
+    eye: Eye,
     enemies: Query<&Transform, With<Enemy>>,
     heroes: Query<&Body, With<Hero>>,
     mut banners: MessageReader<Banner>,
@@ -407,7 +420,22 @@ pub fn show_banners(
         _ => 0.0,
     };
     notes.aside = approach(notes.aside, wanted / BELOW_A_NAME, delta, COMES);
-    brush.shift(board.place, 0.0, (BELOW_A_NAME * notes.aside).round());
+    // In the middle, unless the line of the quest ends there. Then only as far to the right as it has to.
+    let beside = || {
+        let line = line.place(&task, &nodes).filter(|_| form.is_touch())?;
+        let words = place(nodes.get(board.story.text).ok()?);
+        let free = 0.5 * (eye.screen()?.x - words.width());
+        let last = (free - form.edge()).max(0.0);
+        (words.min.y < line.max.y).then(|| (line.max.x + BESIDE - free).clamp(0.0, last))
+    };
+    let beside = beside().unwrap_or_default() / FAR;
+    notes.beside = if notes.story.share < FAINT {
+        beside
+    } else {
+        approach(notes.beside, beside, delta, COMES)
+    };
+    let shift = Vec2::new(FAR * notes.beside, BELOW_A_NAME * notes.aside).round();
+    brush.shift(board.place, shift.x, shift.y);
     notes.story.show(board.story, moment, delta, &mut brush);
     // Nothing is in its way there.
     notes.level.show(board.level, Moment::Calm, delta, &mut brush);
@@ -508,5 +536,13 @@ pub fn show_saving(
         if *left <= 0.0 {
             brush.show(board.saving, false);
         }
+    }
+}
+
+#[cfg(test)]
+impl Board {
+    /// The words of the story
+    pub fn story(&self) -> Entity {
+        self.story.text
     }
 }

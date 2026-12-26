@@ -133,8 +133,9 @@ fn hang(mut commands: Commands) {
     pads::hang(&mut commands, root);
     let board = compass::hang(&mut commands, root);
     lord::hang(&mut commands, board);
-    task::hang(&mut commands, root);
+    // The dark ground of the story is wider than its words, and goes on below the line of the quest.
     notes::hang(&mut commands, root);
+    task::hang(&mut commands, root);
     hints::hang(&mut commands, root);
 }
 
