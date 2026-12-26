@@ -62,7 +62,8 @@ One command does everything that a computer can find out by itself. It takes abo
 it says in one sentence what to press, waits, and goes on by itself.
 
 ```bash
-node /home/mea/Documents/amazing_game/artifacts/wt/e2e/touch/phone.mjs
+cargo xtask android --test      # once, half an hour: builds dist/TheSpade-android-test.apk, the game with a door for scripts
+node /home/mea/Documents/amazing_game/e2e/touch/phone.mjs
 ```
 
 **You prepare:** the battery at 60 % or more, power saving off, the steps *Once, on the phone* of part 1 (Auto Blocker off, then USB debugging on), and the cable.
