@@ -9,9 +9,10 @@
 //
 // The next one: an entry in TRIAL.
 import { setTimeout as sleep } from 'node:timers/promises'
-import { angleOf, brief, flatDistance, heading, lostBetween, plus, times, turnBetween, turned } from '../play/helpers.mjs'
+import { angleOf, brief, flatDistance, heading, isNewer, plus, times, turnBetween, turned } from '../play/helpers.mjs'
+import { SEEN_FRAMES } from '../play/player.mjs'
 import { STEPS, nearestEnemy } from '../play/steps.mjs'
-import { SEEN_FRAMES, scaleOf } from '../play/touch.mjs'
+import { scaleOf } from '../play/touch.mjs'
 
 const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
 export const isRunning = state => state.screen === 'InGame' && state.phase === 'Running' && Boolean(state.hero)
@@ -83,9 +84,6 @@ async function settled(player) {
     return state.frame >= last.frame + SEEN_FRAMES
   }, { seconds: 15 })
 }
-
-/** Whether the game was saved after `before`: what it has saved then knows of more time that was played. */
-const isNewer = (saved, before) => Boolean(saved) && (!before || saved.seconds_played > before.seconds_played)
 
 export const TRIAL = [
   usual('title', { about: 'the game loads and says that one may tap' }),
@@ -432,26 +430,7 @@ export const TRIAL = [
       return press('the game to go on', isRunning)
     },
   },
-  usual('save', {
-    about: 'a tap on "Salva" in the pause saves the game as it is at this moment',
-    async play(player) {
-      await player.pressUntil('Escape', 'the pause', isPause(player))
-      // The game also saves by itself, perhaps right now and at this place. Nobody may take that for the answer to the tap, so it has to be over.
-      const isAnnounced = state => Boolean(player.find(state, 'salvataggio-fatto'))
-      let quiet = null
-      const { saved: before } = await player.until('the pause without news of a saved game', state => {
-        quiet = state.saving === 'Busy' || isAnnounced(state) ? null : quiet ?? state.frame
-        return quiet !== null && state.frame >= quiet + SEEN_FRAMES
-      })
-      const state = await player.choose('pausa-salva', 'a saved game after the tap on "Salva"', (state, isTapped) =>
-        isTapped && state.saving === 'Idle' && Boolean(state.saved) && (isNewer(state.saved, before) || isAnnounced(state)))
-      // Whoever hangs on a vine begins again where he last stood on firm ground.
-      const lost = lostBetween(state.saved, state.hero, state.game).filter(what => state.hero.is_on_ground || !what.startsWith('place'))
-      if (lost.length || !state.saved.place) throw new Error(`"Salva" has not saved the game that is played: ${lost.join('; ') || 'no place'}`)
-      player.saved = state.saved
-      return state
-    },
-  }),
+  usual('save', { about: 'a tap on "Salva" in the pause saves the game as it is at this moment' }),
   usual('continue', { about: 'after the end of the process "Continua" brings back place, level and seeds', hasCurtain: true }),
   {
     name: 'defeat', about: 'whoever is defeated gets up at the altar with a tap', screen: isRunning, hasCurtain: true,

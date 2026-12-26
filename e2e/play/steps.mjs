@@ -2,7 +2,8 @@
 // game shows its effect; whatever does not happen ends the step with a message that says what was missing.
 //
 // The next step: an entry here. `screen` says where the game has to be before it; otherwise the step is not tried.
-import { brief, flatDistance, lostBetween, nextVine, plus } from './helpers.mjs'
+import { brief, flatDistance, isNewer, lostBetween, nextVine, plus } from './helpers.mjs'
+import { SEEN_FRAMES } from './player.mjs'
 
 const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
 const isRunning = isIn('InGame', 'Running')
@@ -105,13 +106,22 @@ export const STEPS = [
     },
   },
   {
-    name: 'save', about: '"Salva" in the pause menu saves the game', screen: isRunning,
+    name: 'save', about: '"Salva" in the pause menu saves the game as it is at this moment', screen: isRunning,
     async play(player) {
-      const { seeds_found, level } = player.state.game
       await player.pressUntil('Escape', 'the pause', isIn('InGame', 'Paused'))
-      const state = await player.choose('pausa-salva', 'the saved game',
-        ({ saved, saving }) => saving === 'Idle' && saved?.seeds_found === seeds_found && saved.level === level && saved.place)
-      player.saved = { ...state.saved, place: state.saved.place }
+      // The game also saves by itself, perhaps right now and at this place. Nobody may take that for the answer to the click, so it has to be over.
+      const isAnnounced = state => Boolean(player.find(state, 'salvataggio-fatto'))
+      let quiet = null
+      const { saved: before } = await player.until('the pause without news of a saved game', state => {
+        quiet = state.saving === 'Busy' || isAnnounced(state) ? null : quiet ?? state.frame
+        return quiet !== null && state.frame >= quiet + SEEN_FRAMES
+      })
+      const state = await player.choose('pausa-salva', 'a saved game after the click on "Salva"', (state, isClicked) =>
+        isClicked && state.saving === 'Idle' && Boolean(state.saved) && (isNewer(state.saved, before) || isAnnounced(state)))
+      // Whoever hangs on a vine begins again where he last stood on firm ground.
+      const lost = lostBetween(state.saved, state.hero, state.game).filter(what => state.hero.is_on_ground || !what.startsWith('place'))
+      if (lost.length || !state.saved.place) throw new Error(`"Salva" has not saved the game that is played: ${lost.join('; ') || 'no place'}`)
+      player.saved = state.saved
       return state
     },
   },

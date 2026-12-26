@@ -7,6 +7,10 @@ import {
 
 /** Pause between two looks at the game. The game itself renews its state every three frames. */
 const LOOK_EVERY_MS = 60
+/** After so many pictures every click has had its effect, and the game has told about it: it does so with every third one. */
+export const SEEN_FRAMES = 10
+/** So long a hero may stand within reach of a vine before he takes hold of it. */
+const GRABS_MS = 3000
 /** The part of the canvas in which nothing of the interface covers the forest. */
 const FREE = { left: 0.06, right: 0.94, top: 0.14, bottom: 0.8 }
 /** How far the camera turns when the right button drags the forest by one pixel (assets/data/camera.ron), in degrees. */
@@ -129,14 +133,19 @@ export class Player {
     return state.texts.find(({ text }) => text === label) ?? null
   }
 
-  /** Clicks on a button until it has an effect. */
+  /**
+   * Clicks on a button until it has an effect. `isTrue(state, isClicked)`: what the game may also do by itself counts only after the click.
+   */
   async choose(name, what, isTrue, { seconds = 20 } = {}) {
     const isTime = this.nowAndThen()
-    return this.until(what, isTrue, {
+    let isClicked = false
+    return this.until(what, state => isTrue(state, isClicked), {
       seconds,
       meanwhile: async state => {
         const button = this.find(state, name)
-        if (button && isTime(state)) await this.click(button.at)
+        if (!button || !isTime(state)) return
+        await this.click(button.at)
+        isClicked = true
       },
     })
   }
@@ -233,39 +242,58 @@ export class Player {
   /**
    * Gets onto a vine with clicks on it. If a trunk hides it, the hero first steps beside the trunk, to one side and then to the other;
    * after a swing the trunk of the new platform always does.
+   *
+   * That a click has had no effect is a question of pictures and not only of time: a slow game says for a second or two that the hero still
+   * stands where he was, and a second click beside a ladder sends him away from it. So nobody clicks beside a vine that Enter offers: he is
+   * about to take hold of it, or Enter does it.
    */
   async getOnto(vine, isThere, what, { isHidden = false } = {}) {
-    let next = 0
+    const isOffered = ({ action }) => action === `Grab(${vine.index})`
     let tries = isHidden ? 1 : 0
-    let stand = this.state.hero.at
+    /** Where he was when he was seen on his way or got an order, and how long that counts */
+    let last = { at: this.state.hero.at, time: 0, frame: -Infinity, wait: 0 }
+    let isSent = false
     return this.until(what, isThere, {
-      seconds: 25,
-      meanwhile: async ({ hero }) => {
-        if (Date.now() < next || !hero.is_on_ground) return
-        // On his way there
-        if (flatDistance(hero.at, stand) > 0.3) {
-          stand = hero.at
-          next = Date.now() + 400
-          return
-        }
+      // Long enough for several tries at two pictures a second
+      seconds: 60,
+      meanwhile: async ({ hero, frame, ...state }) => {
+        const now = Date.now()
+        if (flatDistance(hero.at, last.at) > 0.3) last = { at: hero.at, time: now, frame, wait: 400 }
+        const isWaiting = now < last.time + last.wait || frame < last.frame + SEEN_FRAMES
+        if (isWaiting || !hero.is_on_ground) return
         const step = tries % 4
         const isAside = step % 2 === 1
-        tries++
-        const target = isAside
-          ? plus(hero.at, times(turned(heading(hero.at, vine.anchor), step === 1 ? 55 : -55), 2.4))
-          : plus(vine.tip, [0, 1, 0])
-        const at = isAside ? (await this.placesOf([target]))[0] : await this.turnTo(target)
-        if (at) await this.click(at)
-        next = Date.now() + 900 * this.patience
+        if (isOffered(state) && (isSent || isAside)) {
+          if (isSent && now < last.time + GRABS_MS * this.patience) return
+          this.note(`Enter led him onto vine ${vine.index}`)
+          await this.press('Enter')
+        } else {
+          tries++
+          const target = isAside
+            ? plus(hero.at, times(turned(heading(hero.at, vine.anchor), step === 1 ? 55 : -55), 2.4))
+            : plus(vine.tip, [0, 1, 0])
+          const at = isAside ? (await this.placesOf([target]))[0] : await this.turnTo(target)
+          if (at) await this.click(at)
+          isSent = Boolean(at) && !isAside
+        }
+        last = { at: this.state.hero.at, time: Date.now(), frame: this.state.frame, wait: 900 * this.patience }
       },
     })
   }
 
-  /** Up a ladder to its platform. */
+  /** Up a ladder to its platform. If something has brought him down again he begins once more. */
   async climb(ladder) {
-    const low = this.state.hero.at[1]
-    await this.getOnto(ladder, state => state.hero.way.startsWith(`Climb(${ladder.index}`), 'the hero on the ladder')
-    return this.until('the hero on the platform', state => state.hero.is_on_ground && state.hero.at[1] > low + 6, { seconds: 25 })
+    const isStopped = ({ phase }) => phase !== 'Running'
+    const isOn = ({ hero }) => hero.way.startsWith(`Climb(${ladder.index}`)
+    const isUp = ({ hero }) => hero.is_on_ground && hero.at[1] > (ladder.tip[1] + ladder.anchor[1]) / 2
+    for (let tries = 1; ; tries++) {
+      await this.getOnto(ladder, state => isStopped(state) || isOn(state) || isUp(state), 'the hero on the ladder')
+      const state = await this.until('the hero on the platform', state => isStopped(state) || (state.hero.is_on_ground && !isOn(state)), { seconds: 25 })
+      // Whoever has sent him up looks after him if he has been defeated.
+      if (isStopped(state) || isUp(state)) return state
+      if (tries === 3) throw new Error(`the hero came down ladder ${ladder.index} ${tries} times. Now: ${brief(state)}`)
+      this.note(`came down ladder ${ladder.index} and begins once more`)
+    }
   }
 
   /** From one platform to the next: onto the vine, and off it at the far end. Ends on the ground if somebody pushes the hero down. */
@@ -387,7 +415,8 @@ export class Player {
     const isAttacked = state => state.enemies.some(({ life, distance }) => life[0] > 0 && distance < 9)
     const isOffered = state => state.action === `TakeSeed(${seed})`
     return this.until(`seed ${seed} in the hand`, isTaken, {
-      seconds: 90,
+      // The fight before it may have ended 170 m away.
+      seconds: 150,
       meanwhile: async state => {
         if (isOffered(state)) return this.press('Enter')
         if (state.phase === 'Running' && isAttacked(state)) {

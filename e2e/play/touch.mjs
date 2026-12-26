@@ -8,7 +8,7 @@
 import { writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { openBrowser } from '../tools/browser.mjs'
-import { angleOf, brief, flatDistance, heading, plus, times, turnBetween, turned } from './helpers.mjs'
+import { angleOf, heading, turnBetween } from './helpers.mjs'
 import { Player } from './player.mjs'
 
 /**
@@ -47,10 +47,6 @@ const TAP_TRAVEL = 12
 /** By how much a mouse and a finger turn the view for one pixel, in radians. */
 const [MOUSE_TURN, FINGER_TURN] = [0.005, 0.0055]
 const TAP_MS = 80
-/** After so many pictures every tap has had its effect, and the game has told about it: it does so with every third one. */
-export const SEEN_FRAMES = 10
-/** So long a hero may stand within reach of a vine before he takes hold of it. */
-const GRABS_MS = 3000
 
 /** How large the display is, for the numbers above: it grows with the screen, hands do not (crates/ui/src/lib.rs). */
 export const scaleOf = ([width, height]) => Math.min(1.6, Math.max(0.8, Math.min(width / 900, height / 420)))
@@ -351,60 +347,6 @@ export const withFingers = Base => class extends Base {
     // The camera follows gently: that takes time on a fast device and pictures on a slow one.
     await sleep(250)
     await this.frames(4)
-  }
-
-  /**
-   * Gets onto a vine with taps on it, and beside the trunk that hides it, as with a mouse. But that a tap has had no effect is a question of
-   * pictures and not only of time: a slow game says for a second or two that the hero still stands where he was, and a second tap beside a
-   * ladder sends him away from it. So nobody taps beside a vine that the big button offers: he is about to take hold of it, or that button does it.
-   */
-  async getOnto(vine, isThere, what, { isHidden = false } = {}) {
-    const isOffered = ({ action }) => action === `Grab(${vine.index})`
-    let tries = isHidden ? 1 : 0
-    /** Where he was when he was seen on his way or got an order, and how long that counts */
-    let last = { at: this.state.hero.at, time: 0, frame: -Infinity, wait: 0 }
-    let isSent = false
-    return this.until(what, isThere, {
-      // Long enough for several tries at two pictures a second
-      seconds: 60,
-      meanwhile: async ({ hero, frame, ...state }) => {
-        const now = Date.now()
-        if (flatDistance(hero.at, last.at) > 0.3) last = { at: hero.at, time: now, frame, wait: 400 }
-        const isWaiting = now < last.time + last.wait || frame < last.frame + SEEN_FRAMES
-        if (isWaiting || !hero.is_on_ground) return
-        const step = tries % 4
-        const isAside = step % 2 === 1
-        if (isOffered(state) && (isSent || isAside)) {
-          if (isSent && now < last.time + GRABS_MS * this.patience) return
-          this.note(`the big button led him onto vine ${vine.index}`)
-          await this.press('Enter')
-        } else {
-          tries++
-          const target = isAside
-            ? plus(hero.at, times(turned(heading(hero.at, vine.anchor), step === 1 ? 55 : -55), 2.4))
-            : plus(vine.tip, [0, 1, 0])
-          const at = isAside ? (await this.placesOf([target]))[0] : await this.turnTo(target)
-          if (at) await this.click(at)
-          isSent = Boolean(at) && !isAside
-        }
-        last = { at: this.state.hero.at, time: Date.now(), frame: this.state.frame, wait: 900 * this.patience }
-      },
-    })
-  }
-
-  /** Up a ladder to its platform. If something has brought him down again he begins once more. */
-  async climb(ladder) {
-    const isStopped = ({ phase }) => phase !== 'Running'
-    const isOn = ({ hero }) => hero.way.startsWith(`Climb(${ladder.index}`)
-    const isUp = ({ hero }) => hero.is_on_ground && hero.at[1] > (ladder.tip[1] + ladder.anchor[1]) / 2
-    for (let tries = 1; ; tries++) {
-      await this.getOnto(ladder, state => isStopped(state) || isOn(state) || isUp(state), 'the hero on the ladder')
-      const state = await this.until('the hero on the platform', state => isStopped(state) || (state.hero.is_on_ground && !isOn(state)), { seconds: 25 })
-      // Whoever has sent him up looks after him if he has been defeated.
-      if (isStopped(state) || isUp(state)) return state
-      if (tries === 3) throw new Error(`the hero came down ladder ${ladder.index} ${tries} times. Now: ${brief(state)}`)
-      this.note(`came down ladder ${ladder.index} and begins once more`)
-    }
   }
 
   /** On the virtual phone thirty frames may take half a minute. Ten are enough for a page to open. */

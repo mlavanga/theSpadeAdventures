@@ -76,6 +76,9 @@ export function nextVine(vines, feet, goal, used) {
   return reachable.sort((a, b) => beyond(a) - beyond(b))[0] ?? null
 }
 
+/** Whether this game was saved later than that one, which may not be there at all: it knows of more time that was played. */
+export const isNewer = (saved, before) => Boolean(saved) && (!before || saved.seconds_played > before.seconds_played)
+
 /** What differs between the game that was saved and the game that goes on after a restart. Empty means that nothing is lost. */
 export function lostBetween(saved, hero, game) {
   const lost = []
