@@ -3,7 +3,7 @@
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
-use ts_contracts::Does;
+use ts_contracts::{Deed, Does};
 
 use super::{Footing, Motion, Now, Shown, ramp, smooth, towards, wrap};
 use crate::clips::{Clip, Clips};
@@ -24,16 +24,20 @@ impl Motion {
         self.speed += (speed - self.speed) * towards(blend.steps, now.dt);
         let follow = towards(blend.heading, now.dt);
         if speed > 0.3 {
-            let way = flat.x.atan2(flat.z);
-            self.is_backwards = way.abs() > if self.is_backwards { 1.3 } else { 1.9 };
-            let way = if self.is_backwards { wrap(way - PI) } else { way };
-            self.heading += wrap(way - self.heading) * follow;
+            // From one side to the other the hips turn past the front. Past the back they would wring the waist.
+            let way = self.legs_go(now, flat);
+            self.heading += (way - self.heading) * follow;
         } else {
             self.heading -= self.heading * follow;
+            (self.is_backwards, self.behind) = (false, 0.0);
         }
+        let backs = if self.is_backwards { 1.0 } else { 0.0 };
+        self.backs += (backs - self.backs) * follow;
         let mut push = Vec3::ZERO;
         if now.dt > 0.0 {
-            push = ((flat - self.velocity) / now.dt).clamp_length_max(30.0);
+            // The body has turned since then, but that alone is no change of his speed.
+            let before = Quat::from_rotation_y(-self.turned) * self.velocity;
+            push = ((flat - before) / now.dt).clamp_length_max(30.0);
             self.push += (push - self.push) * towards(blend.lean, now.dt);
             self.slant += (self.push - self.slant) * towards(2.0 * blend.lean, now.dt);
         }
@@ -41,7 +45,7 @@ impl Motion {
         // While the game is paused, nobody seems to brake.
         if now.dt > 0.0 {
             self.throw(push, now.dt);
-            self.set_out_or_stop(push);
+            self.set_out_or_stop(now, push);
         }
 
         // Between two clips the length of a step lies between theirs as well.
@@ -90,13 +94,6 @@ impl Motion {
         if now.does() == Does::Dances {
             self.dance(rig, now, &mut pose);
         }
-        // The legs go where the body moves, the chest looks where the body looks.
-        if self.heading.abs() > 0.01 {
-            rig.turn(&mut pose, HIPS, Quat::from_rotation_y(self.heading));
-            for joint in SPINE {
-                rig.turn(&mut pose, joint, Quat::from_rotation_y(-self.heading / 3.0));
-            }
-        }
         // Hips first: the chest follows them a little later, and it is thrown ahead by a start and back by a stop.
         let turn = &looks().turn;
         let behind = (turn.chest * self.turns).clamp(-turn.wound, turn.wound);
@@ -108,8 +105,10 @@ impl Motion {
         // Whoever turns while running has to lean towards the inside of the turn.
         let gait = &looks().gait;
         let bank = (now.turning * flat.z * gait.bank).clamp(-gait.widest_bank, gait.widest_bank);
-        let rate = if bank.abs() > self.bank.abs() { 1.6 } else { 0.7 } * blend.lean;
-        self.bank += (bank - self.bank) * towards(rate, now.dt);
+        let rate = if bank.abs() > self.banks.abs() { 1.6 } else { 0.7 } * blend.lean;
+        // Nobody falls to the side at once: this goes the same way twice.
+        self.banks += (bank - self.banks) * towards(2.0 * rate, now.dt);
+        self.bank += (self.banks - self.bank) * towards(2.0 * rate, now.dt);
         let lean = (self.slant * 0.02).clamp_length_max(blend.widest);
         Shown {
             pose,
@@ -119,6 +118,51 @@ impl Motion {
         }
     }
 
+    /// The legs go where the body moves, the chest looks where the body looks. That also holds for one that strikes on the way.
+    pub(super) fn head_for_the_way(&self, rig: &Rig, pose: &mut Pose) {
+        if self.heading.abs() < 0.001 {
+            return;
+        }
+        let looks_to = |pose: &Pose, joint: usize| {
+            let way = rig.way_from_rest(pose, joint) * Vec3::Z;
+            way.x.atan2(way.z)
+        };
+        // A blow that turns the chest to the other side already leaves the waist less room for that.
+        let most = looks().gait.waist;
+        let twist = wrap(looks_to(pose, SPINE[2]) - looks_to(pose, HIPS));
+        let back = (twist - self.heading).clamp(-most, most) - twist;
+        let back = back.clamp((-self.heading).min(0.0), (-self.heading).max(0.0));
+        rig.turn(pose, HIPS, Quat::from_rotation_y(self.heading));
+        for joint in SPINE {
+            rig.turn(pose, joint, Quat::from_rotation_y(back / 3.0));
+        }
+    }
+
+    /// Which way the legs go that carry him along `flat`, as an angle to the left of where he looks. It is never far behind him.
+    fn legs_go(&mut self, now: &Now, flat: Vec3) -> f32 {
+        let gait = &looks().gait;
+        let way = flat.x.atan2(flat.z);
+        let is_behind = way.abs() > if self.is_backwards { 1.3 } else { gait.aside_until };
+        self.behind = if is_behind { self.behind + now.dt } else { 0.0 };
+        self.is_backwards = is_behind && (self.is_backwards || self.behind > gait.turns_round);
+        if self.is_backwards {
+            return wrap(way - PI);
+        }
+        // The hips are never farther ahead of a chest that turns quickly.
+        let widest = gait.aside_until - 0.9 * ramp(4.0, 10.0, self.turns.abs());
+        // A way that leads back lies on neither side. The hips stay on the one on which they are, or go ahead into the turn.
+        let side = if way.abs() < 2.4 {
+            way
+        } else if self.heading.abs() > 0.3 {
+            self.heading
+        } else if self.turns.abs() > 1.0 {
+            self.turns
+        } else {
+            way
+        };
+        way.abs().min(widest) * side.signum()
+    }
+
     /// The rules turn a body within a few steps. The one that is seen follows a little later, or it would turn as on a potter's wheel.
     /// Returns the velocity as this body sees it.
     fn come_after(&mut self, now: &Now, flat: Vec3) -> Vec3 {
@@ -126,7 +170,9 @@ impl Motion {
         let before = self.late;
         let turned = now.turning * now.dt;
         self.late = if now.manner.is_none() && now.footing != Footing::Ease {
-            ((before + turned) * (-now.dt / turn.lag).exp()).clamp(-turn.widest, turn.widest)
+            // As if he turned evenly from picture to picture, so the length of a picture makes no difference.
+            let stays = (-now.dt / turn.lag).exp();
+            (before * stays + now.turning * turn.lag * (1.0 - stays)).clamp(-turn.widest, turn.widest)
         } else {
             0.0
         };
@@ -153,22 +199,36 @@ impl Motion {
     }
 
     /// Notices when the feet begin to carry the body away, and when they are to hold it in its place.
-    fn set_out_or_stop(&mut self, push: Vec3) {
+    fn set_out_or_stop(&mut self, now: &Now, push: Vec3) {
         let turn = &looks().turn;
         let speed = self.velocity.length();
         // Whoever only runs round a bend gets slower as well, but he is pulled to the side.
         let brakes = push.length() > turn.brakes && push.dot(self.velocity) < -0.85 * push.length() * speed;
+        // One step of the rules in which he gets a little slower, as when he lands, is no stop.
+        self.lost = if brakes {
+            self.lost + push.length() * now.dt
+        } else {
+            0.0
+        };
+        let brakes = self.lost > turn.loses;
+        // Whoever strikes on the way gets slower by that alone, and his legs go on.
+        let is_busy = matches!(now.act.deed, Some(Deed::Windup | Deed::Attack(_) | Deed::Cast(_)));
+        let slow = if is_busy { turn.busy } else { turn.slow };
         let stands = if self.stands {
             speed < 2.0 * turn.still || brakes
         } else {
-            speed < turn.still || (speed < turn.slow && brakes)
+            speed < turn.still || (speed < slow && brakes)
         };
         self.has_changed |= stands != self.stands;
         if self.stands && !stands {
             self.sets_out = true;
             // He pushes himself off with the foot in front, below which the body still has some way to go, and the other one swings ahead.
+            // One that is in the air cannot do that.
             let way = self.velocity.normalize_or_zero();
-            let far = |side: Side| self.feet[side as usize].ahead(way);
+            let far = |side: Side| {
+                let foot = &self.feet[side as usize];
+                (!foot.is_in_the_air(), foot.ahead(way))
+            };
             let foot = if far(Side::Left) >= far(Side::Right) {
                 Side::Left
             } else {
@@ -178,6 +238,14 @@ impl Motion {
             // At the beginning of a round the left foot is farthest in front, and half a round later the right one.
             let is_left_in_front = (foot == Side::Left) != self.is_backwards;
             self.stride = if is_left_in_front { 0.0 } else { 0.5 };
+            // Whoever turns back at once has not stood long enough to forget his last step. A blow does not wait for that, only the legs do.
+            if self.speed > 0.05 {
+                if now.act.deed.is_none() {
+                    (self.from, self.since, self.fade) = (self.open, 0.0, looks().blend.usual);
+                } else if is_busy {
+                    (self.legs_from, self.legs_since) = (self.open.pose, 0.0);
+                }
+            }
         }
         self.stands = stands;
     }
@@ -196,7 +264,7 @@ impl Motion {
         let stance = TAU * (self.stride - gait.stance);
         let twist = -gait.twist * share * step.cos();
         let drop = gait.drop * share * stance.cos();
-        let lean = gait.lean * share * if self.is_backwards { -0.5 } else { 1.0 };
+        let lean = gait.lean * share * (1.0 - 1.5 * self.backs);
         let stand = rig.stand_of(pose);
         let hop = rig.place_of(pose, HIPS).y - level;
         let shift = Vec3::new(gait.aside * stance.cos(), (gait.hop - 1.0) * hop, 0.0) * share;

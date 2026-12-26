@@ -241,6 +241,9 @@ pub struct Gait {
     pub widest_bank: f32,
     pub look: f32,
     pub widest: f32,
+    pub aside_until: f32,
+    pub waist: f32,
+    pub turns_round: f32,
 }
 
 /// What the weight of a hero does when he starts, stops and turns.
@@ -262,9 +265,12 @@ pub struct Turn {
     pub push: f32,
     pub leaves: f32,
     pub heel: f32,
+    pub heels: f32,
     pub still: f32,
     pub slow: f32,
+    pub busy: f32,
     pub brakes: f32,
+    pub loses: f32,
     pub lands: f32,
     pub fades: f32,
     pub reach: f32,

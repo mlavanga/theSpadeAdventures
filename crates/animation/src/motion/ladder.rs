@@ -63,12 +63,22 @@ impl Climber {
         }
     }
 
-    /// Whoever stops takes the nearest rung between these numbers instead of the next one: that one is still too far away.
-    fn rest(mut self, still: f32, reach: [f32; 2]) -> Self {
-        if self.off > 0.0 {
+    /// Whoever stops takes the nearest rung between these numbers instead of the next one: that one is still too far away. He goes on
+    /// from there, so it stays the same `rung` until he has begun to climb again.
+    fn rest(mut self, still: f32, reach: [f32; 2], rung: &mut Option<f32>) -> Self {
+        if still <= 0.0 {
+            *rung = None;
+        } else {
             let [highest, lowest] = [reach[0].ceil(), reach[1].floor()];
-            self.at += (self.at.round().min(lowest).max(highest) - self.at) * still;
-            self.off *= 1.0 - still;
+            let nearest = if self.holds() {
+                self.at
+            } else {
+                self.at.round().min(lowest).max(highest)
+            };
+            self.at += (*rung.get_or_insert(nearest) - self.at) * still;
+            // Between two rungs nobody holds one.
+            self.off =
+                (self.off * (1.0 - still)).max((PI * self.at).sin().abs().min(4.0 * (self.at - self.at.round()).abs()));
         }
         self
     }
@@ -101,13 +111,16 @@ impl Motion {
         let shoulder = rig.place_of(&rig.rest, Side::Left.shoulder()).y;
         let share = |high: f32, low: f32| ((high - low) / rungs.step / each).min(0.9);
         let lowest = rungs.count as f32;
+        let still = smooth(self.still);
+        let [left, right, left_foot, right_foot] = &mut self.rests;
+        let mut rests = [[left, right], [left_foot, right_foot]];
         let hands = Side::BOTH.map(|side| {
             let first = if side == Side::Left { 0.0 } else { 0.5 * each };
             let reach = [climb.hands.x, climb.hands.y].map(|high| number(shoulder + high));
             // At the upper end one hand has the last rung and the other one the rung below it.
             let there = [if side == Side::Left { 1.0 } else { 2.0 }, lowest];
             let hand = Climber::new(reach[0], first, each, share(climb.hands.x, climb.hands.y), there);
-            hand.rest(smooth(self.still), reach)
+            hand.rest(still, reach, rests[0][side as usize])
         });
         // A foot goes together with the hand of the other side.
         let below = ((shoulder + climb.hands.x - climb.feet.x) / rungs.step).round();
@@ -118,7 +131,7 @@ impl Motion {
             let highest = rungs.floor.map_or(1.0, |floor| (number(floor) + 0.2).ceil().max(1.0));
             let there = [highest.min(lowest), lowest];
             let foot = Climber::new(reach[0], first, each, share(climb.feet.x, climb.feet.y), there);
-            foot.rest(smooth(self.still), reach)
+            foot.rest(still, reach, rests[1][side as usize])
         });
 
         // The body: close to the ladder, hips and shoulders go with hands and feet.
@@ -179,7 +192,7 @@ impl Motion {
                 place,
                 -along * side.sign(),
                 knuckles,
-                out + Vec3::new(0.0, -0.9, -0.5),
+                out + Vec3::new(0.0, -0.6, 0.0),
                 1.0,
             );
             rig.close(&mut pose, side, climb.fist * (1.0 - 0.7 * off));

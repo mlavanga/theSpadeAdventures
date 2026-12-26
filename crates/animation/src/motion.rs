@@ -161,8 +161,9 @@ pub struct Motion {
     /// This has changed in this frame, and he has begun to go away.
     has_changed: bool,
     sets_out: bool,
-    /// How far the hips give way to them.
+    /// How far the hips give way to them, and how far they are turned with them.
     sinks: f32,
+    lags: f32,
     /// How far a dancer lifts the free foot, as a share.
     steps: f32,
     /// The same before the feet and the left hand on the weapon took their places.
@@ -171,6 +172,9 @@ pub struct Motion {
     from: Shown,
     fade: f32,
     since: f32,
+    /// The same for the legs alone, of somebody who sets out while he strikes.
+    legs_from: Pose,
+    legs_since: f32,
     scene: Scene,
     deed_seconds: f32,
     /// Share of the present double step, and the shares at which the left foot is in front in the clips.
@@ -180,13 +184,19 @@ pub struct Motion {
     levels: Vec<f32>,
     speed: f32,
     heading: f32,
+    /// Seconds for which he has gone where he does not look, whether his legs go backwards by now, and the same as a share.
+    behind: f32,
     is_backwards: bool,
+    backs: f32,
     velocity: Vec3,
+    /// Metres per second that he has lost since he began to brake.
+    lost: f32,
     push: Vec3,
     /// The same a little later: nobody leans at once.
     slant: Vec3,
-    /// Lean into a turn, to the left.
+    /// Lean into a turn, to the left, and where it is going.
     bank: f32,
+    banks: f32,
     /// How far the shown body still has to turn to the left until it looks where the rules have it, and how far it has turned and moved
     /// in this frame.
     late: f32,
@@ -221,8 +231,9 @@ pub struct Motion {
     lead: Side,
     /// Which hands and feet, left before right, hold a rung of a ladder.
     pub holds: [bool; 4],
-    /// How long he has rested on a ladder, as a share, and which way he climbs: 1 is up.
+    /// How long he has rested on a ladder, as a share, the rungs that he has taken for that, and which way he climbs: 1 is up.
     still: f32,
+    rests: [Option<f32>; 4],
     climbs: f32,
     aiming: f32,
     aimed: f32,
@@ -230,6 +241,12 @@ pub struct Motion {
     /// The left hand on a weapon for both hands, and the weapon on its place in front of the body.
     second: Grasp,
     carried: Grasp,
+    /// Which way round both hands go to where the weapon is carried, the left one to its place on it, both of them up to aim, and both from
+    /// the movement before into this one.
+    rounds: [Round; 7],
+    /// How far the right hand is at the string of the bow, and how far behind it: 1 is as far as the string goes.
+    nocks: f32,
+    pulls: f32,
     /// Seconds since a hand went for the other weapon.
     fetching: Option<f32>,
     /// How far the hands stretch out for a rope, and where its end was seen last.
@@ -266,6 +283,58 @@ impl Grasp {
             wish
         };
         self.share = (self.share + self.speed * dt).clamp(0.0, 1.0);
+    }
+}
+
+/// Seconds in which the arms come up to aim.
+const DRAWS: f32 = 0.09;
+
+/// The places in `Motion::rounds` behind the two of the hands that carry something.
+const SECOND: usize = 2;
+const AIMS: usize = 3;
+const FADES: usize = 5;
+
+/// Which way round an arm goes to another pose. The short way may be on the other side as soon as both poses have moved, and nobody can
+/// change sides in the middle of a movement.
+#[derive(Clone, Copy, Debug, Default)]
+struct Round {
+    /// How its joints were turned last in both poses, as long as it is between them.
+    last: Option<[[Quat; 2]; 4]>,
+}
+
+impl Round {
+    /// The arm goes a share of the way.
+    fn blend(&mut self, pose: &mut Pose, other: &Pose, side: Side, share: f32) {
+        let joints = [side.collar(), side.shoulder(), side.elbow(), side.hand()];
+        let own = joints.map(|joint| pose.turns[joint]);
+        pose.blend_arm(other, side, share);
+        if share <= 0.0 || share >= 1.0 {
+            self.last = None;
+            return;
+        }
+        let same = |turn: Quat, last: Quat| if turn.dot(last) < 0.0 { -turn } else { turn };
+        let last = self.last;
+        let ways = std::array::from_fn(|i| {
+            let there = other.turns[joints[i]];
+            let Some([before, after]) = last.map(|last| last[i]) else {
+                return [own[i], same(there, own[i])];
+            };
+            let (own, there) = (same(own[i], before), same(there, after));
+            // Almost a whole turn apart is almost the same.
+            if own.dot(there) < -0.9 {
+                [own, -there]
+            } else {
+                [own, there]
+            }
+        });
+        for (joint, [own, there]) in joints.into_iter().zip(ways) {
+            let angle = own.dot(there).clamp(-1.0, 1.0).acos();
+            if angle > 0.01 {
+                let turn = own * ((1.0 - share) * angle).sin() + there * (share * angle).sin();
+                pose.turns[joint] = turn.normalize();
+            }
+        }
+        self.last = Some(ways);
     }
 }
 
@@ -338,14 +407,17 @@ impl Motion {
             feet: [Foot::default(); 2],
             stands: true,
             home: None,
-            has_changed: false,
+            has_changed: true,
             sets_out: false,
             sinks: 0.0,
+            lags: 0.0,
             steps: 0.0,
             open: shown,
             from: shown,
             fade: 0.0,
             since: 0.0,
+            legs_from: rig.rest,
+            legs_since: 9.0,
             scene: Scene {
                 base: Base::Stand,
                 deed: None,
@@ -357,11 +429,15 @@ impl Motion {
             levels: Vec::new(),
             speed: 0.0,
             heading: 0.0,
+            behind: 0.0,
             is_backwards: false,
+            backs: 0.0,
             velocity: Vec3::ZERO,
+            lost: 0.0,
             push: Vec3::ZERO,
             slant: Vec3::ZERO,
             bank: 0.0,
+            banks: 0.0,
             late: 0.0,
             turned: 0.0,
             moved: Vec3::ZERO,
@@ -385,12 +461,16 @@ impl Motion {
             lead: Side::Left,
             holds: [false; 4],
             still: 0.0,
+            rests: [None; 4],
             climbs: 0.0,
             aiming: 0.0,
             aimed: 0.0,
             kick: 0.0,
             second: Grasp::default(),
             carried: Grasp::WHOLE,
+            rounds: Default::default(),
+            nocks: 0.0,
+            pulls: 0.0,
             fetching: None,
             reaching: 0.0,
             rope_end: Vec3::Y * HANDS,
@@ -405,6 +485,8 @@ impl Motion {
             self.held = now.held & 1;
         }
         self.clock += now.dt;
+        self.since += now.dt;
+        self.legs_since += now.dt;
         self.fetch(now);
         let handling = self.handling(now);
         self.watch(now, handling.style);
@@ -470,6 +552,9 @@ impl Motion {
             None => {}
         }
         if is_free && !matches!(now.act.deed, Some(Deed::Down | Deed::Dodge)) {
+            if self.scene.base == Base::Stand {
+                self.head_for_the_way(rig, &mut next.pose);
+            }
             self.flinch.apply(rig, &mut next.pose);
         }
         self.hold(rig, now, handling, &mut next.pose, moving);
@@ -490,17 +575,34 @@ impl Motion {
             && (now.manner.is_some() || now.footing == Footing::Ground);
         let stand = is_planted.then(|| self.standing(rig, now, &next));
         if self.since < self.fade {
-            next.blend(&self.from, 1.0 - smooth(self.since / self.fade));
+            let share = 1.0 - smooth(self.since / self.fade);
+            let mut arms = next.pose;
+            for side in Side::BOTH {
+                self.rounds[FADES + side as usize].blend(&mut arms, &self.from.pose, side, share);
+            }
+            next.blend(&self.from, share);
+            for side in Side::BOTH {
+                next.pose.blend_arm(&arms, side, 1.0);
+            }
+        }
+        let fade = looks().blend.usual;
+        if self.legs_since < fade {
+            let share = 1.0 - smooth(self.legs_since / fade);
+            next.pose.blend_parts(&self.legs_from, share, 0.0);
         }
         self.open = next;
         match stand {
             Some(stand) => self.plant(rig, now, &stand, &mut next),
             None => self.lift_feet(rig, now, &next),
         }
-        self.since += now.dt;
         self.take_with_both(rig, handling, &mut next.pose);
         self.shown = next;
         self.sway(rig, now);
+    }
+
+    #[cfg(test)]
+    pub fn stands(&self) -> bool {
+        self.stands
     }
 
     /// How the weapon in the hands is held and moved.
@@ -547,12 +649,20 @@ impl Motion {
                     Side::Left
                 };
             }
-            self.from = if holds_weapons(base, now) {
-                self.open
-            } else {
-                self.shown
-            };
+            self.from = self.shown;
+            if holds_weapons(base, now) && scene.deed != Some(Deed::Dodge) {
+                if base == Base::Stand {
+                    self.from = self.open;
+                } else {
+                    // Nothing brings the feet to the ground any more. They leave it from where they are.
+                    for side in Side::BOTH {
+                        self.from.pose.blend_arm(&self.open.pose, side, 1.0);
+                    }
+                }
+            }
             self.since = 0.0;
+            self.has_changed = true;
+            self.rounds = Default::default();
             self.fade = match (scene.deed, self.scene.deed) {
                 _ if scene.does != self.scene.does => looks().people.calm,
                 (Some(Deed::Down), _) => blend.usual,
@@ -571,7 +681,7 @@ impl Motion {
         self.aimed = if is_aimed { 0.0 } else { self.aimed + now.dt };
         // The bow stays up for a moment, for the next shot.
         if is_aimed || self.aimed > 0.3 || base != Base::Stand {
-            let step = now.dt / if is_aimed { 0.09 } else { 0.25 };
+            let step = now.dt / if is_aimed { DRAWS } else { 0.25 };
             self.aiming += (goal - self.aiming).clamp(-step, step);
         }
         let lands = Act::LANDS;
@@ -592,6 +702,17 @@ impl Motion {
         } else {
             self.kick - 5.0 * self.kick.max(0.0) * now.dt
         };
+        // After the shot this hand stays back for a moment. For the next arrow it needs some time to get to the string.
+        let goal = if self.has_arrow {
+            1.0
+        } else {
+            (2.2 * self.kick).clamp(0.0, 1.0)
+        };
+        let step = now.dt / DRAWS;
+        self.nocks += (goal - self.nocks).clamp(-step, step);
+        let goal = if self.has_arrow { self.drawn } else { 1.2 };
+        let step = if self.nocks > step { 1.5 * step } else { 9.0 };
+        self.pulls += (goal - self.pulls).clamp(-step, step);
     }
 
     fn impact_side(&self) -> bool {
@@ -606,6 +727,10 @@ impl Motion {
         let goal = f32::from(u8::from(is_calm)) * (1.0 - self.aiming.clamp(0.0, 1.0));
         let goal = goal * if now.does() == Does::Stands { 1.0 } else { 0.65 };
         self.looks += (goal - self.looks) * towards(12.0, now.dt);
+        // Nobody keeps his eyes ahead while he turns over.
+        if now.act.deed == Some(Deed::Dodge) {
+            self.looks = 0.0;
+        }
         let into = (now.turning * gait.look + 0.5 * self.heading).clamp(-gait.widest, gait.widest);
         let glance = Vec2::new(into * ramp(0.3, 2.0, self.speed), 0.0) + self.glance;
         let goal = now.manner.and_then(|manner| manner.sees).unwrap_or(glance);

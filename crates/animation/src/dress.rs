@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
-use ts_collision::Floor;
+use ts_collision::{Floor, STEP_SECONDS};
 use ts_contracts::{Act, Body, Figure, Harm, Hero, Person, Phase, Realm, Target, Vine, Vines, Way, Wound};
 use ts_core::PersonId;
 
@@ -81,6 +81,23 @@ struct Parts {
     /// Where the body looked in the frame before, as an angle.
     yaw: Option<f32>,
     feet: Option<Vec3>,
+    /// How fast it was before the last step of the rules.
+    before: Vec3,
+}
+
+/// What there is to be seen of a figure in one picture.
+struct Sight<'a> {
+    dt: f32,
+    /// How far this picture is on the way from the last step of the rules but one to the last one: 1 is there. Places are shown on that
+    /// way, and so is whatever follows from the speed or from the time of a deed. Otherwise it would go on in steps on a quick screen.
+    share: f32,
+    figure: &'a Figure,
+    at: &'a Transform,
+    body: Option<(&'a Body, &'a Act)>,
+    way: Way,
+    aim: f32,
+    vines: &'a [Vine],
+    floors: &'a [Floor],
 }
 
 /// Weapon of one hand.
@@ -353,6 +370,7 @@ impl Parts {
             tails,
             yaw: None,
             feet: None,
+            before: Vec3::ZERO,
         })
     }
 
@@ -370,9 +388,18 @@ impl Parts {
     }
 }
 
+/// Remembers how fast the figures are before the next step of the rules.
+pub(crate) fn remember(mut figures: Query<(&Body, &mut Doll), With<Figure>>) {
+    for (body, mut doll) in &mut figures {
+        if let Some(parts) = doll.parts.as_deref_mut() {
+            parts.before = body.mover.velocity;
+        }
+    }
+}
+
 /// Poses every figure for this frame.
 pub(crate) fn animate(
-    time: Res<Time>,
+    (time, fixed): (Res<Time>, Res<Time<Fixed>>),
     phase: Option<Res<State<Phase>>>,
     wardrobe: Res<Wardrobe>,
     clips: Res<Assets<Clips>>,
@@ -393,13 +420,17 @@ pub(crate) fn animate(
         (Without<Model>, Without<Joint>),
     >,
     mut limbs: Limbs,
+    mut share: Local<f32>,
 ) {
     let phase = phase.map(|phase| *phase.get());
+    // In a pause everybody stays as he is, in the middle of a leap as well.
     let dt = if phase == Some(Phase::Paused) {
         0.0
     } else {
+        *share = fixed.overstep_fraction();
         time.delta_secs().min(0.1)
     };
+    let is_going_on = matches!(phase, None | Some(Phase::Running | Phase::Paused));
     for Wound { strike, lost, .. } in wounds.read() {
         let is_blow = *lost > 0.0 && !matches!(strike.harm, Harm::Venom | Harm::Fall);
         if is_blow
@@ -414,30 +445,12 @@ pub(crate) fn animate(
             parts.motion.hurt(TURNED.inverse() * at.rotation.inverse() * way);
         }
     }
+    let floors = realm.as_ref().map_or(&[][..], |realm| realm.solids.floors());
     for (figure, at, body, way, is_hero, still, mut doll) in &mut figures {
         let doll = &mut *doll;
         let look = looks().of(doll.who);
         let (Some(parts), Some(clips)) = (doll.parts.as_deref_mut(), clips.get(wardrobe.clips(doll.who))) else {
             continue;
-        };
-        // The frame of the model: turned, sized, with its soles on the ground.
-        let turn = TURNED.inverse() * at.rotation.inverse();
-        let floors = realm.as_ref().map_or(&[][..], |realm| realm.solids.floors());
-        let rope = |index: usize| vines.0.get(index).map(|vine| rope_of(vine, at, look, floors));
-        let is_running = matches!(phase, None | Some(Phase::Running));
-        let speed = body.map_or(
-            Vec3::ZERO,
-            |(body, _)| if is_running { body.mover.velocity } else { Vec3::ZERO },
-        );
-        let footing = match (body, way.copied().unwrap_or_default()) {
-            (None, _) => Footing::Ease,
-            (Some(_), Way::Vine(index)) => rope(index).map_or(Footing::Air, Footing::Swing),
-            (Some(_), Way::Climb(index, speed)) => {
-                rope(index).map_or(Footing::Air, |rope| Footing::Climb(rope, speed / look.size))
-            }
-            (Some(_), Way::Dash) => Footing::Dash,
-            (Some((body, _)), Way::Free) if body.mover.ground.is_some() => Footing::Ground,
-            _ => Footing::Air,
         };
         let aim = target
             .0
@@ -447,30 +460,21 @@ pub(crate) fn animate(
                 let way = enemy.mover.center() - at.translation - Vec3::Y * 1.35 * look.size;
                 way.y.atan2(way.with_y(0.0).length()).clamp(-0.9, 0.9)
             });
-        let hands = at.translation + Vec3::Y * HANDS * look.size;
-        let ahead = if footing == Footing::Air {
-            vine_ahead(&vines.0, hands, speed)
-        } else {
-            None
-        };
-        let now = Now {
+        let sight = Sight {
             dt,
-            who: doll.who,
-            hero: figure.hero,
-            manner: None,
-            held: figure.held,
-            footing,
-            velocity: turn * speed / look.size,
-            moved: turn * parts.moved(at.translation, dt) / look.size,
-            turning: parts.turning(at.rotation, dt),
-            act: body.map_or(Act::default(), |(_, act)| *act),
+            share: *share,
+            figure,
+            at,
+            body,
+            way: way.copied().unwrap_or_default(),
             aim,
-            ahead: ahead.and_then(rope),
-            floor: body
-                .and_then(|(body, _)| body.mover.ground)
-                .map_or(Vec3::Y, |ground| turn * ground.normal),
-            string: parts.string.map_or(Vec3::ZERO, |(_, rest)| rest),
+            vines: &vines.0,
+            floors,
         };
+        let mut now = parts.now(doll.who, &sight);
+        if !is_going_on {
+            now.velocity = Vec3::ZERO;
+        }
         parts.motion.advance(&parts.rig, clips, &now);
         if let Some(Still(clip, seconds)) = still {
             parts.motion.shown = recorded(clips, *clip, *seconds);
@@ -524,6 +528,57 @@ fn vine_ahead(vines: &[Vine], hands: Vec3, velocity: Vec3) -> Option<usize> {
 }
 
 impl Parts {
+    /// What the motion has to know about a figure in this picture.
+    fn now(&mut self, who: PersonId, sight: &Sight) -> Now {
+        let look = looks().of(who);
+        let Sight { dt, at, body, .. } = *sight;
+        // The frame of the model: turned, sized, with its soles on the ground.
+        let turn = TURNED.inverse() * at.rotation.inverse();
+        let rope = |index: usize| {
+            let vine = sight.vines.get(index)?;
+            Some(rope_of(vine, at, look, sight.floors))
+        };
+        let speed = body.map_or(Vec3::ZERO, |(body, _)| {
+            self.before.lerp(body.mover.velocity, sight.share)
+        });
+        let footing = match (body, sight.way) {
+            (None, _) => Footing::Ease,
+            (Some(_), Way::Vine(index)) => rope(index).map_or(Footing::Air, Footing::Swing),
+            (Some(_), Way::Climb(index, speed)) => {
+                rope(index).map_or(Footing::Air, |rope| Footing::Climb(rope, speed / look.size))
+            }
+            (Some(_), Way::Dash) => Footing::Dash,
+            (Some((body, _)), Way::Free) if body.mover.ground.is_some() => Footing::Ground,
+            _ => Footing::Air,
+        };
+        let hands = at.translation + Vec3::Y * HANDS * look.size;
+        let ahead = if footing == Footing::Air {
+            vine_ahead(sight.vines, hands, speed)
+        } else {
+            None
+        };
+        let mut act = body.map_or(Act::default(), |(_, act)| *act);
+        act.seconds = (act.seconds - (1.0 - sight.share) * STEP_SECONDS).max(0.0);
+        Now {
+            dt,
+            who,
+            hero: sight.figure.hero,
+            manner: None,
+            held: sight.figure.held,
+            footing,
+            velocity: turn * speed / look.size,
+            moved: turn * self.moved(at.translation, dt) / look.size,
+            turning: self.turning(at.rotation, dt),
+            act,
+            aim: sight.aim,
+            ahead: ahead.and_then(rope),
+            floor: body
+                .and_then(|(body, _)| body.mover.ground)
+                .map_or(Vec3::Y, |ground| turn * ground.normal),
+            string: self.string.map_or(Vec3::ZERO, |(_, rest)| rest),
+        }
+    }
+
     /// Moves the model and everything in it to where the motion has it. `facing` turns the whole body on its place.
     fn show(&mut self, model: Entity, look: &Look, facing: Quat, dt: f32, limbs: &mut Limbs) {
         let shown = &self.motion.shown;
@@ -637,6 +692,8 @@ mod film;
 mod held;
 #[cfg(test)]
 mod moves;
+#[cfg(test)]
+mod smooth;
 #[cfg(test)]
 mod village;
 #[cfg(test)]

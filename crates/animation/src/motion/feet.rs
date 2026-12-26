@@ -41,11 +41,14 @@ pub struct Foot {
     /// Of the foot in front of somebody who stops: it goes on with this speed, which fades at this rate per second.
     glides: Vec3,
     fades: f32,
-    /// Of somebody who sets out: seconds for which it still pushes him off, how much the ground holds it, and where that is: its ball and
-    /// the direction of its toes.
+    /// Of somebody who sets out: seconds for which it still pushes him off, how much it stays where it was, and where that is: its ball and
+    /// the direction of its toes, also compared to where the pose has them.
     push: f32,
     held: f32,
     ball: (Vec3, f32),
+    twist: f32,
+    /// It was in the air when he set out.
+    flies: bool,
 }
 
 impl Foot {
@@ -66,6 +69,12 @@ impl Foot {
         self.step.map_or(0.0, |share| self.height * (PI * share).sin())
     }
 
+    /// Where it belongs, but in a quick turn it passes near the other leg.
+    fn near(&self, ankle: Vec3, share: f32) -> Vec3 {
+        let share = self.step.map_or(0.0, |step| share * (PI * step).sin());
+        ankle * Vec3::new(1.0 - share, 1.0, 1.0 - share)
+    }
+
     /// Comes nearer to its place by a share of the way.
     fn approach(&mut self, goal: f32, share: f32) {
         self.away += (goal - self.away) * share;
@@ -77,8 +86,28 @@ impl Foot {
         self.shown.map_or(0.0, |(ankle, _)| ankle.dot(way))
     }
 
+    pub(super) fn is_in_the_air(&self) -> bool {
+        self.high + self.lift() > 0.02
+    }
+
     pub(super) fn push_off(&mut self) {
         self.push = looks().turn.push;
+    }
+
+    /// The body begins to go away. Whether it stands or is on its way, the foot goes on from where and how it was shown last. `ahead` is
+    /// where the pose has its toes.
+    fn let_go(&mut self, rig: &Rig, side: Side, (ankle, shown): (Vec3, Quat), ahead: f32) {
+        let flat = shown * rig.at_rest(side.foot()).inverse();
+        self.ball = (ankle + flat * sole(rig, side), toes(rig, side, shown));
+        self.twist = wrap(self.ball.1 - ahead);
+        self.held = 1.0;
+        self.flies = self.is_in_the_air();
+        if self.flies {
+            // Nobody pushes himself off with it, and it does not stop there.
+            (self.push, self.heel) = (0.0, 0.0);
+            (self.glides, self.fades) = (self.speed, looks().turn.fades);
+        }
+        self.tilt = Quat::from_rotation_y(-self.ball.1) * flat * Quat::from_rotation_x(-self.heel);
     }
 }
 
@@ -87,6 +116,19 @@ impl Foot {
 fn toes(rig: &Rig, side: Side, turn: Quat) -> f32 {
     let across = turn * rig.at_rest(side.foot()).inverse() * Vec3::X;
     (-across.z).atan2(across.x)
+}
+
+/// How far the leg goes along with a foot which is twisted by this angle compared to the pose. For a foot that points backwards nobody
+/// could say to which side.
+fn goes_along(twist: f32) -> f32 {
+    const MOST: f32 = 1.2;
+    let far = wrap(twist).abs();
+    far.min((PI - far) * MOST / (PI - MOST)) * wrap(twist).signum()
+}
+
+/// Where the knee above such a foot points.
+fn along(knee: Vec3, twist: f32) -> Vec3 {
+    Quat::from_rotation_y(0.7 * goes_along(twist)) * knee
 }
 
 /// From the ankle to the ball of a foot that stands flat and looks ahead.
@@ -152,7 +194,8 @@ impl Motion {
 
     /// Where the feet belong as soon as nothing blends.
     pub(super) fn standing(&self, rig: &Rig, now: &Now, next: &Shown) -> Stand {
-        let is_calm = self.stands && now.act.deed.is_none() && now.manner.is_none();
+        // Drawing a bow leaves the legs alone.
+        let is_calm = self.stands && self.scene.deed.is_none() && now.manner.is_none();
         let Some(home) = self.home.filter(|_| is_calm) else {
             return self.stand_of(rig, now, next);
         };
@@ -180,7 +223,7 @@ impl Motion {
     /// Puts the feet of a body that may have turned and moved since the last frame. `stand` is where they belong as soon as nothing
     /// blends.
     pub(super) fn plant(&mut self, rig: &Rig, now: &Now, stand: &Stand, next: &mut Shown) {
-        let has_changed = std::mem::take(&mut self.has_changed) || self.since == 0.0;
+        let has_changed = std::mem::take(&mut self.has_changed);
         let (back, turned, moved) = (Quat::from_rotation_y(-self.turned), self.turned, self.moved);
         // The ground goes on below the body.
         for foot in &mut self.feet {
@@ -203,10 +246,12 @@ impl Motion {
         if self.stands || self.feet.iter().any(|foot| foot.held > 0.0) {
             self.bear(rig, now, &own, &mut there, next);
         } else {
-            self.sinks = 0.0;
+            (self.sinks, self.lags) = (0.0, 0.0);
         }
+        // A leg that is too short has not got there.
+        let seen = self.stand_of(rig, now, next);
         for (side, foot) in Side::BOTH.into_iter().zip(&mut self.feet) {
-            let (ankle, _, turn) = there[side as usize];
+            let (ankle, _, turn) = seen[side as usize];
             if let Some((before, _)) = foot.shown.filter(|_| now.dt > 0.0) {
                 foot.speed = (ankle - before).with_y(0.0) / now.dt;
             }
@@ -220,13 +265,14 @@ impl Motion {
         let is_hero = now.manner.is_none();
         let twists = Side::BOTH.map(|side| {
             let [now, before] = [&*there, own].map(|stand| toes(rig, side, stand[side as usize].2));
-            if self.stands { wrap(now - before) } else { 0.0 }
+            if self.stands { goes_along(now - before) } else { 0.0 }
         });
         // The hips stay behind the shoulders and go with the feet.
         let lag = 0.35 * 0.5 * (twists[0] + twists[1]);
-        rig.turn(&mut next.pose, HIPS, Quat::from_rotation_y(lag));
+        self.lags += (lag - self.lags) * if is_hero { towards(30.0, now.dt) } else { 1.0 };
+        rig.turn(&mut next.pose, HIPS, Quat::from_rotation_y(self.lags));
         for joint in SPINE {
-            rig.turn(&mut next.pose, joint, Quat::from_rotation_y(-lag / 3.0));
+            rig.turn(&mut next.pose, joint, Quat::from_rotation_y(-self.lags / 3.0));
         }
         // They sink a little, so that no leg is stretched to its limit and its knee snaps when the foot leaves the ground.
         let is_wide = is_hero && self.stands;
@@ -255,7 +301,9 @@ impl Motion {
                 } else {
                     0.0
                 };
-                foot.heel = goal.max(foot.heel + (goal - foot.heel) * towards(16.0, now.dt));
+                // It does not snap up as soon as that helps the leg.
+                let comes = foot.heel + (goal - foot.heel) * towards(16.0, now.dt);
+                foot.heel = comes.max(goal.min(foot.heel + looks().turn.heels * now.dt));
                 (*ankle, *points) = on_its_ball(rig, side, (*ankle, *points), foot.heel);
                 if foot.step.is_some() {
                     continue;
@@ -307,6 +355,7 @@ impl Motion {
         let floor = self.seen() * self.floor;
         // Whoever stops sets down the foot in front, and the other one comes after it.
         let velocity = if is_hero { self.velocity } else { Vec3::ZERO };
+        let near = self.nears(now);
         let is_stopping = velocity.length() > turn.still;
         let last = self.feet[0].ahead(velocity) < self.feet[1].ahead(velocity);
         let last = if last { Side::Left } else { Side::Right };
@@ -314,29 +363,33 @@ impl Motion {
             let (ankle, _, points) = stand[side as usize];
             if let Some((place, shown)) = foot.shown.filter(|_| has_changed) {
                 foot.away = wrap(toes(rig, side, shown) - toes(rig, side, points));
+                let back = Quat::from_rotation_y(-foot.away);
                 foot.tilt = if is_hero {
-                    shown * (Quat::from_rotation_y(foot.away) * points).inverse()
+                    back * shown * points.inverse()
                 } else {
                     Quat::IDENTITY
                 };
-                let apart = place - Quat::from_rotation_y(foot.away) * ankle;
+                (foot.held, foot.push, foot.heel) = (0.0, 0.0, 0.0);
+                foot.falls = !is_stopping;
+                foot.glides = Vec3::ZERO;
+                let mut apart = place - back.inverse() * foot.near(ankle, near);
+                // Neither of them changes its speed at once, and one on its way takes the time that it needs to get to another place.
+                let way = apart.with_y(0.0).length().max(0.05);
+                let is_last = is_stopping && side == last;
+                if is_last || (!is_stopping && foot.step.is_some() && way > 0.05) {
+                    let pace = -foot.speed.dot(apart) / way * seconds / way;
+                    foot.step = Some(begun(pace));
+                    foot.height = if is_last { 0.5 * pivot.lift } else { foot.height };
+                    apart = place - back.inverse() * foot.near(ankle, near);
+                } else if is_stopping {
+                    let ahead = place.dot(velocity.normalize());
+                    foot.glides = foot.speed;
+                    foot.fades = (foot.speed.length() / (turn.reach - ahead).max(0.03)).max(turn.fades);
+                }
                 foot.apart = apart.with_y(0.0);
                 foot.high = apart.y - foot.lift() - (rise(floor, place) - rise(floor, ankle));
                 if !is_hero {
                     foot.high = foot.high.max(0.0);
-                }
-                (foot.held, foot.push, foot.heel) = (0.0, 0.0, 0.0);
-                foot.falls = !is_stopping;
-                foot.glides = Vec3::ZERO;
-                // Neither of them changes its speed at once.
-                if is_stopping && side == last {
-                    let way = foot.apart.length().max(0.05);
-                    let pace = -foot.speed.dot(foot.apart) / way * seconds / way;
-                    (foot.step, foot.height) = (Some(begun(pace)), 0.5 * pivot.lift);
-                } else if is_stopping {
-                    let ahead = (ankle + foot.apart).dot(velocity.normalize());
-                    foot.glides = foot.speed;
-                    foot.fades = (foot.speed.length() / (turn.reach - ahead).max(0.03)).max(turn.fades);
                 }
             }
             // Nothing holds a foot that is in the air.
@@ -372,8 +425,9 @@ impl Motion {
                 foot.tilt = between(foot.tilt, Quat::IDENTITY, share);
                 foot.step = Some(after).filter(|after| *after < 1.0);
             } else if is_hero && foot.away.abs() > turn.twist {
-                // Before the leg is twisted too far, the foot turns on its ball.
-                let near = foot.away.clamp(-turn.twist, turn.twist);
+                // Before the leg is twisted too far, the foot turns on its ball. One that comes from a run may be far beyond that.
+                let most = turn.twist.max(foot.away.abs() - turn.heels * now.dt);
+                let near = foot.away.clamp(-most, most);
                 let flat = points * rig.at_rest(side.foot()).inverse();
                 let ball = ankle + flat * sole(rig, side);
                 foot.apart +=
@@ -410,28 +464,31 @@ impl Motion {
         }
     }
 
-    /// Where the feet of somebody who stands are at the moment. `own` is where the pose has them that is shown now, which may still blend.
-    fn places(&self, rig: &Rig, now: &Now, stand: &Stand, own: &Stand) -> Stand {
-        let floor = self.seen() * self.floor;
-        let near = if now.manner.is_none() {
+    /// By which share a foot on its way comes nearer to the middle of a quick turn.
+    fn nears(&self, now: &Now) -> f32 {
+        if now.manner.is_none() {
             looks().turn.near * ramp(4.0, 12.0, self.turns.abs())
         } else {
             0.0
-        };
+        }
+    }
+
+    /// Where the feet of somebody who stands are at the moment. `own` is where the pose has them that is shown now, which may still blend.
+    fn places(&self, rig: &Rig, now: &Now, stand: &Stand, own: &Stand) -> Stand {
+        let floor = self.seen() * self.floor;
+        let near = self.nears(now);
         let mut there = *stand;
         for (side, foot) in Side::BOTH.into_iter().zip(&self.feet) {
             let (ankle, knee, turn) = &mut there[side as usize];
             let away = Quat::from_rotation_y(foot.away);
-            // In a quick turn it passes near the other leg.
-            let near = foot.step.map_or(0.0, |share| near * (PI * share).sin());
-            let place = away * *ankle * Vec3::new(1.0 - near, 1.0, 1.0 - near) + foot.apart;
+            let place = away * foot.near(*ankle, near) + foot.apart;
             let height = rise(floor, place) - rise(floor, *ankle) + foot.lift() + foot.high;
             *ankle = place + Vec3::Y * height;
-            *turn = foot.tilt * away * *turn;
+            *turn = away * foot.tilt * *turn;
             // How far the leg is twisted.
             let (_, bends, points) = own[side as usize];
             let twist = wrap(toes(rig, side, *turn) - toes(rig, side, points));
-            *knee = Quat::from_rotation_y(0.7 * twist) * bends;
+            *knee = along(bends, twist);
         }
         there
     }
@@ -441,39 +498,54 @@ impl Motion {
         let turn = &looks().turn;
         let way = self.velocity.normalize_or(Vec3::Z);
         let (body, place) = self.upright(now, next);
+        let floor = Quat::from_rotation_arc(Vec3::Y, self.seen() * self.floor);
         let mut there = *own;
         for (side, foot) in Side::BOTH.into_iter().zip(&mut self.feet) {
-            if let Some((ankle, shown)) = foot.shown.filter(|_| has_changed && self.sets_out) {
-                let flat = shown * rig.at_rest(side.foot()).inverse();
-                foot.ball = (ankle + flat * sole(rig, side), toes(rig, side, shown));
-                foot.held = 1.0;
+            let (ankle, knee, points) = &mut there[side as usize];
+            let ahead = toes(rig, side, *points);
+            if let Some(shown) = foot.shown.filter(|_| has_changed && self.sets_out) {
+                foot.let_go(rig, side, shown, ahead);
             }
             (foot.away, foot.apart, foot.high, foot.step) = (0.0, Vec3::ZERO, 0.0, None);
-            (foot.tilt, foot.heel) = (Quat::IDENTITY, 0.0);
             if foot.held <= 0.0 {
+                (foot.heel, foot.tilt, foot.glides) = (0.0, Quat::IDENTITY, Vec3::ZERO);
                 continue;
             }
-            let hip = place + body * rig.place_of(&next.pose, side.thigh());
-            let flat = Quat::from_rotation_y(foot.ball.1);
+            foot.ball.0 += foot.glides * now.dt;
+            foot.glides *= (-foot.fades * now.dt).exp();
+            // The body turns above it. Before the leg is twisted too far, the foot turns on its ball.
+            let twist = foot.twist + wrap(foot.ball.1 - ahead - foot.twist);
+            let most = turn.twist.max(foot.twist.abs() - turn.heels * now.dt);
+            foot.twist = twist.clamp(-most, most);
+            foot.ball.1 = ahead + foot.twist;
+
+            let rest = rig.at_rest(side.foot());
             let sole = sole(rig, side);
-            let stands = (foot.ball.0 - flat * sole, flat * rig.at_rest(side.foot()));
-            let lifts = heel_for(rig, side, stands, hip);
-            // It pushes for as long as the leg reaches the ground.
-            let reaches = hip.distance(on_its_ball(rig, side, stands, lifts).0) < 0.99 * rig.leg(side);
-            if foot.push > 0.0 && reaches {
-                foot.push -= now.dt;
-            } else {
-                foot.push = 0.0;
+            let flat = Quat::from_rotation_y(foot.ball.1);
+            if !foot.flies {
+                let hip = place + body * rig.place_of(&next.pose, side.thigh());
+                let stands = (foot.ball.0 - flat * sole, flat * rest);
+                let lifts = heel_for(rig, side, stands, hip);
+                // It pushes for as long as the leg reaches the ground.
+                let reaches = hip.distance(on_its_ball(rig, side, stands, lifts).0) < 0.99 * rig.leg(side);
+                foot.push = if reaches { foot.push - now.dt } else { 0.0 };
+                // Its heel comes up as soon as it leaves, and earlier where the leg is too short.
+                let heel = turn.heel * ramp(0.0, 0.45, -foot.ball.0.dot(way)) * (1.0 - foot.held);
+                let most = turn.heels * now.dt;
+                foot.heel += (heel.max(lifts) - foot.heel).clamp(-most, most);
+                foot.tilt = between(foot.tilt, flat.inverse() * floor * flat, towards(20.0, now.dt));
+            }
+            if foot.push <= 0.0 {
                 foot.held = (foot.held - now.dt / turn.leaves).max(0.0);
             }
-            // Its heel comes up as soon as it leaves, and earlier where the leg is too short.
-            let heel = turn.heel * ramp(0.0, 0.45, -foot.ball.0.dot(way)) * (1.0 - foot.held);
-            let (held, tread) = on_its_ball(rig, side, stands, heel.max(lifts));
-            let (ankle, knee, points) = &mut there[side as usize];
+            // How steep it is and where its toes point are two things: a foot that points backwards does not turn over on its way.
             let share = smooth(foot.held);
-            *ankle = ankle.lerp(held, share);
-            *points = between(*points, tread, share);
-            *knee = knee.lerp(Vec3::Z * 0.05, share);
+            let steep = foot.tilt * Quat::from_rotation_x(foot.heel);
+            *ankle = ankle.lerp(foot.ball.0 - flat * steep * sole, share);
+            let own = Quat::from_rotation_y(-ahead) * *points * rest.inverse();
+            let twist = share * foot.twist;
+            *points = Quat::from_rotation_y(ahead + twist) * between(own, steep, share) * rest;
+            *knee = along(*knee, twist);
         }
         self.sets_out = false;
         there

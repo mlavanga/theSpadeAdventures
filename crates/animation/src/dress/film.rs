@@ -208,15 +208,20 @@ impl Model {
                 parts.motion.hurt(way);
             }
             let now = self.now(&parts, &moment, held);
-            parts.motion.advance(&parts.rig, &self.clips, &now);
-            let motion = &parts.motion;
-            for part in &mut parts.weapons {
-                let is_in_hand = motion.is_armed && part.slot == motion.held;
-                part.follow(&parts.rig, &motion.shown.pose, is_in_hand, now.dt);
-            }
+            self.go_on(&mut parts, &now);
             if frame >= before {
                 look(seconds, &parts, &moment);
             }
+        }
+    }
+
+    /// Goes on by one picture, as [`super::animate`] does it.
+    pub fn go_on(&self, parts: &mut Parts, now: &Now) {
+        parts.motion.advance(&parts.rig, &self.clips, now);
+        let motion = &parts.motion;
+        for part in &mut parts.weapons {
+            let is_in_hand = motion.is_armed && part.slot == motion.held;
+            part.follow(&parts.rig, &motion.shown.pose, is_in_hand, now.dt);
         }
     }
 

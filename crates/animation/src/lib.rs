@@ -33,6 +33,7 @@ impl Plugin for AnimationPlugin {
         app.init_asset::<clips::Clips>()
             .init_asset_loader::<clips::ClipsLoader>()
             .init_resource::<Loading>()
+            .add_systems(FixedFirst, dress::remember)
             .add_systems(
                 Update,
                 (

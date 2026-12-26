@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use ts_contracts::{Act, Deed, Does};
 
-use super::{Base, Grasp, Motion, Now, holds_weapons, is_with_the_left, ramp, smooth};
+use super::{AIMS, Base, Grasp, Motion, Now, Round, SECOND, holds_weapons, is_with_the_left, ramp, smooth};
 use crate::looks::{Carry, Handling, Second, Style, looks};
 use crate::pose::{HEAD, NECK, Pose, Rig, SPINE, Side, between};
 
@@ -84,6 +84,12 @@ impl Motion {
         };
         let goal = if is_busy { 0.0 } else { 1.0 - self.reaching / AWAY };
         self.carried.follow(goal.max(0.0), QUICK, now.dt);
+        // Hands do not go back on their own from a chest that turns over: they would not know which way round. The whole pose blends into
+        // the roll.
+        let is_rolling = now.act.deed == Some(Deed::Dodge);
+        if is_rolling {
+            (self.carried, self.second) = (Grasp::default(), Grasp::default());
+        }
         if handling.aside > 0.0 && now.act.deed != Some(Deed::Dodge) {
             let aside = handling.aside * smooth(self.carried.share) * Side::Right.sign();
             rig.turn(pose, Side::Right.shoulder(), Quat::from_rotation_z(aside));
@@ -136,7 +142,11 @@ impl Motion {
     }
 
     /// How a weapon is held between two fights. A weapon for both hands is held the same way on both sides.
-    fn carry(&self, rig: &Rig, carry: &Carry, pose: &mut Pose, side: Side, moving: f32, still: f32) {
+    fn carry(&mut self, rig: &Rig, carry: &Carry, pose: &mut Pose, side: Side, moving: f32, still: f32) {
+        if self.carried.share <= 0.0 {
+            self.rounds[side as usize] = Round::default();
+            return;
+        }
         let same = |way: Vec3| {
             if side == Side::Left {
                 way * Vec3::new(-1.0, 1.0, 1.0)
@@ -158,39 +168,42 @@ impl Motion {
         let place = rig.place_of(pose, side.shoulder()) + hangs * way;
         // The wrist keeps the weapon calm while the shoulders turn to and fro.
         let calm = between(chest, Quat::IDENTITY, carry.calm * still);
+        let mut there = *pose;
         rig.reach(
-            pose,
+            &mut there,
             side,
             place,
             calm * same(turn * Vec3::Y),
             calm * same(turn * Vec3::Z),
             same(carry.elbow),
-            smooth(self.carried.share),
+            1.0,
         );
+        self.rounds[side as usize].blend(pose, &there, side, smooth(self.carried.share));
     }
 
     /// The left hand takes its place on the weapon. If its arm is too short, the right hand brings the weapon closer.
-    pub(super) fn take_with_both(&self, rig: &Rig, handling: &Handling, pose: &mut Pose) {
+    pub(super) fn take_with_both(&mut self, rig: &Rig, handling: &Handling, pose: &mut Pose) {
         let share = smooth(self.second.share);
         let Some(second) = handling.second.as_ref().filter(|_| share > 0.0) else {
+            self.rounds[SECOND] = Round::default();
             return;
         };
         // Nobody gets behind the own head with both hands.
         let ahead = rig.way_from_rest(pose, SPINE[2]) * Vec3::Z;
         let right = Vec3::from(rig.grip_of(pose, Side::Right).translation);
         let behind = IN_FRONT - (right - rig.place_of(pose, SPINE[2])).dot(ahead);
-        shift(rig, pose, ahead * behind.max(0.0) * share);
+        shift(rig, pose, ahead * behind.max(0.0), share);
         for _ in 0..8 {
             let missing = grasp(rig, second, &mut pose.clone());
             if missing.length() < 0.002 {
                 break;
             }
-            shift(rig, pose, -missing * share);
+            shift(rig, pose, -missing, share);
         }
         let mut both = *pose;
         grasp(rig, second, &mut both);
         rig.close(&mut both, Side::Left, 1.0);
-        pose.blend_arm(&both, Side::Left, share);
+        self.rounds[SECOND].blend(pose, &both, Side::Left, share);
     }
 
     /// The hands go over the shoulders to the weapon that is wanted, and come back with it. One that only has to put its own away
@@ -248,7 +261,7 @@ impl Motion {
     }
 
     /// The left arm holds the bow towards the target, the right one draws the string to the cheek.
-    fn draw_bow(&self, rig: &Rig, now: &Now, pose: &mut Pose, share: f32) {
+    fn draw_bow(&mut self, rig: &Rig, now: &Now, pose: &mut Pose, share: f32) {
         let aim = Quat::from_rotation_x(-now.aim) * Vec3::Z;
         for (joint, turn) in SPINE.into_iter().zip([0.22, 0.32, 0.36]) {
             rig.turn(
@@ -267,31 +280,32 @@ impl Motion {
         let left = rig.place_of(pose, Side::Left.shoulder());
         let bow = left + aim * 0.95 * rig.arm(Side::Left) + Vec3::Y * (0.02 + 0.03 * self.kick.max(0.0));
         let tilt = Vec3::new(-0.16, 1.0, 0.0);
-        rig.reach(pose, Side::Left, bow, tilt, aim, Vec3::new(1.0, -0.6, 0.0), share);
+        let mut there = *pose;
+        rig.reach(&mut there, Side::Left, bow, tilt, aim, Vec3::new(1.0, -0.6, 0.0), 1.0);
+        self.rounds[AIMS + Side::Left as usize].blend(pose, &there, Side::Left, share);
         rig.close(pose, Side::Left, share);
         // The string runs through the fingers of the right hand. After the shot the hand opens and stays back for a moment.
         let held = rig.grip_of(pose, Side::Left);
         let string = Vec3::from(held.translation) + held.rotation * now.string;
-        let (pull, hand, grip) = if self.has_arrow {
-            (self.drawn, share, 0.8)
-        } else {
-            (1.2, share * smooth(2.2 * self.kick), 0.25)
-        };
-        let hook = string - aim * (0.36 * pull + 0.02);
+        let hand = share.min(smooth(self.nocks));
+        let grip = if self.has_arrow { 0.8 } else { 0.25 };
+        let hook = string - aim * (0.36 * self.pulls + 0.02);
+        let mut there = *pose;
         rig.reach(
-            pose,
+            &mut there,
             Side::Right,
             hook,
             Vec3::new(0.35, 1.0, 0.0),
             aim,
             Vec3::new(-1.0, 0.25, -0.5),
-            hand,
+            1.0,
         );
+        self.rounds[AIMS + Side::Right as usize].blend(pose, &there, Side::Right, hand);
         rig.close(pose, Side::Right, grip * hand);
     }
 
     /// The right hand brings the crossbow up to the shoulder.
-    fn aim_crossbow(&self, rig: &Rig, now: &Now, pose: &mut Pose, share: f32) {
+    fn aim_crossbow(&mut self, rig: &Rig, now: &Now, pose: &mut Pose, share: f32) {
         let kick = self.kick.max(0.0);
         let aim = Quat::from_rotation_x(-now.aim - 0.12 * kick) * Vec3::Z;
         for joint in SPINE {
@@ -308,15 +322,17 @@ impl Motion {
         );
         let right = rig.place_of(pose, Side::Right.shoulder());
         let place = right + aim * (0.3 - 0.07 * kick) + Vec3::new(0.09, -0.07, 0.0);
+        let mut there = *pose;
         rig.reach(
-            pose,
+            &mut there,
             Side::Right,
             place,
             aim.cross(Vec3::X),
             aim,
             Vec3::new(-1.0, -0.9, 0.0),
-            share,
+            1.0,
         );
+        self.rounds[AIMS + Side::Right as usize].blend(pose, &there, Side::Right, share);
     }
 }
 
@@ -326,22 +342,27 @@ fn upright(chest: Quat, share: f32) -> Quat {
     between(chest, Quat::from_rotation_y(ahead.x.atan2(ahead.z)), share)
 }
 
-/// Moves the right hand and what it holds.
-fn shift(rig: &Rig, pose: &mut Pose, by: Vec3) {
+/// Moves the right hand and what it holds by a share of this way.
+fn shift(rig: &Rig, pose: &mut Pose, by: Vec3, share: f32) {
+    let by = by * share;
     if by.length_squared() < 1e-8 {
         return;
     }
     let side = Side::Right;
-    let right = rig.grip_of(pose, side);
+    let place = Vec3::from(rig.grip_of(pose, side).translation) + by;
     let [shoulder, elbow, hand] = [side.shoulder(), side.elbow(), side.hand()].map(|joint| rig.place_of(pose, joint));
+    // The hand is turned as before. Its grip does not say that exactly.
+    let turn = rig.way_from_rest(pose, side.hand());
+    // The elbow stays on the side of the arm on which it is, wherever the arm goes, and points outwards from a straight one.
+    let [before, after] = [hand - shoulder, hand + by - shoulder].map(|way| way.normalize_or(Vec3::NEG_Y));
+    let bent = Quat::from_rotation_arc(before, after) * (elbow - shoulder.midpoint(hand));
     rig.reach(
         pose,
         side,
-        Vec3::from(right.translation) + by,
-        right.rotation * Vec3::Y,
-        right.rotation * Vec3::Z,
-        // The elbow stays where it is, and points outwards from a straight arm.
-        elbow - shoulder.midpoint(hand) + Vec3::new(-0.02, -0.02, 0.0),
+        place,
+        turn * Vec3::Z,
+        turn * Vec3::X * side.sign(),
+        bent + Vec3::new(-0.02, -0.02, 0.0) * (20.0 * share).min(1.0),
         1.0,
     );
 }

@@ -58,24 +58,27 @@
     // aside: way of the hips over the standing foot. hop: share of the way up and down in the clips that is left. shoulders: they
     // turn against the hips. swivel: share of the turns of the chest in the clips that is left. arms: how much more the arms swing
     // for the rest. lean: ahead. bank, widest_bank: lean into a turn for the pull to the side. look, widest: how far ahead into a
-    // turn the hero looks, in seconds, and the widest angle.
+    // turn the hero looks, in seconds, and the widest angle. aside_until: up to this angle between where he looks and where he goes his
+    // legs step to the side. Beyond it they go backwards, but only after `turns_round` seconds: who runs back looks there before that.
+    // waist: whoever strikes while he goes to the side keeps his chest to the enemy, until it is turned so far compared to the hips.
     gait: (speed: 5.0, stance: 0.18, twist: 0.05, drop: 0.09, aside: 0.022, hop: 0.45, shoulders: 0.04, swivel: 0.4, arms: 0.3,
-        lean: 0.12, bank: 0.009, widest_bank: 0.38, look: 0.11, widest: 0.75),
+        lean: 0.12, bank: 0.009, widest_bank: 0.38, look: 0.11, widest: 0.75, aside_until: 1.9, turns_round: 0.3, waist: 1.7),
     // The weight of a hero who starts, stops and turns. step: as for the people of the village, but the quicker he turns, the sooner and
     // the quicker he steps, down to `quick` seconds. twist: a foot that is turned away farther than this turns on its ball. lag: the body
     // that is seen turns so many seconds after the one of the rules, and is never farther behind than `widest`. chest, wound: the chest
     // comes so many seconds later still, and at most by this angle. throws: angle of the trunk for a change of the speed by 1 m/s in a
     // second; stiff, damp: it swings back like a spring; farthest: never beyond this. gives: how far the hips sink for this angle when he
-    // brakes. push: seconds for which one foot pushes him off; leaves: seconds until it goes with the steps, and heel: how far its heel
-    // comes up. still: slower than this he stands. slow, brakes: from this speed on he sets his feet down to stop, if he brakes by so
-    // many m/s in a second. lands: metres per second by which the foot in front comes down then; fades, reach: it goes on at a speed that
-    // fades at this rate, but comes down no farther ahead of him than this. pulls: by this it is drawn back where
-    // the leg is too short, in m/s in a second for each metre. near: by this share a foot comes nearer to the middle of a
-    // quick turn.
+    // brakes. push: seconds for which one foot pushes him off; leaves: seconds until it goes with the steps; heel, heels: how far its
+    // heel comes up, and by how many radians in a second at most. still: slower than this he stands. slow, brakes, loses: from this
+    // speed on he sets his feet down to stop, if he brakes by so many m/s in a second and has lost so many m/s by that. busy: the same
+    // speed for somebody who strikes or casts. That alone makes him slower (`busy` in hero.ron), but his legs go on. lands: metres
+    // per second by which the foot in front comes down then; fades, reach: it goes on at a speed that fades at this rate, but comes down
+    // no farther ahead of him than this. pulls: by this it is drawn back where the leg is too short, in m/s in a second for each metre.
+    // near: by this share a foot comes nearer to the middle of a quick turn.
     turn: (step: (late: 0.7, span: 0.25, seconds: 0.25, lift: 0.07, ahead: 0.12, sinks: 0.04), quick: 0.15, twist: 0.9, lag: 0.07,
         widest: 1.2, chest: 0.04, wound: 0.3, throws: 0.009, stiff: 150.0, damp: 15.0, farthest: 0.22, gives: 0.05,
-        push: 0.2, leaves: 0.17, heel: 0.9, still: 0.3, slow: 5.6, brakes: 8.0, lands: 3.0, fades: 35.0, reach: 0.45,
-        pulls: 300.0, near: 0.35),
+        push: 0.2, leaves: 0.17, heel: 0.9, heels: 25.0, still: 0.3, slow: 5.2, busy: 0.9, brakes: 8.0, loses: 0.3, lands: 3.0, fades: 35.0,
+        reach: 0.45, pulls: 300.0, near: 0.35),
     // style: Blade  the clips move the weapon
     //        Bow, Crossbow  the arms aim and shoot, whatever the clip does
     // second: where the left hand holds the weapon, seen from the right one: x across, y along the shaft towards the thumb,
@@ -116,7 +119,7 @@
                 (clip: Sword_Attack, start: 0.05, lands: 0.43, end: 1.3),
         ]),
         bastone_delle_maree: (style: Blade, second: (place: (0.0, 0.36, 0.0)),
-            carry: (still: (place: (-0.32, 1.01, 0.3), shaft: (0.13, 0.98, 0.14), ahead: (0.3, -0.17, 0.94)),
+            carry: (still: (place: (-0.4, 1.01, 0.28), shaft: (0.0, 0.99, 0.12), ahead: (0.3, -0.12, 0.95)),
                 run: (place: (-0.37, 0.95, 0.06), shaft: (-0.1, 0.32, 0.94), ahead: (0.1, -0.9, 0.3)), swing: 0.1, calm: 0.7),
             thrust: (place: (0.06, -0.3, 0.3), shaft: (0.12, 0.2, 1.0), ahead: (0.35, -1.0, 0.0), back: 0.3),
             blows: [(clip: Punch_Jab, start: 0.0, lands: 0.2, end: 0.65)]),
