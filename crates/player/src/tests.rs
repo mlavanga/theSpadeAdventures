@@ -1290,6 +1290,57 @@ fn the_held_button_leads_around_the_trunk_of_a_platform_but_not_over_its_rim() {
     panic!("never gets around the trunk, at {}", play.feet());
 }
 
+/// The thumb stays on the stick, or a finger on W, for a moment after he has landed: he runs to the rim and along it, but not over it.
+/// Whoever lets go and pushes again means it.
+#[test]
+fn keys_that_are_down_since_the_flight_do_not_lead_over_the_rim() {
+    for aside in [0.0, 0.6, -0.6] {
+        let mut play = at_the_first_vine(Difficulty::Medio);
+        let (center, next) = (play.floor(0), play.floor(1));
+        play.enter();
+        play.until("a hold on the vine", 5.0, |play| play.way() == Way::Vine(0));
+        let ahead = flat(next - center).normalize();
+        let go = |play: &mut Play, way: Vec3, main: bool| {
+            play.step(Intent {
+                go: way,
+                main,
+                ..default()
+            });
+        };
+        for tries in 0.. {
+            assert!(tries < 900, "never gets across");
+            go(&mut play, ahead, false);
+            let (feet, velocity) = (play.feet(), play.hero::<Body>().mover.velocity);
+            let gap = flat(next - feet).length() - 3.2;
+            if gap < 1.0 && velocity.dot(ahead) > 0.0 && feet.y > next.y - 0.2 {
+                break;
+            }
+        }
+        go(&mut play, ahead, true);
+        let way = (ahead + aside * Vec3::X).normalize();
+        for step in 0..60 * 4 {
+            go(&mut play, way, false);
+            assert!(
+                play.feet().y > next.y - 0.3 || step < 60,
+                "over the rim at {}",
+                play.feet()
+            );
+        }
+        assert!(play.stands_on(1), "at {}", play.feet());
+        let out = flat(play.feet() - next);
+        assert!(out.length() > 2.0, "he runs as far as he can: {out}");
+        assert!(
+            out.normalize().dot(way) > 0.95,
+            "and to where the keys lead: {out}, {way}"
+        );
+        play.steps(1);
+        for _ in 0..60 * 2 {
+            go(&mut play, way, false);
+        }
+        assert!(play.feet().y < next.y - 3.0, "now he means it, at {}", play.feet());
+    }
+}
+
 /// Whoever points at an enemy wants to strike at it, just as whoever points at a vine wants to grab it.
 #[test]
 fn enter_strikes_at_the_enemy_under_the_pointer() {

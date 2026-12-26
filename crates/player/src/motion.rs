@@ -150,6 +150,8 @@ pub struct Motion {
     /// Seconds in which the keys have not got him on, and where they led when he began to go around what stands there.
     caught: f32,
     around: Option<Vec3>,
+    /// The keys that are down led him through the air. Until they have been let go once they lead to the rim of a platform, not over it.
+    has_flown: bool,
     /// Highest place of the soles since they left the ground.
     highest: f32,
     /// Last place on firm ground.
@@ -205,6 +207,7 @@ impl Motion {
             dodge: None,
             caught: 0.0,
             around: None,
+            has_flown: false,
             highest: feet.y,
             firm: feet,
             searched: 0.0,
@@ -1258,6 +1261,7 @@ impl Step<'_, '_> {
         self.begin_anew();
         self.body.mover.launch(velocity);
         self.motion.highest = self.soles().y;
+        self.motion.has_flown = true;
         self.motion.pace = Vec3::ZERO;
         self.motion.stride = 0.0;
         self.motion.done = None;
@@ -1496,9 +1500,15 @@ impl Step<'_, '_> {
             Some(go) => {
                 self.give_up();
                 self.visit(None);
-                self.steer(go) * top
+                let wish = self.steer(go) * top;
+                if self.motion.has_flown {
+                    self.stay_up(wish)
+                } else {
+                    wish
+                }
             }
             None => {
+                self.motion.has_flown = false;
                 if self.motion.around.take().is_some() {
                     self.motion.walk.clear();
                 }
@@ -1540,6 +1550,31 @@ impl Step<'_, '_> {
                 self.splash(Vec3::NEG_Y * self.tuning.wade.foot);
             }
         }
+    }
+
+    /// Whoever holds the keys, or a thumb on the stick, for a moment after he has landed does not want to run off the platform at once. What is
+    /// left of his wish leads along its rim.
+    fn stay_up(&mut self, wish: Vec3) -> Vec3 {
+        let soles = self.soles();
+        let Some(floor) = self.platform_at(soles) else {
+            return wish;
+        };
+        // With the way that it takes him to stop.
+        let speed = self.motion.pace.length().max(wish.length());
+        let seconds = 0.5 * speed / self.tuning.run.stop + 2.0 * STEP_SECONDS;
+        let is_firm = |way: Vec3| self.ways.level(self.solids, soles + way, way.length()).is_some();
+        let wish = if is_firm(wish * seconds) {
+            wish
+        } else {
+            let out = flat(soles - floor.center).normalize_or_zero();
+            let along = wish - out * wish.dot(out).max(0.0);
+            if is_firm(along * seconds) { along } else { Vec3::ZERO }
+        };
+        // He has come down right before the rim, with all his momentum.
+        if !is_firm(self.motion.pace * 2.0 * STEP_SECONDS) {
+            self.motion.pace = Vec3::ZERO;
+        }
+        wish
     }
 
     /// Where the keys lead. Between a trunk and its root nobody gets on in his direction: then the hero goes around by himself, until
@@ -1783,6 +1818,7 @@ impl Step<'_, '_> {
         let fall = self.motion.highest - soles.y;
         if fall > 1.0 {
             self.begin_anew();
+            self.motion.has_flown = true;
         }
         self.motion.mode = Mode::Foot;
         self.motion.highest = soles.y;
