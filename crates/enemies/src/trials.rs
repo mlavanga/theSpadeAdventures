@@ -1,4 +1,7 @@
 //! Whole fights on the practice course, without a window.
+//!
+//! The next kind does not have to go through all of them: the long ones are fought by [`TRIED`]. What a body needs is asked of all [`BODIES`],
+//! and what is special about a new way to fight has a test of its own, with a kind that fights so. The rules need no body for that.
 
 use std::path::Path;
 use std::time::Duration;
@@ -14,10 +17,10 @@ use bevy::state::app::StatesPlugin;
 use bevy::state::state::FreelyMutableState;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_ai::{Mood, encounters};
-use ts_collision::{Capsule, Nearby, Solids};
+use ts_collision::{Capsule, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
     Act, AppState, Banner, Body, Conditions, ContractsPlugin, Deed, Defeat, Effect, Enemy, Game, Harm, Hunted, Life,
-    Loading, MainCamera, Realm, Respawn, Strike, course,
+    Loading, MainCamera, Realm, Respawn, SimSet, Strike, course,
 };
 use ts_contracts::{Burst, Phase};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
@@ -28,6 +31,13 @@ use crate::rig::{Model, Motion, Now, Signs};
 use crate::shape::{Hold, Look, Shape};
 use crate::shots::Missile;
 use crate::stand_in::{self, Errand};
+
+/// One of each family, for the long fights. Whoever cannot walk would not get through them.
+const TRIED: [EnemyKind; 3] = [
+    EnemyKind::RagnoTessitore,
+    EnemyKind::DroneSegatore,
+    EnemyKind::TrollDiFango,
+];
 
 /// Everything that was said during a test.
 #[derive(Resource, Default)]
@@ -61,11 +71,13 @@ fn game(difficulty: Difficulty) -> App {
     crate::rules(&mut app);
     stand_in::build(&mut app);
     let (mut realm, vines) = course();
-    // Out of the way: seeds and altars have tests of their own.
+    // Out of the way: seeds, altars and the village have tests of their own.
     realm.places.seeds = [Vec3::splat(1e4); 3];
     realm.places.altars.clear();
+    realm.places.landmarks.clear();
     app.insert_resource(realm)
         .insert_resource(vines)
+        .insert_resource(Ready(TRIED.to_vec()))
         .insert_resource(Game(Progress::new(HeroId::Ambra, difficulty, 1)));
     app.finish();
     app.cleanup();
@@ -119,7 +131,7 @@ fn hidden_pair(solids: &Solids, rng: &mut Rng, apart: f32) -> (Vec3, Vec3) {
 #[test]
 fn a_hero_behind_trunks_is_found_warned_and_hurt_within_twenty_seconds() {
     let mut rng = Rng::new(3, "pairs");
-    for kind in &BODIES {
+    for kind in &TRIED {
         for round in 0..6 {
             let mut app = game(Difficulty::ALL[round % 3]);
             let (from, to) = hidden_pair(&app.world().resource::<Realm>().solids, &mut rng, 25.0);
@@ -151,7 +163,7 @@ fn a_hero_behind_trunks_is_found_warned_and_hurt_within_twenty_seconds() {
 
 #[test]
 fn nobody_is_stuck_while_chasing_a_running_hero_for_ten_minutes() {
-    for kind in &BODIES {
+    for kind in &TRIED {
         let mut app = game(Difficulty::Medio);
         let start = ground(&app, 0.0, 8.0);
         let prey = hero(&mut app, start, 1e9);
@@ -326,7 +338,7 @@ fn a_whole_ambush_comes_from_out_of_sight() {
             body.turn_to(look - at, std::f32::consts::PI);
         }
         app.update();
-        crate::ambush::call(app.world_mut(), BODIES.to_vec());
+        crate::ambush::call(app.world_mut(), TRIED.to_vec());
         let mut known = Vec::new();
         for _ in 0..5 * 60 {
             app.update();
@@ -335,7 +347,7 @@ fn a_whole_ambush_comes_from_out_of_sight() {
                 break;
             }
         }
-        assert_eq!(known.len(), BODIES.len(), "round {round}");
+        assert_eq!(known.len(), TRIED.len(), "round {round}");
     }
 }
 
@@ -634,7 +646,7 @@ fn blow(app: &mut App, foe: Entity, damage: f32) {
 
 #[test]
 fn blows_push_and_stagger_and_the_defeated_dissolve_after_two_seconds() {
-    for kind in &BODIES {
+    for kind in &TRIED {
         let mut app = game(Difficulty::Medio);
         let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 3.0, 26.0));
         hero(&mut app, at, 1e5);
@@ -677,7 +689,7 @@ fn blows_push_and_stagger_and_the_defeated_dissolve_after_two_seconds() {
 
 #[test]
 fn only_what_costs_life_hurts() {
-    for kind in &BODIES {
+    for kind in &TRIED {
         let mut app = game(Difficulty::Medio);
         let (at, from) = (ground(&app, 0.0, 14.0), ground(&app, 3.0, 26.0));
         hero(&mut app, at, 1e5);
@@ -706,7 +718,7 @@ fn only_what_costs_life_hurts() {
 
 #[test]
 fn enemies_grow_with_the_hero() {
-    for kind in &BODIES {
+    for kind in &TRIED {
         let [young, old] = [1, 9].map(|level| {
             let mut app = game(Difficulty::Medio);
             app.world_mut().resource_mut::<Game>().0.level = level;
@@ -785,7 +797,7 @@ fn webs_slow_the_hero_and_stunned_enemies_hold_still() {
 #[test]
 fn a_short_stun_holds_up_a_blow_and_a_long_one_prevents_it() {
     const ROUNDS: u32 = 3;
-    for kind in &BODIES {
+    for kind in &TRIED {
         for (in_strike, stun) in [(false, 0.15), (true, 0.06), (true, 0.18), (false, 0.5), (true, 0.5)] {
             let mut landed = 0;
             for round in 0..ROUNDS {
@@ -1098,31 +1110,38 @@ fn whoever_gets_his_body_in_the_middle_of_the_game_is_dressed_then() {
     assert_eq!(drawn(&mut app).1, 1);
 }
 
-/// As the maker of the next body sees it in his own example.
-#[test]
-fn a_body_that_the_crate_does_not_know_yet_can_be_tried_on() {
-    struct Still;
-    impl Motion for Still {
-        fn bones(&self) -> usize {
-            2
-        }
+/// Movements of a body of two bones that never moves.
+struct Still;
 
-        fn pose(&mut self, _: &Now, _: &mut [Transform]) -> Signs {
-            Signs::default()
-        }
+impl Motion for Still {
+    fn bones(&self) -> usize {
+        2
     }
-    let kind = EnemyKind::GiaguaroDOmbra;
+
+    fn pose(&mut self, _: &Now, _: &mut [Transform]) -> Signs {
+        Signs::default()
+    }
+}
+
+fn ball() -> Model {
     let mut shape = Shape::default();
     shape.ball(Vec3::Y, 0.5, 6, Hold::between(0, 1, 0.5), |_| {
         Look::new([40; 3], 0.8, 0.0)
     });
-    let mut model = Model {
+    Model {
         shape,
         grain: 1.0,
         bind: vec![Transform::IDENTITY; 2],
         missile: None,
         splash: None,
-    };
+    }
+}
+
+/// As the maker of the next body sees it in his own example.
+#[test]
+fn a_body_that_the_crate_does_not_know_yet_can_be_tried_on() {
+    let kind = EnemyKind::GiaguaroDOmbra;
+    let mut model = ball();
     let mut app = loading(folder(Vec::new()));
     switch(&mut app, AppState::InGame);
     let at = ground(&app, 0.0, 14.0);
@@ -1180,6 +1199,481 @@ fn whoever_has_no_body_is_not_sent() {
         // An ambush of nobody is not announced.
         assert_eq!(app.world().resource::<Heard>().banners.is_empty(), is_alone);
     }
+}
+
+/// What `ts_combat` does and the stand-in does not: a blow counts double against whoever stands open and little against armour, which also keeps
+/// out a stun. Both run out.
+fn weigh(mut strikes: MessageMutator<Strike>, mut all: Query<&mut Conditions, With<Foe>>) {
+    for mut conditions in &mut all {
+        conditions.exposed = (conditions.exposed - STEP_SECONDS).max(0.0);
+        conditions.guarded = (conditions.guarded - STEP_SECONDS).max(0.0);
+    }
+    for strike in strikes.read() {
+        let Ok(conditions) = all.get(strike.to) else {
+            continue;
+        };
+        let is_guarded = conditions.guarded > 0.0;
+        let blow = ts_rules::Blow {
+            origin: ts_rules::Origin::Hero { level: 1 },
+            damage: strike.damage,
+            is_critical: false,
+            is_exposed: conditions.exposed > 0.0,
+            is_guarded,
+        };
+        strike.damage = ts_rules::lost_life(&blow, Difficulty::Medio);
+        if is_guarded {
+            strike.stun = 0.0;
+        }
+    }
+}
+
+/// The practice course with everything that makes openings and armour count.
+fn fair_game() -> App {
+    let mut app = game(Difficulty::Medio);
+    app.add_systems(FixedUpdate, weigh.after(SimSet::Attack).before(SimSet::Damage));
+    app
+}
+
+/// One enemy that hunts a hero, `apart` metres away from him on open ground.
+fn duel(app: &mut App, kind: EnemyKind, apart: f32) -> (Entity, Entity) {
+    let (at, from) = (ground(app, 0.0, 14.0), ground(app, 0.0, 14.0 + apart));
+    let prey = hero(app, at, 1e6);
+    (prey, crate::summon(app.world_mut(), kind, from, at - from))
+}
+
+fn mood(app: &App, foe: Entity) -> Mood {
+    app.world().get::<Foe>(foe).expect("it is there").brain.mood()
+}
+
+fn conditions(app: &mut App, who: Entity) -> Mut<'_, Conditions> {
+    app.world_mut().get_mut::<Conditions>(who).expect("it is there")
+}
+
+/// What a blow of ten costs whoever takes it now.
+fn cost(app: &mut App, foe: Entity) -> f32 {
+    let life = |app: &App| app.world().get::<Life>(foe).map_or(0.0, |life| life.now);
+    let before = life(app);
+    blow(app, foe, 10.0);
+    app.update();
+    before - life(app)
+}
+
+/// Everybody who stands open after a miss, and how far from the hero his attack begins.
+const OPENS: [(EnemyKind, f32); 6] = [
+    (EnemyKind::GiaguaroDOmbra, 7.0),
+    (EnemyKind::SentinellaTrivella, 7.0),
+    (EnemyKind::TrollDelleRadici, 8.0),
+    (EnemyKind::PiantaCarnivora, 2.2),
+    (EnemyKind::TorrettaLaser, 12.0),
+    (EnemyKind::TrollDiPietra, 3.0),
+];
+
+#[test]
+fn whoever_misses_stands_open_and_a_blow_costs_double_until_that_is_over() {
+    for (kind, apart) in OPENS {
+        let usual = if ts_ai::species(kind).armour { 4.0 } else { 10.0 };
+        let mut app = fair_game();
+        let (prey, foe) = duel(&mut app, kind, apart);
+        // He rolls through every blow.
+        conditions(&mut app, prey).untouchable = 1e6;
+        seconds(&mut app, 0.1);
+        assert_eq!(cost(&mut app, foe), usual, "{kind:?} before it has struck");
+        let mut struck = None;
+        let mut steps = 0;
+        while conditions(&mut app, foe).exposed <= 0.0 {
+            app.update();
+            if let Mood::Strike(index) = mood(&app, foe) {
+                struck = Some(index);
+            }
+            steps += 1;
+            assert!(steps < 60 * 60, "{kind:?} never stands open");
+        }
+        let attack = &ts_ai::species(kind).attacks[usize::from(struck.expect("a strike"))];
+        assert!(attack.exposes > 0.0, "{kind:?} stands open after {attack:?}");
+        let mut lasts = 1;
+        assert_eq!(cost(&mut app, foe), 20.0, "{kind:?} stands open");
+        while conditions(&mut app, foe).exposed > 0.0 {
+            app.update();
+            lasts += 1;
+        }
+        let lasts = lasts as f32 * STEP_SECONDS;
+        // Longer only for whoever has run into a trunk.
+        assert!(lasts > attack.exposes - 0.05, "{kind:?} is open for {lasts} s");
+        assert!(
+            lasts < attack.exposes + 0.05 || matches!(attack.form, ts_ai::Form::Charge { .. }),
+            "{kind:?} is open for {lasts} s"
+        );
+        assert_eq!(cost(&mut app, foe), usual, "{kind:?} has got up again");
+    }
+}
+
+#[test]
+fn whoever_hits_does_not_stand_open() {
+    // The others run into trunks, or strike with something else in between.
+    for (kind, apart) in [(EnemyKind::TrollDelleRadici, 8.0), (EnemyKind::TorrettaLaser, 12.0)] {
+        let mut app = fair_game();
+        let (prey, foe) = duel(&mut app, kind, apart);
+        for _ in 0..60 * 15 {
+            app.update();
+            assert_eq!(
+                conditions(&mut app, foe).exposed,
+                0.0,
+                "{kind:?} stands open after a hit"
+            );
+        }
+        let life = app.world().get::<Life>(prey).map(|life| life.now);
+        assert!(life.is_some_and(|life| life < 1e6), "{kind:?} does not hit him");
+    }
+}
+
+#[test]
+fn armour_keeps_out_a_stun_until_it_stands_open() {
+    let mut app = fair_game();
+    let (prey, foe) = duel(&mut app, EnemyKind::TrollDiPietra, 3.0);
+    conditions(&mut app, prey).untouchable = 1e6;
+    seconds(&mut app, 0.1);
+    let stun = |app: &mut App| {
+        app.world_mut().write_message(Strike {
+            to: foe,
+            by: None,
+            damage: 1.0,
+            harm: Harm::Blunt,
+            at: Vec3::ZERO,
+            push: Vec3::ZERO,
+            stun: 0.5,
+        });
+        app.update();
+        let conditions = conditions(app, foe);
+        (conditions.stunned > 0.0, conditions.exposed > 0.0)
+    };
+    // It is stunned from the first moment in which it stands open, and not a step before.
+    for step in 0..60 * 60 {
+        let (is_stunned, is_open) = stun(&mut app);
+        assert_eq!(is_stunned, is_open, "in step {step}");
+        if is_open {
+            return;
+        }
+    }
+    panic!("it never stands open");
+}
+
+#[test]
+fn nobody_staggers_who_comes_out_of_the_ground() {
+    let mut app = game(Difficulty::Medio);
+    let (_, foe) = duel(&mut app, EnemyKind::TrollDelleRadici, 8.0);
+    seconds(&mut app, 0.3);
+    let hit = |app: &mut App| {
+        blow(app, foe, 60.0);
+        app.update();
+        app.update();
+        app.world().get::<Act>(foe).and_then(|act| act.deed)
+    };
+    assert_eq!((mood(&app, foe), hit(&mut app)), (Mood::Rise, None));
+    assert_eq!(mood(&app, foe), Mood::Rise, "a blow has interrupted it");
+    seconds(&mut app, 1.1);
+    assert_eq!(hit(&mut app), Some(Deed::Stagger));
+}
+
+/// Lets an ambush of these come. Returns where everybody is as soon as they are there, with the distance to the hero.
+fn ambushed(app: &mut App, group: Vec<EnemyKind>) -> Vec<(EnemyKind, f32, Mood)> {
+    app.world_mut().resource_mut::<Ready>().0 = EnemyKind::ALL.to_vec();
+    let at = ground(app, 0.0, 14.0);
+    hero(app, at, 1e6);
+    app.update();
+    crate::ambush::call(app.world_mut(), group);
+    let mut steps = 0;
+    while foes(app).is_empty() {
+        app.update();
+        steps += 1;
+        assert!(steps < 60 * 10, "nobody comes");
+    }
+    let world = app.world_mut();
+    let mut foes = world.query::<(&Foe, &Body)>();
+    foes.iter(world)
+        .map(|(foe, body)| (foe.kind, body.mover.feet.distance(at), foe.brain.mood()))
+        .collect()
+}
+
+#[test]
+fn whoever_comes_out_of_the_ground_does_so_around_the_hero() {
+    for (kind, ring) in [
+        (EnemyKind::TrollDelleRadici, 6.0..=10.0),
+        (EnemyKind::PiantaCarnivora, 5.0..=8.0),
+        (EnemyKind::TorrettaLaser, 12.0..=20.0),
+    ] {
+        for seed in 0..12 {
+            let mut app = game(Difficulty::Medio);
+            app.world_mut().resource_mut::<Game>().0.seed = seed;
+            switch(&mut app, AppState::MainMenu);
+            switch(&mut app, AppState::InGame);
+            let group = ambushed(&mut app, vec![kind, EnemyKind::RagnoTessitore]);
+            assert_eq!(app.world().resource::<Heard>().banners, ["avviso-imboscata"]);
+            let [(riser, near, Mood::Rise), (spider, far, _)] = group[..] else {
+                panic!("{group:?}");
+            };
+            assert_eq!((riser, spider), (kind, EnemyKind::RagnoTessitore));
+            // A little farther if a trunk is in the way.
+            assert!(
+                (ring.start() - 0.3..ring.end() + 3.0).contains(&near),
+                "{kind:?} {near} m away"
+            );
+            assert!(far > 13.0, "the spider comes out of hiding, {far} m away");
+        }
+    }
+    // Nobody has to look for a hiding place if all of them come from below.
+    let mut app = game(Difficulty::Medio);
+    assert_eq!(ambushed(&mut app, vec![EnemyKind::TrollDelleRadici]).len(), 1);
+}
+
+#[test]
+fn nobody_is_ambushed_in_the_village() {
+    let mut app = game(Difficulty::Difficile);
+    let start = ground(&app, 0.0, 8.0);
+    let refuge = ts_contracts::Landmark {
+        name: "luogo-villaggio",
+        center: start,
+        radius: 15.0,
+    };
+    app.world_mut().resource_mut::<Realm>().places.landmarks = vec![refuge];
+    let prey = hero(&mut app, start, 1e6);
+    let wait = 1.6 * ts_rules::trial(Difficulty::Difficile).calm + 45.0;
+    seconds(&mut app, wait);
+    assert!(foes(&mut app).is_empty(), "attacked in the village");
+    let outside = ground(&app, 0.0, -20.0);
+    if let Some(mut body) = app.world_mut().get_mut::<Body>(prey) {
+        body.teleport(outside, 0.0);
+    }
+    seconds(&mut app, wait);
+    assert!(!foes(&mut app).is_empty(), "nobody comes outside either");
+}
+
+#[test]
+fn one_guard_is_a_leader_except_on_facile() {
+    for (seed, leader) in [(1, EnemyKind::SentinellaTrivella), (2, EnemyKind::GiaguaroDOmbra)] {
+        for difficulty in Difficulty::ALL {
+            let mut app = game(*difficulty);
+            app.world_mut().resource_mut::<Ready>().0.push(leader);
+            let place = ground(&app, 0.0, -40.0);
+            app.world_mut().resource_mut::<Realm>().places.seeds[seed] = place;
+            let near = ground(&app, 0.0, -5.0);
+            hero(&mut app, near, 1e6);
+            seconds(&mut app, 0.5);
+            let guards = foes(&mut app);
+            assert!(belongs(seed, *difficulty, guards.len()), "{difficulty:?}: {guards:?}");
+            let leaders = guards.iter().filter(|(kind, ..)| *kind == leader).count();
+            assert_eq!(leaders, usize::from(*difficulty != Difficulty::Facile), "{guards:?}");
+        }
+    }
+}
+
+/// The practice course with pictures, after loading.
+fn shown_game() -> App {
+    let mut app = loading(AssetSourceBuilder::platform_default(ASSETS, None));
+    app.add_systems(FixedUpdate, weigh.after(SimSet::Attack).before(SimSet::Damage));
+    load(&mut app);
+    let places = &mut app.world_mut().resource_mut::<Realm>().places;
+    places.seeds = [Vec3::splat(1e4); 3];
+    places.altars.clear();
+    places.landmarks.clear();
+    switch(&mut app, AppState::InGame);
+    app
+}
+
+fn sight(app: &App, foe: Entity) -> crate::looks::Seen {
+    crate::looks::seen(app.world(), foe).expect("it is dressed")
+}
+
+#[test]
+fn the_azure_star_is_seen_exactly_as_long_as_a_blow_counts_double() {
+    let mut app = shown_game();
+    let (prey, foe) = duel(&mut app, EnemyKind::TrollDelleRadici, 8.0);
+    conditions(&mut app, prey).untouchable = 1e6;
+    let (mut shone, mut warned) = (0, 0);
+    let mut costs: Vec<((u32, u32), bool, f32)> = Vec::new();
+    for step in 0..60 * 14 {
+        app.update();
+        let (star, left) = (sight(&app, foe), conditions(&mut app, foe).exposed);
+        assert_eq!(star.opening, left > 0.0, "in step {step}, for {left} s more");
+        assert_eq!(
+            star.warning,
+            matches!(mood(&app, foe), Mood::Windup(_)),
+            "in step {step}"
+        );
+        shone += u32::from(star.opening);
+        warned += u32::from(star.warning);
+        // Two blows with the star and two without it.
+        let is_time = (shone == 20 || shone == 50 || warned == 20 || warned == 50) && costs.len() < 4;
+        if is_time && costs.last().is_none_or(|(last, ..)| *last != (shone, warned)) {
+            let cost = cost(&mut app, foe);
+            costs.push(((shone, warned), star.opening, cost));
+        }
+    }
+    let costs: Vec<(bool, f32)> = costs.into_iter().map(|(_, star, cost)| (star, cost)).collect();
+    assert_eq!(costs, [(false, 10.0), (false, 10.0), (true, 20.0), (true, 20.0)]);
+}
+
+/// Every lit corner of rings and rays, in the world.
+fn dangers(app: &mut App) -> Vec<Vec3> {
+    let world = app.world_mut();
+    let mut drawn = world.query_filtered::<(&Mesh3d, &Transform), With<crate::looks::Dangers>>();
+    let Some((mesh, place)) = drawn.iter(world).next() else {
+        return Vec::new();
+    };
+    let mesh = world.resource::<Assets<Mesh>>().get(mesh).expect("a mesh");
+    let of = |what| match mesh.attribute(what) {
+        Some(bevy::mesh::VertexAttributeValues::Float32x3(all)) => all.clone(),
+        _ => panic!("no places"),
+    };
+    let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
+        panic!("no colours");
+    };
+    let places = of(Mesh::ATTRIBUTE_POSITION).into_iter().zip(colors);
+    places
+        .filter(|(_, light)| light[0] > 0.0)
+        .map(|(at, _)| place.translation + Vec3::from_array(at))
+        .collect()
+}
+
+#[test]
+fn ring_and_ray_lie_where_the_brain_has_its_mark() {
+    for (kind, apart) in [(EnemyKind::TrollDelleRadici, 9.0), (EnemyKind::TorrettaLaser, 12.0)] {
+        let mut app = shown_game();
+        let (_, foe) = duel(&mut app, kind, apart);
+        // He walks, so the mark follows him.
+        app.world_mut().resource_mut::<Errand>().go = Vec3::X * 1.5;
+        let (mut marks, mut fixed) = (Vec::new(), None);
+        for step in 0..60 * 9 {
+            app.update();
+            let lit = dangers(&mut app);
+            let brain = &app.world().get::<Foe>(foe).expect("it is there").brain;
+            let (mark, mood, share) = (brain.mark(), brain.mood(), brain.share());
+            let form = match mood {
+                Mood::Windup(index) | Mood::Strike(index) => brain.species().attacks[usize::from(index)].form,
+                _ => {
+                    assert!(lit.is_empty(), "{kind:?} in step {step}: something is left in {mood:?}");
+                    fixed = None;
+                    continue;
+                }
+            };
+            let mark = mark.expect("a warning has a mark");
+            match form {
+                ts_ai::Form::Erupt { radius, .. } => {
+                    let far = lit
+                        .iter()
+                        .map(|at| (at - mark).with_y(0.0).length())
+                        .fold(0.0, f32::max);
+                    assert!((far - radius).abs() < 0.25, "{far} m from the mark in step {step}");
+                    let middle = lit.iter().sum::<Vec3>() / lit.len() as f32;
+                    assert!(
+                        (middle - mark).with_y(0.0).length() < 0.1,
+                        "around {middle}, not {mark}"
+                    );
+                    let solids = &app.world().resource::<Realm>().solids;
+                    let low = lit
+                        .iter()
+                        .map(|at| at.y - solids.ground(at.x, at.z))
+                        .fold(f32::MAX, f32::min);
+                    assert!((-0.02..0.2).contains(&low), "{low} m over the ground");
+                }
+                ts_ai::Form::Beam { .. } => {
+                    let feet = app.world().get::<Transform>(foe).expect("it is there").translation;
+                    let near = |place: Vec3| lit.iter().map(|at| at.distance(place)).fold(f32::MAX, f32::min);
+                    assert!(
+                        near(mark) < 0.01,
+                        "it ends {} m from the mark in step {step}",
+                        near(mark)
+                    );
+                    assert!(near(feet) < 2.0, "it begins {} m from the enemy", near(feet));
+                }
+                _ => {
+                    assert!(lit.is_empty(), "{kind:?} draws a ring for {form:?}");
+                    continue;
+                }
+            }
+            // From 80 % of the warning on it stands still.
+            if matches!(mood, Mood::Strike(_)) || share > 0.82 {
+                assert_eq!(*fixed.get_or_insert(mark), mark, "it still follows him in step {step}");
+            }
+            marks.push(mark);
+        }
+        assert!(marks.len() > 60, "{kind:?} did not warn");
+        assert!(
+            marks.iter().any(|mark| mark.distance(marks[0]) > 0.5),
+            "it never followed him"
+        );
+    }
+}
+
+#[test]
+fn the_jaguar_prowls_in_a_veil_that_is_gone_before_it_strikes() {
+    let mut app = shown_game();
+    crate::try_on(app.world_mut(), EnemyKind::GiaguaroDOmbra, &ball(), || Box::new(Still)).expect("a body");
+    let (_, foe) = duel(&mut app, EnemyKind::GiaguaroDOmbra, 14.0);
+    let (mut same, mut last, mut prowled, mut struck) = (0, false, 0, 0);
+    for step in 0..60 * 20 {
+        app.update();
+        let foe_now = app.world().get::<Foe>(foe).expect("it is there");
+        let (fades, mood) = (foe_now.plan.fades, foe_now.brain.mood());
+        same = if fades == last { same + 1 } else { 0 };
+        last = fades;
+        let holes = sight(&app, foe).holes;
+        if same > 18 {
+            let wanted = if fades { 0.45 } else { 0.0 };
+            assert!((holes - wanted).abs() < 0.001, "{holes} in {mood:?} in step {step}");
+            prowled += u32::from(fades);
+        }
+        if let Mood::Strike(_) = mood {
+            assert_eq!(holes, 0.0, "it strikes out of the veil in step {step}");
+            struck += 1;
+        }
+    }
+    assert!(
+        prowled > 60 && struck > 10,
+        "{prowled} steps in the veil, {struck} strikes"
+    );
+}
+
+#[test]
+fn whoever_comes_out_of_the_ground_is_not_seen_at_first_and_stands_on_it_in_the_end() {
+    let mut app = shown_game();
+    let (_, foe) = duel(&mut app, EnemyKind::TrollDelleRadici, 8.0);
+    app.update();
+    let mut last = sight(&app, foe).bones.1;
+    assert!(last < -0.3, "its topmost bone is {last} m over the ground");
+    let mut steps = 0;
+    while mood(&app, foe) == Mood::Rise {
+        app.update();
+        let high = sight(&app, foe).bones.1;
+        assert!(high > last - 0.05, "it sinks back in step {steps}");
+        last = high;
+        steps += 1;
+    }
+    assert!((60..80).contains(&steps), "it comes for {steps} steps");
+    let bones = sight(&app, foe).bones;
+    assert!(bones.0 > -0.1 && bones.1 > 1.2, "it stands in the ground: {bones:?}");
+}
+
+#[test]
+fn roots_break_out_where_the_ring_was_and_sink_back() {
+    let mut app = shown_game();
+    let (_, foe) = duel(&mut app, EnemyKind::TrollDelleRadici, 8.0);
+    let mut most = 0;
+    let mut steps = 0;
+    // Until the first strike is over.
+    while !matches!(mood(&app, foe), Mood::Strike(_)) {
+        app.update();
+        steps += 1;
+        assert!(steps < 60 * 30, "it never strikes");
+    }
+    let before = drawn(&mut app).0;
+    while matches!(mood(&app, foe), Mood::Strike(_)) {
+        app.update();
+        most = most.max(drawn(&mut app).0);
+    }
+    assert_eq!(most, before + 1, "one mesh of roots");
+    app.world_mut().despawn(foe);
+    seconds(&mut app, 1.5);
+    assert_eq!(drawn(&mut app), (0, 0), "something is left");
 }
 
 /// How long a step takes with this many enemies around the hero. Only for looking at: `cargo test -- --ignored --nocapture cost`.

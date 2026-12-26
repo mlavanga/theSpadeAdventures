@@ -2,6 +2,7 @@
 //! one more `assets/enemies/<key>.body`, which `--example bake` writes.
 
 mod drone;
+mod jaguar;
 mod spider;
 mod troll;
 
@@ -53,6 +54,7 @@ pub fn model(kind: EnemyKind) -> Option<Model> {
         EnemyKind::RagnoTessitore => Some(spider::model()),
         EnemyKind::DroneSegatore => Some(drone::model()),
         EnemyKind::TrollDiFango => Some(troll::model()),
+        EnemyKind::GiaguaroDOmbra => Some(jaguar::model()),
         _ => None,
     }
 }
@@ -63,6 +65,7 @@ pub fn motion(kind: EnemyKind) -> Box<dyn Motion> {
         EnemyKind::RagnoTessitore => Box::new(spider::Spider::default()),
         EnemyKind::DroneSegatore => Box::new(drone::Drone::default()),
         EnemyKind::TrollDiFango => Box::new(troll::Troll::default()),
+        EnemyKind::GiaguaroDOmbra => Box::new(jaguar::Jaguar::default()),
         _ => motion(kind.elder()),
     }
 }
@@ -73,6 +76,7 @@ pub fn eyes(kind: EnemyKind) -> LinearRgba {
         EnemyKind::RagnoTessitore => LinearRgba::rgb(3.2, 0.75, 0.06),
         EnemyKind::DroneSegatore => LinearRgba::rgb(7.0, 0.35, 0.05),
         EnemyKind::TrollDiFango => LinearRgba::rgb(3.6, 1.7, 0.12),
+        EnemyKind::GiaguaroDOmbra => LinearRgba::rgb(0.10, 3.0, 2.5),
         _ => eyes(kind.elder()),
     }
 }

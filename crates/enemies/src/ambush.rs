@@ -1,8 +1,8 @@
 //! Carries out what the director decides: ambushes while the hero roams, and guards around the ancient seeds.
 
 use bevy::prelude::*;
-use ts_ai::{Director, Hiding, Moment, beside, encounters, is_at_altar, species};
-use ts_collision::STEP_SECONDS;
+use ts_ai::{Comes, Director, Field, Hiding, Moment, Species, beside, encounters, is_at_altar, species};
+use ts_collision::{Nearby, STEP_SECONDS};
 use ts_contracts::{
     AppState, Banner, Body, Game, Hero, Landmark, MainCamera, PlaySound, Realm, Respawn, SimSet, Sound,
 };
@@ -28,6 +28,8 @@ struct Wild {
     posts: Vec<Post>,
     /// An ambush that is looking for a hiding place, and for how many steps.
     waits: Option<(Vec<EnemyKind>, u32)>,
+    /// The kinds that have attacked the hero in this game.
+    met: Vec<EnemyKind>,
 }
 
 /// The guards of one seed.
@@ -49,7 +51,16 @@ impl Wild {
             rng: Rng::new(seed, "guards"),
             posts: vec![Post::default(); encounters().guards.len()],
             waits: None,
+            met: Vec::new(),
         }
+    }
+
+    /// Everything begins anew, but whom the hero has met he still knows: only the others come more often than usual.
+    fn again(&mut self, seed: u64) {
+        let mut met = std::mem::take(&mut self.met);
+        *self = Self::new(seed);
+        self.director.reach(&mut met, 0.0);
+        self.met = met;
     }
 }
 
@@ -63,13 +74,22 @@ pub fn build(app: &mut App) {
     app.init_resource::<Wild>()
         .add_systems(OnEnter(AppState::InGame), begin)
         .add_systems(FixedUpdate, (watch, guard, ambush).chain().in_set(SimSet::Outcome))
-        .add_systems(PostUpdate, begin.run_if(on_message::<Respawn>));
+        .add_systems(PostUpdate, begin_again.run_if(on_message::<Respawn>));
 }
 
-/// A new game, a continued one or a new try. The time played makes each of them different.
+/// The time played makes every beginning different.
+fn seed(game: Option<Res<Game>>) -> u64 {
+    game.map_or(0, |game| game.0.seed ^ u64::from(game.0.seconds_played.to_bits()))
+}
+
+/// A new game or a continued one.
 fn begin(mut wild: ResMut<Wild>, game: Option<Res<Game>>) {
-    let seed = game.map_or(0, |game| game.0.seed ^ u64::from(game.0.seconds_played.to_bits()));
-    *wild = Wild::new(seed);
+    *wild = Wild::new(seed(game));
+}
+
+/// The hero goes on from an altar.
+fn begin_again(mut wild: ResMut<Wild>, game: Option<Res<Game>>) {
+    wild.again(seed(game));
 }
 
 /// Counts the fallen guards, and lets those go whom the hero has left far behind.
@@ -155,13 +175,14 @@ fn guard(
         if post.steps % LOOKS != 1 {
             continue;
         }
-        let body = species(duty.kind);
+        let kind = duty.who(post.here + post.fallen, game.0.difficulty, &ready.0);
+        let body = species(kind);
         let size = (body.radius, body.height);
         let Arena { field, nearby, .. } = &mut *arena;
         let mut find = |will_do: bool| {
             beside(&realm.solids, field, rng, seed, duty.ring, body.radius, |place| {
                 !is_at_altar(place, &realm.places.altars)
-                    && (will_do || !hiding.sees(&realm.solids, nearby, place + rise(duty.kind), size))
+                    && (will_do || !hiding.sees(&realm.solids, nearby, place + rise(kind), size))
             })
         };
         // Guards that somebody sees coming are better than none.
@@ -175,9 +196,9 @@ fn guard(
         appear(
             &mut commands,
             &mut arena,
-            (duty.kind, game.0.seed),
+            (kind, game.0.seed),
             (trial(game.0.difficulty), game.0.level),
-            place + rise(duty.kind),
+            place + rise(kind),
             rng.heading(),
             Some(index),
         );
@@ -201,7 +222,27 @@ fn homes(landmarks: &[Landmark]) -> [Option<(Vec3, f32)>; 3] {
     })
 }
 
-/// Lets an ambush come out of hiding when the director says so.
+/// Where somebody breaks out of the ground: so far from the hero as its kind wants it, and before the eyes of the player if that is possible.
+/// Whoever cannot walk has to see the hero from there.
+fn below(
+    realm: &Realm,
+    (field, nearby): (&mut Field, &mut Nearby),
+    rng: &mut Rng,
+    hiding: &Hiding,
+    (body, ring): (&Species, (f32, f32)),
+) -> Option<Vec3> {
+    let chest = hiding.hero + Vec3::Y;
+    [true, false].into_iter().find_map(|is_shown| {
+        beside(&realm.solids, field, rng, hiding.hero, ring, body.radius, |place| {
+            let eyes = place + Vec3::Y * body.eyes;
+            !is_at_altar(place, &realm.places.altars)
+                && (!is_shown || hiding.sees(&realm.solids, nearby, place, (body.radius, body.height)))
+                && (!body.is_rooted() || realm.solids.cast(nearby, eyes, chest - eyes, 0.05).is_none())
+        })
+    })
+}
+
+/// Lets an ambush come out of hiding, or out of the ground, when the director says so.
 fn ambush(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
@@ -239,6 +280,10 @@ fn ambush(
         is_fighting: alive().any(|foe| fights(&foe)),
     };
     let wild = &mut *wild;
+    let mut landmarks = realm.places.landmarks.iter();
+    let refuge = landmarks.find(|landmark| landmark.name == encounters().refuge);
+    wild.director
+        .spare(refuge.map(|landmark| (landmark.center, landmark.radius)));
     if let Some(group) = wild.director.step(STEP_SECONDS, &moment) {
         wild.waits = Some((group, 0));
     }
@@ -262,28 +307,49 @@ fn ambush(
         return;
     }
     let hiding = hiding(hero, cameras.iter().next());
+    let runs = |kind: &&EnemyKind| species(**kind).comes == Comes::Runs;
     let widest = group
         .iter()
+        .filter(runs)
         .map(|kind| species(*kind))
         .max_by(|a, b| a.radius.total_cmp(&b.radius));
-    let size = widest.map_or((0.5, 1.0), |species| (species.radius, species.height));
-    let Arena { field, nearby, .. } = &mut *arena;
-    let place = hiding.place(&realm.solids, field, nearby, wild.director.rng(), size);
-    let Some((center, _)) = place.filter(|(_, can_walk)| *can_walk || steps >= CONTENT) else {
-        // Nowhere to hide around here. A little later the hero is somewhere else.
-        wild.waits = Some((group, steps + 1));
-        return;
-    };
+    // Whoever comes out of the ground needs no hiding place.
+    let mut center = None;
+    if let Some(widest) = widest {
+        let size = (widest.radius, widest.height);
+        let Arena { field, nearby, .. } = &mut *arena;
+        let place = hiding.place(&realm.solids, field, nearby, wild.director.rng(), size);
+        center = place
+            .filter(|(_, can_walk)| *can_walk || steps >= CONTENT)
+            .map(|(place, _)| place);
+        if center.is_none() {
+            // Nowhere to hide around here. A little later the hero is somewhere else.
+            wild.waits = Some((group, steps + 1));
+            return;
+        }
+    }
     let rng = wild.director.rng();
+    let mut heard = center;
     for kind in group {
         let body = species(kind);
         let size = (body.radius, body.height);
         let Arena { field, nearby, .. } = &mut *arena;
-        let place = beside(&realm.solids, field, rng, center, (0.0, 3.5), body.radius, |place| {
-            !hiding.sees(&realm.solids, nearby, place + rise(kind), size)
-        });
-        // Without a second hidden place they come from the same one: there they part at once.
-        let from = place.unwrap_or(center) + rise(kind);
+        let place = match (body.comes, center) {
+            (Comes::Rises { ring, .. }, _) => below(&realm, (field, nearby), rng, &hiding, (body, ring)),
+            (Comes::Runs, Some(center)) => {
+                let place = beside(&realm.solids, field, rng, center, (0.0, 3.5), body.radius, |place| {
+                    !hiding.sees(&realm.solids, nearby, place + rise(kind), size)
+                });
+                // Without a second hidden place they come from the same one: there they part at once.
+                Some(place.unwrap_or(center))
+            }
+            (Comes::Runs, None) => None,
+        };
+        let Some(place) = place else {
+            continue;
+        };
+        heard = heard.or(Some(place));
+        let from = place + rise(kind);
         let foe = appear(
             &mut commands,
             &mut arena,
@@ -294,13 +360,20 @@ fn ambush(
             None,
         );
         debug!("ambush: {foe} at {from}, the hero is at {feet}");
+        if !wild.met.contains(&kind) {
+            wild.met.push(kind);
+        }
+    }
+    if heard.is_none() {
+        // There is no room for them on this ground.
+        return;
     }
     banners.write(Banner {
         text: "avviso-imboscata",
     });
     sounds.write(PlaySound {
         sound: Sound::Ambush,
-        at: Some(center),
+        at: heard,
     });
 }
 
@@ -321,4 +394,43 @@ pub fn call(world: &mut World, group: Vec<EnemyKind>) {
     };
     wild.director.step(encounters().first_quiet, &nothing);
     wild.waits = Some((group, 0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of a thousand ambushes for a hero of level 3, the share that begins with this kind.
+    fn share(wild: &mut Wild, kind: EnemyKind) -> f32 {
+        const TIMES: usize = 1_000;
+        let moment = Moment {
+            trial: trial(ts_core::Difficulty::Facile),
+            hero: Vec3::ZERO,
+            level: 3,
+            altars: &[],
+            homes: [None; 3],
+            ready: &[EnemyKind::RagnoTessitore, EnemyKind::GiaguaroDOmbra],
+            wanted: None,
+            enemies: 0,
+            is_fighting: false,
+        };
+        let mut come = || (0..100).find_map(|_| wild.director.step(20.0, &moment));
+        let ambushes = (0..TIMES).filter_map(|_| come());
+        ambushes.filter(|group| group.first() == Some(&kind)).count() as f32 / TIMES as f32
+    }
+
+    #[test]
+    fn whom_the_hero_has_met_he_still_knows_after_a_fall() {
+        let jaguar = EnemyKind::GiaguaroDOmbra;
+        let mut wild = Wild::new(1);
+        // Weights of 3 and 1.5, and three times as much for somebody new.
+        assert!((share(&mut wild, jaguar) - 0.6).abs() < 0.06);
+        wild.met.push(jaguar);
+        wild.posts[0].fallen = 2;
+        for seed in [2, 3] {
+            wild.again(seed);
+            assert!(wild.posts[0].fallen == 0 && wild.met == [jaguar]);
+            assert!((share(&mut wild, jaguar) - 1.0 / 3.0).abs() < 0.06, "he is new again");
+        }
+    }
 }

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 use ts_collision::Shape;
-use ts_core::EnemyKind;
+use ts_core::{Difficulty, EnemyKind};
 
 /// One kind of enemy, with its numbers for Medio.
 #[derive(Clone, Debug, Deserialize)]
@@ -43,18 +43,24 @@ pub struct Species {
     /// How it gets to the hero when it attacks him in the forest.
     #[serde(default)]
     pub comes: Comes,
-    /// Circles where the hero does not look, hardly to be seen, and attacks from there.
+    /// Goes around the hero to where he does not look, hardly to be seen, and attacks from there.
     #[serde(default)]
     pub stalks: bool,
+    /// Seconds after which whoever stalks attacks a hero who keeps his eyes on it all the same.
+    #[serde(default)]
+    pub patience: f32,
     /// Blows do little to it and nothing stuns it unless it stands open.
     #[serde(default)]
     pub armour: bool,
-    /// It goes back when it gets farther away from its post than this.
+    /// It goes back when it gets farther away from its post than this and the hero does not come back either.
     #[serde(default = "usual_leash")]
     pub leash: f32,
     /// What changes while a boss loses its life, in this order. Phase 0 is the beginning and not in this list.
     #[serde(default)]
     pub phases: Vec<Phase>,
+    /// Seconds for which a boss roars when a phase begins, the first one included.
+    #[serde(default)]
+    pub roars: f32,
     pub attacks: Vec<Attack>,
 }
 
@@ -67,8 +73,8 @@ pub enum Comes {
     /// Out of hiding, on its own legs or wings.
     #[default]
     Runs,
-    /// Out of the ground, so many metres away from the hero, as long as he stands on it.
-    Rises { ring: (f32, f32) },
+    /// Out of the ground, so many metres away from the hero over the ground, within so many seconds.
+    Rises { ring: (f32, f32), lasts: f32 },
 }
 
 /// A part of the fight against a boss.
@@ -170,6 +176,13 @@ pub enum Form {
     Beam { width: f32 },
 }
 
+impl Attack {
+    /// Whether it gets from the ground to a hero on a platform.
+    fn reaches_up(&self) -> bool {
+        matches!(self.form, Form::Throw { .. } | Form::Beam { .. }) && self.reach.1 > PLATFORM
+    }
+}
+
 impl Form {
     /// Whether it goes over the ground or through it, so that a slope between the two does not matter.
     pub(crate) fn is_on_ground(&self) -> bool {
@@ -216,10 +229,7 @@ impl Species {
 
     /// Whether it gets to a hero who stands on a platform in the trees.
     pub fn reaches_up(&self) -> bool {
-        let is_far = |attack: &Attack| {
-            matches!(attack.form, Form::Throw { .. } | Form::Beam { .. }) && attack.reach.1 > PLATFORM
-        };
-        self.flies() || self.attacks.iter().any(is_far)
+        self.flies() || self.attacks.iter().any(Attack::reaches_up)
     }
 
     /// Whether a run-up brings it right beside a hero who stands `rise` metres higher. `is_barred` says that something is in the way.
@@ -248,9 +258,25 @@ impl Species {
         }
     }
 
+    /// Who comes to the help of a boss when this phase begins.
+    pub fn helpers(&self, phase: u8, difficulty: Difficulty) -> impl Iterator<Item = EnemyKind> {
+        let phase = usize::from(phase)
+            .checked_sub(1)
+            .and_then(|index| self.phases.get(index));
+        let calls = phase.into_iter().flat_map(|phase| &phase.calls);
+        calls.flat_map(move |(kind, facile, medio, difficile)| {
+            let count = match difficulty {
+                Difficulty::Facile => facile,
+                Difficulty::Medio => medio,
+                Difficulty::Difficile => difficile,
+            };
+            std::iter::repeat_n(*kind, usize::from(*count))
+        })
+    }
+
     /// Distance over the ground that it keeps from a hero who stands `rise` metres higher until its turn comes: the usual one if it
-    /// can attack from there, or else as little more or less as it takes.
-    pub fn keeps(&self, rise: f32, is_barred: bool) -> f32 {
+    /// can attack from there in this phase, or else as little more or less as it takes.
+    pub fn keeps(&self, rise: f32, is_barred: bool, phase: u8) -> f32 {
         let usual = if rise > HIGH && !self.flies() {
             self.circle + 0.8 * rise
         } else {
@@ -259,8 +285,8 @@ impl Species {
         let runs_up = self.runs_up(rise, is_barred);
         let place = |is_beside: bool| {
             let needs_touch = |attack: &&Attack| matches!(attack.form, Form::Swipe { .. }) && !runs_up;
-            let places = self.attacks.iter().filter(|attack| needs_touch(attack) == is_beside);
-            let places = places.filter_map(|attack| {
+            let has = |attack: &&Attack| attack.phase <= phase && needs_touch(attack) == is_beside;
+            let places = self.attacks.iter().filter(has).filter_map(|attack| {
                 let (near, far) = self.span(attack, rise, is_barred)?;
                 let reserve = RESERVE.min(0.5 * (far - near));
                 Some(usual.clamp(near + reserve, far - reserve))
@@ -305,31 +331,29 @@ mod tests {
     fn everybody_waits_where_one_of_its_attacks_begins() {
         for kind in EnemyKind::ALL {
             let species = species(*kind);
-            for is_barred in [false, true] {
+            for (phase, is_barred) in (0..=species.phases.len() as u8).flat_map(|phase| [(phase, false), (phase, true)])
+            {
+                let attacks = || species.attacks.iter().filter(|attack| attack.phase <= phase);
                 // From a pit up to the highest platforms.
                 for rise in (-60..125).map(|rise| 0.1 * rise as f32) {
-                    let suits = |attack: &Attack| species.span(attack, rise, is_barred).is_some();
-                    if !species.reaches_up() && !species.attacks.iter().any(suits) {
+                    let mut spans = attacks().filter_map(|attack| species.span(attack, rise, is_barred));
+                    let reaches_up = species.flies() || attacks().any(Attack::reaches_up);
+                    if !reaches_up && spans.clone().next().is_none() {
                         // Against those who only fight on the ground a platform is a safe place.
                         continue;
                     }
-                    let keeps = species.keeps(rise, is_barred);
-                    let mut spans = species
-                        .attacks
-                        .iter()
-                        .filter_map(|attack| species.span(attack, rise, is_barred));
+                    let keeps = species.keeps(rise, is_barred, phase);
                     assert!(
                         spans.any(|(near, far)| (near..=far).contains(&(keeps - 0.3))
                             && (near..=far).contains(&(keeps + 0.3))),
-                        "{kind:?} waits {keeps} m from a hero {rise} m above it, barred: {is_barred}"
+                        "{kind:?} waits {keeps} m from a hero {rise} m above it, barred: {is_barred}, phase {phase}"
                     );
                 }
+                assert!(
+                    is_barred || species.keeps(0.0, false, phase) == species.circle,
+                    "{kind:?} keeps its distance on the plain"
+                );
             }
-            assert_eq!(
-                species.keeps(0.0, false),
-                species.circle,
-                "{kind:?} keeps its distance on the plain"
-            );
         }
     }
 
@@ -359,6 +383,51 @@ mod tests {
             }
             let latest = species.attacks.iter().map(|attack| attack.phase).max();
             assert_eq!(latest, Some(u8::from(kind.is_boss())), "{kind:?}");
+            assert_eq!(species.roars > 0.0, kind.is_boss(), "{kind:?}");
+            assert_eq!(species.patience > 0.0, species.stalks, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_boss_calls_for_help_as_its_entry_says() {
+        use EnemyKind::{GiaguaroDOmbra as Jaguar, Mapinguari, RagnoTessitore as Spider};
+        let helpers = |kind, phase, difficulty| species(kind).helpers(phase, difficulty).collect::<Vec<_>>();
+        assert_eq!(helpers(Mapinguari, 1, Difficulty::Facile), [Spider]);
+        assert_eq!(helpers(Mapinguari, 1, Difficulty::Difficile), [Spider; 3]);
+        assert_eq!(helpers(Mapinguari, 2, Difficulty::Facile), []);
+        assert_eq!(helpers(Mapinguari, 2, Difficulty::Medio), [Jaguar]);
+        for kind in EnemyKind::ALL {
+            // Nobody comes when the fight begins, and there is no phase after the last one.
+            for phase in [0, species(*kind).phases.len() as u8 + 1] {
+                assert_eq!(helpers(*kind, phase, Difficulty::Difficile), [], "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn whoever_rises_does_so_where_it_can_strike() {
+        for kind in EnemyKind::ALL {
+            let species = species(*kind);
+            let Comes::Rises { ring, lasts } = species.comes else {
+                assert!(!species.is_rooted(), "{kind:?} would never get to the hero");
+                continue;
+            };
+            assert!(
+                ring.0 < ring.1 && lasts > 0.5,
+                "{kind:?}: time to see it, and to step aside"
+            );
+            if species.is_rooted() {
+                for apart in [ring.0, ring.1] {
+                    let mut spans = species
+                        .attacks
+                        .iter()
+                        .filter_map(|attack| species.span(attack, 0.0, false));
+                    assert!(
+                        spans.any(|(near, far)| (near..=far).contains(&apart)),
+                        "{kind:?} does nothing {apart} m away"
+                    );
+                }
+            }
         }
     }
 }

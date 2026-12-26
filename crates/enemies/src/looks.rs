@@ -1,25 +1,27 @@
-//! Shows the enemies: dresses them with their models, moves their bones, lets them flash, glow and dissolve, and prepares all of
-//! it while the game is loading.
+//! Shows the enemies: dresses them with their models, moves their bones, lets them flash, glow and dissolve, come out of the ground and hide in
+//! a veil, gives the signs of `gleam` and prepares all of it while the game is loading.
 
 use std::collections::BTreeMap;
 
-use bevy::camera::visibility::DynamicSkinnedMeshBounds;
+use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
-use ts_ai::{Mood, species};
+use ts_ai::{Form, LANDS, Mood, species};
 use ts_contracts::{
-    AppState, Body, Burst, Conditions, Effect, Harm, Hero, Loading, MainCamera, Phase, PlaySound, Realm, Shake, ShowSet,
+    AppState, Body, Burst, Conditions, Effect, Harm, Hero, Loading, MainCamera, Phase, PlaySound, Realm, Shake, Shine,
+    ShowSet,
 };
 use ts_core::EnemyKind;
 
 use crate::body::{self, Baked, Coming, Refused};
 use crate::foes::{self, DISSOLVES, Foe, LIES};
-use crate::gleam;
+use crate::gleam::{self, Canvas};
 use crate::kinds::{self, BODIES, Ready};
 use crate::rig::{Model, Motion, Now};
+use crate::shape::{self, Hold, Look, Shape};
 use crate::shots::{Missile, Trace};
 use crate::skin::{Finish, Painting};
 
@@ -31,6 +33,16 @@ const PATIENCE: u32 = 600;
 /// Seconds without a new body after which the game begins without those that are still missing. They come as soon as they are there.
 const QUIET: f32 = 60.0;
 
+/// The veil: share of the surface that is missing, how much darker the rest is, and seconds in which it comes or goes.
+const VEIL: f32 = 0.45;
+const DARK: f32 = 0.72;
+const DRAWN: f32 = 0.25;
+/// On the way out of the ground only the soil trembles until this share of the time is over, and at the second one somebody stands there.
+const TREMBLES: f32 = 0.22;
+const STANDS: f32 = 0.85;
+/// Seconds between two puffs of earth where it trembles.
+const PUFFS: f32 = 0.13;
+
 /// Models and materials of all kinds.
 #[derive(Resource, Default)]
 struct Looks {
@@ -40,11 +52,23 @@ struct Looks {
     kinds: BTreeMap<EnemyKind, Dress>,
     /// The bodies that are still on their way.
     files: Vec<(EnemyKind, Coming)>,
-    /// The light of a warning, the same for all.
-    gleam: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    /// The signs of light, the same for all.
+    lights: Option<Lights>,
+    /// What breaks out of the ground, in the surface of the trolls.
+    roots: Option<Thing>,
     finish: Option<Finish>,
     /// The surface that is being painted.
     painting: Option<Painting>,
+}
+
+/// What is drawn with one mesh and one material.
+type Thing = (Handle<Mesh>, Handle<StandardMaterial>);
+
+struct Lights {
+    warning: Thing,
+    opening: Thing,
+    /// Rings and rays, drawn anew in every frame.
+    canvas: Thing,
 }
 
 struct Dress {
@@ -79,18 +103,54 @@ struct Rig {
     joints: Vec<Entity>,
     pose: Vec<Transform>,
     material: Handle<StandardMaterial>,
-    gleam: Option<Entity>,
-    /// Brightness and flash that the material shows at the moment, in steps, so that it changes only now and then.
-    shown: (i32, i32),
+    /// The stars of a warning and of an opening.
+    warning: Option<Entity>,
+    opening: Option<Entity>,
+    shown: Shown,
     age: f32,
+    /// How far it has faded into its veil, from 0 to 1.
+    veil: f32,
+    /// How many metres of it are still in the ground.
+    deep: f32,
+    /// Seconds until the next puff of earth, and how many there were.
+    puffs: (f32, u32),
+    /// The blow that comes out of the ground or as a ray has been shown.
+    has_struck: bool,
+}
+
+/// What the material of an enemy shows at the moment, in steps, so that it changes only now and then.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Shown {
+    glow: i32,
+    flash: i32,
+    veil: i32,
+}
+
+impl Shown {
+    /// Steps from 0 to 1.
+    const STEPS: f32 = 6.0;
+    const USUAL: Self = Self {
+        glow: Self::STEPS as i32,
+        flash: 0,
+        veil: 0,
+    };
+
+    fn new(glow: f32, flash: f32, veil: f32) -> Self {
+        let [glow, flash, veil] = [glow, flash, veil].map(|share| (share * Self::STEPS).round() as i32);
+        Self { glow, flash, veil }
+    }
 }
 
 #[derive(Component)]
 struct Joint;
 
-/// The light of a warning. Hidden at all other times.
+/// The star of a warning or of an opening. Hidden at all other times.
 #[derive(Component)]
-struct Gleam;
+pub struct Gleam;
+
+/// All rings on the ground and rays in the air. It is there only while there are any.
+#[derive(Component)]
+pub struct Dangers;
 
 /// Something that is shown only while the game is loading.
 #[derive(Component)]
@@ -100,7 +160,7 @@ pub fn build(app: &mut App) {
     if let Some(mut loading) = app.world_mut().get_resource_mut::<Loading>() {
         loading.report(PART, 0.0);
     }
-    let is_moving = in_state(AppState::InGame).and_then(not(in_state(Phase::Paused)));
+    let is_moving = || in_state(AppState::InGame).and_then(not(in_state(Phase::Paused)));
     let files = app.world().resource::<AssetServer>();
     let files = BODIES.map(|kind| (kind, body::fetch(files, kind))).into();
     let mut bare = BODIES.map(EnemyKind::elder).to_vec();
@@ -127,7 +187,11 @@ pub fn build(app: &mut App) {
         .add_systems(OnEnter(AppState::InGame), finish)
         .add_systems(
             Update,
-            (dress, (animate, fly).run_if(is_moving))
+            (
+                dress,
+                (animate, fly, sink_back).run_if(is_moving()),
+                draw_dangers.run_if(is_moving()),
+            )
                 .chain()
                 .in_set(ShowSet::Animation),
         );
@@ -145,9 +209,13 @@ struct Stores<'w> {
 impl Looks {
     /// Paints the next strip of a surface that is missing. Returns the share that is done.
     fn paint(&mut self, stores: &mut Stores) -> f32 {
-        if self.gleam.is_none() {
-            let (mesh, material) = (gleam::mesh(), gleam::material());
-            self.gleam = Some((stores.meshes.add(mesh), stores.materials.add(material)));
+        if self.lights.is_none() {
+            let mut light = |mesh, material| (stores.meshes.add(mesh), stores.materials.add(material));
+            self.lights = Some(Lights {
+                warning: light(gleam::mesh(), gleam::material()),
+                opening: light(gleam::open_mesh(), gleam::open_material()),
+                canvas: light(gleam::canvas_mesh(), gleam::canvas_material()),
+            });
         }
         let mut painted = 0.0;
         if let Some(elder) = self.bare.first() {
@@ -155,7 +223,11 @@ impl Looks {
             painted = painting.go_on();
             if painted >= 1.0 {
                 let finish = self.finish.get_or_insert_with(|| Finish::new(&mut stores.images));
-                self.coats.insert(*elder, finish.material(&mut stores.images, painting));
+                let coat = finish.material(&mut stores.images, painting);
+                if *elder == EnemyKind::TrollDiFango {
+                    self.roots = roots().map(|mesh| (stores.meshes.add(mesh), stores.materials.add(coat.clone())));
+                }
+                self.coats.insert(*elder, coat);
                 self.bare.remove(0);
                 self.painting = None;
                 painted = 0.0;
@@ -171,14 +243,13 @@ impl Looks {
             .find_map(|whose| Some((whose, self.kinds.get(&whose)?)))
     }
 
-    fn gleam(&self) -> Option<impl Bundle> {
-        let (mesh, material) = self.gleam.as_ref()?;
-        Some((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster))
-    }
-
     fn thrown(&self, kind: EnemyKind) -> Option<&Ammunition> {
         self.wears(kind)?.1.thrown.as_ref()
     }
+}
+
+fn shining((mesh, material): &Thing) -> impl Bundle {
+    (Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster)
 }
 
 impl Dress {
@@ -259,6 +330,21 @@ impl Dress {
         StandardMaterial {
             alpha_mode: AlphaMode::Mask(share.clamp(0.01, 0.99)),
             ..self.material(0.0, 0.0)
+        }
+    }
+
+    /// In a veil it is a dark shape full of holes, and only the eyes are as bright as ever.
+    fn showing(&self, shown: Shown) -> StandardMaterial {
+        let [glow, flash, veil] = [shown.glow, shown.flash, shown.veil].map(|steps| steps as f32 / Shown::STEPS);
+        let usual = self.material(glow, flash);
+        if shown.veil <= 0 {
+            return usual;
+        }
+        let color = usual.base_color.to_linear() * (1.0 - DARK * veil);
+        StandardMaterial {
+            alpha_mode: AlphaMode::Mask(VEIL * veil),
+            base_color: color.with_alpha(1.0).into(),
+            ..usual
         }
     }
 }
@@ -383,9 +469,13 @@ fn prepare(
                 .insert((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster));
         }
     }
-    if let Some(gleam) = looks.gleam() {
+    let lights = looks
+        .lights
+        .iter()
+        .flat_map(|lights| [&lights.warning, &lights.opening]);
+    for thing in lights.chain(&looks.roots) {
         let on = place(&mut commands);
-        commands.entity(on).insert(gleam);
+        commands.entity(on).insert(shining(thing));
     }
 }
 
@@ -414,17 +504,26 @@ fn dress(
         };
         let material = stores.materials.add(dress.material(1.0, 0.0));
         let joints = dress.put_on(&mut commands, entity, material.clone());
-        let gleam = looks.gleam();
-        let gleam = gleam.map(|gleam| commands.spawn((Gleam, gleam, Visibility::Hidden, ChildOf(entity))).id());
+        let mut star = |light: &Thing| {
+            let star = (Gleam, shining(light), Visibility::Hidden, ChildOf(entity));
+            commands.spawn(star).id()
+        };
+        let warning = looks.lights.as_ref().map(|lights| star(&lights.warning));
+        let opening = looks.lights.as_ref().map(|lights| star(&lights.opening));
         commands.entity(entity).insert(Rig {
             wears,
             motion: (dress.motion)(),
             joints,
             pose: dress.bind.clone(),
             material,
-            gleam,
-            shown: (STEPS as i32, 0),
+            warning,
+            opening,
+            shown: Shown::USUAL,
             age: foe.id as f32 * 3.7,
+            veil: 0.0,
+            deep: 0.0,
+            puffs: (0.0, 0),
+            has_struck: false,
         });
     }
     let flying = missiles
@@ -442,10 +541,69 @@ fn dress(
     }
 }
 
-/// Steps in which the brightness of the eyes changes.
-const STEPS: f32 = 6.0;
+/// Roots that have broken out of the ground and sink back into it.
+#[derive(Component, Default)]
+struct Roots {
+    seconds: f32,
+}
+
+impl Roots {
+    const LASTS: f32 = 1.25;
+
+    /// The share of them that is over the ground.
+    fn height(&self) -> f32 {
+        let out = (self.seconds / 0.07).min(1.0);
+        let back = ((self.seconds - 0.5) / (Self::LASTS - 0.5)).clamp(0.0, 1.0);
+        out * (1.0 - back * back)
+    }
+}
+
+/// Bent roots like spears around a middle, for an attack of 1 m in radius. They are longest there.
+fn roots() -> Option<Mesh> {
+    const COUNT: u32 = 13;
+    let mut shape = Shape::default();
+    for index in 0..COUNT {
+        let share = index as f32 / (COUNT - 1) as f32;
+        let turn = Quat::from_rotation_y(index as f32 * 2.399_963);
+        let out = turn * Vec3::X * (0.10 + 0.74 * share.sqrt());
+        let high = 1.35 - 0.65 * share + 0.12 * (index % 3) as f32;
+        let bend = turn * vec3(0.10, 0.0, if index % 2 == 0 { 0.13 } else { -0.13 });
+        let look = Look::new([104, 74, 46], 0.9, 0.0).shaded(1.0 - 0.12 * (index % 4) as f32);
+        let (from, to) = (out - Vec3::Y * 0.2, out * 1.22 + Vec3::Y * high);
+        shape.horn(from, to, 0.105 - 0.035 * share, bend, 6, look, Hold::by(0));
+    }
+    let mut mesh = shape::mesh(&shape.points, &shape.sides(), 1.15)?;
+    // Nothing moves in it.
+    mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
+    mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT);
+    Some(mesh)
+}
+
+fn sink_back(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Roots, &mut Transform)>) {
+    for (entity, mut roots, mut transform) in &mut all {
+        roots.seconds += time.delta_secs();
+        transform.scale.y = transform.scale.x * roots.height().max(0.01);
+        if roots.seconds > Roots::LASTS {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// How many metres of somebody are still in the ground on his way out, when this share of the way is over.
+fn depth(tall: f32, share: f32) -> f32 {
+    let out = ((share - TREMBLES) / (STANDS - TREMBLES)).clamp(0.0, 1.0);
+    // It pushes itself up quickly and slows down.
+    tall * (1.0 - out).powi(2)
+}
+
+/// Places around a middle, one after the other, spread evenly over a disc of this radius.
+fn scattered(count: u32, radius: f32) -> Vec3 {
+    let turn = Quat::from_rotation_y(count as f32 * 2.399_963);
+    turn * Vec3::X * radius * ((count % 7) as f32 / 7.0 + 0.1).sqrt()
+}
 
 fn animate(
+    mut commands: Commands,
     time: Res<Time>,
     looks: Res<Looks>,
     realm: Option<Res<Realm>>,
@@ -467,6 +625,7 @@ fn animate(
     mut bursts: MessageWriter<Burst>,
     mut shakes: MessageWriter<Shake>,
     mut sounds: MessageWriter<PlaySound>,
+    mut shines: MessageWriter<Shine>,
 ) {
     let delta = time.delta_secs().min(0.1);
     let hero = heroes.iter().next().map(|hero| hero.translation);
@@ -498,26 +657,121 @@ fn animate(
                 .map(|hero| back * (hero - place.translation)),
             solids: realm.as_ref().map(|realm| &realm.solids),
         };
-        let signs = rig.motion.pose(&now, &mut rig.pose);
+        let mut signs = rig.motion.pose(&now, &mut rig.pose);
+        let rises = mood == Mood::Rise && !foe.is_down();
+        if rises {
+            // As tall as its topmost bone and the head around it.
+            let tall = rig.pose.iter().map(|bone| bone.translation.y).fold(0.4, f32::max) + 0.6;
+            rig.deep = depth(tall, foe.brain.share());
+        } else if !foe.is_down() {
+            rig.deep = 0.0;
+        }
+        if rig.deep > 0.0 {
+            signs.eyes.y -= rig.deep;
+            signs.thud = None;
+            for bone in &mut rig.pose {
+                bone.translation.y -= rig.deep;
+            }
+        }
         for (joint, pose) in rig.joints.iter().zip(&rig.pose) {
             if let Ok(mut transform) = joints.get_mut(*joint) {
                 *transform = *pose;
             }
         }
-        if let Some((mut transform, mut visibility)) = rig.gleam.and_then(|gleam| gleams.get_mut(gleam).ok()) {
-            let shines = camera.filter(|_| !foe.is_down()).and_then(|camera| {
-                let share = foe.brain.share();
-                gleam::place(signs.eyes, body.mover.shape.radius, mood, share, place, camera)
-            });
-            visibility.set_if_neq(if shines.is_some() {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            });
-            if let Some(shines) = shines {
-                *transform = shines;
+        let camera = camera.filter(|_| !foe.is_down());
+        let radius = body.mover.shape.radius;
+        let warning = camera.and_then(|camera| {
+            let share = foe.brain.share();
+            gleam::place(signs.eyes, radius, mood, share, place, camera)
+        });
+        let left = conditions.exposed;
+        let opening = camera.filter(|_| left > 0.0).map(|camera| {
+            let size = (body.mover.shape.height, radius);
+            gleam::over(size, (rig.age, left), place, camera)
+        });
+        for (star, shines) in [(rig.warning, warning), (rig.opening, opening)] {
+            if let Some((mut transform, mut visibility)) = star.and_then(|star| gleams.get_mut(star).ok()) {
+                visibility.set_if_neq(if shines.is_some() {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+                if let Some(shines) = shines {
+                    *transform = shines;
+                }
             }
         }
+        if opening.is_some() {
+            shines.write(Shine {
+                at: place.translation + Vec3::Y * (body.mover.shape.height + 0.3),
+                color: vec3(0.1, 0.8, 2.6),
+                radius: 4.0,
+            });
+        }
+
+        // Where the ground trembles: somebody comes out of it, or his roots do.
+        let form = now.attack.map(|(_, attack)| attack.form);
+        let mark = foe.brain.mark().filter(|_| !foe.is_down());
+        let trembles = match (form, mark) {
+            _ if rises => Some((place.translation, 1.3 * radius, 0.9)),
+            (Some(Form::Erupt { radius, .. }), Some(mark)) if matches!(mood, Mood::Windup(_)) => {
+                Some((mark, 0.8 * radius, 0.5))
+            }
+            _ => None,
+        };
+        if let Some((middle, reach, size)) = trembles {
+            rig.puffs.0 -= delta;
+            if rig.puffs.0 <= 0.0 {
+                rig.puffs = (PUFFS, rig.puffs.1 + 1);
+                bursts.write(Burst {
+                    effect: Effect::Dust,
+                    at: middle + scattered(rig.puffs.1, reach),
+                    toward: Vec3::Y * size,
+                });
+                let near = hero.map_or(0.0, |hero| 1.0 - (hero.distance(middle) / 14.0).min(1.0));
+                shakes.write(Shake(0.16 * near));
+            }
+        }
+        // The moment in which it breaks out, or the ray begins to burn.
+        let strikes = matches!(mood, Mood::Strike(_)) && foe.brain.share() >= LANDS;
+        if strikes
+            && !rig.has_struck
+            && let (Some(form), Some(mark)) = (form, mark)
+        {
+            match form {
+                Form::Erupt { radius, .. } => {
+                    foes::thud((mark, 1.0), hero, &mut bursts, &mut shakes, &mut sounds);
+                    let harm = now.attack.map_or(Harm::Blunt, |(_, attack)| foes::harm(attack.harm));
+                    if let Some((mesh, material)) = looks.roots.as_ref().filter(|_| harm == Harm::Thorn) {
+                        commands.spawn((
+                            Roots::default(),
+                            Mesh3d(mesh.clone()),
+                            MeshMaterial3d(material.clone()),
+                            Transform::from_translation(mark)
+                                .with_rotation(Quat::from_rotation_y(rig.age * 7.0))
+                                .with_scale(vec3(radius, 0.01, radius)),
+                            DespawnOnExit(AppState::InGame),
+                        ));
+                    }
+                    for count in 0..5 {
+                        bursts.write(Burst {
+                            effect: Effect::Hit(harm),
+                            at: mark + scattered(count, radius) + Vec3::Y * 0.5,
+                            toward: Vec3::Y,
+                        });
+                    }
+                }
+                Form::Beam { .. } => {
+                    bursts.write(Burst {
+                        effect: Effect::Hit(Harm::Spark),
+                        at: mark,
+                        toward: (place.translation - mark).normalize_or(Vec3::Y),
+                    });
+                }
+                _ => {}
+            }
+        }
+        rig.has_struck = strikes;
         if let Some(thud) = signs.thud {
             foes::thud(thud, hero, &mut bursts, &mut shakes, &mut sounds);
         }
@@ -539,13 +793,105 @@ fn animate(
             }
             continue;
         }
-        let shown = ((signs.glow * STEPS).round() as i32, (foe.hurt * STEPS).round() as i32);
+        let step = delta / DRAWN;
+        rig.veil += (f32::from(foe.plan.fades) - rig.veil).clamp(-step, step);
+        let shown = Shown::new(signs.glow, foe.hurt, rig.veil);
         if shown != rig.shown
             && let Some(mut material) = materials.get_mut(&rig.material)
         {
             rig.shown = shown;
-            *material = dress.material(shown.0 as f32 / STEPS, shown.1 as f32 / STEPS);
+            *material = dress.showing(shown);
         }
+    }
+}
+
+/// Shows where blows will come: rings on the ground and rays in the air, exactly where the brains have their marks.
+fn draw_dangers(
+    mut commands: Commands,
+    looks: Res<Looks>,
+    realm: Option<Res<Realm>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut canvas: Local<Canvas>,
+    foes: Query<(&Foe, &Transform), Without<Dangers>>,
+    cameras: Query<&Transform, (With<MainCamera>, Without<Dangers>)>,
+    mut dangers: Query<(Entity, &mut Transform), With<Dangers>>,
+    mut shines: MessageWriter<Shine>,
+) {
+    let Some(((mesh, material), eye)) = looks
+        .lights
+        .as_ref()
+        .map(|lights| &lights.canvas)
+        .zip(cameras.iter().next().map(|camera| camera.translation))
+    else {
+        return;
+    };
+    let mut has_begun = false;
+    for (foe, place) in &foes {
+        let (Some(mark), mood, share) = (foe.brain.mark(), foe.brain.mood(), foe.brain.share()) else {
+            continue;
+        };
+        let (Mood::Windup(index) | Mood::Strike(index)) = mood else {
+            continue;
+        };
+        let species = species(foe.kind);
+        let form = species.attacks[usize::from(index)].form;
+        if foe.is_down() || !matches!(form, Form::Erupt { .. } | Form::Beam { .. }) {
+            continue;
+        }
+        if !has_begun {
+            canvas.begin(mark);
+            has_begun = true;
+        }
+        let burns = matches!(mood, Mood::Strike(_)) && share >= LANDS;
+        match form {
+            Form::Erupt { radius, .. } => {
+                let ground = |x: f32, z: f32| {
+                    let ground = realm.as_ref().map_or(mark.y, |realm| realm.solids.ground(x, z));
+                    if (ground - mark.y).abs() < 1.5 { ground } else { mark.y }
+                };
+                canvas.ring(mark, radius, mood, share, ground);
+                shines.write(Shine {
+                    at: mark + Vec3::Y * 0.4,
+                    color: vec3(2.0, 0.35, 0.05) * (0.4 + share.min(1.0)),
+                    radius: 2.0 * radius,
+                });
+            }
+            Form::Beam { width } => {
+                let muzzle =
+                    place.translation + Vec3::Y * (species.eyes + 0.15) + place.forward() * (0.6 * species.radius);
+                canvas.ray((muzzle, mark), width, mood, share, eye);
+                if burns {
+                    shines.write(Shine {
+                        at: mark,
+                        color: vec3(5.0, 0.8, 0.4),
+                        radius: 5.0,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    let shown = dangers.iter_mut().next();
+    if !has_begun || canvas.is_empty() {
+        if let Some((entity, _)) = shown {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+    if let Some(mut mesh) = meshes.get_mut(mesh) {
+        canvas.write(&mut mesh, Vec3::Y);
+    }
+    if let Some((_, mut transform)) = shown {
+        transform.translation = canvas.center();
+    } else {
+        commands.spawn((
+            Dangers,
+            shining(&(mesh.clone(), material.clone())),
+            Transform::from_translation(canvas.center()),
+            // Its shape is another one in every frame.
+            NoFrustumCulling,
+            DespawnOnExit(AppState::InGame),
+        ));
     }
 }
 
@@ -577,4 +923,37 @@ fn fly(
             commands.entity(entity).despawn();
         }
     }
+}
+
+/// What a test can see of an enemy.
+#[cfg(test)]
+pub struct Seen {
+    /// The stars of a warning and of an opening.
+    pub warning: bool,
+    pub opening: bool,
+    /// Share of its surface that is missing.
+    pub holes: f32,
+    /// Its lowest and its highest bone, in metres over its soles.
+    pub bones: (f32, f32),
+}
+
+#[cfg(test)]
+pub fn seen(world: &World, foe: Entity) -> Option<Seen> {
+    let rig = world.get::<Rig>(foe)?;
+    let is_shown = |star: Option<Entity>| {
+        let visibility = star.and_then(|star| world.get::<Visibility>(star));
+        visibility.is_some_and(|visibility| *visibility != Visibility::Hidden)
+    };
+    let material = world.resource::<Assets<StandardMaterial>>().get(&rig.material)?;
+    let bones = rig.joints.iter().filter_map(|joint| world.get::<Transform>(*joint));
+    let bones = bones.map(|bone| bone.translation.y);
+    Some(Seen {
+        warning: is_shown(rig.warning),
+        opening: is_shown(rig.opening),
+        holes: match material.alpha_mode {
+            AlphaMode::Mask(share) => share,
+            _ => 0.0,
+        },
+        bones: bones.fold((f32::MAX, f32::MIN), |(low, high), y| (low.min(y), high.max(y))),
+    })
 }

@@ -7,7 +7,7 @@ use ts_rules::Trial;
 
 use crate::attack::{Actor, Blow, Mark, Strike, Throw};
 use crate::field::Field;
-use crate::species::{Attack, CLOSE, Form, Gait, HIGH, Species, species};
+use crate::species::{Attack, CLOSE, Comes, Form, Gait, HIGH, Species, species};
 use crate::turns::Turns;
 use crate::way::Way;
 use crate::{flat, heading};
@@ -42,6 +42,17 @@ const STEP: f32 = 0.35;
 /// free side.
 const AROUND: f32 = 14.0;
 const CROWDED: f32 = 0.5;
+/// Whoever stalks prowls within this angle to either side of the hero's back, in radians, and goes so far around him at once to get there.
+/// If he looks at it from more than the second angle away, either way around is right.
+const BACK: f32 = 1.0;
+const ARC: f32 = 0.9;
+const EITHER: f32 = 2.7;
+/// It does not wait until he looks somewhere else if he is closer than this share of its usual distance.
+const CORNERED: f32 = 0.6;
+/// It looks for a way to his back for so many seconds without seeing him. In a thicket or before a hollow tree there may be none.
+const DETOUR: f32 = 3.5;
+/// A hero who is closer to its post than this share of the leash is not left alone.
+const STAYS: f32 = 0.8;
 
 /// What it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +119,7 @@ pub struct Scene<'a> {
     pub prey: Option<&'a Mover>,
     /// He is at an altar. Whoever does not know of him yet does not notice him there.
     pub is_at_altar: bool,
-    /// Where he looks. Horizontal.
+    /// Where he looks. Horizontal, of length 1.
     pub gaze: Vec3,
     /// All enemies, itself included.
     pub others: &'a [Neighbour],
@@ -139,9 +150,9 @@ pub struct Plan {
     pub notices: bool,
     /// From now on it stands open to every blow for so many seconds.
     pub opens: f32,
-    /// This phase of a boss begins, with a roar.
+    /// This phase of a boss begins, with a roar. Phase 0 is the beginning of the fight.
     pub roars: Option<u8>,
-    /// It is hardly to be seen in this step.
+    /// It stalks the hero and is hardly to be seen in this step.
     pub fades: bool,
 }
 
@@ -165,6 +176,12 @@ pub struct Brain {
     flinch: f32,
     /// For how long it still stands open after an attack that has missed.
     open: f32,
+    /// For how long it could have attacked if the hero had not looked at it.
+    watched: f32,
+    /// For how long it has not seen him while it looked for a way to his back, since its last attack or since it was there.
+    detour: f32,
+    /// How far the fight against a boss has got. Before it begins there is no phase, and none for everybody else.
+    phase: Option<u8>,
     post: Option<Vec3>,
     /// Seconds since it last noticed the hero, where he was, and whether it sees him now.
     unseen: f32,
@@ -181,15 +198,21 @@ pub struct Brain {
 }
 
 impl Brain {
-    /// `id` tells it apart from the others. A guard has a post.
+    /// `id` tells it apart from the others. A guard and a boss have a post. Nobody but an [`alarm`](Self::alarm) wakes a boss up. Whoever
+    /// has no post and comes out of the ground begins with that.
     pub fn new(kind: EnemyKind, id: u32, seed: u64, post: Option<Vec3>) -> Self {
         let mut rng = Rng::new(seed ^ (u64::from(id) << 32), "brain");
+        let (mood, lasts) = match (post, species(kind).comes) {
+            (Some(_), _) => (Mood::Guard, 0.0),
+            (None, Comes::Rises { lasts, .. }) => (Mood::Rise, lasts),
+            (None, Comes::Runs) => (Mood::Chase, 0.0),
+        };
         Self {
             kind,
             id,
-            mood: if post.is_some() { Mood::Guard } else { Mood::Chase },
+            mood,
             seconds: 0.0,
-            lasts: 0.0,
+            lasts,
             strike: Strike::new(0),
             mark: Mark::default(),
             pause: rng.range(0.3, 1.2),
@@ -197,6 +220,9 @@ impl Brain {
             stunned: 0.0,
             flinch: 0.0,
             open: 0.0,
+            watched: 0.0,
+            detour: 0.0,
+            phase: None,
             post,
             unseen: f32::INFINITY,
             place: Vec3::ZERO,
@@ -214,7 +240,7 @@ impl Brain {
         self.mood
     }
 
-    /// How long its warning, strike, recovery or staggering lasts if nothing holds it up, or 0 if that is not known.
+    /// How long its warning, strike, recovery, staggering, rising or roaring lasts if nothing holds it up, or 0 if that is not known.
     pub fn lasts(&self) -> f32 {
         match self.mood {
             Mood::Strike(index) => self.attack(index).lasts,
@@ -251,6 +277,11 @@ impl Brain {
         self.unseen < self.species().memory
     }
 
+    /// Whether it still knows where the hero is, also behind a trunk. Later it only knows where he was.
+    fn knows_his_place(&self) -> bool {
+        self.unseen < GUESS
+    }
+
     /// Tells it where the hero is: an ambush, a companion that calls, a blow out of the dark.
     pub fn alarm(&mut self, place: Vec3) {
         self.unseen = 0.0;
@@ -275,8 +306,16 @@ impl Brain {
         self.species().armour && self.open <= 0.0
     }
 
+    /// Nothing interrupts whoever comes out of the ground or roars. A stun only makes it last longer.
+    fn is_unmoved(&self) -> bool {
+        matches!(self.mood, Mood::Rise | Mood::Roar(_))
+    }
+
     /// A hard blow interrupts it.
     pub fn stagger(&mut self, seconds: f32, turns: &mut Turns) {
+        if self.is_unmoved() {
+            return;
+        }
         turns.give_back(self.id);
         // It has to collect itself before it strikes again.
         self.pause = self.pause.max(seconds + 0.3);
@@ -290,6 +329,9 @@ impl Brain {
 
     /// Gives up what it was about to do, for example because it is stunned.
     fn break_off(&mut self, turns: &mut Turns) {
+        if self.is_unmoved() {
+            return;
+        }
         turns.give_back(self.id);
         self.velocity = Vec3::ZERO;
         if self.open > 0.0 {
@@ -327,6 +369,10 @@ impl Brain {
         self.pause = (self.pause - STEP_SECONDS).max(0.0);
         self.barred = (self.barred - STEP_SECONDS).max(0.0);
         self.open = (self.open - STEP_SECONDS).max(0.0);
+        if scene.life >= 1.0 && matches!(self.mood, Mood::Guard | Mood::Return) {
+            // Whole again, at its post or on the way there: whoever comes now has a new fight before him.
+            self.phase = None;
+        }
         self.perceive(scene, nearby, &mut plan);
         if scene.pace <= 0.0 {
             // A short shock only makes it lose time, in a warning as in a strike. A longer one also ends what it was about to do.
@@ -348,7 +394,7 @@ impl Brain {
                 self.seconds -= STEP_SECONDS;
             }
         }
-        if scene.is_distracted && self.open <= 0.0 {
+        if scene.is_distracted && self.open <= 0.0 && !self.is_unmoved() {
             self.break_off(turns);
             // Snaps at what circles around its head.
             plan.look = heading(scene.yaw + 0.8 * self.side);
@@ -356,7 +402,12 @@ impl Brain {
             self.swing(scene, &mut plan);
             return plan;
         }
+        if let Some(phase) = self.next_phase(scene) {
+            self.roar(phase, turns, &mut plan);
+        }
         self.decide(scene, field, nearby, turns, &mut plan);
+        // Its veil falls with the warning.
+        plan.fades = self.species().stalks && matches!(self.mood, Mood::Chase | Mood::Close(_) | Mood::Retreat);
         self.shove(scene, &mut plan);
         plan.turn *= scene.pace;
         self.swing(scene, &mut plan);
@@ -390,7 +441,7 @@ impl Brain {
             self.sees = false;
             return;
         };
-        if self.unseen < GUESS {
+        if self.knows_his_place() {
             self.place = prey.feet;
         }
         self.look -= STEP_SECONDS;
@@ -399,7 +450,8 @@ impl Brain {
         }
         self.look = LOOK;
         let was_alert = self.is_alert();
-        if scene.is_at_altar && !was_alert {
+        let waits = self.kind.is_boss() && self.mood == Mood::Guard;
+        if (scene.is_at_altar || waits) && !was_alert {
             // Only an alarm ends his peace, for example after a blow of his.
             self.sees = false;
             return;
@@ -427,22 +479,33 @@ impl Brain {
             Mood::Guard => {
                 if self.is_alert() {
                     self.enter(Mood::Chase, 0.0);
-                } else {
-                    self.hover(scene, plan);
+                    return;
+                }
+                self.hover(scene, plan);
+                if let Some(prey) = scene.prey.filter(|_| self.kind.is_boss()) {
+                    // It waits for him, turned to where he is.
+                    plan.look = flat(prey.feet - me);
+                    plan.turn = turn;
                 }
             }
             Mood::Return => {
                 let post = self.post.unwrap_or(me);
-                if self.is_alert() && self.place.distance(post) < 0.8 * species.leash {
+                if self.is_alert() && self.is_near_the_post() {
                     self.enter(Mood::Chase, 0.0);
                 } else if flat(post - me).length() < 1.5 {
                     self.enter(Mood::Guard, 0.0);
+                    if self.kind.is_boss() {
+                        // It has peace until he comes back to it.
+                        self.unseen = f32::INFINITY;
+                    }
                 } else {
                     self.go(scene, field, nearby, post, species.speed * 0.7, plan);
                 }
             }
             Mood::Chase => {
-                let is_far = self.post.is_some_and(|post| flat(me - post).length() > species.leash);
+                // A charge may carry it far away. It comes back if the hero is still there.
+                let is_away = self.post.is_some_and(|post| flat(me - post).length() > species.leash);
+                let is_far = is_away && !self.is_near_the_post();
                 if !self.is_alert() || is_far {
                     if is_far {
                         self.unseen = f32::INFINITY;
@@ -454,10 +517,17 @@ impl Brain {
                 }
                 if self.pause <= 0.0
                     && let Some(index) = self.choose(scene, field, nearby)
-                    && turns.take(self.id, scene.trial)
+                    && self.dares(scene)
                 {
-                    self.enter(Mood::Close(index), 0.0);
-                    return;
+                    if self.kind.is_boss() || turns.take(self.id, scene.trial) {
+                        (self.watched, self.detour) = (0.0, 0.0);
+                        self.enter(Mood::Close(index), 0.0);
+                        return;
+                    }
+                    if species.stalks {
+                        // Those before it are in its way most of the time.
+                        turns.keep(self.id);
+                    }
                 }
                 self.chase(scene, field, nearby, plan);
             }
@@ -522,7 +592,7 @@ impl Brain {
                 }
                 if stroke.is_over {
                     turns.give_back(self.id);
-                    self.pause = attack.pause * scene.trial.cooldown * self.rng.range(0.85, 1.35);
+                    self.pause = attack.pause * scene.trial.cooldown * self.rng.range(0.85, 1.35) / self.haste();
                     self.enter(Mood::Recover, attack.recovery.max(self.open));
                 }
             }
@@ -546,8 +616,14 @@ impl Brain {
             }
             Mood::Retreat => {
                 let away = flat(me - self.place).normalize_or(-heading(scene.yaw));
-                // Whoever shares its side of the hero with others backs off to where there is more room.
-                let aside = if self.spread(scene, away) { 1.6 } else { 0.6 };
+                // Whoever shares its side of the hero with others backs off to where there is more room, and whoever stalks to where he
+                // does not look.
+                let is_wrong_here = if species.stalks {
+                    self.sneak(scene) > BACK
+                } else {
+                    self.spread(scene, away)
+                };
+                let aside = if is_wrong_here { 1.6 } else { 0.6 };
                 let goal = me + (away + away.cross(Vec3::Y) * (aside * self.side)) * 4.0;
                 self.go(scene, field, nearby, goal, 0.7 * species.speed, plan);
                 plan.look = flat(self.place - me);
@@ -561,11 +637,56 @@ impl Brain {
             }
             Mood::Reel | Mood::Rise | Mood::Roar(_) => {
                 self.hover(scene, plan);
+                if self.mood != Mood::Reel {
+                    plan.look = flat(self.place - me);
+                    plan.turn = turn;
+                }
+                if self.mood == Mood::Rise && self.seconds <= STEP_SECONDS {
+                    plan.begins = Some((self.mood, self.lasts));
+                }
                 if self.seconds >= self.lasts {
                     self.enter(Mood::Chase, 0.0);
                 }
             }
         }
+    }
+
+    /// The hero is where it does not leave him alone.
+    fn is_near_the_post(&self) -> bool {
+        let reach = STAYS * self.species().leash;
+        self.post.is_none_or(|post| self.place.distance(post) < reach)
+    }
+
+    /// The phase of a boss that begins now: the first one when somebody wakes it up or comes back to it when it is whole again, the others
+    /// when it has lost enough of its life. It ends its strike first, and whoever has brought it down may use that.
+    fn next_phase(&self, scene: &Scene) -> Option<u8> {
+        let is_new = self.kind.is_boss() && self.phase.is_none() && self.is_alert();
+        match self.mood {
+            Mood::Guard => is_new.then_some(0),
+            Mood::Return => (is_new && self.is_near_the_post()).then_some(0),
+            Mood::Strike(_) | Mood::Rise | Mood::Roar(_) => None,
+            _ if self.open > 0.0 => None,
+            _ => {
+                let now = self.phase.unwrap_or(0);
+                let next = self.species().phases.get(usize::from(now))?;
+                (scene.life < next.below).then_some(now + 1)
+            }
+        }
+    }
+
+    fn roar(&mut self, phase: u8, turns: &mut Turns, plan: &mut Plan) {
+        turns.give_back(self.id);
+        self.phase = Some(phase);
+        self.enter(Mood::Roar(phase), self.species().roars);
+        plan.begins = Some((self.mood, self.lasts));
+        plan.roars = Some(phase);
+    }
+
+    /// Factor of its speed, and of how often it attacks.
+    fn haste(&self) -> f32 {
+        let phase = self.phase.and_then(|phase| usize::from(phase).checked_sub(1));
+        let phase = phase.and_then(|index| self.species().phases.get(index));
+        phase.map_or(1.0, |phase| phase.haste)
     }
 
     fn actor<'a>(&self, scene: &Scene<'a>) -> Actor<'a> {
@@ -655,8 +776,10 @@ impl Brain {
         }
         let mut sum = 0.0;
         let mut chosen = None;
+        let phase = self.phase.unwrap_or(0);
         for (index, attack) in self.species().attacks.iter().enumerate() {
-            if self.suits(attack, scene)
+            if attack.phase <= phase
+                && self.suits(attack, scene)
                 && self.has_a_lane(attack, scene)
                 && self.has_a_way(attack, scene, field, nearby)
             {
@@ -667,6 +790,52 @@ impl Brain {
             }
         }
         chosen
+    }
+
+    /// The angle between it and the back of the hero, from 0 behind him to pi before his eyes. Chooses the side on which it gets there
+    /// sooner.
+    fn sneak(&mut self, scene: &Scene) -> f32 {
+        let (out, back) = (flat(scene.body.feet - self.place), -scene.gaze);
+        let turn = libm::atan2f(out.cross(back).y, out.dot(back));
+        if (0.5 * BACK..EITHER).contains(&turn.abs()) {
+            // `side` is 1 in the direction of falling angles.
+            self.side = -turn.signum();
+        }
+        turn.abs()
+    }
+
+    /// Whether it wants to attack now that it can. Whoever stalks waits until the hero looks somewhere else, but not for ever.
+    fn dares(&mut self, scene: &Scene) -> bool {
+        let species = self.species();
+        if !species.stalks || self.detour > DETOUR {
+            return true;
+        }
+        let is_watched = self.sneak(scene) > std::f32::consts::FRAC_PI_2 && self.gap(scene) > CORNERED * species.circle;
+        self.watched = if is_watched { self.watched + STEP_SECONDS } else { 0.0 };
+        !is_watched || self.watched > species.patience
+    }
+
+    /// Goes around the hero as long as he may see it, unless it has found no way to his back. Returns whether it does.
+    fn slink(&mut self, scene: &Scene, field: &mut Field, nearby: &mut Nearby, keeps: f32, plan: &mut Plan) -> bool {
+        let is_behind = self.sneak(scene) <= BACK;
+        if !self.sees {
+            self.detour += STEP_SECONDS;
+        } else if is_behind {
+            self.detour = 0.0;
+        }
+        if is_behind || self.detour > DETOUR {
+            return false;
+        }
+        let species = self.species();
+        let out = flat(scene.body.feet - self.place).normalize_or(-scene.gaze);
+        let way = out * libm::cosf(ARC) + out.cross(Vec3::Y) * (self.side * libm::sinf(ARC));
+        // Not into a trunk.
+        let places = [1.0, 1.25, 0.8].map(|share| self.place + way * (share * keeps));
+        let goal = places
+            .into_iter()
+            .find(|goal| field.is_free(scene.solids, *goal, species.radius));
+        self.go(scene, field, nearby, goal.unwrap_or(places[0]), species.speed, plan);
+        true
     }
 
     /// Comes closer until it is near enough, and moves around the hero there.
@@ -682,9 +851,12 @@ impl Brain {
         let out = flat(me - self.place);
         let gap = out.length();
         let rise = self.place.y - me.y;
-        let keeps = species.keeps(rise, self.barred > 0.0);
+        let keeps = species.keeps(rise, self.barred > 0.0, self.phase.unwrap_or(0));
         // From below a platform it does not see who stands on it, so it runs around him until it does.
         let searches = !self.sees && rise > HIGH && !species.flies() && gap < keeps + 3.0;
+        if species.stalks && self.knows_his_place() && self.slink(scene, field, nearby, keeps, plan) {
+            return;
+        }
         if !searches && (gap > keeps + 1.5 || !self.sees) {
             self.go(scene, field, nearby, self.place, species.speed, plan);
             if self.way.is_stuck() || !self.sees {
@@ -694,7 +866,8 @@ impl Brain {
             return;
         }
         let out = out.normalize_or(-heading(scene.yaw));
-        let is_crowded = self.spread(scene, out);
+        // Whoever stalks is behind him now and stays there.
+        let is_crowded = (searches || !species.stalks) && self.spread(scene, out);
         let along = out.cross(Vec3::Y) * self.side;
         let goal = me + (along + out * ((keeps - gap) * 0.8).clamp(-1.5, 1.5)) * 2.5;
         if !species.flies() && !field.is_open(scene.solids, me, me + along * 1.2, species.radius) {
@@ -760,7 +933,7 @@ impl Brain {
             }
             Gait::Rooted => Vec3::ZERO,
         };
-        self.steer(direction * speed * scene.pace);
+        self.steer(direction * speed * self.haste() * scene.pace);
         plan.wish = self.velocity;
         plan.look = direction;
         plan.turn = species.turn * STEP_SECONDS;
@@ -808,8 +981,8 @@ impl Brain {
                 plan.wish -= direction * plan.wish.dot(direction).min(0.0) * (1.0 - gap / ELBOW_ROOM).clamp(0.0, 1.0);
             }
         }
-        // Whoever stands open does not step aside.
-        if self.open <= 0.0 {
+        // Whoever stands open or comes out of the ground does not step aside.
+        if self.open <= 0.0 && self.mood != Mood::Rise {
             plan.wish += push * species.stroll;
         }
         if let Some(prey) = scene.prey {
@@ -854,6 +1027,8 @@ impl Brain {
 #[cfg(test)]
 mod tests {
     mod forms;
+    mod lords;
+    mod stalking;
 
     use glam::vec3;
     use ts_collision::Capsule;
@@ -864,7 +1039,7 @@ mod tests {
     use crate::field::tests::{plain, trunk};
     use crate::shot::{Landing, Shot};
 
-    /// Everybody but the lords, who still lack their phases.
+    /// Everybody but the lords: `lords` tries those.
     const TRIED: [EnemyKind; 9] = [
         EnemyKind::RagnoTessitore,
         EnemyKind::DroneSegatore,
@@ -893,9 +1068,12 @@ mod tests {
         blows: Vec<(u32, u32, f32)>,
         /// Step, who and for how many seconds he stands open from now on.
         opened: Vec<(u32, u32, f32)>,
+        /// Step, who and which phase begins.
+        roars: Vec<(u32, u32, u8)>,
         steps: u32,
-        /// Velocity of the hero.
+        /// Velocity of the hero, and where he looks as long as he stands.
         run_to: Vec3,
+        gaze: Vec3,
         /// For how long no blow hurts him, as in a roll.
         untouchable: f32,
         is_at_altar: bool,
@@ -909,6 +1087,9 @@ mod tests {
         push: Vec3,
         pace: f32,
         is_distracted: bool,
+        /// Share of its life, and whether it is veiled in this step.
+        life: f32,
+        fades: bool,
     }
 
     impl Arena {
@@ -925,8 +1106,10 @@ mod tests {
                 told: Vec::new(),
                 blows: Vec::new(),
                 opened: Vec::new(),
+                roars: Vec::new(),
                 steps: 0,
                 run_to: Vec3::ZERO,
+                gaze: Vec3::X,
                 untouchable: 0.0,
                 is_at_altar: false,
             }
@@ -941,6 +1124,8 @@ mod tests {
                 push: Vec3::ZERO,
                 pace: 1.0,
                 is_distracted: false,
+                life: 1.0,
+                fades: false,
             });
             self.foes.last_mut().expect("just added")
         }
@@ -951,6 +1136,8 @@ mod tests {
             self.turns.step();
             self.untouchable -= STEP_SECONDS;
             self.hero.walk(&self.solids, &mut self.nearby, self.run_to);
+            // Whoever runs looks where he runs.
+            self.gaze = flat(self.run_to).normalize_or(self.gaze);
             let others: Vec<Neighbour> = self
                 .foes
                 .iter()
@@ -963,9 +1150,9 @@ mod tests {
                     yaw: foe.yaw,
                     prey: Some(&self.hero),
                     is_at_altar: self.is_at_altar,
-                    gaze: Vec3::X,
+                    gaze: self.gaze,
                     others: &others,
-                    life: 1.0,
+                    life: foe.life,
                     pace: foe.pace,
                     is_distracted: foe.is_distracted,
                     trial: trial(self.difficulty),
@@ -998,6 +1185,8 @@ mod tests {
                 if plan.opens > 0.0 {
                     self.opened.push((self.steps, id, plan.opens));
                 }
+                self.roars.extend(plan.roars.map(|phase| (self.steps, id, phase)));
+                foe.fades = plan.fades;
                 self.shots.extend(plan.throw.map(|throw| throw.shot));
             }
             let (solids, nearby, hero) = (&self.solids, &mut self.nearby, &self.hero);

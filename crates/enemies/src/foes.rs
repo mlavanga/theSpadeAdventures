@@ -20,6 +20,8 @@ const STAGGERS: f32 = 0.45;
 const CALL: f32 = 16.0;
 /// Share of a push that is left after a second.
 const PUSH_LEFT: f32 = 0.004;
+/// Armour is put on anew in every step. `ts_combat` counts it down once before it looks, so it holds for one step and not for a second one.
+const ARMOUR: f32 = 1.5 * STEP_SECONDS;
 
 /// An enemy of the running game. What everybody else has to know about it is in `Enemy`, `Body`, `Life`, `Act` and `Conditions`.
 #[derive(Component)]
@@ -152,7 +154,7 @@ fn think(
     mut arena: ResMut<Arena>,
     realm: Res<Realm>,
     heroes: Prey,
-    mut foes: Query<(&mut Foe, &Body, &Conditions, &Life, &mut Act)>,
+    mut foes: Query<(&mut Foe, &Body, &mut Conditions, &Life, &mut Act)>,
     mut sounds: MessageWriter<PlaySound>,
     mut hunted: ResMut<Hunted>,
 ) {
@@ -177,7 +179,7 @@ fn think(
     let is_at_altar = prey.is_some_and(|prey| is_at_altar(prey.feet, &realm.places.altars));
     let mut call = None;
     let mut nearest = f32::INFINITY;
-    for (mut foe, body, conditions, life, mut act) in &mut foes {
+    for (mut foe, body, mut conditions, life, mut act) in &mut foes {
         if foe.is_down() {
             foe.plan = Plan::default();
             continue;
@@ -198,6 +200,13 @@ fn think(
         foe.plan = foe
             .brain
             .step(&scene, &mut arena.field, &mut arena.nearby, &mut arena.turns);
+        if foe.plan.opens > conditions.exposed {
+            // It has missed: from now on every blow counts double, and the player sees the azure star.
+            conditions.exposed = foe.plan.opens;
+        }
+        if foe.brain.is_guarded() && conditions.exposed <= 0.0 {
+            conditions.guarded = conditions.guarded.max(ARMOUR);
+        }
         if foe.plan.notices {
             call = Some(body.mover.feet);
         }
@@ -287,6 +296,9 @@ fn strike(
             && let Ok((hero, mut conditions)) = heroes.single_mut()
         {
             let attack = &species(kind).attacks[usize::from(blow.attack)];
+            if is_untouchable(&conditions) {
+                foe.brain.dodged();
+            }
             strikes.write(Strike {
                 to: hero,
                 by: Some(entity),
@@ -304,9 +316,14 @@ fn strike(
     }
 }
 
+/// Whether a blow of this step goes past him. `ts_combat` counts down before it looks.
+fn is_untouchable(conditions: &Conditions) -> bool {
+    conditions.untouchable > STEP_SECONDS
+}
+
 /// Slows the hero, unless nothing can hurt him.
 pub fn slow(conditions: &mut Conditions, seconds: f32) {
-    if conditions.untouchable <= 0.0 {
+    if !is_untouchable(conditions) {
         conditions.slowed = conditions.slowed.max(seconds);
     }
 }
@@ -344,7 +361,10 @@ fn suffer(
         }
         if wound.lost >= species.poise * foe.strength {
             foe.brain.stagger(STAGGERS, &mut arena.turns);
-            act.begin(Deed::Stagger, STAGGERS);
+            // Whoever comes out of the ground, roars or lies open does not.
+            if foe.brain.mood() == Mood::Reel {
+                act.begin(Deed::Stagger, STAGGERS);
+            }
         } else if wound.lost > 0.0 {
             foe.brain.flinch();
         }

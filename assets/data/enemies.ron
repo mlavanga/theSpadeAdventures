@@ -59,7 +59,7 @@
         life: 130, radius: 0.5, height: 1.1, eyes: 0.93,
         gait: Walks, speed: 8.5, stroll: 3.0, haste: 28.0, turn: 7.0,
         sight: 34.0, notices: 21.0, hearing: 12.0, memory: 9.0,
-        circle: 8.0, retreat: 1.4, poise: 10, weight: 0.9, stalks: true,
+        circle: 8.0, retreat: 1.4, poise: 10, weight: 0.9, stalks: true, patience: 2.5,
         attacks: [
             (form: Leap(rise: 1.1, lead: 1.0), harm: Blade, damage: 30, reach: (3.5, 10.0), chance: 3.0,
              warning: 0.6, lasts: 0.7, recovery: 0.5, pause: 1.6, push: 5.0, exposes: 0.9),
@@ -85,7 +85,7 @@
         life: 270, radius: 0.65, height: 2.6, eyes: 2.2,
         gait: Walks, speed: 3.4, stroll: 1.5, haste: 7.0, turn: 2.6,
         sight: 36.0, notices: 21.0, hearing: 12.0, memory: 12.0,
-        circle: 5.0, retreat: 0.0, poise: 28, weight: 0.3, comes: Rises(ring: (6.0, 10.0)),
+        circle: 5.0, retreat: 0.0, poise: 28, weight: 0.3, comes: Rises(ring: (6.0, 10.0), lasts: 1.2),
         attacks: [
             (form: Erupt(radius: 1.6, lead: 0.9), harm: Thorn, damage: 18, reach: (5.0, 22.0), chance: 3.0,
              warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.8, push: 0.0, stun: 0.8, slow: 2.0, exposes: 1.4),
@@ -98,7 +98,7 @@
         life: 170, radius: 0.6, height: 2.2, eyes: 1.87,
         gait: Rooted, speed: 1.0, stroll: 0.5, haste: 4.0, turn: 3.0,
         sight: 34.0, notices: 21.0, hearing: 12.0, memory: 9.0,
-        circle: 5.0, retreat: 0.0, poise: 20, weight: 0.0, comes: Rises(ring: (5.0, 8.0)),
+        circle: 5.0, retreat: 0.0, poise: 20, weight: 0.0, comes: Rises(ring: (5.0, 8.0), lasts: 1.2),
         attacks: [
             (form: Swipe(arc: 0.9), harm: Venom, damage: 33, reach: (0.0, 3.4), chance: 3.0,
              warning: 0.7, lasts: 0.5, recovery: 0.6, pause: 1.2, push: 3.0, exposes: 1.2),
@@ -113,7 +113,7 @@
         life: 110, radius: 0.5, height: 1.5, eyes: 1.28,
         gait: Rooted, speed: 1.0, stroll: 0.5, haste: 4.0, turn: 2.2,
         sight: 42.0, notices: 26.0, hearing: 14.0, memory: 10.0,
-        circle: 12.0, retreat: 0.0, poise: 15, weight: 0.0, comes: Rises(ring: (12.0, 20.0)),
+        circle: 12.0, retreat: 0.0, poise: 15, weight: 0.0, comes: Rises(ring: (12.0, 20.0), lasts: 1.2),
         attacks: [
             (form: Beam(width: 0.35), harm: Spark, damage: 26, reach: (2.5, 30.0), chance: 1.0,
              warning: 1.1, lasts: 0.35, recovery: 0.5, pause: 2.0, push: 2.0, exposes: 1.2),
@@ -141,7 +141,7 @@
         life: 1500, radius: 1.3, height: 4.6, eyes: 3.9,
         gait: Walks, speed: 5.0, stroll: 2.0, haste: 9.0, turn: 2.4,
         sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
-        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0,
+        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
         phases: [
             (below: 0.65, haste: 1.0, calls: [(ragno_tessitore, 1, 2, 3)]),
             (below: 0.30, haste: 1.2, calls: [(giaguaro_d_ombra, 0, 1, 1)]),
@@ -164,7 +164,7 @@
         life: 1800, radius: 1.5, height: 5.2, eyes: 4.4,
         gait: Walks, speed: 4.0, stroll: 1.6, haste: 6.0, turn: 1.8,
         sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
-        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0,
+        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
         phases: [
             (below: 0.65, haste: 1.0, calls: [(drone_segatore, 1, 2, 3)]),
             (below: 0.30, haste: 1.2),
@@ -185,7 +185,7 @@
         life: 1700, radius: 1.4, height: 4.8, eyes: 4.1,
         gait: Walks, speed: 3.4, stroll: 1.4, haste: 6.0, turn: 2.0,
         sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
-        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0,
+        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
         phases: [
             (below: 0.65, haste: 1.0),
             (below: 0.30, haste: 1.2, calls: [(troll_delle_radici, 0, 1, 2)]),

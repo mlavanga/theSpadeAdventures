@@ -2,11 +2,18 @@
 //!
 //! Without a name it takes all of them. They go to `artifacts/enemies`, or where `PICTURES` says. With `CODE=1` the enemies wear what their code
 //! makes now, before it is baked.
+//!
+//! The names that begin with `sign` show what tells a player what to do: the stars, ring and ray, the veil and the way out of the ground, from 4 m
+//! and from 12 m. `sign-film` is a fight as the player sees it. It also writes a list of its pictures, and this makes a film of them:
+//! `ffmpeg -f concat -i sign-film.txt -vf fps=30 -pix_fmt yuv420p sign-film.mp4`.
+
+use std::fmt::Write;
 
 use bevy::prelude::*;
-use ts_contracts::{Act, Deed, Harm, Loading};
+use ts_collision::STEP_SECONDS;
+use ts_contracts::{Act, Deed, Harm, Loading, SimSet};
 use ts_contracts::{AppState, Body, Conditions, Course, Enemy, Game, Hero, Life, MainCamera, Realm, Stage, Strike};
-use ts_core::{Difficulty, EnemyKind, HeroId};
+use ts_core::{Difficulty, EnemyKind, Family, HeroId};
 use ts_enemies::EnemiesPlugin;
 use ts_enemies::kinds::{self, BODIES, Ready};
 
@@ -25,6 +32,17 @@ fn main() {
     }
     if is_wanted("group") {
         group();
+    }
+    for far in [4.0, 12.0] {
+        for (what, show) in SIGNS {
+            let name = format!("sign-{what}-{far}m");
+            if is_wanted(&name) {
+                show(far, &name);
+            }
+        }
+    }
+    if is_wanted("sign-film") {
+        sign_film("sign-film");
     }
     for kind in &BODIES {
         for far in [4.0, 12.0] {
@@ -162,6 +180,229 @@ fn shock(kind: EnemyKind, name: &str) {
     }
 }
 
+/// The pictures of one sign: from how far away, and the beginning of their names.
+type Show = fn(f32, &str);
+
+const SIGNS: [(&str, Show); 5] = [
+    ("stars", stars),
+    ("ring", ring),
+    ("ray", ray),
+    ("veil", veil),
+    ("rises", rises),
+];
+
+/// A hero who dodges everything, `apart` metres from an enemy that hunts him, and a figure that shows where he stands.
+fn duel(kind: EnemyKind, apart: f32) -> (Stage, Entity, Entity) {
+    let Set { mut stage, center } = set(apart);
+    let world = stage.world();
+    if !world.resource::<Ready>().0.contains(&kind) && kind.family() == Family::Mostro {
+        // Until it has a body of its own it goes as a spider.
+        let model = kinds::model(kind).or_else(|| kinds::model(kind.elder()));
+        let model = model.unwrap_or_else(|| panic!("{kind:?} has no code"));
+        ts_enemies::try_on(world, kind, &model, move || kinds::motion(kind))
+            .unwrap_or_else(|why| panic!("{kind:?}: {why}"));
+    }
+    let figure = Mesh3d(world.resource_mut::<Assets<Mesh>>().add(Capsule3d::new(0.3, 1.1)));
+    let cloth = StandardMaterial {
+        base_color: Color::srgb(0.75, 0.72, 0.65),
+        perceptual_roughness: 0.9,
+        ..default()
+    };
+    let cloth = MeshMaterial3d(world.resource_mut::<Assets<StandardMaterial>>().add(cloth));
+    let mut heroes = world.query_filtered::<(Entity, &mut Conditions), With<Hero>>();
+    let Some((hero, mut conditions)) = heroes.iter_mut(world).next() else {
+        panic!("nobody to hunt");
+    };
+    conditions.untouchable = 1e9;
+    world.spawn((figure, cloth, Transform::from_xyz(0.0, 0.85, 0.0), ChildOf(hero)));
+    let foe = ts_enemies::summon(world, kind, center + Vec3::Y * 0.05, Vec3::Z);
+    (stage, hero, foe)
+}
+
+fn feet(stage: &mut Stage, who: Entity) -> Vec3 {
+    let body = stage.world().get::<Body>(who);
+    body.map_or(Vec3::ZERO, |body| body.mover.feet)
+}
+
+/// Looks at something from `far` metres away, over the shoulder of the hero and a little from the side.
+fn behind(stage: &mut Stage, (hero, foe): (Entity, Entity), at: Vec3, far: f32) {
+    let back = feet(stage, hero) - feet(stage, foe);
+    let back = Quat::from_rotation_y(0.5) * back.with_y(0.0).normalize_or(Vec3::Z);
+    let up = 0.4 + 0.36 * far.min(6.5);
+    look(
+        stage,
+        at + back * (far * far - up * up).max(1.0).sqrt() + Vec3::Y * up,
+        at + Vec3::Y * 0.5,
+    );
+}
+
+/// Waits until the enemy does this. What it does and how much of that is over say so.
+fn until(stage: &mut Stage, what: &str, is_time: impl Fn(Option<Deed>, f32, &Conditions) -> bool) {
+    for _ in 0..60 * 60 {
+        play(stage, 1.0 / 60.0);
+        let world = stage.world();
+        let mut foes = world.query_filtered::<(&Act, &Conditions), With<Enemy>>();
+        if foes
+            .iter(world)
+            .any(|(act, conditions)| is_time(act.deed, act.share(), conditions))
+        {
+            return;
+        }
+    }
+    panic!("waited in vain for: {what}");
+}
+
+/// The yellow star before the eyes, in the last moment before a blow, and the azure one over the head after a miss.
+fn stars(far: f32, name: &str) {
+    let (mut stage, hero, foe) = duel(EnemyKind::TrollDelleRadici, 8.0);
+    until(&mut stage, "a warning", |deed, share, _| {
+        deed == Some(Deed::Windup) && share > 0.8
+    });
+    let at = feet(&mut stage, foe) + Vec3::Y * 0.8;
+    behind(&mut stage, (hero, foe), at, far);
+    picture(&mut stage, &format!("{name}-1-dodge"));
+    until(&mut stage, "an opening", |_, _, conditions| conditions.exposed > 0.0);
+    play(&mut stage, 0.35);
+    behind(&mut stage, (hero, foe), at, far);
+    picture(&mut stage, &format!("{name}-2-strike-now"));
+    // Also from its other side, and when it is nearly over.
+    until(&mut stage, "the end", |_, _, conditions| conditions.exposed < 0.25);
+    let from = feet(&mut stage, foe) * 2.0 - feet(&mut stage, hero);
+    look(
+        &mut stage,
+        at + (from - at).with_y(0.0).normalize_or(Vec3::Z) * far + Vec3::Y * 1.2,
+        at + Vec3::Y * 0.4,
+    );
+    picture(&mut stage, &format!("{name}-3-nearly-over"));
+}
+
+/// The ring that follows the hero, the one that stands still, and the roots that break out of it.
+fn ring(far: f32, name: &str) {
+    let (mut stage, hero, foe) = duel(EnemyKind::TrollDelleRadici, 9.0);
+    let at = feet(&mut stage, hero);
+    for (what, wanted, from) in [
+        ("1-follows", Deed::Windup, 0.4),
+        ("2-stands-still", Deed::Windup, 0.86),
+        ("3-breaks-out", Deed::Attack(0), 0.4),
+        ("4-sinks-back", Deed::Attack(0), 0.8),
+    ] {
+        until(&mut stage, what, |deed, share, _| deed == Some(wanted) && share > from);
+        behind(&mut stage, (hero, foe), at, far);
+        picture(&mut stage, &format!("{name}-{what}"));
+    }
+}
+
+fn ray(far: f32, name: &str) {
+    let (mut stage, hero, foe) = duel(EnemyKind::TorrettaLaser, 12.0);
+    let at = feet(&mut stage, hero) + Vec3::Y * 0.6;
+    for (what, wanted, from) in [
+        ("1-aims", Deed::Windup, 0.4),
+        ("2-stands-still", Deed::Windup, 0.86),
+        ("3-burns", Deed::Attack(0), 0.4),
+    ] {
+        until(&mut stage, what, |deed, share, _| deed == Some(wanted) && share > from);
+        behind(&mut stage, (hero, foe), at, far);
+        picture(&mut stage, &format!("{name}-{what}"));
+    }
+}
+
+/// The jaguar in its veil, and how it comes out of it when it warns.
+fn veil(far: f32, name: &str) {
+    let (mut stage, hero, foe) = duel(EnemyKind::GiaguaroDOmbra, 16.0);
+    let show = |stage: &mut Stage, what: &str| {
+        let at = feet(stage, foe);
+        behind(stage, (hero, foe), at, far);
+        picture(stage, &format!("{name}-{what}"));
+    };
+    play(&mut stage, 0.7);
+    show(&mut stage, "1-prowls");
+    until(&mut stage, "a warning", |deed, share, _| {
+        deed == Some(Deed::Windup) && share > 0.7
+    });
+    show(&mut stage, "2-warns");
+}
+
+/// Out of the ground: the soil trembles, it pushes itself up, and there it stands.
+fn rises(far: f32, name: &str) {
+    let (mut stage, hero, foe) = duel(EnemyKind::TrollDelleRadici, 8.0);
+    let at = feet(&mut stage, foe) + Vec3::Y * 0.5;
+    let mut passed = 0.0;
+    for (what, seconds) in [("1", 0.38), ("2", 0.55), ("3", 0.75), ("4", 1.3)] {
+        play(&mut stage, seconds - passed);
+        behind(&mut stage, (hero, foe), at, far);
+        picture(&mut stage, &format!("{name}-{what}"));
+        // The world went on for some frames while the picture was taken.
+        passed = seconds + 0.04;
+    }
+}
+
+/// As the player sees it, from behind the hero: one comes out of the ground, the ring appears, he steps aside, the roots miss him, and he strikes
+/// while the star shines. The same with the ray of a turret, and with the jaguar.
+fn sign_film(name: &str) {
+    let mut list = String::from("ffconcat version 1.0\n");
+    let mut count = 0;
+    for (kind, apart, seconds) in [
+        (EnemyKind::TrollDelleRadici, 8.0, 7.5),
+        (EnemyKind::TorrettaLaser, 12.0, 4.5),
+        (EnemyKind::GiaguaroDOmbra, 13.0, 6.0),
+    ] {
+        let (mut stage, hero, foe) = duel(kind, apart);
+        let now = |stage: &mut Stage| stage.world().resource::<Time<Virtual>>().elapsed_secs();
+        let start = now(&mut stage);
+        let mut eye: Option<(Vec3, Vec3)> = None;
+        let mut struck = 0.0;
+        let mut last = start;
+        while last - start < seconds {
+            let act = stage.world().get::<Act>(foe).copied().unwrap_or_default();
+            // As soon as the mark stands still he runs aside.
+            let flees = match act.deed {
+                Some(Deed::Windup) => act.share() > 0.82,
+                Some(Deed::Attack(_)) => act.share() < 0.4,
+                _ => false,
+            };
+            let (his, its) = (feet(&mut stage, hero), feet(&mut stage, foe));
+            let back = (his - its).with_y(0.0).normalize_or(Vec3::Z);
+            stage.world().resource_mut::<stand_in::Errand>().go =
+                if flees { Vec3::Y.cross(back) * 5.5 } else { Vec3::ZERO };
+            let open = stage.world().get::<Conditions>(foe).map_or(0.0, |now| now.exposed);
+            if open > 0.0 && last - struck > 0.45 {
+                struck = last;
+                stage.world().write_message(Strike {
+                    to: foe,
+                    by: Some(hero),
+                    damage: 12.0,
+                    harm: Harm::Blade,
+                    at: its + Vec3::Y,
+                    push: -back * 2.0,
+                    stun: 0.0,
+                });
+            }
+            // The camera follows softly.
+            let wanted = (his + back * 4.4 + Vec3::Y * 2.3, his.lerp(its, 0.45) + Vec3::Y * 1.0);
+            let eye = eye.get_or_insert(wanted);
+            *eye = (eye.0.lerp(wanted.0, 0.18), eye.1.lerp(wanted.1, 0.18));
+            let (from, to) = *eye;
+            look(&mut stage, from, to);
+            stage.play(1.0 / 60.0);
+            picture(&mut stage, &format!("{name}-{count:03}"));
+            let next = now(&mut stage);
+            let _ = writeln!(list, "file {name}-{count:03}.png\nduration {:.4}", next - last);
+            last = next;
+            count += 1;
+        }
+    }
+    let path = format!("{}/{name}.txt", folder());
+    std::fs::write(&path, list).unwrap_or_else(|why| panic!("{path}: {why}"));
+}
+
+/// The stand-in lets only what it knows run out.
+fn run_out(mut all: Query<&mut Conditions>) {
+    for mut conditions in &mut all {
+        conditions.exposed = (conditions.exposed - STEP_SECONDS).max(0.0);
+        conditions.guarded = (conditions.guarded - STEP_SECONDS).max(0.0);
+    }
+}
+
 /// Goes on without drawing, which is much faster.
 fn play(stage: &mut Stage, seconds: f32) {
     let draw = |stage: &mut Stage, is_active: bool| {
@@ -191,6 +432,7 @@ struct Set {
 fn set(far: f32) -> Set {
     let mut stage = Stage::new(|app| {
         app.add_plugins((Course(HeroId::Ambra), EnemiesPlugin, stand_in::build))
+            .add_systems(FixedUpdate, run_out.in_set(SimSet::Damage))
             .add_systems(OnEnter(AppState::InGame), |mut commands: Commands| {
                 commands.spawn((Camera3d::default(), MainCamera, Transform::default()));
             });

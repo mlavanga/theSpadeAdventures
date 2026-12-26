@@ -31,9 +31,14 @@ pub struct Encounters {
     pub high: f32,
     /// An ambush gives up at this distance after so many seconds.
     pub lost: (f32, f32),
-    /// The landmark in which each family lives, and how far around it is still home.
+    /// The landmark in which each family lives. All of it is home, and at least so many metres around its middle.
     pub homes: BTreeMap<Family, String>,
     pub home_reach: f32,
+    /// The landmark in which nobody is ambushed: see [`Director::spare`].
+    pub refuge: String,
+    /// How many times more often a kind of the later levels comes as long as the hero has not met it, and a family that a quest asks for.
+    pub unknown: f32,
+    pub wanted: f32,
     pub ambushes: Vec<Attacker>,
     /// Guards appear when the hero is closer than this to their seed, and are taken away beyond `leave`.
     pub arrive: f32,
@@ -75,6 +80,9 @@ fn yes() -> bool {
 pub struct Guard {
     pub seed: usize,
     pub kind: EnemyKind,
+    /// Who takes the place of one of them on Medio and Difficile: see [`Guard::who`].
+    #[serde(default)]
+    pub leader: Option<EnemyKind>,
     /// Distance from the seed.
     pub ring: (f32, f32),
     /// Fewest and most on each difficulty.
@@ -105,6 +113,23 @@ impl Guard {
     pub fn draw(&self, difficulty: Difficulty, rng: &mut Rng) -> u32 {
         let (fewest, most) = self.count(difficulty);
         fewest + rng.below((most - fewest + 1) as usize) as u32
+    }
+
+    /// Of which kind the guard with this number is. The first one, number 0, is the leader if there is one and he can be shown.
+    pub fn who(&self, number: u32, difficulty: Difficulty, ready: &[EnemyKind]) -> EnemyKind {
+        self.who_at(number, (difficulty, ts_rules::MAX_LEVEL), ready)
+    }
+
+    /// The same for a hero of this level: nobody leads the guards before his kind also attacks in the forest.
+    pub fn who_at(&self, number: u32, (difficulty, level): (Difficulty, u32), ready: &[EnemyKind]) -> EnemyKind {
+        let attacks = |one: &Attacker, leader: &EnemyKind| one.kind == *leader && level >= one.from_level;
+        let leads = |leader: &EnemyKind| {
+            number == 0
+                && difficulty != Difficulty::Facile
+                && ready.contains(leader)
+                && encounters().ambushes.iter().any(|one| attacks(one, leader))
+        };
+        self.leader.filter(leads).unwrap_or(self.kind)
     }
 }
 
@@ -141,6 +166,12 @@ pub struct Director {
     seconds: f32,
     /// Until the next ambush. Drawn anew after every fight.
     left: Option<f32>,
+    /// Middle and radius of the place in which nobody is ambushed.
+    refuge: Option<(Vec3, f32)>,
+    /// How often each of [`Encounters::ambushes`] could come when the last ambush was drawn, compared with the others.
+    odds: Vec<f32>,
+    /// The kinds that have come so far.
+    met: Vec<EnemyKind>,
 }
 
 impl Director {
@@ -149,7 +180,16 @@ impl Director {
             rng: Rng::new(seed, "encounters"),
             seconds: 0.0,
             left: None,
+            refuge: None,
+            odds: Vec::new(),
+            met: Vec::new(),
         }
+    }
+
+    /// From now on nobody is ambushed within this radius around this place: the middle and the radius of the landmark
+    /// [`Encounters::refuge`]. Those who hunt the hero already follow him there.
+    pub fn spare(&mut self, refuge: Option<(Vec3, f32)>) {
+        self.refuge = refuge;
     }
 
     /// Goes on by some seconds. Returns who attacks now.
@@ -179,53 +219,100 @@ impl Director {
         self.left = None;
         let (fewest, most) = trial.group;
         let count = (fewest as usize + self.rng.below((most - fewest + 1) as usize)).min(room);
+        self.weigh(moment);
         let mut group: Vec<EnemyKind> = Vec::with_capacity(count);
         for _ in 0..count {
-            group.extend(self.draw(moment, &group));
+            let next = self.draw(group.iter(), |_| true);
+            group.extend(next);
         }
         Some(group)
     }
 
-    /// No ambush comes here and now: neither in the first seconds nor near an altar.
+    /// No ambush comes here and now: neither in the first seconds nor near an altar nor in the village.
     pub fn is_quiet(&self, moment: &Moment) -> bool {
         let data = encounters();
-        let is_safe = |altar: &Vec3| flat(moment.hero - altar).length() < data.altar_quiet;
-        self.seconds < data.first_quiet || moment.altars.iter().any(is_safe)
+        let is_within = |middle: Vec3, reach: f32| flat(moment.hero - middle).length() < reach;
+        self.seconds < data.first_quiet
+            || moment.altars.iter().any(|altar| is_within(*altar, data.altar_quiet))
+            || self.refuge.is_some_and(|(middle, radius)| is_within(middle, radius))
     }
 
-    /// One more for the group.
-    fn draw(&mut self, moment: &Moment, group: &[EnemyKind]) -> Option<EnemyKind> {
+    /// Who can come here and now, and how often.
+    fn weigh(&mut self, moment: &Moment) {
         let data = encounters();
+        self.odds.clear();
+        self.odds.extend(data.ambushes.iter().map(|attacker| {
+            if !moment.ready.contains(&attacker.kind) || moment.level < attacker.from_level {
+                return 0.0;
+            }
+            let family = attacker.kind.family();
+            let is_home = moment.homes[family as usize]
+                .is_some_and(|(middle, radius)| flat(moment.hero - middle).length() < radius.max(data.home_reach));
+            let weight = if is_home { attacker.at_home } else { attacker.weight };
+            if moment.wanted == Some(family) {
+                weight * data.wanted
+            } else {
+                weight
+            }
+        }));
+    }
+
+    /// One more for a group in which these are already, if somebody who can come is right for it.
+    fn draw<'a>(
+        &mut self,
+        others: impl Iterator<Item = &'a EnemyKind> + Clone,
+        is_right: impl Fn(&EnemyKind) -> bool,
+    ) -> Option<EnemyKind> {
+        let data = encounters();
+        let comes_alone = |kind: &EnemyKind| data.ambushes.iter().any(|one| one.kind == *kind && one.alone);
+        let has_company = others.clone().any(comes_alone);
         let mut sum = 0.0;
         let mut chosen = None;
-        for attacker in &data.ambushes {
-            let is_here = moment.ready.contains(&attacker.kind) && moment.level >= attacker.from_level;
-            let is_full = group.iter().filter(|kind| **kind == attacker.kind).count() >= attacker.most;
-            if !is_here || is_full || (group.is_empty() && !attacker.alone) {
+        for (attacker, odds) in data.ambushes.iter().zip(&self.odds) {
+            let kind = attacker.kind;
+            let here = others.clone().filter(|other| **other == kind).count();
+            if *odds <= 0.0 || here >= attacker.most || !(attacker.alone || has_company) || !is_right(&kind) {
                 continue;
             }
-            let home = moment.homes[attacker.kind.family() as usize];
-            let is_home =
-                home.is_some_and(|(middle, radius)| flat(moment.hero - middle).length() < radius + data.home_reach);
-            let weight = if is_home { attacker.at_home } else { attacker.weight };
+            let is_unknown = attacker.from_level > first_level() && here == 0 && !self.met.contains(&kind);
+            let weight = if is_unknown { odds * data.unknown } else { *odds };
             sum += weight;
             if self.rng.unit() * sum < weight {
-                chosen = Some(attacker.kind);
+                chosen = Some(kind);
             }
         }
         chosen
     }
 
-    /// Makes sure that an ambush gets to a hero who is `height` metres above the ground: at least one of it flies then. Ask right
-    /// before it comes out of hiding, because until then he goes on climbing.
+    /// The last word on an ambush before it comes out of hiding. It has to get to a hero who is `height` metres above the ground: whoever
+    /// only fights down there stays away for somebody else, and at least one of them flies. Ask as late as possible, because until then
+    /// he goes on climbing. Those who come now he knows from then on.
     pub fn reach(&mut self, group: &mut [EnemyKind], height: f32) {
-        let data = encounters();
+        if height > encounters().high {
+            for index in 0..group.len() {
+                if !species(group[index]).reaches_up() {
+                    let (before, after) = (&group[..index], &group[index + 1..]);
+                    let other = self.draw(before.iter().chain(after), |kind| species(*kind).reaches_up());
+                    group[index] = other.unwrap_or(group[index]);
+                }
+            }
+            self.lend_wings(group);
+        }
+        for kind in group {
+            if !self.met.contains(kind) {
+                self.met.push(*kind);
+            }
+        }
+    }
+
+    /// Puts somebody who flies into the last place unless one of them does.
+    fn lend_wings(&mut self, group: &mut [EnemyKind]) {
         let flies = |kind: &EnemyKind| species(*kind).flies();
-        if height <= data.high || group.iter().any(flies) {
+        if group.iter().any(flies) {
             return;
         }
         let mut sum = 0.0;
-        for attacker in data.ambushes.iter().filter(|attacker| flies(&attacker.kind)) {
+        for attacker in encounters().ambushes.iter().filter(|attacker| flies(&attacker.kind)) {
             sum += attacker.weight;
             if self.rng.unit() * sum < attacker.weight
                 && let Some(last) = group.last_mut()
@@ -313,9 +400,10 @@ mod tests {
 
     use super::*;
     use crate::field::tests::{plain, trunk};
+    use crate::heading;
 
     const STEP: f32 = 0.05;
-    /// The kinds that are in the game.
+    /// The kinds that attack from the beginning, those of the base game.
     const TRIED: [EnemyKind; 3] = [
         EnemyKind::RagnoTessitore,
         EnemyKind::DroneSegatore,
@@ -333,6 +421,359 @@ mod tests {
             wanted: None,
             enemies: 0,
             is_fighting: false,
+        }
+    }
+
+    /// The table of the design: how often anywhere and at home, how many at most, whether alone as well, and from which level on.
+    const TABLE: [(EnemyKind, f32, f32, usize, bool, u32); 9] = [
+        (EnemyKind::RagnoTessitore, 3.0, 5.0, 5, true, 1),
+        (EnemyKind::DroneSegatore, 2.2, 6.0, 3, true, 1),
+        (EnemyKind::TrollDiFango, 1.2, 8.0, 2, true, 1),
+        (EnemyKind::GiaguaroDOmbra, 1.5, 4.5, 2, true, 3),
+        (EnemyKind::SentinellaTrivella, 1.0, 3.0, 2, true, 3),
+        (EnemyKind::TrollDelleRadici, 0.8, 2.4, 1, true, 4),
+        (EnemyKind::PiantaCarnivora, 0.6, 1.8, 1, false, 3),
+        (EnemyKind::TorrettaLaser, 0.3, 1.5, 2, false, 4),
+        (EnemyKind::TrollDiPietra, 0.4, 1.2, 1, true, 6),
+    ];
+
+    /// The middles of the zones, in the order of the families, with the radius of the new map.
+    const HOMES: [Option<(Vec3, f32)>; 3] = [
+        Some((vec3(0.0, 0.0, 0.0), 120.0)),
+        Some((vec3(500.0, 0.0, 0.0), 120.0)),
+        Some((vec3(0.0, 0.0, 500.0), 120.0)),
+    ];
+
+    /// The next ambush, after some minutes in a few steps.
+    fn next(director: &mut Director, moment: &Moment) -> Vec<EnemyKind> {
+        (0..100)
+            .find_map(|_| director.step(20.0, moment))
+            .expect("an ambush comes")
+    }
+
+    /// How often each kind of the table is chosen when these are already there.
+    fn expected(weight: impl Fn(usize) -> f32, level: u32, others: &[EnemyKind]) -> [f32; 9] {
+        let has_company = others
+            .iter()
+            .any(|kind| TABLE.iter().any(|row| row.0 == *kind && row.4));
+        let mut shares = [0.0; 9];
+        for (index, (kind, _, _, most, alone, from)) in TABLE.iter().enumerate() {
+            let is_full = others.iter().filter(|other| *other == kind).count() >= *most;
+            if level >= *from && !is_full && (*alone || has_company) {
+                shares[index] = weight(index);
+            }
+        }
+        let sum: f32 = shares.iter().sum();
+        shares.map(|share| share / sum)
+    }
+
+    /// Compares the first two of ten thousand ambushes with what is expected.
+    fn compare(what: &str, moment: &Moment, weight: impl Fn(usize) -> f32 + Copy) {
+        const DRAWS: usize = 10_000;
+        let mut director = Director::new(moment.level.into());
+        let of = |kind: EnemyKind| TABLE.iter().position(|row| row.0 == kind).expect("no lord comes");
+        let (mut first, mut second, mut pairs) = ([0.0_f32; 9], [0.0_f32; 9], 0.0);
+        for kind in moment.ready {
+            // He knows them all.
+            director.reach(&mut [*kind], 0.0);
+        }
+        for _ in 0..DRAWS {
+            let group = next(&mut director, moment);
+            assert!((moment.trial.group.0 as usize..=moment.trial.group.1 as usize).contains(&group.len()));
+            for (kind, .., most, alone, from) in TABLE {
+                let count = group.iter().filter(|other| **other == kind).count();
+                assert!(
+                    count <= most && (count == 0 || moment.level >= from),
+                    "{what}: {group:?}"
+                );
+                assert!(alone || group[0] != kind, "{what}: {group:?}");
+            }
+            first[of(group[0])] += 1.0 / DRAWS as f32;
+            if let Some(kind) = group.get(1) {
+                second[of(*kind)] += 1.0;
+                pairs += 1.0;
+            }
+        }
+        let expected_first = expected(weight, moment.level, &[]);
+        let mut expected_second = [0.0; 9];
+        for (index, share) in expected_first.iter().enumerate() {
+            let given = expected(weight, moment.level, &[TABLE[index].0]);
+            expected_second = std::array::from_fn(|other| expected_second[other] + share * given[other]);
+        }
+        for (index, row) in TABLE.iter().enumerate() {
+            for (place, share, wanted) in [
+                ("first", first[index], expected_first[index]),
+                ("second", second[index] / pairs, expected_second[index]),
+            ] {
+                assert!(
+                    (share - wanted).abs() < 0.018 && (share > 0.0) == (wanted > 0.0),
+                    "{what}: {:?} is the {place} in {share:.3} of the ambushes instead of {wanted:.3}",
+                    row.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_shares_are_those_of_the_table() {
+        let anywhere = |index: usize| TABLE[index].1;
+        for level in [3, 4, 5, 6, 20] {
+            for difficulty in Difficulty::ALL {
+                let moment = Moment {
+                    level,
+                    ready: EnemyKind::ALL,
+                    homes: HOMES,
+                    hero: vec3(250.0, 0.0, 250.0),
+                    ..moment(trial(*difficulty))
+                };
+                compare("anywhere", &moment, anywhere);
+            }
+        }
+        for own in Family::ALL {
+            let (middle, _) = HOMES[*own as usize].expect("everybody has a home");
+            let at_home = |index: usize| {
+                let (kind, anywhere, at_home, ..) = TABLE[index];
+                if kind.family() == *own { at_home } else { anywhere }
+            };
+            let twice = |index: usize| at_home(index) * if TABLE[index].0.family() == *own { 2.0 } else { 1.0 };
+            let moment = Moment {
+                level: 9,
+                ready: EnemyKind::ALL,
+                homes: HOMES,
+                hero: middle + vec3(80.0, 3.0, -60.0),
+                ..moment(trial(Difficulty::Medio))
+            };
+            compare("at home", &moment, at_home);
+            let moment = Moment {
+                wanted: Some(*own),
+                ..moment
+            };
+            compare("at home, and a quest asks for them", &moment, twice);
+        }
+    }
+
+    /// The base game must not change for those who begin: the same seed gives the same ambushes as there.
+    #[test]
+    fn at_the_first_two_levels_everything_is_drawn_as_before() {
+        let as_before = |mut rng: Rng, trial: &Trial| {
+            let count = trial.group.0 + rng.below((trial.group.1 - trial.group.0 + 1) as usize) as u32;
+            let mut group = Vec::new();
+            for _ in 0..count {
+                let (mut sum, mut chosen) = (0.0, None);
+                for (kind, weight, _, most, ..) in &TABLE[..3] {
+                    if group.iter().filter(|other| *other == kind).count() < *most {
+                        sum += weight;
+                        if rng.unit() * sum < *weight {
+                            chosen = Some(*kind);
+                        }
+                    }
+                }
+                group.extend(chosen);
+            }
+            (group, rng.bits())
+        };
+        for difficulty in Difficulty::ALL {
+            for level in [1, 2] {
+                let moment = Moment {
+                    level,
+                    ready: EnemyKind::ALL,
+                    ..moment(trial(*difficulty))
+                };
+                let mut director = Director::new(11);
+                let mut ambushes = 0;
+                while ambushes < 1000 {
+                    let before = director.rng.clone();
+                    let Some(mut group) = director.step(STEP, &moment) else {
+                        continue;
+                    };
+                    director.reach(&mut group, 0.0);
+                    let after = director.rng.clone().bits();
+                    assert_eq!(
+                        (group, after),
+                        as_before(before, moment.trial),
+                        "{difficulty:?}, level {level}"
+                    );
+                    ambushes += 1;
+                }
+            }
+        }
+    }
+
+    /// A small landmark is the middle of a zone, a big one is all of it.
+    #[test]
+    fn home_is_the_landmark_and_at_least_what_lies_around_it() {
+        let trial = trial(Difficulty::Medio);
+        for (radius, reach) in [(25.0, 65.0), (120.0, 120.0)] {
+            for (apart, is_home) in [(0.0, true), (reach - 1.0, true), (reach + 1.0, false)] {
+                let middle = vec3(40.0, 2.0, -300.0);
+                let moment = Moment {
+                    hero: middle + heading(1.0) * apart + Vec3::Y * 11.0,
+                    homes: [Some((middle, radius)); 3],
+                    level: 9,
+                    ready: EnemyKind::ALL,
+                    ..moment(trial)
+                };
+                let mut director = Director::new(1);
+                director.weigh(&moment);
+                let wanted = TABLE.map(|row| if is_home { row.2 } else { row.1 });
+                assert_eq!(director.odds, wanted, "{apart} m from a landmark of {radius} m");
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_is_ambushed_in_the_village() {
+        let world = include_str!("../../../assets/data/world.ron");
+        let names = encounters().homes.values().chain([&encounters().refuge]);
+        for name in names {
+            assert!(world.contains(&format!("\"{name}\"")), "there is no landmark {name}");
+        }
+        let trial = trial(Difficulty::Difficile);
+        let mut director = Director::new(9);
+        let village = (vec3(0.0, 4.0, 90.0), 105.0);
+        director.spare(Some(village));
+        let mut ambushes = |apart: f32| {
+            let moment = Moment {
+                hero: village.0 + heading(2.0) * apart,
+                ..moment(trial)
+            };
+            let steps = (0..(1200.0 / STEP) as u32).filter(|_| director.step(STEP, &moment).is_some());
+            let count = steps.count();
+            assert_eq!(
+                director.is_quiet(&moment),
+                apart < 105.0,
+                "an ambush that hides must not come out"
+            );
+            count
+        };
+        assert_eq!(ambushes(0.0), 0);
+        assert_eq!(ambushes(104.0), 0);
+        assert!(ambushes(106.0) > 20);
+        assert_eq!(ambushes(60.0), 0);
+        // Nobody knows of a village: as before.
+        director.spare(None);
+        assert!(!director.is_quiet(&Moment {
+            hero: village.0,
+            ..moment(trial)
+        }));
+    }
+
+    #[test]
+    fn who_is_new_comes_three_times_as_often_until_he_has_come() {
+        let trial = trial(Difficulty::Medio);
+        let moment = Moment {
+            level: 3,
+            ready: EnemyKind::ALL,
+            ..moment(trial)
+        };
+        // Weights at level 3 for the first of a group, new ones times three: 3, 2.2, 1.2, 4.5, 3.
+        let share = |meets: &[EnemyKind], kind: EnemyKind| {
+            let mut count = 0.0;
+            for seed in 0..10_000 {
+                let mut director = Director::new(seed);
+                director.reach(&mut meets.to_vec(), 0.0);
+                let group = next(&mut director, &moment);
+                count += f32::from(u8::from(group[0] == kind)) / 10_000.0;
+            }
+            count
+        };
+        let (jaguar, drill) = (EnemyKind::GiaguaroDOmbra, EnemyKind::SentinellaTrivella);
+        for (meets, kind, wanted) in [
+            (&[][..], jaguar, 4.5 / 13.9),
+            (&[], EnemyKind::RagnoTessitore, 3.0 / 13.9),
+            (&[jaguar], jaguar, 1.5 / 10.9),
+            (&[jaguar], drill, 3.0 / 10.9),
+            (&[jaguar, drill], drill, 1.0 / 8.9),
+        ] {
+            let share = share(meets, kind);
+            assert!(
+                (share - wanted).abs() < 0.015,
+                "{kind:?} comes in {share:.3} instead of {wanted:.3} after {meets:?}"
+            );
+        }
+        // Whoever was drawn but never came is still unknown, and one ambush does not consist of the same surprise twice.
+        let (mut pairs, mut firsts) = (0, 0);
+        for seed in 0..4000 {
+            let mut director = Director::new(seed);
+            let group = next(&mut director, &moment);
+            assert!(director.met.is_empty());
+            firsts += u32::from(group[0] == jaguar);
+            pairs += u32::from(group[..2] == [jaguar, jaguar]);
+        }
+        // 3, 2.2, 1.2, 1.5, 3 and the plant with 1.8.
+        let share = f64::from(pairs) / f64::from(firsts);
+        assert!((share - 1.5 / 12.7).abs() < 0.03, "{share}");
+    }
+
+    #[test]
+    fn whoever_only_fights_on_the_ground_does_not_come_to_a_hero_in_the_trees() {
+        let moment = Moment {
+            level: 9,
+            ready: EnemyKind::ALL,
+            ..moment(trial(Difficulty::Difficile))
+        };
+        let stays_below = |kind: &EnemyKind| !species(*kind).reaches_up();
+        let below = [
+            EnemyKind::GiaguaroDOmbra,
+            EnemyKind::SentinellaTrivella,
+            EnemyKind::TrollDelleRadici,
+        ];
+        let mut director = Director::new(21);
+        let (mut changed, mut sent) = (0, BTreeMap::new());
+        for _ in 0..3000 {
+            let group = next(&mut director, &moment);
+            let mut above = group.clone();
+            director.reach(&mut above, 9.0);
+            assert_eq!(above.len(), group.len());
+            assert!(
+                !above.iter().any(|kind| below.contains(kind) || stays_below(kind)),
+                "{above:?}"
+            );
+            assert!(above.iter().any(|kind| species(*kind).flies()), "{above:?}");
+            for (index, (kind, .., most, alone, _)) in TABLE.iter().enumerate() {
+                let count = above.iter().filter(|other| *other == kind).count();
+                assert!(count <= *most, "{above:?}");
+                assert!(*alone || count < above.len(), "{above:?}");
+                *sent.entry(index).or_insert(0) += count;
+            }
+            // Nobody else is sent away, except the last one for somebody who flies.
+            for (before, after) in group.iter().zip(&above).take(group.len() - 1) {
+                assert!(before == after || stays_below(before), "{group:?} became {above:?}");
+            }
+            changed += u32::from(above != group);
+        }
+        assert!(changed > 500, "only {changed} of 3000 ambushes were changed");
+        assert!(
+            !director.met.iter().any(stays_below),
+            "he has met nobody who stayed below"
+        );
+        assert!(sent.values().filter(|count| **count > 50).count() == 6, "{sent:?}");
+    }
+
+    #[test]
+    fn a_new_kind_leads_the_guards_of_two_seeds() {
+        let guard = |seed| encounters().guards.iter().find(|guard| guard.seed == seed);
+        for (seed, usual, leader) in [
+            (0, EnemyKind::TrollDiFango, None),
+            (1, EnemyKind::DroneSegatore, Some(EnemyKind::SentinellaTrivella)),
+            (2, EnemyKind::RagnoTessitore, Some(EnemyKind::GiaguaroDOmbra)),
+        ] {
+            let guard = guard(seed).expect("every seed is guarded");
+            for difficulty in Difficulty::ALL {
+                for number in 0..3 {
+                    let is_new = number == 0 && *difficulty != Difficulty::Facile;
+                    let wanted = leader.filter(|_| is_new).unwrap_or(usual);
+                    assert_eq!(guard.who(number, *difficulty, EnemyKind::ALL), wanted, "{difficulty:?}");
+                    // Whoever cannot be shown yet stays at home.
+                    assert_eq!(guard.who(number, *difficulty, &TRIED), usual);
+                    // Nor does anybody new come to a beginner: the first two levels are those of the base game.
+                    for level in 1..=20 {
+                        let wanted = if level < 3 { usual } else { wanted };
+                        let who = guard.who_at(number, (*difficulty, level), EnemyKind::ALL);
+                        assert_eq!(who, wanted, "{difficulty:?}, level {level}");
+                    }
+                }
+            }
         }
     }
 

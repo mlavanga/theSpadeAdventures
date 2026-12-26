@@ -15,7 +15,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec3, vec3};
 use ts_ai::{
-    Brain, Director, Field, Form as Way, Landing, Moment, Mood, Neighbour, Plan, Scene, Shot, Turns, encounters,
+    Brain, Comes, Director, Field, Form as Way, Landing, Moment, Mood, Neighbour, Plan, Scene, Shot, Turns, encounters,
     species,
 };
 use ts_arsenal::{Blow, Form, Push, Spell, faces, flat as level, power, steer, weapon};
@@ -89,6 +89,7 @@ struct Foe {
     body: Mover,
     yaw: f32,
     life: f32,
+    full: f32,
     push: Vec3,
     now: Conditions,
     plan: Plan,
@@ -385,20 +386,26 @@ impl Fight {
         for (id, kind) in group.into_iter().enumerate() {
             let body = species(kind);
             let place = loop {
-                let place = center + fight.rng.heading() * fight.rng.range(0.0, 4.5);
+                let mut place = center + fight.rng.heading() * fight.rng.range(0.0, 4.5);
+                if let Comes::Rises { ring, .. } = body.comes {
+                    // Out of the ground, right before him.
+                    place = place.normalize() * fight.rng.range(ring.0, ring.1);
+                }
                 if fight.field.is_free(&fight.solids, place, body.radius) {
                     break place;
                 }
             };
             let mut brain = Brain::new(kind, id as u32, seed, None);
             brain.alarm(Vec3::ZERO);
+            let full = (body.life * trial.enemy_life * trial.strength(level)).round();
             fight.foes.push(Foe {
                 kind,
                 id: id as u32,
                 brain,
                 body: Mover::at(body.shape(), place + Vec3::Y * if body.flies() { 1.4 } else { 0.05 }),
                 yaw: 0.0,
-                life: (body.life * trial.enemy_life * trial.strength(level)).round(),
+                life: full,
+                full,
                 push: Vec3::ZERO,
                 now: Conditions::default(),
                 plan: Plan::default(),
@@ -1194,7 +1201,7 @@ impl Fight {
                 is_at_altar: false,
                 gaze: self.hero.forward,
                 others: &others,
-                life: 1.0,
+                life: foe.life / foe.full,
                 pace: foe.now.pace(),
                 is_distracted: foe.now.distracted > 0.0,
                 trial: &trial,

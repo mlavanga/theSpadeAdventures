@@ -10,7 +10,7 @@ use crate::{Bound, EnemyKind, HeroId};
 /// Ancient seeds to be found before the heart of the forest can be rekindled.
 pub const SEEDS: u8 = 3;
 /// The forest of this program. Whoever moves places in `assets/data/world.ron` raises it: then nobody wakes up inside a tree.
-pub const MAP: u32 = 1;
+pub const MAP: u32 = 2;
 
 keyed! {
     /// Affects enemies that appear after the change (plan 5.6). The default is `Facile`.
