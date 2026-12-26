@@ -4,7 +4,7 @@ Single source of truth for the project's state (plan §8.7). A fresh session res
 
 **Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`). `main` holds the state of 26 December 2026, noon: the large forest,
 new minds for the enemies, signs over them, the display and pages for fingers, the app for Android. The jaguar is written but not sent to the player yet, the three lords sleep, water
-still looks like mud. App, desktop program and server in `dist/` of both laptops are built from it.
+still looks like mud. App, desktop program and server in `dist/` of this laptop are built from it; the second laptop gets them when it is back in the network.
 The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is
 `docs/workflow/full/README.md`. The work happens in the git worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the
 gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (private; nothing else is ever pushed there, no tags). **Next action:** the run
@@ -29,6 +29,18 @@ four work at the same moment. On 26 December in the morning the owner set this o
 | `day-26-a.json`, `day-26-b.json` | The two runs planned for this day | the first was paused at 10:45 on the owner's wish, for the app and the second laptop. E9 (minds of the enemies) is finished and reviewed. What the others had written was completed by the integrator, passes all gates and is in `main`, but nobody else has reviewed it |
 | `day-26-c.json` | Both in one: E5 Giaguaro into the game with all signs, **M5 water**, K2 journeys, **E10 the three lords**, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, W7 last look at all 22 places, N1 review of the app and the hole of the camera, K6 films, T4 trial by touch, A12 the lords' quest, E16 fair fights, Q1 the whole way and the guide. Each part begins with the review of what was completed this morning | in work since noon |
 | End | Judges and repairs, packages for all systems, final report | |
+
+**What the packages of noon do** (built from `f1c01b6` with every part compiled anew; app, desktop program and website hold word for word the same texts and data):
+
+| | Result |
+|---|---|
+| Gates | `cargo xtask ci --quick`: 84 steps passed; the one that failed (a line too long in LEGGIMI) is repaired and its 70 tests pass |
+| App | whole trial on the virtual phone: new game, moving, home key, back key, process ended, *Continua* at the same place. On the Galaxy S26 Ultra ran the version of 11:12, which has the same files except the program itself |
+| Server | 24 402 answers in 30 s without a failure, 15 MB of memory |
+| Desktop program | 85 s of play by keys, 796 MB from start to end, closes cleanly, asks for nothing above glibc 2.34 |
+| Loading in Chrome | title after 5.7 s, the second time after 3.7 s (limits 20 and 8) |
+| **Speed in Chrome** | **54 to 55 pictures a second at full screen on this laptop, every tenth one takes 33 ms: below the limits** (55, 95 % within 22 ms; the base game had 59.0 and 18.8 ms). Whoever adds something to the picture has to save as much; before the end it has to come back below the limits |
+| Second laptop | went offline at 11:52, before the packages were ready. It still has the app of 11:04 and the Linux package of the base game. `artifacts/full/node/final/deliver.sh there` brings the new files and compares all of them |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
 Carnivora and Torretta Laser (E7, E8), things worth finding and bridges (W8, W9, W10), Mirta's own body (A3), hair and cloth that move (H2), litter, roots and vines (F3,

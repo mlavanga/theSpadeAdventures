@@ -39,7 +39,7 @@ Nothing was built, started or measured for this page. What it says about the cod
 | 24 | **[code]** C1 adds `Quality::Ultra` without `crates/quality` | Ground: `Ultra` is the same as `Alto` until R3, and the options hide it while `Offers.ultra` is false | `director.rs` has two complete matches on `Quality` |
 | 25 | `ui/src/look` lies in `crates/ui`, but `crates/hud` compiles it too (`#[path]`), and A6 and A8 run at the same time | Only the Ground, E14, K4 and K5 change it; A6, A7 and A8 leave it alone | In the waves of those three nobody else has `hud` or `ui` |
 | 26 | Title: 1.9 s are left with a full cache; every part adds some | World 1.0 s, everybody else together 0.5 s. People, Mirta and new sounds load after the title. M3 makes the map of the light shafts finer (256 to 512 points) only if it fits | Limit 8 s |
-| 27 | Program: 16.4 of 17 MB, and every part adds some | E4 also bakes the three bodies of today, so that their code leaves the web program | 0.6 MB are left for all |
+| 27 | Program: 16.4 of 17 MB, and every part adds some | E4 also bakes the three bodies of today, so that their code leaves the web program | 0.6 MB were left for all; since 26 December the limit is 18 MB and 1 MB is left (ADR-001, 20) |
 
 ## 2. The Ground: all changes to `crates/core` and `crates/contracts`
 
@@ -223,7 +223,7 @@ Never: the Ground, W2 to W7, R1, R2, F1, F2, M2, M5, A1, A4 to A9, A11, A12, E2 
 | Is a chain of vines fast enough? 3.4 to 4.4 m/s today, running 6 | K2, wave 4, on the new map | Shorter waits in `hero.ron`; below 4.4 m/s the crowns pay only over water, and the report says so |
 | Are the twelve kinds fair, three bosses among them? | E16, wave 4; integrator runs the same test again after wave 6 | `enemies.md` §11: weight x 0.5, boss life x 0.8, rank III as II |
 | What does water cost? | Integrator, after wave 5, bench | Fewer things in water, half of the litter |
-| Packed size of the program (16.4 of 17 MB) | Integrator, after every wave | Above 16.9: nothing new before something has left; a higher limit only by ADR |
+| Packed size of the program (17.0 of 18 MB) | Integrator, after every wave | Above 17.9: nothing new before something has left; a higher limit only by ADR |
 | Do WebGPU's limits apply with `WGPU_SETTINGS_PRIO=webgpu`? | M6, in its first minutes | T2 is proven on Vulkan only, and G1 goes |
 | Does the package start elsewhere? | K10: `ldd` of Debian 13, empty HOME (`cargo xtask dist` already refuses more than glibc 2.35). Windows, macOS, Safari: the owner, five minutes each, list in `README.md` | Whatever does not start plays in the browser |
 | Does Chromium keep files that came with an untrusted certificate? | K11, before it builds | K11 is dropped |
