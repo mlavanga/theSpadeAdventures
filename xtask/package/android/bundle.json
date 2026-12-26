@@ -1,0 +1,6 @@
+{
+  "optimizations": {
+    "splitsConfig": { "splitDimension": [ { "value": "LANGUAGE", "negate": true } ] },
+    "uncompressNativeLibraries": { "enabled": true, "alignment": "PAGE_ALIGNMENT_16K" }
+  }
+}

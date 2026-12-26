@@ -2,19 +2,23 @@
 <!-- What Android knows about the app. `cargo xtask android` adds the version. There is no Java in it, and it asks for no permission. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thespade.adventures">
 
-    <!-- 34 keeps the way back an ordinary key. From 35 on the system also decides by itself how the window and its bars share the screen. -->
-    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <!-- Google Play takes new apps only for Android 16 or newer. The window reaches below the bars of the system then, whatever it asks for:
+         the game hides them (`crates/app/src/system.rs`). -->
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- Vulkan 1.0: the engine draws with nothing else on Android. -->
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400000" android:required="true" />
 
+    <!-- Without the word about the callback the way back is no key any more from 36 on, and the system would close the game instead of its page
+         (`crates/app/src/away.rs`). -->
     <application
         android:label="@string/name"
         android:icon="@mipmap/icon"
         android:theme="@style/Game"
         android:appCategory="game"
         android:hasCode="false"
-        android:extractNativeLibs="false">
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="false">
 
         <!-- The engine starts once in a process, so nothing may start the activity again: no phone that turns round, learns another language or
              gets other colours (`assetsPaths`). -->

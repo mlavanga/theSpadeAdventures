@@ -2,6 +2,9 @@
 //! newer. There is no Java in it and no Gradle behind it: the tools of the Android SDK put the library, the assets and the description of the app
 //! in `package/android` together, and sign it with the key of the game, which only its owner has, or with the one that the SDK makes for every
 //! computer.
+//!
+//! Google Play takes no apps but bundles, out of which it makes an app for each kind of device: `--bundle` makes `dist/TheSpade-android.aab` out
+//! of the same parts.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,6 +42,9 @@ pub struct Args {
     /// Becomes dist/TheSpade-android-emulator.apk
     #[arg(long, conflicts_with = "test")]
     emulator: bool,
+    /// The bundle for Google Play as well: dist/TheSpade-android.aab. The variable BUNDLETOOL names Google's tool for it
+    #[arg(long, conflicts_with_all = ["test", "emulator"])]
+    bundle: bool,
     /// Without the optimisation of the game as a whole, which takes half an hour of work each time: for trials, because the game runs slower.
     /// The first time everything is compiled for it once more
     #[arg(long)]
@@ -84,6 +90,7 @@ pub fn run_if_possible(out: &Path, fast: bool) -> Result<()> {
     let args = Args {
         test: false,
         emulator: false,
+        bundle: false,
         fast,
         build: native::CROSS.into(),
         jobs: None,
@@ -99,6 +106,8 @@ pub fn run_if_possible(out: &Path, fast: bool) -> Result<()> {
 
 fn make(tools: &Tools, args: &Args, out: &Path) -> Result<()> {
     let Chip(triple, place) = tools.chip;
+    // Asked before the build, for nobody wants to hear half an hour later that something is missing.
+    let bundletool = args.bundle.then(bundletool).transpose()?;
     let end = match args.profile() {
         "release" => ". At the end the game is optimised as a whole: for minutes nothing seems to happen",
         _ => "",
@@ -126,17 +135,31 @@ fn make(tools: &Tools, args: &Args, out: &Path) -> Result<()> {
     for mut step in tools.pack(&root, &stage, args.is_for_scripts(), &key, &app) {
         proc::capture(&mut step)?;
     }
-    files::remove_folder(&stage)?;
-    let size = std::fs::metadata(&app)
-        .with_context(|| app.display().to_string())?
-        .len() as f64
-        / 1e6;
     println!(
-        "ready to be copied to a phone: {} ({size:.0} MB), signed with {}",
+        "ready to be copied to a phone: {} ({:.0} MB), signed with {}",
         app.display(),
+        megabytes(&app)?,
         key.name()
     );
-    Ok(())
+    if let Some(bundletool) = bundletool {
+        let bundle = out.join("TheSpade-android.aab");
+        tools.bundle(&root, &stage, &key, &bundletool, &bundle)?;
+        let signed = match key.password_file {
+            Some(_) => format!("signed with {}", key.name()),
+            None => format!("without a signature, and Google wants one: {KEY} names the key"),
+        };
+        println!(
+            "for Google Play: {} ({:.0} MB), {signed}",
+            bundle.display(),
+            megabytes(&bundle)?
+        );
+    }
+    files::remove_folder(&stage)
+}
+
+fn megabytes(file: &Path) -> Result<f64> {
+    let about = std::fs::metadata(file).with_context(|| file.display().to_string())?;
+    Ok(about.len() as f64 / 1e6)
 }
 
 /// Puts everything into the folder `stage` that becomes a part of the app.
@@ -284,33 +307,42 @@ impl Tools {
         strip
     }
 
-    /// The steps from the folder `stage` to the finished and tested app, one after another.
-    fn pack(&self, root: &Path, stage: &Path, is_test: bool, key: &Key, app: &Path) -> Vec<Command> {
-        let package = root.join("xtask").join("package").join("android");
-        let [pictures, raw, straight] = ["pictures.zip", "raw.apk", "straight.apk"].map(|name| stage.join(name));
-        let program = |name: &str| Command::new(self.build_tools.join(tool(name)));
+    fn program(&self, name: &str) -> Command {
+        Command::new(self.build_tools.join(tool(name)))
+    }
 
-        let mut compile = program("aapt2");
-        compile
-            .arg("compile")
-            .arg("--dir")
-            .arg(package.join("res"))
-            .arg("-o")
-            .arg(&pictures);
-        let mut link = program("aapt2");
+    /// Packs the description of the app with its version, its icon and its name. The pictures have to be compiled by then.
+    fn link(&self, root: &Path, stage: &Path, out: &Path) -> Command {
+        let mut link = self.program("aapt2");
         link.arg("link").arg("-I").arg(&self.platform);
-        link.arg("--manifest").arg(package.join("AndroidManifest.xml"));
+        link.arg("--manifest").arg(about(root).join("AndroidManifest.xml"));
         link.args([
             "--version-name",
             env!("CARGO_PKG_VERSION"),
             "--version-code",
             &code(env!("CARGO_PKG_VERSION")),
         ]);
+        link.arg("-o").arg(out).arg(stage.join(PICTURES));
+        link
+    }
+
+    /// The steps from the folder `stage` to the finished and tested app, one after another.
+    fn pack(&self, root: &Path, stage: &Path, is_test: bool, key: &Key, app: &Path) -> Vec<Command> {
+        let [raw, straight] = ["raw.apk", "straight.apk"].map(|name| stage.join(name));
+        let program = |name: &str| self.program(name);
+
+        let mut compile = program("aapt2");
+        compile
+            .arg("compile")
+            .arg("--dir")
+            .arg(about(root).join("res"))
+            .arg("-o")
+            .arg(stage.join(PICTURES));
+        let mut link = self.link(root, stage, &raw);
         link.arg("-A").arg(stage.join("assets"));
         if is_test {
             link.arg("--debug-mode");
         }
-        link.arg("-o").arg(&raw).arg(&pictures);
         // Not compressed: so Android need not unpack it first, and maps it into the memory as it lies there.
         let mut add = Command::new("zip");
         add.args(["-q", "-0", "-X", "raw.apk"])
@@ -331,6 +363,81 @@ impl Tools {
         check.arg("-c").args(pages).arg("4").arg(app);
         vec![compile, link, add, align, sign, verify, check]
     }
+
+    /// The bundle for Google Play out of the same folder, once the app is packed. The tool of Google wants the description in a format of its own
+    /// and says whether the bundle is whole.
+    fn bundle(&self, root: &Path, stage: &Path, key: &Key, bundletool: &Path, bundle: &Path) -> Result<()> {
+        let [described, description] = ["described.zip", "AndroidManifest.xml"];
+        proc::capture(self.link(root, stage, &stage.join(described)).arg("--proto-format"))?;
+        proc::capture(
+            java_program("sun.tools.jar.Main")
+                .args(["-xf", described])
+                .current_dir(stage),
+        )?;
+        files::create_folder(&stage.join("manifest"))?;
+        std::fs::rename(stage.join(description), stage.join("manifest").join(description))
+            .context("the description of the app is missing")?;
+        let parts = ["manifest", "resources.pb", "res", "assets", "lib"];
+        let mut zip = Command::new("zip");
+        zip.args(["-q", "-r", "-D", "-X", "base.zip"]).args(parts);
+        proc::capture(zip.current_dir(stage))?;
+
+        let tool = |command: &str, files: &[(&str, &Path)]| {
+            let mut tool = Command::new("java");
+            tool.arg("-jar").arg(bundletool).arg(command);
+            for (name, file) in files {
+                let mut word = std::ffi::OsString::from(format!("--{name}="));
+                word.push(file);
+                tool.arg(word);
+            }
+            tool
+        };
+        let parts: [(&str, &Path); 3] = [
+            ("modules", &stage.join("base.zip")),
+            ("config", &about(root).join("bundle.json")),
+            ("output", bundle),
+        ];
+        proc::capture(tool("build-bundle", &parts).arg("--overwrite"))?;
+        proc::capture(&mut tool("validate", &[("bundle", bundle)]))?;
+        if let Some(password_file) = &key.password_file {
+            proc::capture(&mut key.sign(password_file, bundle))?;
+            let answer = proc::capture(java_program(SIGNER).arg("-verify").arg(bundle))?;
+            let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
+            ensure!(answer.contains("jar verified"), "the signature is not valid: {answer}");
+        }
+        Ok(())
+    }
+}
+
+/// The pictures and names of the app as Android wants them.
+const PICTURES: &str = "pictures.zip";
+
+/// The folder with everything that Android has to know about the app.
+fn about(root: &Path) -> PathBuf {
+    root.join("xtask").join("package").join("android")
+}
+
+/// A program that is a part of Java. Not every system has a command for it.
+fn java_program(name: &str) -> Command {
+    let mut java = Command::new("java");
+    java.arg("-m").arg(format!("jdk.jartool/{name}"));
+    java
+}
+
+/// Signs what is no app yet. `apksigner` takes only apps.
+const SIGNER: &str = "sun.security.tools.jarsigner.Main";
+
+/// Names the file with the tool that makes bundles. It is no part of the SDK.
+const BUNDLETOOL: &str = "BUNDLETOOL";
+
+fn bundletool() -> Result<PathBuf> {
+    let file = std::env::var_os(BUNDLETOOL).map(PathBuf::from);
+    file.filter(|file| file.is_file()).with_context(|| {
+        format!(
+            "a bundle needs the file bundletool-all-<version>.jar from https://github.com/google/bundletool/releases, and the variable \
+             {BUNDLETOOL} has to name it"
+        )
+    })
 }
 
 /// File name of a program of the SDK.
@@ -374,6 +481,8 @@ const PASSWORD: &str = "THESPADE_KEY_PASSWORD_FILE";
 #[derive(Debug)]
 struct Key {
     store: PathBuf,
+    /// Its name in the store.
+    alias: &'static str,
     /// None: the key that the tools of Android make for whoever tries out apps. It belongs to nobody by name, phones accept it, and every
     /// store refuses it. Its password is known to everybody.
     password_file: Option<PathBuf>,
@@ -400,6 +509,7 @@ impl Key {
         }
         Ok(Some(Self {
             store,
+            alias: "thespade",
             password_file: Some(password_file),
         }))
     }
@@ -414,8 +524,19 @@ impl Key {
         }
         Ok(Self {
             store,
+            alias: FOR_TRIALS,
             password_file: None,
         })
+    }
+
+    /// For everything that is no app.
+    fn sign(&self, password_file: &Path, file: &Path) -> Command {
+        let mut sign = java_program(SIGNER);
+        sign.arg("-keystore").arg(&self.store);
+        sign.arg("-storepass:file").arg(password_file);
+        sign.args(["-sigalg", "SHA256withRSA", "-digestalg", "SHA-256"]);
+        sign.arg(file).arg(self.alias);
+        sign
     }
 
     /// For `apksigner`. It reads the file itself, so nobody sees the password in the list of programs.
@@ -436,17 +557,13 @@ impl Key {
     }
 }
 
+/// As the tools of Android call it.
+const FOR_TRIALS: &str = "androiddebugkey";
+
 fn new_key(key: &Path) -> Command {
     let mut keytool = Command::new("keytool");
     keytool.arg("-genkeypair").arg("-keystore").arg(key);
-    keytool.args([
-        "-storepass",
-        "android",
-        "-keypass",
-        "android",
-        "-alias",
-        "androiddebugkey",
-    ]);
+    keytool.args(["-storepass", "android", "-keypass", "android", "-alias", FOR_TRIALS]);
     keytool.args(["-keyalg", "RSA", "-keysize", "2048", "-validity", "10950"]);
     keytool.args(["-dname", "CN=Android Debug, O=Android, C=US"]);
     keytool
@@ -542,6 +659,7 @@ mod tests {
         let mut args = Args {
             test: false,
             emulator: false,
+            bundle: false,
             fast: false,
             build: "elsewhere".into(),
             jobs: None,
@@ -596,6 +714,7 @@ mod tests {
         };
         let mut key = Key {
             store: "key".into(),
+            alias: FOR_TRIALS,
             password_file: None,
         };
         let list = steps(false, &key);
@@ -661,6 +780,9 @@ mod tests {
         let library = LIBRARY.trim_start_matches("lib").trim_end_matches(".so");
         assert!(description.contains(&format!("android:value=\"{library}\"")));
         assert!(description.contains(&format!("android:minSdkVersion=\"{OLDEST}\"")));
+        // The platform that packs the app knows the system for which it is made, and there the way back has to stay a key.
+        assert!(description.contains(&format!("android:targetSdkVersion=\"{}\"", PLATFORM.3)));
+        assert!(description.contains("android:enableOnBackInvokedCallback=\"false\""));
         assert!(!description.contains("uses-permission"));
         // Without them a wallpaper with other colours ended the game.
         assert!(description.contains("android:configChanges=\"assetsPaths|"));
@@ -724,9 +846,9 @@ mod tests {
         );
     }
 
-    /// With the real tools and a small library, where they are installed.
+    /// With the real tools and a small library, where they are installed. The bundle needs one more, which `BUNDLETOOL` has to name.
     #[test]
-    fn an_app_comes_out_that_a_phone_would_take() {
+    fn an_app_comes_out_that_a_phone_would_take_and_a_bundle_for_google() {
         let tools = match Tools::find(PHONE) {
             Ok(tools) => tools,
             Err(missing) => return eprintln!("SKIPPED, {missing:#}"),
@@ -743,6 +865,7 @@ mod tests {
         files::write(&password_file, "android\n").unwrap();
         let key = Key {
             store,
+            alias: FOR_TRIALS,
             password_file: Some(password_file),
         };
         for mut step in tools.pack(&proc::root(), &stage, false, &key, &app) {
@@ -754,16 +877,34 @@ mod tests {
                 .arg(&app),
         );
         let list = String::from_utf8(list.unwrap().stdout).unwrap();
-        for word in [
-            "package: name='thespade.adventures' versionCode='100'",
-            "native-code: 'arm64-v8a'",
-            "minSdkVersion:'28'",
-        ] {
+        let name = format!(
+            "package: name='thespade.adventures' versionCode='{}'",
+            code(env!("CARGO_PKG_VERSION"))
+        );
+        for word in [&name, "native-code: 'arm64-v8a'", "minSdkVersion:'28'"] {
             assert!(list.contains(word), "{word}: {list}");
         }
         assert!(
             !list.contains("uses-permission") && !list.contains("application-debuggable"),
             "{list}"
         );
+        let bundletool = match bundletool() {
+            Ok(bundletool) => bundletool,
+            Err(missing) => return eprintln!("NO BUNDLE, {missing:#}"),
+        };
+        let bundle = folder.path().join("game.aab");
+        tools.bundle(&proc::root(), &stage, &key, &bundletool, &bundle).unwrap();
+        let look = |what: &[&str]| {
+            let mut dump = Command::new("java");
+            dump.arg("-jar").arg(&bundletool).arg("dump").args(what);
+            let dump = proc::capture(dump.arg(format!("--bundle={}", bundle.display()))).unwrap();
+            String::from_utf8(dump.stdout).unwrap()
+        };
+        let number = look(&["manifest", "--xpath=/manifest/@android:versionCode"]);
+        assert_eq!(number.trim(), code(env!("CARGO_PKG_VERSION")));
+        let settings = look(&["config"]);
+        for word in ["PAGE_ALIGNMENT_16K", "LANGUAGE"] {
+            assert!(settings.contains(word), "{word}: {settings}");
+        }
     }
 }
