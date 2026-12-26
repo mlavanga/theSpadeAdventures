@@ -11,13 +11,19 @@ test with 12 people for 14 days falls away.
 
 ## State
 
-Not begun. Known since 26 December:
+**Built in the night to 27 December 2026:** the key (part D), `cargo xtask android --bundle` (part B: it makes the `.apk` and the `.aab` out of the same parts, tested with the real tools), target API 36 in the
+manifest with the word about the back key (part A, steps 1 and 2), the texts of the store in three languages, `store/ANSWERS.md` and `store/PRIVACY.md` (part C, without pictures).
+
+**Left over:** the trials on a virtual phone with Android 16 (part A, steps 3 to 5; look into `docs/STATUS.md` how far they are), what Google would send to a phone (part B, step 3), and the pictures of the store
+(icon 512, banner, phone, tablet).
+
+Known since 26 December:
 
 | Google wants | Today |
 |---|---|
 | `.aab` instead of `.apk` | **Tried by hand, works:** `aapt2 link --proto-format` (build-tools 35, target 36), the library and the assets of today's `.apk`, `bundletool` 1.18.3. `validate` accepts it, `dump config` shows `PAGE_ALIGNMENT_16K`. All files of the trial: `artifacts/full/android/bundle-trial/` (`base/`, `config.json`, `AndroidManifest.xml`, `trial.aab`) |
-| A key of our own | today the test key of the SDK (`~/.android/debug.keystore`), which Google refuses. See part D |
-| Target API 36 (compulsory for new apps since 31 August 2026) | 34, on purpose: "34 keeps the way back an ordinary key" (comment in the manifest) |
+| A key of our own | done, see part D |
+| Target API 36 (compulsory for new apps since 31 August 2026) | in the manifest since 27 December. Before, it was 34 on purpose, because the way back stayed an ordinary key |
 | Memory pages of 16 KB | done: the segments of the library are aligned to 0x4000 (`readelf -lW`), `zipalign -P 16` passes |
 | 64 bit, no permissions, Vulkan named in the manifest, `appCategory="game"` | done |
 | Size | the bundle of the trial has 47 MB. The limit for the base module is 200 or 500 MB, depending on which page of Google one reads |
@@ -36,7 +42,7 @@ Not begun. Known since 26 December:
 
 ### B. The bundle
 
-`cargo xtask android --bundle` → `dist/TheSpade-android.aab`. A bundle is a zip:
+`BUNDLETOOL=artifacts/full/android/bundletool/bundletool-all-1.18.3.jar cargo xtask android --bundle` → `dist/TheSpade-android.aab`, signed if `THESPADE_KEY` and `THESPADE_KEY_PASSWORD_FILE` name the key, otherwise without a signature. A bundle is a zip:
 
 ```text
 BundleConfig.pb                       written by bundletool
@@ -72,12 +78,12 @@ Folder `store/google/{it-IT,en-GB or en-US,es-ES}/` in git, texts as plain files
 
 1. **One key for everything.** A phone replaces an app only by one with the same signature. So the `.apk` on GitHub and the app from Google Play should carry the same key, or nobody can change from one to the other without losing
    the saved game. From 2027 on Google also wants the key of apps outside the store registered by a developer whose identity is checked: that is then the same developer and the same key.
-   - Make it before the first release: `keytool -genkeypair -keystore /home/mea/Documents/amazing_game/artifacts/keys/thespade.jks -alias thespade -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=TheSpade Adventures"`, folder and files
-     only for the owner (`700`, `600`), a long random password in `password.txt` beside it. That folder is ignored by git, and rule 11 of `CLAUDE.md` allows nothing outside the project. The owner was told on 26 December, 23:43, that a key is
-     made and that they need a copy: **tell them the folder when it exists**, and never tidy it up. Never in git, never in a log.
+   - It exists since 27 December 2026: `/home/mea/Documents/amazing_game/artifacts/keys/` (`thespade.jks`, `password.txt`, `LEGGIMI.txt`), 4 096 bits, valid until 2054, readable only by the owner
+     (`700`, `600`), ignored by git. SHA-256 of the certificate: `C6:5A:4A:7E:41:5F:B4:9E:64:97:67:2C:25:C1:F8:4C:92:8A:43:C0:80:28:7E:58:63:A1:A4:11:67:70:C8:38`. Never in git, never in a
+     log, never tidied up. The owner needs a copy of the folder somewhere else.
    - When the app is created in the Play Console the developer chooses *Use a different key* → *Export and upload a key from Java keystore* and gives Google this key.
 2. **`cargo xtask android`** takes the key from `THESPADE_KEY` and `THESPADE_KEY_PASSWORD_FILE` and falls back to the test key with one line that says so.
-3. **Release:** `gh release create v<version> --target main --title … --notes-file … dist/TheSpade-android.apk`, first as `--prerelease`. Only an `.apk` that was built from the pushed commit, signed with the real key, and
+3. **Release:** `gh release create v<version> --target main --title … --notes-file … dist/TheSpade-android.apk`. No `--prerelease`: `README.md` links to `releases/latest`, which leads past those. Only an `.apk` that was built from the pushed commit, signed with the real key, and
    has passed `try.sh` on two sizes and the trial by touch. The notes (English, with a short Italian part) say what the game is, what a device needs (Android 9, 64 bit, Vulkan), how to install it, that an app with the
    test key has to be removed first, and the sha256 of the file. Packages for Linux and Windows can go along if they come from the same commit.
 4. `README.md` gets a link to the release at *Just play*. Then load the file from GitHub once, without signing in, and compare the sha256.
