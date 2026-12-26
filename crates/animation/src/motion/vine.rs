@@ -1,11 +1,11 @@
-//! Off the ground: leaping, swinging on a vine and climbing one.
+//! Off the ground: leaping and swinging on a vine.
 
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use ts_contracts::{Act, Deed};
 
-use super::{Footing, HANDS, Motion, Now, Rope, Shown, ramp, smooth, towards};
+use super::{Footing, HANDS, Motion, Now, Rope, Shown, ramp, towards};
 use crate::clips::{Clip, Clips};
 use crate::looks::looks;
 use crate::pose::{HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, between};
@@ -40,6 +40,8 @@ impl Motion {
         let flat = now.velocity.with_y(0.0);
         self.speed += (flat.length() - self.speed) * towards(4.0, now.dt);
         self.velocity = flat;
+        self.late = 0.0;
+        self.bend *= 1.0 - towards(6.0, now.dt);
         self.bank -= self.bank * towards(6.0, now.dt);
         self.glance = Vec2::ZERO;
         // The arms follow the arc.
@@ -188,95 +190,25 @@ impl Motion {
     }
 
     /// What belongs to running is over.
-    fn leave_the_ground(&mut self, velocity: Vec3) {
+    pub(super) fn leave_the_ground(&mut self, velocity: Vec3) {
         self.speed = 0.0;
         self.velocity = velocity;
         self.bank = 0.0;
+        self.late = 0.0;
+        (self.bend, self.bend_speed) = (Vec2::ZERO, Vec2::ZERO);
         self.glance = Vec2::ZERO;
-    }
-
-    /// Hand over hand along a rope in front of the body, the feet step after them.
-    pub(super) fn climb(&mut self, rig: &Rig, clips: &Clips, now: &Now, rope: Rope, speed: f32) -> Shown {
-        let ladder = &looks().climb;
-        self.leave_the_ground(Vec3::ZERO);
-        self.climbed += speed * now.dt / ladder.cycle;
-        let share = self.climbed.rem_euclid(1.0);
-        let mut pose = clips.around(Clip::Idle, self.clock / clips.seconds(Clip::Idle));
-        // The rope beside the body, at a height.
-        let at = |height: f32| rope.end + rope.up * ((height - rope.end.y) / rope.up.y.max(0.2));
-        let chest = rig.place_of(&pose, SPINE[2]);
-        let way = (at(chest.y) - chest).with_y(0.0);
-        // Comes close to the rope, with the chest a forearm away, and looks at it.
-        let far = way.length();
-        let place = way.normalize_or(Vec3::Z) * (far - 0.3).max(0.0);
-        let turn = Quat::from_rotation_y(way.x.atan2(way.z));
-        let shown = Shown { pose, place, turn };
-        let rock = (TAU * share).sin();
-        rig.turn(
-            &mut pose,
-            HIPS,
-            Quat::from_rotation_z(0.07 * rock) * Quat::from_rotation_x(0.12),
-        );
-        rig.turn(
-            &mut pose,
-            SPINE[1],
-            Quat::from_rotation_y(0.12 * rock) * Quat::from_rotation_x(-0.05),
-        );
-        rig.turn(&mut pose, SPINE[2], Quat::from_rotation_y(0.12 * rock));
-        rig.turn(
-            &mut pose,
-            HEAD,
-            Quat::from_rotation_x(-0.32 * speed.signum() * f32::from(speed != 0.0)),
-        );
-        self.flinch.apply(rig, &mut pose);
-        let gesture = Gesture::of(now);
-        gesture.lead(rig, &mut pose);
-        let open = pose;
-        // Three fifths of the time a hand holds and goes down with the rope, then it reaches up again.
-        let hand = |share: f32| {
-            let share = share.rem_euclid(1.0);
-            if share < 0.6 {
-                (1.0 - share / 0.6, 0.0)
-            } else {
-                (smooth((share - 0.6) / 0.4), (PI * (share - 0.6) / 0.4).sin())
-            }
-        };
-        for (side, phase) in [(Side::Left, 0.0), (Side::Right, 0.5)] {
-            let out = Vec3::X * side.sign();
-            let shoulder = rig.place_of(&pose, side.shoulder()).y;
-            let (high, off) = hand(share + phase);
-            let height = shoulder + ladder.low + (ladder.high - ladder.low) * high;
-            let place = shown.inside(at(height)) + out * looks().vine.palm + (out * 0.5 - Vec3::Z) * 0.12 * off;
-            rig.reach(
-                &mut pose,
-                side,
-                place,
-                Vec3::new(0.0, 0.95, -0.3),
-                Vec3::new(0.0, 0.3, 0.95),
-                out + Vec3::NEG_Y,
-                1.0,
-            );
-            rig.close(&mut pose, side, looks().vine.fist - 0.4 * off);
-            // The foot of the other side goes with the hand.
-            let (high, off) = hand(share + phase + 0.5);
-            let foot = ladder.foot + ladder.lift * high;
-            let ankle = shown.inside(at(foot)) + out * 0.075 - Vec3::Z * (0.1 + 0.08 * off);
-            rig.step(&mut pose, side, ankle.with_y(foot), Vec3::Z + out * 0.7, 1.0);
-        }
-        gesture.stretch(rig, &mut pose, &open, turn, now.aim);
-        Shown { pose, place, turn }
     }
 }
 
 /// One hand lets go of the vine for a power, draws back and thrusts towards the enemy. The other one holds.
-struct Gesture {
+pub(super) struct Gesture {
     /// How far the hand is away from the vine, and how far it is stretched out.
     free: f32,
     push: f32,
 }
 
 impl Gesture {
-    fn of(now: &Now) -> Self {
+    pub(super) fn of(now: &Now) -> Self {
         let lands = Act::LANDS;
         match now.act.deed {
             Some(Deed::Cast(_) | Deed::Attack(_) | Deed::Windup) => {
@@ -290,8 +222,12 @@ impl Gesture {
         }
     }
 
+    pub(super) fn is_free(&self) -> bool {
+        self.free > 0.0
+    }
+
     /// The chest leads the hand: back with it, and then ahead.
-    fn lead(&self, rig: &Rig, pose: &mut Pose) {
+    pub(super) fn lead(&self, rig: &Rig, pose: &mut Pose) {
         let turn = -FREE.sign() * self.free * (0.75 * self.push - 0.3);
         for joint in SPINE {
             rig.turn(pose, joint, Quat::from_rotation_y(turn / 3.0));
@@ -299,7 +235,7 @@ impl Gesture {
     }
 
     /// `open` holds the fingers as they are without a vine, and `turn` is how the body hangs.
-    fn stretch(&self, rig: &Rig, pose: &mut Pose, open: &Pose, turn: Quat, aim: f32) {
+    pub(super) fn stretch(&self, rig: &Rig, pose: &mut Pose, open: &Pose, turn: Quat, aim: f32) {
         if self.free <= 0.0 {
             return;
         }

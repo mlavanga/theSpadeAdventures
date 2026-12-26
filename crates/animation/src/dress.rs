@@ -5,13 +5,14 @@ use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
-use ts_contracts::{Act, Body, Figure, Harm, Hero, Person, Phase, Target, Vine, Vines, Way, Wound};
+use ts_collision::Floor;
+use ts_contracts::{Act, Body, Figure, Harm, Hero, Person, Phase, Realm, Target, Vine, Vines, Way, Wound};
 use ts_core::PersonId;
 
 use crate::Wardrobe;
 use crate::clips::{Clip, Clips};
 use crate::looks::{Look, looks};
-use crate::motion::{Footing, HANDS, Motion, Now, Rope, recorded, smooth, wrap};
+use crate::motion::{Footing, HANDS, Motion, Now, Rope, Rungs, recorded, smooth, wrap};
 use crate::pose::{COUNT, JOINTS, Pose, Rig, Side};
 
 pub(crate) mod people;
@@ -79,6 +80,7 @@ struct Parts {
     tails: [Vec<(Entity, Quat)>; 2],
     /// Where the body looked in the frame before, as an angle.
     yaw: Option<f32>,
+    feet: Option<Vec3>,
 }
 
 /// Weapon of one hand.
@@ -251,7 +253,7 @@ fn assemble(
     );
     match parts {
         Ok(parts) => {
-            for entity in parts.moved() {
+            for entity in parts.posed() {
                 commands.entity(entity).insert(Joint);
             }
             if let Some(villager) = looks().villagers.get(&doll.who) {
@@ -350,10 +352,12 @@ impl Parts {
             arrow: find("arrow"),
             tails,
             yaw: None,
+            feet: None,
         })
     }
 
-    fn moved(&self) -> impl Iterator<Item = Entity> {
+    /// Everything whose place changes with the pose.
+    fn posed(&self) -> impl Iterator<Item = Entity> {
         let tails = self.tails.iter().flatten().map(|(entity, _)| *entity);
         let weapons = self.weapons.iter().map(|part| part.entity);
         let string = self.string.map(|(entity, _)| entity);
@@ -372,7 +376,7 @@ pub(crate) fn animate(
     phase: Option<Res<State<Phase>>>,
     wardrobe: Res<Wardrobe>,
     clips: Res<Assets<Clips>>,
-    vines: Res<Vines>,
+    (vines, realm): (Res<Vines>, Option<Res<Realm>>),
     target: Res<Target>,
     others: Query<&Body, Without<Figure>>,
     mut wounds: MessageReader<Wound>,
@@ -418,16 +422,8 @@ pub(crate) fn animate(
         };
         // The frame of the model: turned, sized, with its soles on the ground.
         let turn = TURNED.inverse() * at.rotation.inverse();
-        let inside = |place: Vec3| turn * (place - at.translation) / look.size - Vec3::Y * look.soles;
-        let rope = |index: usize| {
-            vines.0.get(index).map(|vine| {
-                let end = vine.shown();
-                Rope {
-                    end: inside(end),
-                    up: turn * (vine.anchor - end).normalize_or(Vec3::Y),
-                }
-            })
-        };
+        let floors = realm.as_ref().map_or(&[][..], |realm| realm.solids.floors());
+        let rope = |index: usize| vines.0.get(index).map(|vine| rope_of(vine, at, look, floors));
         let is_running = matches!(phase, None | Some(Phase::Running));
         let speed = body.map_or(
             Vec3::ZERO,
@@ -465,6 +461,7 @@ pub(crate) fn animate(
             held: figure.held,
             footing,
             velocity: turn * speed / look.size,
+            moved: turn * parts.moved(at.translation, dt) / look.size,
             turning: parts.turning(at.rotation, dt),
             act: body.map_or(Act::default(), |(_, act)| *act),
             aim,
@@ -479,6 +476,36 @@ pub(crate) fn animate(
             parts.motion.shown = recorded(clips, *clip, *seconds);
         }
         parts.show(doll.model, look, Quat::IDENTITY, dt, &mut limbs);
+    }
+}
+
+/// A vine in the frame of the model of a body that is somewhere.
+fn rope_of(vine: &Vine, at: &Transform, look: &Look, floors: &[Floor]) -> Rope {
+    let turn = TURNED.inverse() * at.rotation.inverse();
+    let inside = |place: Vec3| turn * (place - at.translation) / look.size - Vec3::Y * look.soles;
+    let end = vine.shown();
+    let rungs = vine.rungs.map(|rungs| {
+        // The platform to which it leads, as `ts_player` finds it.
+        let platforms = floors.iter().map(|floor| (floor.center, floor.radius));
+        let above = platforms.filter(|(center, radius)| {
+            let is_there = (vine.tip.y + 1.0..vine.anchor.y + 0.5).contains(&center.y);
+            is_there && (*center - at.translation).with_y(0.0).length() < radius + 1.0
+        });
+        let floor = above.map(|(center, _)| center.y).max_by(f32::total_cmp);
+        Rungs {
+            top: inside(vine.anchor),
+            step: rungs.step / look.size,
+            // `ts_flora` lets the ropes hang on a little below the end and leaves out the last rung.
+            count: (((vine.length + 0.1) / rungs.step) as usize).max(2) - 1,
+            aside: turn * rungs.aside,
+            half: rungs.half / look.size,
+            floor: floor.map(|height| (height - at.translation.y) / look.size),
+        }
+    });
+    Rope {
+        end: inside(end),
+        up: turn * (vine.anchor - end).normalize_or(Vec3::Y),
+        rungs,
     }
 }
 
@@ -544,6 +571,18 @@ impl Parts {
         if turning.abs() < FASTEST { turning } else { 0.0 }
     }
 
+    /// How far the body has come since the last frame.
+    fn moved(&mut self, feet: Vec3, dt: f32) -> Vec3 {
+        /// Whoever is faster has been put there.
+        const FASTEST: f32 = 40.0;
+        let moved = feet - self.feet.replace(feet).unwrap_or(feet);
+        if moved.length() < FASTEST * dt {
+            moved
+        } else {
+            Vec3::ZERO
+        }
+    }
+
     /// The string of the bow follows the right hand, and the arrow lies on it: both within the bow.
     fn string_places(&self) -> Option<(Vec3, Vec3)> {
         let (_, rest) = self.string?;
@@ -600,6 +639,8 @@ mod held;
 mod moves;
 #[cfg(test)]
 mod village;
+#[cfg(test)]
+mod weight;
 #[cfg(test)]
 mod worn;
 

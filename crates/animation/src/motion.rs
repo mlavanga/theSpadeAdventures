@@ -1,7 +1,7 @@
 //! Decides how a hero is posed: by its speed, its way through the forest and its deed. Pure: [`Now`] holds everything it has
 //! to know, in the frame of the model (left at +X, ahead at +Z, sizes of the file).
 //!
-//! `gait` stands, walks and runs, `feet` turns on the spot, `dance` dances, `vine` leaps, swings and climbs, `arms` holds the weapons,
+//! `gait` stands, walks and runs, `feet` turns on the spot, `dance` dances, `vine` leaps and swings, `ladder` climbs, `arms` holds the weapons,
 //! and here everything comes together.
 
 use std::f32::consts::{PI, TAU};
@@ -12,16 +12,18 @@ use ts_core::{HeroId, PersonId};
 
 use crate::clips::{Clip, Clips};
 use crate::looks::{Blow, Handling, Style, looks};
-use crate::pose::{HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, between};
+use crate::pose::{HEAD, HIPS, NECK, Pose, Rig, SPINE, Side, Stand, between};
 
 mod arms;
 mod dance;
 mod feet;
 mod gait;
+mod ladder;
 mod vine;
 
 pub use dance::spin;
 pub use feet::Foot;
+pub use ladder::Rungs;
 
 /// Height at which the hands take hold of a vine, in the frame of the model.
 pub const HANDS: f32 = 1.9;
@@ -53,6 +55,8 @@ pub struct Rope {
     pub end: Vec3,
     /// Direction from the end to the anchor.
     pub up: Vec3,
+    /// Of a ladder.
+    pub rungs: Option<Rungs>,
 }
 
 /// What somebody of the village is about.
@@ -77,6 +81,9 @@ pub struct Now {
     pub held: u8,
     pub footing: Footing,
     pub velocity: Vec3,
+    /// How far the body has come in the picture since the last frame. Its velocity does not say that exactly: bodies are shown between two
+    /// steps of the rules.
+    pub moved: Vec3,
     /// How quickly the body turns to its left, in radians per second.
     pub turning: f32,
     pub act: Act,
@@ -146,8 +153,16 @@ pub struct Motion {
     pub tails: [[f32; 3]; 2],
     /// Seconds that have passed for this body. The people of the village have the same time, so they dance to the same beat.
     pub clock: f32,
-    /// The feet of somebody who turns on the spot, left and right.
+    /// The feet of somebody who stands or turns on the spot, left and right.
     pub feet: [Foot; 2],
+    /// Whether they carry a body that stays in its place, and where they belong then.
+    stands: bool,
+    home: Option<Stand>,
+    /// This has changed in this frame, and he has begun to go away.
+    has_changed: bool,
+    sets_out: bool,
+    /// How far the hips give way to them.
+    sinks: f32,
     /// How far a dancer lifts the free foot, as a share.
     steps: f32,
     /// The same before the feet and the left hand on the weapon took their places.
@@ -168,8 +183,22 @@ pub struct Motion {
     is_backwards: bool,
     velocity: Vec3,
     push: Vec3,
+    /// The same a little later: nobody leans at once.
+    slant: Vec3,
     /// Lean into a turn, to the left.
     bank: f32,
+    /// How far the shown body still has to turn to the left until it looks where the rules have it, and how far it has turned and moved
+    /// in this frame.
+    late: f32,
+    turned: f32,
+    moved: Vec3,
+    /// How quickly the shown body turns, in radians per second.
+    turns: f32,
+    /// How far the chest is behind the hips in a turn to the left.
+    wound: f32,
+    /// The trunk is thrown to the side and ahead by whatever starts or stops the body, and swings back.
+    bend: Vec2,
+    bend_speed: Vec2,
     /// Where the eyes go: to the left and up, and how much the head follows them.
     look: Vec2,
     looks: f32,
@@ -190,7 +219,11 @@ pub struct Motion {
     load: f32,
     /// The leg that goes ahead in a leap.
     lead: Side,
-    climbed: f32,
+    /// Which hands and feet, left before right, hold a rung of a ladder.
+    pub holds: [bool; 4],
+    /// How long he has rested on a ladder, as a share, and which way he climbs: 1 is up.
+    still: f32,
+    climbs: f32,
     aiming: f32,
     aimed: f32,
     kick: f32,
@@ -303,6 +336,11 @@ impl Motion {
             tails: [[0.0; 3]; 2],
             clock: 0.0,
             feet: [Foot::default(); 2],
+            stands: true,
+            home: None,
+            has_changed: false,
+            sets_out: false,
+            sinks: 0.0,
             steps: 0.0,
             open: shown,
             from: shown,
@@ -322,7 +360,15 @@ impl Motion {
             is_backwards: false,
             velocity: Vec3::ZERO,
             push: Vec3::ZERO,
+            slant: Vec3::ZERO,
             bank: 0.0,
+            late: 0.0,
+            turned: 0.0,
+            moved: Vec3::ZERO,
+            turns: 0.0,
+            wound: 0.0,
+            bend: Vec2::ZERO,
+            bend_speed: Vec2::ZERO,
             look: Vec2::ZERO,
             looks: 1.0,
             rest: 0.0,
@@ -337,7 +383,9 @@ impl Motion {
             legs_speed: Vec2::ZERO,
             load: 0.0,
             lead: Side::Left,
-            climbed: 0.0,
+            holds: [false; 4],
+            still: 0.0,
+            climbs: 0.0,
             aiming: 0.0,
             aimed: 0.0,
             kick: 0.0,
@@ -362,6 +410,7 @@ impl Motion {
         self.watch(now, handling.style);
         self.flinch.advance(now.dt);
         self.reach_out(now);
+        self.holds = [false; 4];
         let mut next = match now.footing {
             Footing::Swing(rope) => self.swing(rig, clips, now, rope),
             Footing::Climb(rope, speed) => self.climb(rig, clips, now, rope, speed),
@@ -436,13 +485,17 @@ impl Motion {
                 gait::settle(rig, &mut next.pose, floor, self.sunk - self.dip);
             }
         }
-        let stand = now.manner.map(|_| rig.stand_of(&next.pose));
+        let is_planted = self.scene.base == Base::Stand
+            && !matches!(now.act.deed, Some(Deed::Down | Deed::Dodge))
+            && (now.manner.is_some() || now.footing == Footing::Ground);
+        let stand = is_planted.then(|| self.standing(rig, now, &next));
         if self.since < self.fade {
             next.blend(&self.from, 1.0 - smooth(self.since / self.fade));
         }
         self.open = next;
-        if let Some(stand) = stand {
-            self.plant(rig, now, &stand, &mut next.pose);
+        match stand {
+            Some(stand) => self.plant(rig, now, &stand, &mut next),
+            None => self.lift_feet(rig, now, &next),
         }
         self.since += now.dt;
         self.take_with_both(rig, handling, &mut next.pose);

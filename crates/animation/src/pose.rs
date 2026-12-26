@@ -118,6 +118,11 @@ impl Side {
     pub const fn foot(self) -> usize {
         self.thigh() + 2
     }
+
+    /// Where the toes begin.
+    pub const fn ball(self) -> usize {
+        self.thigh() + 3
+    }
 }
 
 /// Turns of all joints and the place of the hips, each relative to its parent.
@@ -366,6 +371,13 @@ impl Rig {
             Vec3::X,
             share,
         );
+    }
+
+    /// Puts the ball of a foot on a place. `turn` is how the foot is turned compared to one that stands flat and looks ahead.
+    pub fn tread(&self, pose: &mut Pose, side: Side, ball: Vec3, turn: Quat, knee: Vec3) {
+        let [ankle, toes] = [side.foot(), side.ball()].map(|joint| self.place_of(&self.rest, joint));
+        self.step(pose, side, ball - turn * (toes - ankle), knee, 1.0);
+        self.set_turn(pose, side.foot(), turn * self.straight[side.foot()], 1.0);
     }
 
     /// Two bones that meet a place with their end. `hinge` is the axis in the middle at rest: the turn from the first bone to

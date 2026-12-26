@@ -61,6 +61,21 @@
     // turn the hero looks, in seconds, and the widest angle.
     gait: (speed: 5.0, stance: 0.18, twist: 0.05, drop: 0.09, aside: 0.022, hop: 0.45, shoulders: 0.04, swivel: 0.4, arms: 0.3,
         lean: 0.12, bank: 0.009, widest_bank: 0.38, look: 0.11, widest: 0.75),
+    // The weight of a hero who starts, stops and turns. step: as for the people of the village, but the quicker he turns, the sooner and
+    // the quicker he steps, down to `quick` seconds. twist: a foot that is turned away farther than this turns on its ball. lag: the body
+    // that is seen turns so many seconds after the one of the rules, and is never farther behind than `widest`. chest, wound: the chest
+    // comes so many seconds later still, and at most by this angle. throws: angle of the trunk for a change of the speed by 1 m/s in a
+    // second; stiff, damp: it swings back like a spring; farthest: never beyond this. gives: how far the hips sink for this angle when he
+    // brakes. push: seconds for which one foot pushes him off; leaves: seconds until it goes with the steps, and heel: how far its heel
+    // comes up. still: slower than this he stands. slow, brakes: from this speed on he sets his feet down to stop, if he brakes by so
+    // many m/s in a second. lands: metres per second by which the foot in front comes down then; fades, reach: it goes on at a speed that
+    // fades at this rate, but comes down no farther ahead of him than this. pulls: by this it is drawn back where
+    // the leg is too short, in m/s in a second for each metre. near: by this share a foot comes nearer to the middle of a
+    // quick turn.
+    turn: (step: (late: 0.7, span: 0.25, seconds: 0.25, lift: 0.07, ahead: 0.12, sinks: 0.04), quick: 0.15, twist: 0.9, lag: 0.07,
+        widest: 1.2, chest: 0.04, wound: 0.3, throws: 0.009, stiff: 150.0, damp: 15.0, farthest: 0.22, gives: 0.05,
+        push: 0.2, leaves: 0.17, heel: 0.9, still: 0.3, slow: 5.6, brakes: 8.0, lands: 3.0, fades: 35.0, reach: 0.45,
+        pulls: 300.0, near: 0.35),
     // style: Blade  the clips move the weapon
     //        Bow, Crossbow  the arms aim and shoot, whatever the clip does
     // second: where the left hand holds the weapon, seen from the right one: x across, y along the shaft towards the thumb,
@@ -158,7 +173,14 @@
     // palm, fist: how far the middle of the closed hand stays beside the middle of the vine, and how far the hand closes.
     vine: (bend: 0.5, stretch: 0.71, ahead: 0.13, apart: 0.15, quick: 7.0, kick: 0.62, tip: 0.18, trail: 0.085, give: 1.1,
         stiff: 45.0, damp: 8.0, reach: 3.0, palm: 0.024, fist: 0.72),
-    // cycle: metres for one step with each hand. high, low: way of the hands above the shoulder. foot, lift: height of the
-    // lower foot and how far a foot steps up.
-    climb: (cycle: 1.0, high: 0.42, low: -0.04, foot: 0.12, lift: 0.4),
+    // Up and down a ladder. every: each hand and each foot takes one rung in so many. step: from one hold to the next on a rope without
+    // rungs. hands: from this height above the shoulder on a hand holds a rung on the way up, and down to this one. feet: the same above
+    // the soles. off: how far a hand and a foot are away from the ladder on their way. near: from the chest to the rungs. back: how much
+    // farther away the hips are. inside: from the middle of a hand to the end of its rung. apart: from the middle to a foot. sole: how high
+    // the ball of a foot is above the middle of a rung. fist: how far a hand closes round it. push: share of a round in which a foot
+    // pushes. heel: turn of the foot when it takes hold and when it leaves. knees: how far they point outwards. sway, roll, twist: how
+    // far hips and shoulders go with it. surge: how much quicker the body gets with every push. look: how far up or down he looks.
+    climb: (every: 4, step: 0.42, hands: (0.46, -0.42), feet: (0.54, -0.04), off: (0.09, 0.17), near: 0.30, back: 0.05, inside: 0.055,
+        apart: 0.1, sole: 0.062, fist: 0.85, push: 0.36, heel: (-0.15, 0.7), knees: 0.9, sway: 0.03, roll: 0.08, twist: 0.2,
+        surge: 0.02, look: 0.5),
 )

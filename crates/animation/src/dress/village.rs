@@ -6,11 +6,12 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bevy::camera::CameraProjection;
 use bevy::camera::primitives::Aabb;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use ts_contracts::{AppState, Does, Hero, Person, Phase};
+use ts_contracts::{AppState, Does, Hero, MainCamera, Person, Phase};
 use ts_core::{HeroId, PersonId};
 
 use super::film::{Model, VILLAGE};
@@ -120,6 +121,28 @@ impl Village {
 
     fn meshes(&mut self, person: PersonId) -> Vec<Entity> {
         self.doll(person).expect("a body").meshes.clone()
+    }
+
+    /// Turns the camera round, as the engine does it with a real one.
+    fn look(&mut self, turn: Quat) {
+        let at = Transform::from_rotation(turn);
+        let view = PerspectiveProjection::default().compute_frustum(&at.into());
+        let mut cameras = self.app.world_mut().query_filtered::<Entity, With<MainCamera>>();
+        let camera = cameras.single(self.app.world()).expect("one camera");
+        self.app.world_mut().entity_mut(camera).insert((at, view));
+    }
+
+    /// Everybody whose shadow is complete.
+    fn shaded(&mut self) -> Vec<PersonId> {
+        let throws = |village: &mut Self, person| {
+            let meshes = village.meshes(person);
+            let world = village.app.world();
+            meshes
+                .iter()
+                .all(|mesh| !world.entity(*mesh).contains::<NotShadowCaster>())
+        };
+        let people = PersonId::ALL.iter().copied();
+        people.filter(|person| throws(self, *person)).collect()
     }
 }
 
@@ -411,6 +434,33 @@ fn whoever_is_far_away_costs_little() {
         shaded.iter().all(|person| nearest.contains(person)),
         "{shaded:?} throw a shadow"
     );
+}
+
+/// There are few shadows, and behind the camera nobody misses one, however near he is.
+#[test]
+fn whoever_is_in_the_picture_has_a_shadow_first() {
+    let mut village = Village::new(&whole());
+    let [a, b, c, d, e] = PersonId::ALL else {
+        panic!("somebody has moved in");
+    };
+    for (person, ahead) in [(a, -4.0), (b, 6.0), (c, -5.0), (d, 8.0), (e, 12.0)] {
+        village.put(*person, Transform::from_xyz(0.0, 0.0, -ahead));
+    }
+    assert_eq!(
+        looks().people.shadows,
+        2,
+        "the places of this test belong to two shadows"
+    );
+    village.look(Quat::IDENTITY);
+    village.play(0.1);
+    assert_eq!(village.shaded(), [*b, *d]);
+    village.look(Quat::from_rotation_y(0.5 * TAU));
+    village.play(0.1);
+    assert_eq!(village.shaded(), [*a, *c]);
+    // Whoever is left over goes to those nearby, whose shadow may be in the picture although they are not.
+    village.put(*a, Transform::from_xyz(0.0, 0.0, -20.0));
+    village.play(0.1);
+    assert_eq!(village.shaded(), [*b, *c]);
 }
 
 #[test]

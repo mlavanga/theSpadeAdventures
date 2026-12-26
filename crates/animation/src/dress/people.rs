@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use bevy::camera::primitives::Aabb;
+use bevy::camera::primitives::{Aabb, Frustum, Sphere};
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoAutoAabb};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -132,6 +132,16 @@ fn floor(realm: &Realm, feet: Vec3) -> Vec3 {
     Vec3::new(-across, 1.0, -along).normalize()
 }
 
+/// Whether somebody who stands there is in the picture of the camera, or only just beside it.
+fn is_in_picture(view: Option<&Frustum>, feet: Vec3) -> bool {
+    let half = 0.5 * looks().people.room.y;
+    let body = Sphere {
+        center: (feet + Vec3::Y * half).into(),
+        radius: half,
+    };
+    view.is_none_or(|view| view.intersects_sphere(&body, false))
+}
+
 /// Turns and poses everybody of the village for this frame.
 pub(crate) fn behave(
     time: Res<Time>,
@@ -139,7 +149,7 @@ pub(crate) fn behave(
     wardrobe: Res<Wardrobe>,
     clips: Res<Assets<Clips>>,
     realm: Option<Res<Realm>>,
-    camera: Query<&GlobalTransform, With<MainCamera>>,
+    camera: Query<(&GlobalTransform, Option<&Frustum>), With<MainCamera>>,
     heroes: Query<&Transform, (With<Hero>, Without<Model>, Without<Joint>)>,
     mut people: Query<
         (Entity, &Person, Ref<Transform>, &mut Doll, &mut Facing),
@@ -156,7 +166,8 @@ pub(crate) fn behave(
     *clock += dt;
     *picture = (*picture + 1) % limits.every;
     nearest.clear();
-    let eye = camera.single().map(GlobalTransform::translation).ok();
+    let (eye, view) = camera.single().ok().unzip();
+    let eye = eye.map(GlobalTransform::translation);
     let hero = heroes.iter().next().map(|at| at.translation);
     for (entity, person, at, mut doll, mut facing) in &mut people {
         let (doll, facing) = (&mut *doll, &mut *facing);
@@ -172,8 +183,14 @@ pub(crate) fn behave(
             }
             continue;
         }
-        // Whoever has a shadow keeps it until somebody else is clearly nearer.
-        nearest.push((far - if facing.shaded { 0.5 } else { 0.0 }, entity));
+        // Whoever has a shadow keeps it until somebody else is clearly nearer. Those who are not in the picture come last.
+        let keeps = if facing.shaded { 0.5 } else { 0.0 };
+        let unseen = if is_in_picture(view.flatten(), at.translation) {
+            0.0
+        } else {
+            limits.hidden
+        };
+        nearest.push((far - keeps + unseen, entity));
         facing.late += dt;
         let number = doll.who as usize;
         let is_new = parts.motion.clock == 0.0;
@@ -228,6 +245,7 @@ pub(crate) fn behave(
             held: holds.unwrap_or(0),
             footing: Footing::Ease,
             velocity: Vec3::ZERO,
+            moved: Vec3::ZERO,
             turning: facing.speed,
             act: Act::default(),
             aim: 0.0,

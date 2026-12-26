@@ -91,7 +91,7 @@ fn both_hands_strike_with_the_long_weapons() {
 }
 
 /// A hand that is as quick as it can be gains this many metres from one frame to the next.
-const QUICK: f32 = 0.1;
+pub const QUICK: f32 = 0.1;
 
 /// How far a place goes on its own from one frame to the next, beyond what it did in the frame before.
 #[derive(Default)]

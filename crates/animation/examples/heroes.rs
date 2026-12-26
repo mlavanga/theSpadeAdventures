@@ -5,7 +5,8 @@
 //! recorded movements (to choose the numbers in `assets/data/looks.ron`), `moves` one hero after the other running, leaping,
 //! swinging, fighting and falling, and `worn` what they wear from behind: with either weapon in hand, and with both on the body on
 //! a vine and on a ladder. `people` shows the village: everybody standing, talking and dancing, and how each of them turns to a hero
-//! who comes from behind. `moves:iara` shows one of them only.
+//! who comes from behind. `films` shows as rows of pictures how heavy the bodies are: `corsa` starts, runs and stops, `giro` turns on
+//! the spot, and `scala` climbs a ladder. `moves:iara` shows one of them only.
 
 use std::f32::consts::PI;
 use std::sync::OnceLock;
@@ -16,8 +17,8 @@ use bevy::time::TimeUpdateStrategy;
 use ts_animation::{AnimationPlugin, Clip, Still};
 use ts_collision::{Ground, Nearby, Shape};
 use ts_contracts::{
-    Act, Body, Course, Deed, Does, Energy, Figure, Harm, Hero, Loading, MainCamera, Person, Realm, SimSet, Stage,
-    Strike, Vines, Way, Wound,
+    Act, Body, Course, Deed, Does, Energy, Figure, Harm, Hero, Loading, MainCamera, Person, Realm, Rungs, SimSet,
+    Stage, Strike, Vine, Vines, Way, Wound,
 };
 use ts_core::{HeroId, PersonId};
 
@@ -46,6 +47,11 @@ fn main() {
             ("moves", only) => {
                 for hero in HeroId::ALL.iter().filter(|hero| only.is_empty() || hero.key() == only) {
                     moves(*hero);
+                }
+            }
+            ("films", only) => {
+                for hero in HeroId::ALL.iter().filter(|hero| only.is_empty() || hero.key() == only) {
+                    films(*hero);
                 }
             }
             ("worn", only) => {
@@ -325,6 +331,11 @@ struct Script {
     /// Vine, and the widest angle.
     swing: Option<(usize, f32)>,
     climb: Option<(usize, f32)>,
+    /// Angle by which he still has to turn on the spot.
+    turn: f32,
+    /// Whether he needs the time that the game gives him to start and to stop, and how fast he is.
+    is_heavy: bool,
+    speed: Vec3,
     seconds: f32,
 }
 
@@ -355,8 +366,15 @@ fn play_script(
         if let Some(velocity) = script.leap.take() {
             body.mover.launch(velocity);
         }
-        body.mover.walk(&realm.solids, &mut nearby, script.wish);
+        // The numbers of hero.ron.
+        let change = if script.wish == Vec3::ZERO { 52.0 } else { 41.0 };
+        let change = if script.is_heavy { change * STEP } else { f32::MAX };
+        script.speed = script.speed + (script.wish - script.speed).clamp_length_max(change);
+        body.mover.walk(&realm.solids, &mut nearby, script.speed);
         body.turn_to(script.wish, 14.0 * STEP);
+        let turn = script.turn.clamp(-14.0 * STEP, 14.0 * STEP);
+        script.turn -= turn;
+        body.yaw += turn;
         *way = Way::Free;
     }
 }
@@ -364,6 +382,8 @@ fn play_script(
 struct Film {
     stage: Stage,
     name: &'static str,
+    /// Where its pictures go.
+    folder: &'static str,
     entity: Entity,
 }
 
@@ -392,6 +412,7 @@ impl Film {
         Self {
             stage,
             name: hero.key(),
+            folder: "moves",
             entity,
         }
     }
@@ -404,13 +425,29 @@ impl Film {
 
     fn put(&mut self, feet: Vec3, yaw: f32) {
         self.script(|script| *script = Script::default());
+        self.teleport(feet, yaw);
+        self.stage.play(0.6);
+    }
+
+    /// Hangs him on a ladder, where he rests.
+    fn hang(&mut self, ladder: usize, feet: Vec3) {
+        self.script(|script| {
+            *script = Script {
+                climb: Some((ladder, 0.0)),
+                ..default()
+            }
+        });
+        self.teleport(feet, 0.0);
+        self.stage.play(0.5);
+    }
+
+    fn teleport(&mut self, feet: Vec3, yaw: f32) {
         let mut entity = self.stage.world().entity_mut(self.entity);
         entity
             .get_mut::<Body>()
             .expect("the hero has a body")
             .teleport(feet, yaw);
         *entity.get_mut::<Act>().expect("the hero acts") = Act::default();
-        self.stage.play(0.6);
     }
 
     fn hold(&mut self, slot: u8) {
@@ -439,7 +476,11 @@ impl Film {
         let hero = self.stage.world().entity(self.entity);
         let place = *hero.get::<Transform>().expect("the hero is somewhere");
         let middle = place.translation + Vec3::Y * height;
-        let eye = place.rotation * Vec3::new(from.x, from.y, -from.z);
+        self.picture(what, middle, place.rotation * Vec3::new(from.x, from.y, -from.z));
+    }
+
+    /// The same with places in the world: the middle of the picture, and the camera seen from there.
+    fn picture(&mut self, what: &str, middle: Vec3, eye: Vec3) {
         look(&mut self.stage, middle + eye, middle);
         // The sun of the course stands behind the camera, to the left.
         let light = Quat::from_rotation_y(-0.7) * eye.with_y(0.0).normalize() * 5.0 + Vec3::Y * 5.0;
@@ -455,7 +496,8 @@ impl Film {
             .world()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         self.stage.play(1.0 / 60.0);
-        self.stage.picture(file(&format!("moves/{}_{what}", self.name)));
+        self.stage
+            .picture(file(&format!("{}/{}_{what}", self.folder, self.name)));
         self.stage
             .world()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / 60));
@@ -566,6 +608,118 @@ fn moves(hero: HeroId) {
         film.stage.play(0.5);
         film.shoot(&format!("down_{i}"), side);
     }
+}
+
+/// Whether the hero has weight: rows of pictures of whatever carries him, twenty in a second.
+fn films(hero: HeroId) {
+    const EVERY: f32 = 0.05;
+    let mut film = Film::new(hero);
+    let start = film.stage.world().resource::<Realm>().places.start + Vec3::new(5.0, 0.6, 0.0);
+    film.folder = "corsa";
+    film.put(start, 0.0);
+    for (what, wish) in [("0start", Vec3::NEG_Z * 6.0), ("1stop", Vec3::ZERO)] {
+        film.script(|script| (script.wish, script.is_heavy) = (wish, true));
+        for i in 0..10 {
+            film.shoot_at(&format!("{what}_{i}"), Vec3::new(4.2, 0.3, 0.6), 0.9);
+            film.stage.play(EVERY);
+        }
+        film.stage.play(0.4);
+    }
+    film.folder = "giro";
+    film.put(start, 0.0);
+    let middle = film
+        .stage
+        .world()
+        .entity(film.entity)
+        .get::<Transform>()
+        .expect("he is there")
+        .translation;
+    film.script(|script| script.turn = 2.0 * PI);
+    for i in 0..14 {
+        film.picture(&format!("{i:02}"), middle + Vec3::Y * 0.85, Vec3::new(1.2, 1.3, -3.6));
+        film.stage.play(EVERY);
+    }
+    film.folder = "scala";
+    film.put(start, 0.0);
+    let ladder = film.stage.world().resource::<Vines>().0.len() - 1;
+    let vine = with_rungs(&mut film, ladder);
+    // The upper end is two metres above the platform.
+    let top = vine.anchor.y - 2.0;
+    for (what, speed, high) in [("0up", 4.0, -3.2), ("1top", 4.0, -0.9), ("2down", -4.0, -1.0)] {
+        film.hang(ladder, vine.tip.with_y(top + high) + Vec3::Z * 0.42);
+        film.script(|script| script.climb = Some((ladder, speed)));
+        for i in 0..8 {
+            let from = match what {
+                "0up" => Vec3::new(3.0, 0.4, -2.0),
+                "1top" => Vec3::new(1.9, 1.5, -2.6),
+                _ => Vec3::new(0.9, 0.5, -3.4),
+            };
+            film.shoot_at(&format!("{what}_{i}"), from, 1.0);
+            film.stage.play(EVERY);
+            let is_up = film
+                .stage
+                .world()
+                .entity(film.entity)
+                .get::<Body>()
+                .expect("a body")
+                .mover
+                .feet
+                .y
+                >= top;
+            if is_up {
+                film.script(|script| *script = Script::default());
+            }
+        }
+    }
+    for (i, from) in [Vec3::new(0.7, 0.3, -1.6), Vec3::new(1.5, 0.1, -0.5)]
+        .into_iter()
+        .enumerate()
+    {
+        film.hang(ladder, vine.tip.with_y(top - 3.0) + Vec3::Z * 0.42);
+        film.script(|script| script.climb = Some((ladder, 4.0)));
+        film.stage.play(0.3);
+        film.shoot_at(&format!("3hands_{i}"), from, 1.5);
+        film.shoot_at(&format!("3feet_{i}"), from, 0.35);
+    }
+}
+
+/// Gives a ladder of the course the rungs that it has in the forest, and draws them.
+fn with_rungs(film: &mut Film, ladder: usize) -> Vine {
+    let rungs = Rungs {
+        aside: Vec3::X,
+        step: 0.42,
+        half: 0.21,
+    };
+    let world = film.stage.world();
+    let vine = world.resource::<Vines>().0[ladder].with_rungs(rungs);
+    world.resource_mut::<Vines>().0[ladder] = vine;
+    let rung = world
+        .resource_mut::<Assets<Mesh>>()
+        .add(Cylinder::new(0.033, 2.0 * rungs.half));
+    let rope = world
+        .resource_mut::<Assets<Mesh>>()
+        .add(Cylinder::new(0.03, vine.length));
+    let wood = StandardMaterial {
+        base_color: Color::srgb(0.62, 0.46, 0.26),
+        perceptual_roughness: 0.9,
+        ..default()
+    };
+    let wood = world.resource_mut::<Assets<StandardMaterial>>().add(wood);
+    let count = ((vine.length + 0.1) / rungs.step) as usize;
+    for number in 1..count {
+        let place = vine.anchor - Vec3::Y * number as f32 * rungs.step;
+        let lies = Transform::from_translation(place).with_rotation(Quat::from_rotation_z(0.5 * PI));
+        world.spawn((Mesh3d(rung.clone()), MeshMaterial3d(wood.clone()), lies));
+    }
+    for side in [-rungs.half, rungs.half] {
+        let place = vine.anchor.midpoint(vine.tip) + rungs.aside * side;
+        world.spawn((
+            Mesh3d(rope.clone()),
+            MeshMaterial3d(wood.clone()),
+            Transform::from_translation(place),
+        ));
+    }
+    vine
 }
 
 /// Everything that the hero wears, from behind.

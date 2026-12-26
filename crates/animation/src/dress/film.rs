@@ -5,13 +5,16 @@ use std::collections::BTreeMap;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use serde_json::Value;
-use ts_contracts::{Act, Deed, Does, Vine};
+use ts_collision::Floor;
+use ts_contracts::{Act, Deed, Does, Rungs, Vine};
 use ts_core::{HeroId, PersonId};
 
 use super::tests::{description, entity_at, list, numbers, read};
-use super::{Clips, Part, Parts, looks, vine_ahead};
+use super::{Clips, Part, Parts, looks, rope_of, vine_ahead};
 use crate::load::{clips_file, model_file};
-use crate::motion::{Footing, HANDS, Manner, Now, Rope};
+use crate::looks::Look;
+use crate::motion::{Footing, HANDS, Manner, Now, Rope, Shown};
+use crate::pose::COUNT;
 
 pub struct Node {
     pub name: String,
@@ -175,53 +178,86 @@ impl Model {
     }
 
     /// Shows every frame of a movement after the body has stood or run like that for a while.
-    pub fn play<At: Fn(f32) -> Moment>(
+    pub fn play<At: Fn(f32) -> Moment>(&self, scene: Scene<At>, held: u8, look: impl FnMut(f32, &Parts, &Moment)) {
+        self.play_at(60.0, scene, held, look);
+    }
+
+    /// The same with another number of frames per second.
+    pub fn play_at<At: Fn(f32) -> Moment>(
         &self,
+        rate: f32,
         (_, seconds, at): Scene<At>,
         held: u8,
         mut look: impl FnMut(f32, &Parts, &Moment),
     ) {
-        const BEFORE: usize = 48;
+        let before = (0.8 * rate).round() as usize;
         let mut parts = self.parts();
-        let holds = looks().villagers.get(&self.who).and_then(|villager| villager.holds);
-        for frame in 0..BEFORE + (seconds * 60.0) as usize {
-            let seconds = (frame as f32 - BEFORE as f32) / 60.0;
+        let mut velocity = None;
+        for frame in 0..before + (seconds * rate) as usize {
+            let seconds = (frame as f32 - before as f32) / rate;
             let mut moment = at(seconds.max(0.0));
-            if frame < BEFORE {
+            moment.dt = 1.0 / rate;
+            // From one frame to the next he gets quicker or slower without a jump.
+            let last = velocity.replace(moment.velocity).unwrap_or(moment.velocity);
+            moment.moved = last.midpoint(moment.velocity) * moment.dt;
+            if frame < before {
                 moment.act = Act::default();
                 (moment.takes, moment.hurt) = (None, None);
             }
             if let Some(way) = moment.hurt {
                 parts.motion.hurt(way);
             }
-            let now = Now {
-                dt: 1.0 / 60.0,
-                who: self.who,
-                hero: self.hero,
-                manner: moment.manner.map(|manner| Manner {
-                    is_armed: holds.is_some(),
-                    ..manner
-                }),
-                held: moment.takes.unwrap_or(held),
-                footing: moment.footing,
-                velocity: moment.velocity,
-                turning: moment.turning,
-                act: moment.act,
-                aim: moment.aim,
-                ahead: moment.ahead,
-                floor: Vec3::Y,
-                string: parts.string.map_or(Vec3::ZERO, |(_, rest)| rest),
-            };
+            let now = self.now(&parts, &moment, held);
             parts.motion.advance(&parts.rig, &self.clips, &now);
             let motion = &parts.motion;
             for part in &mut parts.weapons {
                 let is_in_hand = motion.is_armed && part.slot == motion.held;
                 part.follow(&parts.rig, &motion.shown.pose, is_in_hand, now.dt);
             }
-            if frame >= BEFORE {
+            if frame >= before {
                 look(seconds, &parts, &moment);
             }
         }
+    }
+
+    fn now(&self, parts: &Parts, moment: &Moment, held: u8) -> Now {
+        let holds = looks().villagers.get(&self.who).and_then(|villager| villager.holds);
+        Now {
+            dt: moment.dt,
+            who: self.who,
+            hero: self.hero,
+            manner: moment.manner.map(|manner| Manner {
+                is_armed: holds.is_some(),
+                ..manner
+            }),
+            held: moment.takes.unwrap_or(held),
+            footing: moment.footing,
+            velocity: moment.velocity,
+            moved: moment.moved,
+            turning: moment.turning,
+            act: moment.act,
+            aim: moment.aim,
+            ahead: moment.ahead,
+            floor: Vec3::Y,
+            string: parts.string.map_or(Vec3::ZERO, |(_, rest)| rest),
+        }
+    }
+
+    /// How far a joint moves if the game pauses at this moment, for some frames in which no time passes.
+    pub fn moves_in_a_pause(&self, parts: &Parts, moment: &Moment, held: u8) -> f32 {
+        let mut motion = parts.motion.clone();
+        let now = Now {
+            dt: 0.0,
+            moved: Vec3::ZERO,
+            turning: 0.0,
+            ..self.now(parts, moment, held)
+        };
+        for _ in 0..3 {
+            motion.advance(&parts.rig, &self.clips, &now);
+        }
+        let place = |shown: &Shown, joint: usize| shown.place + shown.turn * parts.rig.place_of(&shown.pose, joint);
+        let moved = |joint: usize| place(&motion.shown, joint).distance(place(&parts.motion.shown, joint));
+        (0..COUNT).map(moved).fold(0.0, f32::max)
     }
 
     /// Every corner in the frame of the model.
@@ -319,6 +355,9 @@ pub struct Moment {
     /// Which way something hits it at this moment.
     pub hurt: Option<Vec3>,
     pub manner: Option<Manner>,
+    /// Seconds since the moment before, and how far the body has come in them. [`Model::play`] knows that.
+    pub dt: f32,
+    pub moved: Vec3,
 }
 
 /// A movement: its name, how many seconds it takes, and what the body does after some of them.
@@ -369,6 +408,8 @@ pub fn walk(x: f32, z: f32) -> Moment {
         takes: None,
         hurt: None,
         manner: None,
+        dt: 0.0,
+        moved: Vec3::ZERO,
     }
 }
 
@@ -485,6 +526,7 @@ fn hangs(vine: Vine) -> Rope {
     Rope {
         end: vine.tip,
         up: Vec3::Y,
+        rungs: None,
     }
 }
 
@@ -501,21 +543,52 @@ pub fn swing(seconds: f32) -> Moment {
     };
     let end = Vec3::Y * 2.05;
     Moment {
-        footing: Footing::Swing(Rope { end, up: up(seconds) }),
+        footing: Footing::Swing(Rope {
+            end,
+            up: up(seconds),
+            rungs: None,
+        }),
         velocity: (up(seconds) - up(seconds + 0.01)) * 100.0 * 12.0,
+        ..walk(0.0, 0.0)
+    }
+}
+
+/// Height of the platform to which the ladder below leads.
+pub const PLATFORM: f32 = 10.3;
+
+/// A ladder as they hang in the forest: its lower end is 0.4 m above the ground, the upper one 2 m above the platform. Whoever climbs it
+/// at the origin has it 0.42 m in front of him.
+pub fn ladder() -> (Vine, Floor) {
+    let rungs = Rungs {
+        aside: Vec3::NEG_X,
+        step: 0.42,
+        half: 0.21,
+    };
+    let floor = Floor {
+        center: Vec3::new(0.0, PLATFORM, -2.4),
+        radius: 3.0,
+    };
+    let anchor = Vec3::new(0.0, PLATFORM + 2.0, -0.42);
+    (Vine::ladder(anchor, PLATFORM + 1.6).with_rungs(rungs), floor)
+}
+
+/// What a body sees of it whose soles are at this height, and which gets on by `speed` metres per second.
+pub fn on_ladder(look: &Look, high: f32, speed: f32) -> Moment {
+    let (vine, floor) = ladder();
+    let rope = rope_of(&vine, &Transform::from_xyz(0.0, high, 0.0), look, &[floor]);
+    let speed = speed / look.size;
+    Moment {
+        footing: Footing::Climb(rope, speed),
+        velocity: Vec3::Y * speed,
         ..walk(0.0, 0.0)
     }
 }
 
 /// Up, a rest, and down again.
 pub fn climb(seconds: f32) -> Moment {
+    let high = 2.0 + 4.0 * (seconds.min(1.2) - (seconds - 2.4).max(0.0));
     let speed = [4.0, 0.0, -4.0][((seconds / 1.2) as usize).min(2)];
-    let end = Vec3::new(0.0, -1.0, 0.42);
-    Moment {
-        footing: Footing::Climb(Rope { end, up: Vec3::Y }, speed),
-        velocity: Vec3::Y * speed,
-        ..walk(0.0, 0.0)
-    }
+    on_ladder(looks().of(HeroId::Iara), high, speed)
 }
 
 /// The leap of a power.

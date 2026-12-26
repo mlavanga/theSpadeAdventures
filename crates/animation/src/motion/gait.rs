@@ -19,6 +19,7 @@ impl Motion {
         } else {
             now.velocity.with_y(0.0)
         };
+        let flat = self.come_after(now, flat);
         let speed = flat.length();
         self.speed += (speed - self.speed) * towards(blend.steps, now.dt);
         let follow = towards(blend.heading, now.dt);
@@ -30,11 +31,18 @@ impl Motion {
         } else {
             self.heading -= self.heading * follow;
         }
+        let mut push = Vec3::ZERO;
         if now.dt > 0.0 {
-            let push = ((flat - self.velocity) / now.dt).clamp_length_max(30.0);
+            push = ((flat - self.velocity) / now.dt).clamp_length_max(30.0);
             self.push += (push - self.push) * towards(blend.lean, now.dt);
+            self.slant += (self.push - self.slant) * towards(2.0 * blend.lean, now.dt);
         }
         self.velocity = flat;
+        // While the game is paused, nobody seems to brake.
+        if now.dt > 0.0 {
+            self.throw(push, now.dt);
+            self.set_out_or_stop(push);
+        }
 
         // Between two clips the length of a step lies between theirs as well.
         let steps = &looks().steps;
@@ -60,6 +68,9 @@ impl Motion {
             Does::Talks => clips.around(Clip::Talking, self.clock / people.talking),
             Does::Dances => clips.around(Clip::Dance, self.clock / people.dancing),
         };
+        if now.manner.is_none() {
+            self.home = Some(rig.stand_of(&pose));
+        }
         let going = smooth(self.speed / steps[0].speed);
         if going > 0.001 {
             let mut run = clips.around(slow.clip, self.stride + self.starts[faster - 1]);
@@ -67,10 +78,12 @@ impl Motion {
                 run.blend(&clips.around(fast.clip, self.stride + self.starts[faster]), share);
             }
             pose.blend(&run, going);
-        } else {
+        } else if self.stands {
             self.stride = 0.0;
         }
         self.land(clips, &mut pose);
+        // Whoever brakes gives way in his knees.
+        self.dip += looks().turn.gives * (-self.bend.y).max(0.0);
         let level = self.levels[faster - 1] + share * (self.levels[faster] - self.levels[faster - 1]);
         self.weigh(rig, &mut pose, level);
         self.live(rig, now, &mut pose);
@@ -84,17 +97,89 @@ impl Motion {
                 rig.turn(&mut pose, joint, Quat::from_rotation_y(-self.heading / 3.0));
             }
         }
+        // Hips first: the chest follows them a little later, and it is thrown ahead by a start and back by a stop.
+        let turn = &looks().turn;
+        let behind = (turn.chest * self.turns).clamp(-turn.wound, turn.wound);
+        self.wound += (behind - self.wound) * towards(14.0, now.dt);
+        for joint in SPINE {
+            let bend = Quat::from_rotation_x(self.bend.y / 3.0) * Quat::from_rotation_z(-self.bend.x / 3.0);
+            rig.turn(&mut pose, joint, bend * Quat::from_rotation_y(-self.wound / 3.0));
+        }
         // Whoever turns while running has to lean towards the inside of the turn.
         let gait = &looks().gait;
         let bank = (now.turning * flat.z * gait.bank).clamp(-gait.widest_bank, gait.widest_bank);
         let rate = if bank.abs() > self.bank.abs() { 1.6 } else { 0.7 } * blend.lean;
         self.bank += (bank - self.bank) * towards(rate, now.dt);
-        let lean = (self.push * 0.02).clamp_length_max(blend.widest);
+        let lean = (self.slant * 0.02).clamp_length_max(blend.widest);
         Shown {
             pose,
             place: Vec3::ZERO,
-            turn: Quat::from_scaled_axis(Vec3::new(lean.z, 0.0, -lean.x - self.bank)),
+            turn: Quat::from_rotation_y(-self.late)
+                * Quat::from_scaled_axis(Vec3::new(lean.z, 0.0, -lean.x - self.bank)),
         }
+    }
+
+    /// The rules turn a body within a few steps. The one that is seen follows a little later, or it would turn as on a potter's wheel.
+    /// Returns the velocity as this body sees it.
+    fn come_after(&mut self, now: &Now, flat: Vec3) -> Vec3 {
+        let turn = &looks().turn;
+        let before = self.late;
+        let turned = now.turning * now.dt;
+        self.late = if now.manner.is_none() && now.footing != Footing::Ease {
+            ((before + turned) * (-now.dt / turn.lag).exp()).clamp(-turn.widest, turn.widest)
+        } else {
+            0.0
+        };
+        self.turned = turned + before - self.late;
+        if now.dt > 0.0 {
+            self.turns = self.turned / now.dt;
+        }
+        let late = Quat::from_rotation_y(self.late);
+        self.moved = late * now.moved.with_y(0.0);
+        late * flat
+    }
+
+    /// The trunk is heavy: it stays behind or goes on when the feet do something else, and swings back.
+    fn throw(&mut self, push: Vec3, dt: f32) {
+        let turn = &looks().turn;
+        // Small steps keep the spring calm however long the frame was.
+        for _ in 0..2 {
+            let dt = 0.5 * dt.min(0.05);
+            let pull = (push.xz() * turn.throws - self.bend) * turn.stiff - self.bend_speed * turn.damp;
+            self.bend_speed += pull * dt;
+            self.bend += self.bend_speed * dt;
+        }
+        self.bend = self.bend.clamp_length_max(turn.farthest);
+    }
+
+    /// Notices when the feet begin to carry the body away, and when they are to hold it in its place.
+    fn set_out_or_stop(&mut self, push: Vec3) {
+        let turn = &looks().turn;
+        let speed = self.velocity.length();
+        // Whoever only runs round a bend gets slower as well, but he is pulled to the side.
+        let brakes = push.length() > turn.brakes && push.dot(self.velocity) < -0.85 * push.length() * speed;
+        let stands = if self.stands {
+            speed < 2.0 * turn.still || brakes
+        } else {
+            speed < turn.still || (speed < turn.slow && brakes)
+        };
+        self.has_changed |= stands != self.stands;
+        if self.stands && !stands {
+            self.sets_out = true;
+            // He pushes himself off with the foot in front, below which the body still has some way to go, and the other one swings ahead.
+            let way = self.velocity.normalize_or_zero();
+            let far = |side: Side| self.feet[side as usize].ahead(way);
+            let foot = if far(Side::Left) >= far(Side::Right) {
+                Side::Left
+            } else {
+                Side::Right
+            };
+            self.feet[foot as usize].push_off();
+            // At the beginning of a round the left foot is farthest in front, and half a round later the right one.
+            let is_left_in_front = (foot == Side::Left) != self.is_backwards;
+            self.stride = if is_left_in_front { 0.0 } else { 0.5 };
+        }
+        self.stands = stands;
     }
 
     /// The weight of a body that runs: the hip above the standing foot is high, the other one drops and goes ahead with its leg,

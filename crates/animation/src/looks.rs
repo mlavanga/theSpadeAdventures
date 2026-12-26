@@ -22,6 +22,7 @@ pub struct Looks {
     pub roll: Blow,
     pub fetch: Fetch,
     pub gait: Gait,
+    pub turn: Turn,
     pub leap: Leap,
     pub flinch: Flinch,
     pub blend: Blend,
@@ -242,6 +243,35 @@ pub struct Gait {
     pub widest: f32,
 }
 
+/// What the weight of a hero does when he starts, stops and turns.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Turn {
+    pub step: Pivot,
+    pub quick: f32,
+    pub twist: f32,
+    pub lag: f32,
+    pub widest: f32,
+    pub chest: f32,
+    pub wound: f32,
+    pub throws: f32,
+    pub stiff: f32,
+    pub damp: f32,
+    pub farthest: f32,
+    pub gives: f32,
+    pub push: f32,
+    pub leaves: f32,
+    pub heel: f32,
+    pub still: f32,
+    pub slow: f32,
+    pub brakes: f32,
+    pub lands: f32,
+    pub fades: f32,
+    pub reach: f32,
+    pub pulls: f32,
+    pub near: f32,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Leap {
@@ -296,11 +326,25 @@ pub struct Hang {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ladder {
-    pub cycle: f32,
-    pub high: f32,
-    pub low: f32,
-    pub foot: f32,
-    pub lift: f32,
+    pub every: u8,
+    pub step: f32,
+    pub hands: Vec2,
+    pub feet: Vec2,
+    pub off: Vec2,
+    pub near: f32,
+    pub back: f32,
+    pub inside: f32,
+    pub apart: f32,
+    pub sole: f32,
+    pub fist: f32,
+    pub push: f32,
+    pub heel: Vec2,
+    pub knees: f32,
+    pub sway: f32,
+    pub roll: f32,
+    pub twist: f32,
+    pub surge: f32,
+    pub look: f32,
 }
 
 static LOOKS: LazyLock<Looks> = LazyLock::new(|| {
