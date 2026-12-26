@@ -556,7 +556,7 @@ fn king(stuff: &mut Stuff) {
         }
         // Mud runs down over him and shines, and moss lies on everything that looks up.
         let runs = step(0.05, 0.35, layers(at * vec3(9.0, 1.3, 9.0), 2));
-        let mud = Look::new([58, 42, 28], 0.22, 0.0).mix(look.shaded(0.62), runs);
+        let mud = Look::new([58, 42, 28], 0.45, 0.0).mix(look.shaded(0.62), runs);
         let green = step(0.25, 0.75, normal.y + 0.5 * layers(at * 5.0, 2)) * step(1.0, 1.7, at.y);
         point.look = mud.mix(moss.shaded(0.8 + 0.5 * layers(at * 8.0, 2)), 0.9 * green);
     }

@@ -363,7 +363,7 @@ impl Dress {
 fn mirror(kind: EnemyKind) -> f32 {
     match kind {
         EnemyKind::GiaguaroDOmbra | EnemyKind::Mapinguari => 0.2,
-        EnemyKind::ReDellaFangaia => 0.3,
+        EnemyKind::ReDellaFangaia => 0.25,
         _ => StandardMaterial::default().reflectance,
     }
 }
