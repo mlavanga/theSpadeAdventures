@@ -2,7 +2,8 @@
 
 A third-person adventure across the canopy of a giant forest: swing from vine to vine, fight spiders, saw drones and mud trolls, and
 bring three ancient seeds back to the heart of the forest. The game speaks Italian. It is written in Rust with
-[Bevy](https://bevy.org) and runs in the browser, on every device of the home network, and as a desktop program.
+[Bevy](https://bevy.org) and runs in the browser, on every device of the home network, as a desktop program, and as an app on phones and tablets
+with Android.
 
 How to play is in [GUIDA.md](GUIDA.md) (Italian).
 
@@ -22,6 +23,9 @@ A package holds the whole game. The laptop on which you play needs **neither Rus
    | Windows 10 or 11 | `TheSpade-windows.zip` |
    | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
    | macOS | `TheSpade-macos.tar.gz` |
+
+   A phone or tablet with Android gets the app `TheSpade-android.apk` instead: [docs/PHONE.md](docs/PHONE.md) shows how to install it, by cable with
+   `adb` or without a cable. The rest of this list is for laptops.
 
 2. Copy it there: with a USB stick, a cloud folder or over the network. It has about 95 MB.
 3. Unpack it. Windows: right click, *Extract All*. macOS: double click. Linux: *Extract*, or `tar -xf TheSpade-linux.tar.gz`.
@@ -100,11 +104,29 @@ Without an SSH key at GitHub: `git clone https://github.com/mlavanga/theSpadeAdv
 | **A desktop app** | `cargo xtask desktop` | Builds the game and opens it in a window of its own. This is the fastest way to play on this computer |
 | **The game in the browser**, here and on every other computer at home | `cargo xtask play` | Builds the game and its server, then opens `http://localhost:8080`. The terminal also shows the address for the other computers, for example `http://192.168.1.20:8080`. Ctrl+C ends the server |
 | **A file to copy to another laptop** | `cargo xtask dist --archive` | Makes the file of [Just play](#just-play-copy-a-package) in `dist/` |
+| **The app for Android** | `cargo xtask android` | Makes `dist/TheSpade-android.apk`. It needs [a few tools of Android](#the-app-for-android) first |
 
 The first build fetches the right version of Rust by itself and compiles the whole engine: from ten minutes to more than half an hour. After that only what
 has changed is built again.
 
-Not required, but useful:
+### The app for Android
+
+On Linux, macOS or Windows. Besides Rust it needs Java, the program `zip` and four parts of the Android SDK, about 3 GB. Load the *command line tools* from
+[developer.android.com/studio](https://developer.android.com/studio#command-line-tools-only) and unpack them so that `~/Android/Sdk/cmdline-tools/latest/bin`
+exists. Then, on Linux:
+
+```bash
+sudo dnf install java-25-openjdk-headless zip        # Ubuntu: sudo apt install openjdk-21-jdk-headless zip
+~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "ndk;29.0.14206865" "build-tools;35.0.0" "platforms;android-36"
+rustup target add aarch64-linux-android
+
+cargo xtask android        # the first time about half an hour, then a quarter of one
+```
+
+If something is missing, the command names it, with the line that installs it. `ANDROID_HOME` names another folder of the SDK. [docs/PHONE.md](docs/PHONE.md) says how
+the app gets onto the phone. `cargo xtask android --emulator` makes one for the virtual phone of the SDK.
+
+### Useful, but not required
 
 - `wasm-opt` from [Binaryen](https://github.com/WebAssembly/binaryen/releases), version 126 or newer, on the `PATH`. It makes the program for the
   browser a sixth smaller and somewhat faster, and takes a few minutes. Over the network the game is 16 MB with it and without it.
@@ -284,8 +306,14 @@ seed to the saved game, and found the same place, level and seeds after a restar
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDA.md` says where to change that.
 
-Edge has not been tried either; it is built on the same engine as Chrome. The game needs a keyboard and a mouse or trackpad, so phones and tablets
-cannot play it yet. An app for Android, with controls on the screen, is being built.
+Edge has not been tried either; it is built on the same engine as Chrome.
+
+**A second laptop**, 26 December 2026: the same package, copied to a Dell Latitude 5480 with Ubuntu 22.04 (GNOME on X11, HD Graphics 630). The desktop program ran
+with 45 to 55 pictures a second in a window of 1844 x 1016, the browser version with about 49 in Chrome 135, and the server answered 20 360 requests in
+40 seconds without a failure. That was a look of a few minutes and no play-through.
+
+**Android**, 26 December 2026: tried on a virtual phone with Android 16: new game by touch, home key, back key, the app ended by the system, *Continua*. No real
+phone yet.
 
 ## Where things are
 
