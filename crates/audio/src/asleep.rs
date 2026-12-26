@@ -46,9 +46,18 @@ fn notice(mut changes: MessageReader<AppLifecycle>, phase: Option<Res<State<Phas
 }
 
 /// Our mixer is one endless sound of the engine. While that is stopped, the clock of the mixer stands still, and so do music and forest.
-fn silence(sleep: Res<Sleep>, new: Query<(), Added<AudioSink>>, sinks: Query<&AudioSink>) {
+fn silence(
+    sleep: Res<Sleep>,
+    new: Query<(), Added<AudioSink>>,
+    sinks: Query<&AudioSink>,
+    #[cfg(not(target_arch = "wasm32"))] speaker: Option<NonSendMut<crate::platform::Speaker>>,
+) {
     if !sleep.is_changed() && new.is_empty() {
         return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(mut speaker) = speaker {
+        speaker.rest(*sleep != Sleep::Awake);
     }
     for sink in &sinks {
         match *sleep {
