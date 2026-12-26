@@ -7,7 +7,7 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
 | `videogame_specs.md` | The owner's requirements. Never edit it |
 | `docs/workflow/full/README.md` | **The full game, which is being built now**: where to work, limits, what already exists |
 | `docs/design/README.md` | The one plan out of five designs: what holds where they clash, order of the items, what goes first if time runs short |
-| `videogame_plan.md` | The base game (§0, finished 24 December 2026, tag `base`), design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
+| `plan/videogame_plan.md` | The base game (§0, finished 24 December 2026, tag `base`), design (§5), architecture and ownership (§6), gates and rubric (§7), milestones (§9), fallbacks (§10) |
 | `docs/STATUS.md` | Where the project stands, decisions, known issues, next action |
 | `docs/adr/` | Accepted decisions. An ADR overrides a plan number or tool choice marked *(initial)* or *(default)* |
 

@@ -1,7 +1,7 @@
 export const meta = {
   name: 'thespade-base',
   description: 'TheSpade Adventures: build the parts of the base game side by side, with one independent review and one repair each',
-  whenToUse: 'Stage B1 of videogame_plan.md section 0.5, when crates/core, collision, rules and contracts are in place. args: { only: ["ui"], extra: { ui: "note" }, hours: 2 }',
+  whenToUse: 'Stage B1 of plan/videogame_plan.md section 0.5, when crates/core, collision, rules and contracts are in place. args: { only: ["ui"], extra: { ui: "note" }, hours: 2 }',
   phases: [
     { title: 'Build', detail: 'one owner per part' },
     { title: 'Review', detail: 'one independent review per part' },
@@ -16,7 +16,7 @@ const RULES = [
   'You build one part of TheSpade Adventures: a third-person adventure in Italian, set in a giant forest that is crossed on vines, ' +
   'for the browser (WebGL2) and native.',
   'Read these first: CLAUDE.md (rules, obey them), crates/contracts/src/*.rs (how the parts work together and who writes what), ' +
-  'crates/collision/src, crates/core/src and crates/rules/src (difficulty, levels), then videogame_plan.md: section 0 and the sections that your brief names.',
+  'crates/collision/src, crates/core/src and crates/rules/src (difficulty, levels), then plan/videogame_plan.md: section 0 and the sections that your brief names.',
   'The plan describes the full game. You build the base game of section 0: smaller but complete, ready on 24 December at 18:00. Where the ' +
   'brief and the plan differ, the brief wins.',
   'A BASE, NOT A THROW-AWAY VERSION. The full game is built on your code. Simplify by number and by data, never by a shortcut that somebody would ' +

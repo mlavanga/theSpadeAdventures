@@ -1,7 +1,7 @@
 export const meta = {
   name: 'thespade-milestone',
   description: 'TheSpade Adventures: run one milestone (plan, implement, review, fix, integrate, evidence, judge, repair)',
-  whenToUse: 'Once per milestone of videogame_plan.md, with args { milestone: "M3", note: "what every agent of this run has to know" }',
+  whenToUse: 'Once per milestone of plan/videogame_plan.md, with args { milestone: "M3", note: "what every agent of this run has to know" }',
   phases: [
     { title: 'Plan', detail: 'decompose the milestone into file-disjoint work items' },
     { title: 'Implement', detail: 'one owner per work item, tests first' },
@@ -25,7 +25,7 @@ const M = cfg.milestone
 if (!M) throw new Error('args.milestone is required, e.g. { milestone: "M1" }')
 
 const MAX = { effort: 'max' } // the model is inherited from the session, which must be Opus
-const PLAN = 'videogame_plan.md'
+const PLAN = 'plan/videogame_plan.md'
 const RULES = 'Read CLAUDE.md in the repository root first and obey it. Write only inside the paths you own. Never run git ' +
   'commands that change state, cargo clean, cargo update, or anything that deletes target/. The engine APIs changed a lot ' +
   'recently: read the pinned crate sources and docs before writing engine code. Report only what you actually ran, with real results.' +
