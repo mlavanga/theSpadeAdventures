@@ -121,6 +121,8 @@ fn an_old_game_wakes_at_the_altar_of_the_part_that_was_found_last() {
     assert_eq!(old.places_found.last().map(String::as_str), Some("luogo-tana"));
     let mut play = wake(forest(vec![]), old.clone());
     let altar = altar_of_the_tana();
+    // Before the first second is over: then the game knows where he stands.
+    let now = game(&play);
     assert!(play.feet().distance(altar) < 0.1, "{} instead of {altar}", play.feet());
     assert_stands_free(&mut play);
     let (life, energy, armed) = (play.hero::<Life>(), play.hero::<Energy>(), play.hero::<Hero>());
@@ -132,7 +134,6 @@ fn an_old_game_wakes_at_the_altar_of_the_part_that_was_found_last() {
     );
 
     // Only where he is has changed. All that he has done and found stays.
-    let now = game(&play);
     assert!(
         now.place
             .is_some_and(|place| Vec3::from_array(place).distance(altar) < 0.01)
@@ -178,9 +179,9 @@ fn the_last_part_that_this_forest_knows_counts() {
         let mut play = wake(forest(vec![]), old);
         // Whoever has found none of them wakes in the village, where a new game begins.
         let place = altar.unwrap_or(on(0.0, 125.0));
+        let now = game(&play);
         assert!(play.feet().distance(place) < 0.1, "{found:?}: at {}", play.feet());
         assert_stands_free(&mut play);
-        let now = game(&play);
         let kept = now.place.map(Vec3::from_array);
         assert_eq!(kept.is_some(), altar.is_some(), "{found:?}");
         assert!(kept.unwrap_or(place).distance(place) < 0.01, "{found:?}: {kept:?}");

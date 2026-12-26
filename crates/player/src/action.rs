@@ -174,7 +174,8 @@ fn offer(
                 _ => (None, ahead),
             };
             let is_meant = |index: usize| only.is_none_or(|only| only == index);
-            let ladder = vines.0.iter().enumerate().find(|(index, vine)| {
+            let ladders = vines.0.iter().enumerate().filter(|(_, vine)| vine.is_ladder);
+            let ladder = { ladders }.find(|(index, vine)| {
                 let way = ts_traversal::flat(vine.tip - soles);
                 // At its upper end one has to stand right beside it.
                 let is_above = soles.y > vine.tip.y + 2.0;
@@ -182,7 +183,7 @@ fn offer(
                 let is_beside = soles.y > vine.tip.y - 3.0 && soles.y < vine.anchor.y;
                 let is_ahead = way.length() < 0.5 || way.normalize().dot(ahead) > tuning.leap.ahead;
                 let is_here = is_beside && is_ahead && way.length() <= reach;
-                vine.is_ladder && is_meant(*index) && is_new(*index) && is_here
+                is_here && is_meant(*index) && is_new(*index)
             });
             if let Some((ladder, _)) = ladder {
                 return Some(ladder);

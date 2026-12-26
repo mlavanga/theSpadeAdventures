@@ -481,10 +481,11 @@ fn a_held_enter_catches_every_vine_that_comes_within_reach() {
     }
 }
 
-/// `UI-7`: the time of play goes on every second, and nothing else is touched for it.
+/// `UI-7`: the time of play goes on every second, and with it where and how he is. Nothing else is touched for it.
 #[test]
 fn the_time_of_play_grows_every_second() {
     let mut play = Play::new(Difficulty::Facile);
+    let feet = play.feet();
     let before = play.0.world().resource::<Game>().0.clone();
     let mut last = before.seconds_played;
     for _ in 0..5 {
@@ -495,6 +496,11 @@ fn the_time_of_play_grows_every_second() {
     }
     assert!(play.messages::<SaveNow>().is_empty(), "nothing is saved for it");
     let mut after = play.0.world().resource::<Game>().0.clone();
+    let place = after.place.take().map(Vec3::from_array);
+    assert!(
+        place.is_some_and(|place| place.distance(feet) < 0.05),
+        "{place:?} instead of {feet}"
+    );
     after.seconds_played = before.seconds_played;
     assert_eq!(after, before);
     // Not during a pause
@@ -572,7 +578,9 @@ fn he_waits_at_the_rim_for_a_vine_that_still_sways() {
         (Vec3::NEG_X, 30),
     ] {
         let mut play = at_the_first_vine(Difficulty::Medio);
-        play.0.world_mut().resource_mut::<crate::vines::Ropes>().all[0].take_hold(push * 8.0);
+        let mut ropes = play.0.world_mut().resource_mut::<crate::vines::Ropes>();
+        ropes.all[0].take_hold(push * 8.0);
+        ropes.release(0);
         play.steps(late);
         play.click(play.floor(1) + Vec3::new(1.4, 0.0, 1.8));
         play.steps(40);
@@ -697,4 +705,31 @@ fn one_click_leads_to_the_platform_behind_a_vine_and_behind_a_ladder() {
             });
         }
     }
+}
+
+/// Of hundreds of vines only those are looked at that sway. None may be forgotten in the middle of its swing.
+#[test]
+fn a_vine_sways_on_when_nobody_holds_it_until_it_hangs_still() {
+    let mut play = at_the_first_vine(Difficulty::Medio);
+    let still = |play: &Play, index: usize| {
+        let vine = play.vine(index);
+        vine.tip == vine.anchor - Vec3::Y * vine.length
+    };
+    play.click(play.floor(1) + Vec3::new(1.4, 0.0, 1.8));
+    play.until("the vine", 12.0, |play| play.way() == Way::Vine(0));
+    play.until("the platform", 12.0, |play| play.stands_on(1));
+    let tip = play.vine(0).tip;
+    play.steps(20);
+    assert!(play.vine(0).tip.distance(tip) > 0.1, "it goes on swinging");
+    play.until("the vine hangs still", 60.0, |play| still(play, 0));
+    // Somebody else moves one: it sways, too, and so does the one that takes the place of another.
+    let mut vines = play.0.world_mut().resource_mut::<Vines>();
+    vines.0[2].anchor += Vec3::X * 0.5;
+    vines.0[2].tip = vines.0[2].anchor + Vec3::new(3.0, -4.0, 0.0);
+    play.steps(2);
+    assert!(!still(&play, 2));
+    let tip = play.vine(2).tip;
+    play.steps(20);
+    assert!(play.vine(2).tip.distance(tip) > 0.1);
+    play.until("the other one hangs still", 90.0, |play| still(play, 2));
 }

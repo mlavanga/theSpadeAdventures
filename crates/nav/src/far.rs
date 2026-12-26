@@ -82,7 +82,7 @@ pub enum Answer {
 /// The far map of one forest, and the question that is being answered.
 pub struct Atlas {
     rates: Rates,
-    /// Nobody gets on faster than this, whatever he uses.
+    /// Nobody gets on faster than this for long, whatever he uses.
     fastest: f32,
     squares: Squares,
     floors: Vec<Floor>,
@@ -189,9 +189,7 @@ impl Atlas {
     pub fn new(ways: &Ways, solids: &Solids, links: Vec<Link>, rates: Rates) -> Self {
         let floors = solids.floors().to_vec();
         let joins = joins::all(solids, &floors, links, &rates, ways.ground.snap());
-        let speeds = joins
-            .iter()
-            .map(|join| flat(join.end - join.begin).length() / join.cost);
+        let speeds = joins.iter().map(|join| join.speed(&floors, &rates));
         let fastest = speeds.filter(|speed| speed.is_finite()).fold(rates.run, f32::max);
         let squares = Squares::new(solids);
         Self {
@@ -261,8 +259,7 @@ impl Atlas {
         /// The middle of the cell in which somebody stands is not farther away from him.
         const CELL: f32 = 1.0;
         if self.to.is_none_or(|known| known.distance(to) > SAME) {
-            self.closed.clear();
-            self.joins.iter_mut().for_each(|join| join.is_closed = false);
+            self.forget();
         }
         (self.from, self.to) = (from, Some(to));
         self.circles.clear();
@@ -305,7 +302,7 @@ impl Atlas {
     }
 
     /// Nobody gets on with this leg, though the map says so, and `at` is where he is. Later answers lead around what is ahead of him there, or
-    /// do without this vine in this direction, until somebody asks for another goal.
+    /// do without this vine in this direction, until somebody asks for another goal or [forgets](Self::forget) it.
     pub fn close(&mut self, at: Vec3, leg: Leg) {
         /// How far ahead of him the middle of what he does not get past is, and how large that is.
         const AHEAD: f32 = 1.5;
@@ -325,6 +322,16 @@ impl Atlas {
         if leg.by.is_none() {
             self.closed.push(ahead);
         }
+    }
+
+    /// A new journey begins: everything that [`Self::close`] has closed is open again, also for the same goal, and a question that still waits
+    /// is given up. What is known of the ground stays.
+    pub fn forget(&mut self) {
+        self.to = None;
+        self.closed.clear();
+        self.joins.iter_mut().for_each(|join| join.is_closed = false);
+        self.legs.clear();
+        self.stage = Stage::Idle;
     }
 
     /// Sees to it that a square is known. Nothing if that has to wait for the next step.

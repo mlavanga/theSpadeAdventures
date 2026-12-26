@@ -317,6 +317,40 @@ fn a_vine_that_does_not_lead_on_is_left_out_in_this_direction() {
     assert_eq!(vines(&wood.way(&mut atlas, to, from)), [straight]);
 }
 
+/// Somebody stood in the way, or the vine still swayed. Whoever sets out once more tries it again.
+#[test]
+fn a_new_journey_to_the_same_goal_begins_with_everything_open() {
+    let mut plan = Plan::new(200.0, level);
+    // The wall is 2.4 m thick on every side, and so is the gap wide.
+    plan.wall(vec3(0.0, 0.0, -90.0), vec3(0.0, 0.0, -3.7));
+    plan.wall(vec3(0.0, 0.0, 3.7), vec3(0.0, 0.0, 40.0));
+    let floors = [-60.0, -44.0].map(|z| plan.platform(-40.0, 12.0, z));
+    let vine = plan.vine(floors[0], floors[1]);
+    let wood = plan.grow();
+    let mut atlas = wood.atlas();
+    // Through the gap, and over the vine: both are closed, and stay so as long as he is on this journey.
+    let (before, behind) = (wood.on(-30.0, 0.0), wood.on(30.0, 0.0));
+    let (here, there) = ([-60.0, -44.0]).map(|z| vec3(-40.0, 12.0, z) + Vec3::X * 2.0).into();
+    let straight = wood.way(&mut atlas, before, behind);
+    assert!(length(before, &straight) < 60.5, "{straight:?}");
+    let (at, to) = (wood.on(-1.5, 0.0), wood.on(5.0, 0.0));
+    atlas.close(at, Leg { to, by: None });
+    assert!(length(at, &wood.way(&mut atlas, at, behind)) > 60.0);
+    assert_ne!(wood.way(&mut atlas, before, behind), straight);
+    atlas.forget();
+    assert_eq!(wood.way(&mut atlas, before, behind), straight);
+    let over = wood.way(&mut atlas, here, there);
+    assert_eq!(vines(&over), [vine]);
+    atlas.close(here, over[0]);
+    assert!(matches!(wood.ask(&mut atlas, here, there, &[], 64).0, Answer::Near(_)));
+    atlas.forget();
+    assert_eq!(wood.way(&mut atlas, here, there), over);
+    // Whoever stops in the middle of a question gets no answer to it later.
+    atlas.ask(before, behind, &[]);
+    atlas.forget();
+    assert!(!atlas.is_looking() && atlas.go_on(&wood.ways, &wood.solids, 64).is_none());
+}
+
 #[test]
 fn a_circle_is_passed_at_its_edge_except_by_who_begins_or_ends_there() {
     let mut plan = Plan::new(300.0, hills);

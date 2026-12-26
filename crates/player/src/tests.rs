@@ -15,6 +15,7 @@ use crate::PlayerPlugin;
 
 mod chase;
 mod feel;
+mod journey;
 mod people;
 mod waking;
 mod water;
@@ -333,12 +334,12 @@ fn a_click_on_a_platform_leads_there_by_the_vine_in_between() {
         let seconds = play.seconds();
         println!("{difficulty:?}: {seconds} s by clicks on platforms");
         assert!(seconds < 60.0);
-        // On the same platform a click is only a place to run to, and across the whole forest it leads to the rim.
+        // On the same platform a click is only a place to run to, and across the whole forest it leads over all the vines in between.
         play.click(play.floor(4) + Vec3::Z * 2.0);
         play.steps(60);
-        play.click(play.floor(1));
-        play.steps(120);
         assert!(play.stands_on(4), "at {}", play.feet());
+        play.click(play.floor(1));
+        play.until("the platform behind three vines", 30.0, |play| play.stands_on(1));
     }
 }
 

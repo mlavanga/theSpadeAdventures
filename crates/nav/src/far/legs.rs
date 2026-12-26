@@ -10,6 +10,8 @@ use crate::{Ways, flat};
 
 /// Longest leg on foot: [`Ways::find`] finds everything within this distance.
 const LONGEST: f32 = 32.0;
+/// So far before the end of one leg somebody already sees that of the next one, and runs on without braking.
+const EARLY: f32 = 2.0;
 /// Whoever is so close to the end of a leg has got there.
 const NEXT: f32 = 1.0;
 
@@ -179,7 +181,7 @@ impl Atlas {
             }
             let from = self.path[here].at;
             let steps = self.path[next..].iter().take(STEPS);
-            let steps = steps.take_while(|step| step.by.is_none() && flat(step.at - from).length() < LONGEST);
+            let steps = steps.take_while(|step| step.by.is_none() && flat(step.at - from).length() < LONGEST - EARLY);
             let last = here + steps.count().max(1);
             // The farthest one in sight, by halving. The next one counts as such in any case.
             let (mut seen, mut hidden, mut look) = (next, last + 1, last);

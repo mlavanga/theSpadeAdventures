@@ -25,6 +25,10 @@ pub fn from_the_ground<'a>(
 ) -> Option<(usize, Flight)> {
     let offers = ropes.into_iter().filter_map(|(index, rope)| {
         let way = flat(rope.tip - hands);
+        // Nearly all of them are far away.
+        if way.length_squared() > tuning.leap.farthest().powi(2) {
+            return None;
+        }
         let facing = way.normalize_or(ahead).dot(ahead);
         let flight = (facing >= tuning.leap.ahead).then(|| leap(hands, rope, tuning))??;
         Some((way.length() * (2.0 - facing), index, flight))

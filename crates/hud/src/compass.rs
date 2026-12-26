@@ -1,9 +1,12 @@
 //! Where to go: the compass with the next goal at the top, the enemy that the hero aims at below it, and the seeds at the upper left.
+//!
+//! A click on the compass sends the hero to the golden marker. While he goes somewhere by himself, a line below it says so.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
-use ts_contracts::{Body, Enemy, Game, GoalAt, Hero, Life, MainCamera, Realm, Target};
+use ts_contracts::{Body, Enemy, Game, GoalAt, Hero, Journey, Life, MainCamera, Phase, Realm, Target, Travel};
 use ts_core::SEEDS;
 use ts_i18n::{Key, fill, key, names, text};
 
@@ -44,6 +47,10 @@ pub struct Compass {
     rise: Entity,
     rise_arrow: Entity,
     rise_metres: Entity,
+    /// What can be clicked, as long as there is a goal. Everything else lets the pointer through to the forest.
+    press: Entity,
+    journey: Entity,
+    journey_words: Entity,
     target: Entity,
     target_name: Entity,
     target_track: Entity,
@@ -106,6 +113,27 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         .spawn((symbol(Symbol::Arrow, 16.0, GOLD), UiTransform::IDENTITY, ChildOf(rise)))
         .id();
     let rise_metres = commands.spawn((words("", 16.0, IVORY), rim(), ChildOf(rise))).id();
+    // In the place of the enemy below: as soon as one is near, the journey is over.
+    let journey = commands
+        .spawn((
+            Node::default(),
+            BackgroundColor(NIGHT.with_alpha(0.84)),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(board),
+        ))
+        .id();
+    let journey_words = commands.spawn((words("", 16.0, IVORY), ChildOf(journey))).id();
+    let all = Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    };
+    let press = commands
+        .spawn((all, Visibility::Hidden, ChildOf(board)))
+        .observe(set_out)
+        .id();
 
     let target = commands
         .spawn((
@@ -179,6 +207,9 @@ pub fn hang(commands: &mut Commands, root: Entity) {
         rise,
         rise_arrow,
         rise_metres,
+        press,
+        journey,
+        journey_words,
         target,
         target_name,
         target_track,
@@ -254,6 +285,17 @@ pub fn arrange(form: Res<Form>, compass: Res<Compass>, mut shapes: Shapes) {
             width: px(width),
             height: px(20),
             justify_content: JustifyContent::Center,
+            ..default()
+        },
+    );
+    shapes.node(
+        compass.journey,
+        Node {
+            position_type: PositionType::Absolute,
+            top: percent(100),
+            margin: UiRect::top(px(form.pick(8.0, 3.0))),
+            padding: UiRect::axes(px(14), px(form.pick(5.0, 3.0))),
+            border_radius: BorderRadius::all(px(9)),
             ..default()
         },
     );
@@ -387,6 +429,34 @@ pub struct Told {
     metres: u32,
     /// Metres by which it is higher, or lower if this is negative. 0 if nobody has to climb.
     rise: i32,
+    journey: Under,
+}
+
+/// What the hero does by himself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Under {
+    #[default]
+    Nothing,
+    Looks,
+    /// So many metres are left.
+    Way(u32),
+}
+
+/// Sends the hero to the golden marker.
+fn set_out(
+    mut click: On<PointerClick>,
+    phase: Option<Res<State<Phase>>>,
+    goal: Res<GoalAt>,
+    mut travels: MessageWriter<Travel>,
+) {
+    let is_running = phase.is_some_and(|phase| *phase.get() == Phase::Running);
+    if is_running
+        && click.button == PointerButton::Primary
+        && let Some(place) = goal.0
+    {
+        travels.write(Travel(place));
+        click.propagate(false);
+    }
 }
 
 fn metres(metres: u32) -> String {
@@ -395,8 +465,8 @@ fn metres(metres: u32) -> String {
 
 pub fn show(
     compass: Res<Compass>,
-    goal: Res<Goal>,
-    at: Res<GoalAt>,
+    (goal, at): (Res<Goal>, Res<GoalAt>),
+    (journey, target): (Res<Journey>, Res<Target>),
     realm: Option<Res<Realm>>,
     form: Res<Form>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
@@ -417,9 +487,16 @@ pub fn show(
     }
     let place = at.0;
     brush.show(compass.marker, place.is_some());
+    brush.show(compass.press, place.is_some());
     let before = *told;
     let mut now = Told {
         goal: *goal,
+        journey: match &*journey {
+            Journey { to: None, .. } => Under::Nothing,
+            _ if target.0.is_some() => Under::Nothing,
+            Journey { is_looking: true, .. } => Under::Looks,
+            Journey { metres, .. } => Under::Way(rounded(*metres)),
+        },
         ..default()
     };
     if let Some(place) = place {
@@ -438,6 +515,18 @@ pub fn show(
     if (now.goal, now.metres) != (before.goal, before.metres) {
         let far = place.map(|_| metres(now.metres));
         brush.write(compass.distance, far.unwrap_or_default());
+    }
+    if now.journey != before.journey {
+        brush.show(compass.journey, now.journey != Under::Nothing);
+        match now.journey {
+            // The words stay for whoever sees it go.
+            Under::Nothing => {}
+            Under::Looks => brush.write(compass.journey_words, text(key!("viaggio-cerca"))),
+            Under::Way(metres) => {
+                let way = fill(key!("viaggio-verso"), &[("metri", metres.into())]);
+                brush.write(compass.journey_words, way);
+            }
+        }
     }
     if now.rise != before.rise {
         brush.show(compass.rise, now.rise != 0);
@@ -571,6 +660,10 @@ impl Compass {
     /// What is dark behind it
     pub fn ground(&self) -> Entity {
         self.board
+    }
+
+    pub fn press(&self) -> Entity {
+        self.press
     }
 
     pub fn pointer(&self) -> Entity {

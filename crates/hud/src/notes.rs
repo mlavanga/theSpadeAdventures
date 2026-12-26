@@ -31,7 +31,12 @@ const PATIENCE: f32 = 15.0;
 /// not aim at him meanwhile.
 const CALM: f32 = 1.5;
 /// What happens right now, and would be old after a fight.
-const NOW: [Key; 2] = [key!("avviso-imboscata"), key!("storia-cuore")];
+const NOW: [Key; 4] = [
+    key!("avviso-imboscata"),
+    key!("storia-cuore"),
+    key!("viaggio-interrotto"),
+    key!("viaggio-fermo"),
+];
 /// How dark it is behind the words.
 const GROUND: f32 = 0.88;
 /// Seconds that the result of saving stays.

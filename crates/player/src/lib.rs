@@ -26,6 +26,7 @@ impl Plugin for PlayerPlugin {
         app.init_resource::<vines::Ropes>()
             .add_systems(PreUpdate, motion::know_the_ways.run_if(resource_added::<Realm>))
             .add_systems(OnEnter(AppState::InGame), hero::enter)
+            .add_systems(OnExit(AppState::InGame), motion::forget)
             .add_systems(
                 FixedUpdate,
                 (
@@ -35,6 +36,11 @@ impl Plugin for PlayerPlugin {
                     .run_if(resource_exists::<motion::Paths>),
             )
             .add_systems(FixedUpdate, people::listen.run_if(in_state(Phase::Talking)))
+            // In every state: the title is the best time for it.
+            .add_systems(
+                FixedUpdate,
+                motion::look_around.run_if(resource_exists::<Realm>.and_then(resource_exists::<motion::Paths>)),
+            )
             // After `ts_contracts` has shown the body, and before anybody looks at it.
             .add_systems(
                 RunFixedMainLoop,

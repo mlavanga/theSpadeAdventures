@@ -1,12 +1,14 @@
 //! Every movement of the hero, 60 times a second.
 
+mod journey;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_arsenal::{Form, Weapon};
 use ts_collision::{Floor, Mover, Nearby, STEP_SECONDS, Solids};
 use ts_contracts::{
-    Act, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, LONGEST_FRAME, Life, MainAction,
-    MainCamera, PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
+    Act, Banner, Body, Burst, Conditions, Dash, Deed, Effect, Enemy, Game, Harm, Hero, Intent, LONGEST_FRAME, Life,
+    MainAction, MainCamera, PlaySound, Realm, Shake, Sound, Strike, Target, Vines, Way, Wound,
 };
 use ts_nav::{Arrival, Walk, Ways};
 use ts_traversal::{
@@ -17,13 +19,21 @@ use ts_traversal::{
 use crate::people::{self, People};
 use crate::pointer::{self, Met, Shown, Spot};
 use crate::vines::Ropes;
+use journey::{Asked, Far, Trip};
 
-/// The ways on foot through this forest.
+pub use journey::{forget, look_around};
+
+/// The ways through this forest: those on foot, and the map for far ones, which lead over the vines as well.
 #[derive(Resource)]
-pub struct Paths(pub Ways);
+pub struct Paths {
+    pub ways: Ways,
+    far: Far,
+}
 
-pub fn know_the_ways(mut commands: Commands, realm: Res<Realm>) {
-    commands.insert_resource(Paths(Ways::new(&realm.solids, crate::hero::shape())));
+pub fn know_the_ways(mut commands: Commands, realm: Res<Realm>, vines: Res<Vines>) {
+    let ways = Ways::new(&realm.solids, crate::hero::shape());
+    let far = Far::new(&ways, &realm, &vines);
+    commands.insert_resource(Paths { ways, far });
 }
 
 /// How the hero moves in this step.
@@ -104,6 +114,10 @@ pub struct Motion {
     /// The vine to which the way on foot leads, if nobody gets to the place of the goal otherwise. A part of the plan, not of the
     /// goal: the plan begins anew wherever the hero gets ground under his feet or a vine into his hands.
     by: Option<usize>,
+    /// The far way that he goes by himself. The goal is what comes next on it.
+    trip: Option<Trip>,
+    /// The goal that is left of a journey which has ended on a vine. It counts until he has ground under his feet.
+    leftover: Option<Goal>,
     walk: Walk,
     /// Where the current way was looked for and where it leads to, how it ends, and whether it was looked for a second time.
     began: Vec3,
@@ -156,8 +170,9 @@ pub struct Motion {
     anchor: Vec3,
     renewed: u32,
     moment: Moment,
-    /// Seconds played that the game does not know yet.
+    /// Seconds played that the game does not know yet, and those since it was told where the hero is.
     pub seconds: f32,
+    pub unnoted: f32,
     /// Where the soles are shown, in the step before and in this one.
     soles: [Soles; 2],
 }
@@ -168,6 +183,8 @@ impl Motion {
             mode: Mode::Foot,
             goal: None,
             by: None,
+            trip: None,
+            leftover: None,
             walk: Walk::default(),
             began: feet,
             aimed: feet,
@@ -200,6 +217,7 @@ impl Motion {
             renewed: 0,
             moment: Moment::default(),
             seconds: 0.0,
+            unnoted: 0.0,
             soles: [Soles::default(); 2],
         }
     }
@@ -248,6 +266,7 @@ impl Motion {
             self.goal = None;
         }
         (self.by, self.left_vine, self.done, self.leap) = (None, None, None, None);
+        self.trip = None;
         self.walk.clear();
         if let Mode::Flight { vine, .. } = &mut self.mode {
             *vine = None;
@@ -256,6 +275,9 @@ impl Motion {
 
     /// Where a click sends the hero, for the mark on the ground.
     pub fn destination(&self) -> Option<Vec3> {
+        if let Some(trip) = &self.trip {
+            return Some(trip.to());
+        }
         match self.goal? {
             // On foot he ends beside whatever stands there.
             Goal::Place(place) if self.by.is_none() => self.walk.end().or(Some(place)),
@@ -270,6 +292,11 @@ impl Motion {
             Mode::Flight { vine: Some(vine), .. } => Some(vine),
             _ => self.by,
         }
+    }
+
+    /// Whether he still makes for what is left of a journey, because the player has not sent him anywhere since it has ended.
+    fn follows_leftover(&self) -> bool {
+        self.leftover.is_some() && self.goal == self.leftover
     }
 
     fn vine(&self) -> Option<usize> {
@@ -298,6 +325,14 @@ impl Motion {
 }
 
 #[cfg(test)]
+impl Paths {
+    /// Whether the far map has looked at the whole forest.
+    pub fn is_known(&self) -> bool {
+        self.far.is_known()
+    }
+}
+
+#[cfg(test)]
 impl std::fmt::Display for Motion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self {
@@ -314,6 +349,7 @@ pub struct Out<'w> {
     bursts: MessageWriter<'w, Burst>,
     shakes: MessageWriter<'w, Shake>,
     strikes: MessageWriter<'w, Strike>,
+    banners: MessageWriter<'w, Banner>,
 }
 
 impl Out<'_> {
@@ -378,6 +414,7 @@ pub fn advance(
     )>,
     mut others: Others,
     cameras: Query<&Transform, With<MainCamera>>,
+    mut asked: Asked,
 ) {
     let (Some(game), Ok((hero, armed, mut body, mut motion, mut way, mut act, mut conditions))) =
         (game, heroes.single_mut())
@@ -389,9 +426,13 @@ pub fn advance(
     if std::mem::take(&mut motion.asks) {
         intent.main = true;
     }
+    let Paths { ways, far } = &mut *paths;
     if motion.renewed != ropes.renewed {
         motion.renewed = ropes.renewed;
         motion.forget_vines();
+        if !far.is_of(&vines) {
+            *far = Far::new(ways, &realm, &vines);
+        }
         let is_there = |vine: usize| vines.0.get(vine).is_some_and(|vine| vine.anchor == motion.anchor);
         if motion.vine().is_some_and(|vine| !is_there(vine)) {
             // The vine in his hands is gone. He flies on with the speed that he had.
@@ -430,7 +471,10 @@ pub fn advance(
         person: person.map(|(.., place)| place.translation),
         vines: &mut vines,
         ropes: &mut ropes,
-        ways: &mut paths.0,
+        ways,
+        far,
+        beaten: game.0.bosses_defeated.into(),
+        is_hunted: false,
         nearby: &mut nearby,
         body: &mut body,
         motion: &mut motion,
@@ -443,9 +487,13 @@ pub fn advance(
         let seconds = dash.seconds.max(STEP_SECONDS);
         step.rush(flat(dash.way) / seconds, seconds, false);
     }
-    for wound in wounds.read().filter(|wound| wound.strike.to == hero) {
-        step.take_push(wound.strike.push);
+    // Whether somebody has hurt him, or only a fall.
+    let mut wound: Option<bool> = None;
+    for Wound { strike, .. } in wounds.read().filter(|wound| wound.strike.to == hero) {
+        step.take_push(strike.push);
+        wound = Some(strike.by.is_some() || wound == Some(true));
     }
+    step.heed(&mut asked, wound, people);
     step.listen(enemies, people);
     step.pursue(enemies);
     if intent.dodge {
@@ -467,6 +515,7 @@ pub fn advance(
             conditions.untouchable = conditions.untouchable.max(tuning.dodge.untouchable);
         }
     }
+    step.travel();
     let velocity = step.body.mover.velocity;
     let climbing = step.go();
     // Whoever runs into water only gets his feet wet. There his steps splash.
@@ -474,6 +523,7 @@ pub fn advance(
         step.fall_in(soles, velocity);
     }
     step.show_soles(soles, was_on_ground);
+    step.report(&mut asked.journey);
     let next = motion.way(climbing);
     way.set_if_neq(next);
 }
@@ -519,6 +569,10 @@ struct Step<'a, 'w> {
     vines: &'a mut Vines,
     ropes: &'a mut Ropes,
     ways: &'a mut Ways,
+    far: &'a mut Far,
+    /// The lords of the forest that have fallen, by their bits, and whether an enemy is near who knows of him.
+    beaten: u32,
+    is_hunted: bool,
     nearby: &'a mut Nearby,
     body: &'a mut Body,
     motion: &'a mut Motion,
@@ -573,6 +627,7 @@ impl Step<'_, '_> {
         let motion = &mut *self.motion;
         motion.done = motion.done.filter(|(_, end)| end.distance(soles) < far);
         motion.seconds += STEP_SECONDS;
+        motion.unnoted += STEP_SECONDS;
         motion.rest -= STEP_SECONDS;
         motion.halt -= STEP_SECONDS;
         motion.searched += STEP_SECONDS;
@@ -596,8 +651,15 @@ impl Step<'_, '_> {
         if !intent.click && !intent.is_held {
             // Whoever ran after the pointer stops where the button is let go.
             let has_followed = self.motion.press == Press::Following && self.motion.held > self.tuning.press.slow;
-            if has_followed && matches!(self.motion.goal, Some(Goal::Place(_))) {
-                self.give_up();
+            if let Some(Goal::Place(place)) = self.motion.goal
+                && self.motion.press == Press::Following
+            {
+                if has_followed {
+                    self.give_up();
+                } else if self.is_on_foot() && self.is_far(place) {
+                    // It was only a slow click.
+                    self.set_out(place, true);
+                }
             }
             (self.motion.held, self.motion.press) = (0.0, Press::Nothing);
             return;
@@ -652,7 +714,7 @@ impl Step<'_, '_> {
             };
             let middle = self.body.mover.center();
             let places = people::places(people);
-            let person = match pointer::look(
+            let spot = pointer::look(
                 ray,
                 self.solids,
                 self.nearby,
@@ -661,7 +723,12 @@ impl Step<'_, '_> {
                 places,
                 vines,
                 ease,
-            ) {
+            );
+            // Whatever is clicked, the player leads him from here on.
+            if !is_the_same {
+                self.end_journey();
+            }
+            let person = match spot {
                 Spot::Enemy(enemy) => {
                     self.motion.foe = Some(enemy);
                     self.visit(None);
@@ -908,12 +975,16 @@ impl Step<'_, '_> {
             let is_up = self.begins_above(goal, line.with_y(low), line.with_y(high));
             return self.turn_on_vine(is_up);
         }
+        if let Mode::Swing { vine, .. } = self.motion.mode {
+            return self.looks_farther(vine);
+        }
         if !self.is_on_foot() {
             return;
         }
         self.plan();
         if let Goal::Place(place) = goal
             && self.motion.by.is_none()
+            && self.motion.trip.is_none()
             && gets_down
             && self.is_at_the_rim(place)
         {
@@ -923,16 +994,24 @@ impl Step<'_, '_> {
         }
     }
 
-    /// Looks for the way to the goal: on foot, or else to the vine that leads on.
+    /// Looks for the way to the goal: on foot, or else to the vine that leads on. On a journey the next vine is known. A place that is too
+    /// far for both begins one.
     fn plan(&mut self) {
-        self.motion.by = None;
+        self.motion.by = self.motion.trip.as_ref().and_then(Trip::next_vine);
         self.find_way();
-        if let Some(Goal::Place(place)) = self.motion.goal
-            && self.motion.arrival == Arrival::Near
+        let Some(Goal::Place(place)) = self.motion.goal else {
+            return;
+        };
+        if self.motion.trip.is_some() {
+            return;
+        }
+        if self.motion.arrival == Arrival::Near
             && let Some(vine) = self.vine_to(self.soles(), place)
         {
             self.motion.by = Some(vine);
             self.find_way();
+        } else if self.is_far(place) {
+            self.set_out(place, true);
         }
     }
 
@@ -1022,6 +1101,7 @@ impl Step<'_, '_> {
             return;
         }
         self.motion.press = Press::Following;
+        self.motion.trip = None;
         self.visit(None);
         if !is_on_foot {
             return self.go_to(ray, shown);
@@ -1085,6 +1165,9 @@ impl Step<'_, '_> {
             self.motion.goal = None;
         }
         self.begin_anew();
+        if matches!(self.motion.mode, Mode::Swing { .. }) {
+            self.looks_farther(vine);
+        }
     }
 
     /// Where the way on foot has to lead: to the goal, or to a vine.
@@ -1238,6 +1321,7 @@ impl Step<'_, '_> {
     fn leave(&mut self, vine: usize, velocity: Vec3) {
         self.take_off(velocity);
         self.motion.left_vine = Some((vine, 0.0));
+        self.ropes.release(vine);
         self.vines.0[vine].tip = self.ropes.all[vine].tip;
         let hands = self.hands();
         self.out.sound(Sound::VineRelease, hands);
@@ -1311,7 +1395,6 @@ impl Step<'_, '_> {
         self.rush(way, dodge.seconds, true);
         self.motion.rest = dodge.seconds + dodge.pause;
         self.out.sound(Sound::Whoosh, self.soles());
-        self.splash(way);
         true
     }
 
@@ -1319,6 +1402,7 @@ impl Step<'_, '_> {
         if let Some(vine) = self.motion.vine() {
             self.leave(vine, Vec3::ZERO);
         }
+        self.splash(way);
         self.motion.mode = Mode::Rush {
             way,
             left: seconds,

@@ -148,7 +148,8 @@ impl Hint {
             Self::Look => (hand(Symbol::Swipe), key!("tocca-visuale")),
             Self::Sheet => (button(Symbol::Sheet), key!("tocca-scheda")),
             Self::Map => (button(Symbol::Map), key!("tocca-mappa")),
-            Self::Goal | Self::Altar => return None,
+            Self::Goal => (self.about().sign, key!("tocca-meta")),
+            Self::Altar => return None,
         })
     }
 

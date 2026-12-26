@@ -7,8 +7,8 @@
     rim: 30.0,
     // Milliseconds of painting per frame: while somebody plays, and in front of the menus or at rest.
     slices: (2.5, 5.0),
-    // Whether a click on the map sends the hero there. False until `ts_player` obeys `Travel` (item K2).
-    travels: false,
+    // Whether a click on the map sends the hero there.
+    travels: true,
 
     paper: (226, 207, 166),
     // Old spots and the edges of the sheet.

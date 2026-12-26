@@ -83,7 +83,11 @@ pub fn enter(mut commands: Commands, game: Option<ResMut<Game>>, realm: Option<R
 fn wake_at_an_altar(progress: &mut Progress, realm: &Realm, paths: Option<&Paths>) {
     let heart = realm.places.heart;
     // Beside whatever stands in its middle, and never inside of that.
-    let free = |altar: Vec3| paths.map_or(altar, |Paths(ways)| ways.beyond(&realm.solids, altar, heart - altar));
+    let free = |altar: Vec3| {
+        paths.map_or(altar, |Paths { ways, .. }| {
+            ways.beyond(&realm.solids, altar, heart - altar)
+        })
+    };
     let altar = altar_found_last(&progress.places_found, &realm.places).map(free);
     progress.place = altar.map(|altar| altar.to_array());
     progress.altar = progress.place;
@@ -101,16 +105,30 @@ fn altar_found_last(found: &[String], places: &Places) -> Option<Vec3> {
     altars.min_by(|one, other| apart(one).total_cmp(&apart(other)))
 }
 
-/// The time of play in [`Game`] grows every second. The rest of a second waits until the next one is full.
-pub fn count_time(game: Option<ResMut<Game>>, mut heroes: Query<&mut Motion, With<Hero>>) {
-    let (Some(mut game), Ok(mut motion)) = (game, heroes.single_mut()) else {
+/// The time of play in [`Game`] grows every second. The rest of one waits until the next one is full. Where and how the hero is goes there
+/// twice as often: whoever closes the window without saving goes on where he was less than a second ago.
+pub fn count_time(game: Option<ResMut<Game>>, mut heroes: Query<(&Life, &Energy, &mut Motion), With<Hero>>) {
+    /// Seconds between two notes.
+    const NOTES: f32 = 0.5;
+    let (Some(mut game), Ok((life, energy, mut motion))) = (game, heroes.single_mut()) else {
         return;
     };
+    // Nobody goes on where he has fallen.
+    if motion.unnoted >= NOTES && life.now > 0.0 {
+        motion.unnoted = 0.0;
+        note(&mut game.0, life, energy, &motion);
+    }
     if motion.seconds >= 1.0 {
         let full = motion.seconds.floor();
         motion.seconds -= full;
         game.0.seconds_played += full;
     }
+}
+
+fn note(progress: &mut Progress, life: &Life, energy: &Energy, motion: &Motion) {
+    progress.life = life.share();
+    progress.energy = (energy.now / energy.full).clamp(0.0, 1.0);
+    progress.place = Some(motion.firm.to_array());
 }
 
 /// Brings [`Game`] up to date. This also counts during a pause.
@@ -129,9 +147,7 @@ pub fn keep(
         return;
     };
     let progress = &mut game.0;
-    progress.life = life.share();
-    progress.energy = (energy.now / energy.full).clamp(0.0, 1.0);
-    progress.place = Some(motion.firm.to_array());
+    note(progress, life, energy, &motion);
     if is_at_altar(motion.firm, &realm.places) {
         progress.altar = progress.place;
     }

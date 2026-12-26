@@ -108,6 +108,11 @@ luogo-gigante = Il Gigante Caduto
 luogo-lucciole = La Conca delle Lucciole
 luogo-torre = La Torre di Guardia
 
+## Viaggi: perché l'eroe si ferma prima della meta
+
+viaggio-interrotto = Viaggio interrotto: nemici vicini.
+viaggio-fermo = Di qui non si passa.
+
 ## Difficoltà
 
 difficolta-facile = Facile

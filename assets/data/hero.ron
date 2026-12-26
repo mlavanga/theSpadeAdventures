@@ -96,4 +96,25 @@
     // instead of leaping to a vine. If the pointer rests on the enemy, the reach of the weapon counts as well. And to a person of the
     // village, so that Enter talks to her. Whoever clicks on her stops `beside` metres before her.
     near: (seed: 2.5, heart: 5.0, fight: 6.0, talk: 2.4, beside: 1.45),
+    // A journey: the hero goes by himself to what was chosen on the map or on the compass, or to a click that is farther away than `far`
+    // metres or up on a platform to which no single vine leads.
+    journey: (
+        far: 36.0,
+        // He takes the way that costs the least time. Of the seconds on vines and ladders only the share `vines` counts, or he would run
+        // everywhere: the vines are what this forest is for. A swing from platform to platform takes about `swing` seconds.
+        vines: 0.3, swing: 1.6,
+        // The forest is looked at in squares of 8 m, so many in every step: before and between the games, in a running one, and as long as
+        // the hero waits for an answer. A quarter of a minute in the menus is enough for nearly all of them. During the game it costs time
+        // that the pictures need, and a question looks at what it needs anyway.
+        looks: (menu: 6, game: 0, asked: 4),
+        // Metres before a corner of the way from which on he makes for the next one.
+        corner: 2.0,
+        // The journey ends when an enemy knows of him and is nearer than this.
+        alone: 20.0,
+        // Whoever has not got on for `stuck` seconds, or hangs on one vine for `hangs`, looks for another way, `tries` times.
+        stuck: 3.0, hangs: 14.0, tries: 5,
+        // The arenas of the lords of the forest by their landmarks, in the order of their bits in the saved game (`EnemyKind::lord`). As
+        // long as one lives, a journey keeps `apart` metres away from the edge of his arena.
+        lords: ["luogo-radura", "luogo-piazzale", "luogo-trono"], apart: 5.0,
+    ),
 )

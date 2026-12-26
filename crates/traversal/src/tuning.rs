@@ -25,6 +25,7 @@ pub struct Tuning {
     difficile: Help,
     pub fall: Fall,
     pub near: Near,
+    pub journey: Journey,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,8 +57,8 @@ pub struct Glide {
 #[serde(deny_unknown_fields)]
 pub struct Wade {
     from: f32,
-    deep: f32,
-    speed: f32,
+    pub deep: f32,
+    pub speed: f32,
     pub wet: f32,
     /// In metres per second.
     pub foot: f32,
@@ -83,6 +84,13 @@ pub struct Leap {
     pub ahead: f32,
     pub best: f32,
     pub waits: f32,
+}
+
+impl Leap {
+    /// Metres over the ground to the lower end of a vine. Farther than this no sway could make up for.
+    pub fn farthest(&self) -> f32 {
+        self.reach + 4.0
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,6 +197,32 @@ pub struct Near {
     pub beside: f32,
 }
 
+/// How the hero goes a far way by himself.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Journey {
+    pub far: f32,
+    pub vines: f32,
+    pub swing: f32,
+    pub looks: Looks,
+    pub corner: f32,
+    pub alone: f32,
+    pub stuck: f32,
+    pub hangs: f32,
+    pub tries: u32,
+    pub lords: Vec<String>,
+    pub apart: f32,
+}
+
+/// Squares of the far map per step.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Looks {
+    pub menu: u32,
+    pub game: u32,
+    pub asked: u32,
+}
+
 impl Wade {
     /// Share of the usual speed that is left where the water is this many metres deep. Dry land may have a negative depth.
     pub fn pace(&self, depth: f32) -> f32 {
@@ -231,6 +265,21 @@ mod tests {
         assert!(tuning.dodge.untouchable <= tuning.dodge.seconds);
         assert!((0.0..1.0).contains(&tuning.swing.widest), "a rope cannot push");
         assert!((0.0..1.0).contains(&tuning.chase.near), "nobody stops out of reach");
+    }
+
+    /// `ts_nav` finds every place within 32 m, so whatever is farther needs the far map, and a question must get on.
+    #[test]
+    fn a_journey_begins_where_the_search_ends_and_every_question_is_answered() {
+        let journey = &tuning().journey;
+        assert!((32.0..=40.0).contains(&journey.far), "{} m", journey.far);
+        assert!(journey.looks.asked > 0 && journey.tries > 0);
+        assert!((0.0..=1.0).contains(&journey.vines), "nobody takes a vine to lose time");
+        assert!(
+            journey.hangs > tuning().leap.waits + tuning().moment.waits,
+            "a vine may keep him waiting"
+        );
+        let lords = ts_core::EnemyKind::ALL.iter().filter(|kind| kind.is_boss()).count();
+        assert_eq!(journey.lords.len(), lords);
     }
 
     #[test]

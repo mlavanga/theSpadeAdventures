@@ -26,6 +26,20 @@ pub struct Join {
     pub gates: [Gate; 2],
 }
 
+impl Join {
+    /// Metres per second from the middle of one platform to that of the next one. Nobody swings for ever: between two vines he runs over a
+    /// platform. An estimate without this would be so careful that the search looked at half of the forest.
+    pub fn speed(&self, floors: &[Floor], rates: &Rates) -> f32 {
+        let gone = flat(self.end - self.begin).length();
+        let (Some(from), Some(to)) = (self.from, self.to) else {
+            return gone / self.cost;
+        };
+        let [from, to] = [from, to].map(|floor| floors[floor as usize].center);
+        let whole = flat(to - from).length().max(gone);
+        whole / (self.cost + (whole - gone) / rates.run)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Gate {
     Unknown,

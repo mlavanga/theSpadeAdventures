@@ -48,9 +48,13 @@ pub fn bend(
 pub fn leap(hands: Vec3, rope: &Rope, tuning: &Tuning) -> Option<Flight> {
     /// Every leap begins upwards, or the rim of the platform would be in the way of one that leads down.
     const HOP: f32 = 1.5;
+    /// For rounding. Counted in steps, a leap gets a little less high than by the formula, and never higher.
+    const EXACT: f32 = 0.05;
     let limits = &tuning.leap;
-    // Farther than any sway could make up for.
-    if flat(rope.tip - hands).length() > limits.reach + 4.0 {
+    // Nowhere on its way does the vine come lower than where it hangs still.
+    let least = rope.anchor.y - rope.length - hands.y;
+    let is_too_high = least > limits.rise * limits.rise / (2.0 * tuning.gravity) + EXACT;
+    if is_too_high || flat(rope.tip - hands).length() > limits.farthest() {
         return None;
     }
     let mut rope = *rope;
@@ -88,6 +92,38 @@ mod tests {
     use crate::tuning;
     use glam::vec3;
     use ts_collision::{Capsule, Mover, Shape};
+
+    /// What is ruled out at once would not have been found by looking at every single step either.
+    #[test]
+    fn a_vine_that_is_too_high_or_too_far_is_left_out_at_once_and_no_other_one() {
+        let tuning = tuning();
+        let look_at_all = |hands: Vec3, rope: &Rope| {
+            let (limits, mut rope) = (&tuning.leap, *rope);
+            (1..=200).find(|steps| {
+                rope.sway(tuning.gravity, &tuning.swing);
+                let (way, seconds) = (flat(rope.tip - hands).length(), *steps as f32 * STEP_SECONDS);
+                let velocity = velocity_to(hands, rope.tip, tuning.gravity, *steps);
+                let is_in_time = seconds > limits.shortest - 0.01 && way <= limits.speed * seconds;
+                is_in_time && way <= limits.reach && (1.5..=limits.rise).contains(&velocity.y)
+            })
+        };
+        let (mut found, mut count) = (0, 0);
+        for height in -24..32 {
+            for metres in 0..26 {
+                for swing in [Vec3::ZERO, vec3(5.0, 0.0, 0.0), vec3(-3.0, 0.0, 4.0)] {
+                    let mut rope = Rope::at_rest(vec3(0.5 * metres as f32, 0.25 * height as f32 + 12.0, 0.0), 12.0);
+                    rope.velocity = swing;
+                    let (quick, slow) = (leap(Vec3::ZERO, &rope, tuning), look_at_all(Vec3::ZERO, &rope));
+                    // Those that come here from far away in the course of three seconds are not worth waiting for.
+                    let is_same = quick.map(|flight| flight.steps) == slow.filter(|steps| *steps <= 116);
+                    assert!(is_same, "{height} {metres} {swing}: {quick:?}, but {slow:?}");
+                    count += 1;
+                    found += u32::from(quick.is_some());
+                }
+            }
+        }
+        assert!(found > count / 10 && found < count, "{found} of {count}");
+    }
 
     fn air() -> Solids {
         Solids::new(100.0, 11, |_, _| -50.0, vec![], vec![])

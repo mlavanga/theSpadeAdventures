@@ -1,14 +1,18 @@
 //! What the display shows, without a window and without a graphics card.
 
 use bevy::asset::AssetPlugin;
+use bevy::camera::NormalizedRenderTarget;
 use bevy::image::ImagePlugin;
+use bevy::picking::backend::HitData;
+use bevy::picking::events::Pointer;
+use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::state::app::StatesPlugin;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use ts_collision::{Ground, Shape};
 use ts_contracts::{
     Act, Banner, Body, Cause, Conditions, ContractsPlugin, Deed, Does, Enemy, Energy, FrameInput, Game, GoalAt, Harm,
-    Hero, Landmark, Life, MainAction, MainCamera, Options, Panel, Person, Realm, Recharge, SaveTrouble, Saving, Strike,
-    Target, Vines, Way, Wound, course,
+    Hero, Journey, Landmark, Life, MainAction, MainCamera, Options, Panel, Person, Realm, Recharge, SaveTrouble,
+    Saving, Strike, Target, Travel, Vines, Way, Wound, course,
 };
 use ts_core::{Bound, Control, Difficulty, EnemyKind, Errand, HeroId, PersonId, Progress};
 use ts_i18n::{names, text};
@@ -299,6 +303,63 @@ fn at_a_ladder_it_says_where_enter_leads() {
     assert!(test.shows("Afferra la liana") && !test.shows("Sali"), "this one swings");
 }
 
+/// One click, and he goes there by himself.
+#[test]
+fn a_click_on_the_compass_sends_the_hero_to_the_golden_marker() {
+    fn click(test: &mut Test, button: PointerButton) -> Vec<Vec3> {
+        let press = test.0.world().resource::<compass::Compass>().press();
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None { width: 1, height: 1 },
+                position: Vec2::ONE,
+            },
+        );
+        let world = test.0.world_mut();
+        world.trigger(PointerClick {
+            entity: press,
+            pointer,
+            button,
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        world.flush();
+        let mut travels = world.resource_mut::<Messages<Travel>>();
+        travels.drain().map(|Travel(place)| place).collect()
+    }
+    let mut test = Test::new();
+    let goal = test.0.world().resource::<GoalAt>().0.expect("the first seed");
+    assert_eq!(
+        click(&mut test, PointerButton::Secondary),
+        [],
+        "that one turns the view"
+    );
+    assert_eq!(click(&mut test, PointerButton::Primary), [goal]);
+    test.go(Phase::Paused);
+    assert_eq!(click(&mut test, PointerButton::Primary), [], "the game rests");
+    test.go(Phase::Running);
+
+    let looks = "Cerco la strada…";
+    let journey = |is_looking| Journey {
+        to: Some(goal),
+        metres: 243.0,
+        is_looking,
+        ..default()
+    };
+    assert!(!test.shows(looks));
+    test.set(journey(true));
+    assert!(test.shows(looks));
+    test.set(journey(false));
+    assert!(test.shows("In viaggio · 245 m") && !test.shows(looks));
+    test.aim(Some(EnemyKind::DroneSegatore));
+    test.play(0.1);
+    assert!(!test.shows("In viaggio · 245 m"), "the enemy stands there");
+    test.aim(None);
+    test.set(Journey::default());
+    assert!(!test.shows("In viaggio · 245 m"));
+}
+
 /// The judges saw it jump by a quarter of a turn, there and back again, before the first platform.
 #[test]
 fn the_marker_stays_with_its_seed_on_the_first_steps() {
@@ -581,7 +642,7 @@ fn an_altar_promises_only_what_it_can_do() {
 }
 
 const RUN: &str = "sul terreno per correre fin lì";
-const GOAL: &str = "Segui il segno dorato in alto:\nti porta alla prossima meta.";
+const GOAL: &str = "Clic sul segno dorato in alto:\nl'eroe va da solo alla prossima meta.";
 const DODGE: &str = "per schivare,\nquando sul nemico brilla una stella";
 const LET_GO: &str = "per lasciarti andare,\nquando la liana ti porta in avanti";
 const CLIMB: &str = "su una scala di liane per salire";

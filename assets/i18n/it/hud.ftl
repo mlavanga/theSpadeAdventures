@@ -23,6 +23,11 @@ meta-scala = La scala di liane
 meta-liana = Una liana fiorita
 meta-altare = Un Altare
 
+## La riga sotto la bussola, mentre l'eroe va da solo verso una meta lontana
+
+viaggio-cerca = Cerco la strada…
+viaggio-verso = In viaggio · { $metri } m
+
 ## Suggerimenti dei primi minuti, uno alla volta. Il disegno del tasto sta davanti alle parole e fa parte della frase:
 ## «Clic sul terreno per correre». Davanti alla meta e all'Altare c'è invece il loro simbolo. Una riga ha posto per circa
 ## 45 lettere: le frasi più lunghe vanno a capo dove chi legge fa una pausa.
@@ -45,8 +50,8 @@ impara-parla = per parlare con chi ti sta davanti
 impara-mappa = per aprire la mappa
 impara-scheda = per vedere il tuo eroe e gli incarichi
 impara-meta =
-    Segui il segno dorato in alto:
-    ti porta alla prossima meta.
+    Clic sul segno dorato in alto:
+    l'eroe va da solo alla prossima meta.
 impara-visuale =
     per girare la visuale,
     oppure Alt e trascina
@@ -79,6 +84,9 @@ tocca-parla = Tocca per parlare con chi ti sta davanti
 tocca-mappa = Tocca per aprire la mappa
 tocca-scheda = Tocca per vedere il tuo eroe e gli incarichi
 tocca-visuale = Trascina a destra per girare la visuale
+tocca-meta =
+    Tocca il segno dorato in alto:
+    l'eroe va da solo alla prossima meta.
 
 ## Avvisi
 

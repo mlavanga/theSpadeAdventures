@@ -1434,7 +1434,9 @@ fn a_click_on_the_map_sends_the_hero_there() {
         Vec3::new(12.0, 0.0, -60.0),
         Vec3::new(0.0, 0.0, 0.0),
     ];
-    // As long as nobody goes there, a click does nothing at all.
+    // Without journeys a click does nothing at all.
+    let travels = |player: &mut Player, travels| player.0.world_mut().resource_mut::<Map>().travels = travels;
+    travels(&mut player, false);
     player.ask_for(Panel::Map);
     let place = player.on_the_map(places[0]);
     player.point(place);
@@ -1442,7 +1444,7 @@ fn a_click_on_the_map_sends_the_hero_there() {
     assert_eq!((player.page(), player.travels().len()), (Some(flow::Page::Map), 0));
     player.press(&[Escape]);
 
-    player.0.world_mut().resource_mut::<Map>().travels = true;
+    travels(&mut player, true);
     for (size, at) in [(None, places[0]), (None, places[1]), (Some((1920, 1080)), places[2])] {
         if let Some(size) = size {
             player.look_at(size);
