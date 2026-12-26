@@ -17,6 +17,7 @@ mod figure;
 mod leaves;
 mod light;
 mod loading;
+mod mirror;
 mod paint;
 mod photos;
 mod pictures;
@@ -33,6 +34,7 @@ impl Plugin for MaterialsPlugin {
         app.add_plugins((
             light::plugin,
             surface::plugin,
+            mirror::plugin,
             figure::plugin,
             air::plugin,
             feet::plugin,

@@ -29,6 +29,16 @@
     stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35, stem: 0.6, wet: (dark: 0.35, gloss: 0.6, puddles: 0.3)),
     mud: (repeat: 1.4, gloss: 1.0, relief: 0.030, again: 0.31, variety: 0.35),
     metal: (repeat: 0.7, moss: 0.12, gloss: 0.45, relief: 0.012, again: 2.7, variety: 0.35, wet: (dark: 0.2, gloss: 0.8, puddles: 0.2)),
+    // The water of floods and streams. Its bottom is the ground beside it, wet, and at the shore its leaves still look out of it.
+    //   swallows: how often one metre of water halves the red, the green and the blue light from the bottom. murk: what the water throws back
+    //   where it is too deep to see the bottom. relief: so many metres of water cover the highest leaf of the bottom.
+    //   wide: metres after which the picture of the ripples repeats. still: how steep they are where the water stands. fast: how much steeper for
+    //   every metre per second of the current. breeze: metres per second by which the wind moves them. rings: how steep the rings are around whoever
+    //   wades.
+    water: (
+        swallows: (2.4, 2.2, 4.4), murk: (0.026, 0.036, 0.016), relief: 0.06,
+        wide: 4.2, still: 0.040, fast: 0.090, breeze: 0.10, rings: 0.12,
+    ),
     // The wind in the leaves. A card of leaves stands still at its foot, and its tips move the most. to: where it blows to, east and south.
     //   bough, leaf: by how many metres a bough bends with all its leaves, and by how many each leaf trembles for itself; how many times per second.
     //   turn: by how many radians a leaf turns per metre that it moves. By their light one sees from afar how a gust runs through the crowns.

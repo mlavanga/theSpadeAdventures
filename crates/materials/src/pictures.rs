@@ -20,6 +20,8 @@ pub enum Texture {
     /// Not a surface: light through the leaves, patches, and moss, for all shaders.
     Patterns,
     Vine,
+    /// Not a surface either: the small waves of floods and streams.
+    Ripples,
     Ground,
     Bark,
     /// Sixteen pictures of twigs and plants, in the order of `ts_flora::Leaf`.
@@ -31,9 +33,10 @@ pub enum Texture {
 }
 
 impl Texture {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Patterns,
         Self::Vine,
+        Self::Ripples,
         Self::Ground,
         Self::Bark,
         Self::Plants,
@@ -47,7 +50,7 @@ impl Texture {
     pub fn coat(self) -> Coat {
         let coats = coats();
         match self {
-            Self::Patterns => Coat::default(),
+            Self::Patterns | Self::Ripples => Coat::default(),
             Self::Vine => coats.grab_vine,
             Self::Ground => coats.ground,
             Self::Bark => coats.bark,
@@ -62,7 +65,7 @@ impl Texture {
     /// The photograph, below `assets`. The others are painted.
     fn file(self) -> Option<&'static str> {
         match self {
-            Self::Vine => None,
+            Self::Vine | Self::Ripples => None,
             Self::Patterns => Some("textures/moss.jpg"),
             Self::Ground => Some("textures/ground.jpg"),
             Self::Bark => Some("textures/bark.jpg"),
@@ -109,6 +112,13 @@ impl Picture {
     /// `None` as long as the photograph is on its way. Without it the surface gets a plain colour, so that the game can be played.
     pub fn make(&mut self, images: &mut Assets<Image>, files: &AssetServer) -> Option<Made> {
         let Some(photo) = &self.photo else {
+            if self.texture == Texture::Ripples {
+                return Some(Made {
+                    colors: paint::ripples(self.texture.coat().anisotropy),
+                    slopes: None,
+                    mean: 0.5,
+                });
+            }
             let colors = paint::vine();
             return Some(Made {
                 slopes: photos::slopes(&colors, self.texture.coat().anisotropy),

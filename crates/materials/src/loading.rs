@@ -18,6 +18,8 @@ use super::surface::{ForestMaterial, Wardrobe, balance};
 const PART: &str = "materials";
 /// Frames for which the specimens are shown once nothing is being prepared any more, and the longest wait for that.
 const SHOWN: u32 = 5;
+/// Frames in which only water is shown, so that its shader is made first.
+const FIRST: u32 = 3;
 const PATIENCE: u32 = 900;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,8 +95,10 @@ fn load(
         }
         Stage::Show { frames, ready } => {
             // The first frames only bring the new things to the renderer.
-            let is_ready = frames > 2 && waiting.0.load(Ordering::Relaxed) == 0;
+            let is_ready = frames > FIRST + 2 && waiting.0.load(Ordering::Relaxed) == 0;
             let ready = if is_ready { ready + 1 } else { 0 };
+            // The renderer has seen the water, so it has put its shader first. What is near may follow.
+            wardrobe.has_near |= frames >= FIRST;
             // What is near has its shaders now, so those of the distance may come.
             wardrobe.has_far |= is_ready || frames > PATIENCE;
             *stage = Stage::Show {
@@ -177,7 +181,7 @@ mod tests {
     #[test]
     fn every_shader_is_prepared_while_loading() {
         let mut app = showing(0);
-        for _ in 0..8 {
+        for _ in 0..FIRST + 8 {
             app.update();
         }
         let shown: Vec<_> = {
@@ -219,7 +223,7 @@ mod tests {
     /// forest without a distance.
     #[test]
     fn the_distance_is_dressed_once_everything_nearby_is_ready_or_nobody_waits_any_more() {
-        for (missing, expected) in [(0, 3), (1, PATIENCE + 1)] {
+        for (missing, expected) in [(0, FIRST + 3), (1, PATIENCE + 1)] {
             let mut app = showing(missing);
             let mut frames = 0;
             while *app.world().resource::<Stage>() != Stage::Done {

@@ -46,7 +46,7 @@ impl Canvas {
         }
     }
 
-    fn into_image(self, format: TextureFormat) -> Image {
+    fn into_image(self, format: TextureFormat, anisotropy: u16) -> Image {
         let side = self.side;
         let mut levels = vec![self];
         while let Some(next) = levels.last().filter(|level| level.side > 1).map(Self::half) {
@@ -57,7 +57,7 @@ impl Canvas {
         let tone = |value: f32| if is_srgb { srgb(value) } else { byte(value) };
         let texels = levels.iter().flat_map(|level| &level.texels);
         let bytes = texels.flat_map(|[red, green, blue, alpha]| [tone(*red), tone(*green), tone(*blue), byte(*alpha)]);
-        image(side, levels.len(), format, bytes.collect(), 1)
+        image(side, levels.len(), format, bytes.collect(), anisotropy)
     }
 
     fn half(&self) -> Self {
@@ -190,7 +190,7 @@ pub fn patterns(moss: &Image) -> Option<Image> {
             rng.range(0.15, 0.75),
         );
     }
-    Some(canvas.into_image(TextureFormat::Rgba8Unorm))
+    Some(canvas.into_image(TextureFormat::Rgba8Unorm, 1))
 }
 
 /// Twisted fibres, light and neutral: the colour comes with the mesh.
@@ -203,7 +203,37 @@ pub fn vine() -> Image {
         let height = 0.55 * strands + 0.45 * fibres;
         texel(Vec3::splat(0.16 + 0.46 * height) * vec3(1.0, 1.0, 0.90), height)
     });
-    canvas.into_image(TextureFormat::Rgba8UnormSrgb)
+    canvas.into_image(TextureFormat::Rgba8UnormSrgb, 1)
+}
+
+/// Small waves on water: r how steep it rises to the right, g down, 128 is level, and 1 and 255 are as steep as [`photos::STEEPEST`] says for no
+/// picture: `surfaces.ron` says how steep they get. b: how high the wave is there.
+pub fn ripples(anisotropy: u16) -> Image {
+    const WAVES: usize = 22;
+    let mut rng = Rng::new(9, "ripples");
+    // Long ones and short ones, from everywhere. A whole number of each fits into the picture.
+    let waves = [(); WAVES].map(|()| {
+        let often = rng.range(1.0, 3.6).exp2();
+        let way = (Vec2::from_angle(rng.range(0.0, TAU)) * often).round();
+        let way = if way == Vec2::ZERO { Vec2::X } else { way };
+        (way, rng.range(0.0, TAU), way.length().powf(-0.45))
+    });
+    let loudest = waves.iter().map(|wave| wave.2 * wave.2 / 2.0).sum::<f32>().sqrt();
+    // Straight waves would lie across each other like a grid.
+    let bends = [61, 64].map(|salt| Cloud::new(salt, (3, 3)));
+    let canvas = Canvas::paint(256, |at| {
+        let at = at + 0.10 * (vec2(bends[0].at(at), bends[1].at(at)) - 0.5);
+        let (mut slope, mut height) = (Vec2::ZERO, 0.0);
+        for (way, begin, steep) in &waves {
+            let (sine, cosine) = (TAU * way.dot(at) + begin).sin_cos();
+            slope += way.normalize() * (steep * cosine);
+            height += steep / way.length() * sine;
+        }
+        // Three times the usual slope is the steepest that the picture can say.
+        let slope = 0.5 * slope / (3.0 * loudest);
+        texel(vec3(0.5 + slope.x, 0.5 + slope.y, 0.5 + 0.35 * height), 1.0)
+    });
+    canvas.into_image(TextureFormat::Rgba8Unorm, anisotropy)
 }
 
 #[cfg(test)]
@@ -213,7 +243,7 @@ mod tests {
     #[test]
     fn every_picture_has_all_its_smaller_versions() {
         let patterns = patterns(&photos::tests::photo("moss")).unwrap();
-        for (image, side) in [(patterns, 512u32), (vine(), 256)] {
+        for (image, side) in [(patterns, 512u32), (vine(), 256), (ripples(1), 256)] {
             let levels = image.texture_descriptor.mip_level_count;
             assert_eq!((image.width(), levels), (side, side.ilog2() + 1));
             let texels = (0..levels).map(|level| (side >> level).pow(2));
@@ -237,6 +267,24 @@ mod tests {
         let ((cracks, few), (cushions, many)) = (brightness(|height| height < 50), brightness(|height| height > 150));
         assert!(few > 0.02 && many > 0.3, "{few} of it cracks, {many} cushions");
         assert!(cushions > 1.3 * cracks, "{cushions} against {cracks}");
+    }
+
+    /// `surfaces.ron` says how steep the ripples are, so the picture says it in shares of the usual slope: a sixth of its range. And nowhere does the
+    /// water rise for ever.
+    #[test]
+    fn ripples_are_level_on_average_and_as_steep_as_agreed() {
+        let ripples = ripples(1);
+        let data = ripples.data.as_ref().unwrap();
+        let slopes = data[..4 * 256 * 256].as_chunks::<4>().0.iter();
+        let slopes: Vec<Vec2> = slopes
+            .map(|texel| (vec2(f32::from(texel[0]), f32::from(texel[1])) - 128.0) / 255.0)
+            .collect();
+        let count = slopes.len() as f32;
+        let mean = slopes.iter().sum::<Vec2>() / count;
+        let usual = (slopes.iter().map(|slope| slope.length_squared()).sum::<f32>() / count).sqrt();
+        assert!(mean.length() < 0.01, "{mean}");
+        assert!((usual * 6.0 - 1.0).abs() < 0.15, "{usual}");
+        assert!(slopes.iter().any(|slope| slope.x > 0.2) && slopes.iter().any(|slope| slope.x < -0.2));
     }
 
     #[test]

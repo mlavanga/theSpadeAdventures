@@ -16,6 +16,7 @@ pub struct Coats {
     pub stone: Coat,
     pub mud: Coat,
     pub metal: Coat,
+    pub water: Water,
     pub wind: Wind,
     pub figures: Figures,
 }
@@ -49,6 +50,20 @@ pub struct Wet {
     pub dark: f32,
     pub gloss: f32,
     pub puddles: f32,
+}
+
+/// Floods and streams. The fields are explained in `surfaces.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Water {
+    pub swallows: [f32; 3],
+    pub murk: [f32; 3],
+    pub relief: f32,
+    pub wide: f32,
+    pub still: f32,
+    pub fast: f32,
+    pub breeze: f32,
+    pub rings: f32,
 }
 
 /// The wind in the leaves. The fields are explained in `surfaces.ron`.
@@ -154,6 +169,18 @@ mod tests {
             assert!(gloss > coat.gloss && gloss <= 1.0, "{name}: {gloss}");
             assert!((0.0..1.0).contains(&puddles), "{name}: {puddles}");
         }
+    }
+
+    /// Forest water is brown: it lets the red through best and the blue worst. One sees the bottom at the shore, and nothing of it where it is deep.
+    #[test]
+    fn water_is_clear_at_the_shore_and_dark_where_it_is_deep() {
+        let water = coats().water;
+        let [red, green, blue] = water.swallows;
+        assert!(blue > red.max(green), "{:?}", water.swallows);
+        let left = |often: f32, deep: f32| (-often * deep).exp2();
+        assert!(left(green, 0.1) > 0.7 && left(red.min(green), 0.85) < 0.35);
+        assert!(water.murk.iter().all(|light| (0.0..0.1).contains(light)));
+        assert!((0.0..0.2).contains(&water.still) && water.fast > 0.0 && water.relief > 0.0 && water.wide > 1.0);
     }
 
     /// From the height of the camera one sees the ground at a flat angle, and there a picture blurs first.

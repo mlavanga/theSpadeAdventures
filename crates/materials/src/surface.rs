@@ -21,10 +21,25 @@ pub struct ForestMaterial {
     #[texture(3)]
     #[sampler(4)]
     pattern: Handle<Image>,
-    /// Shares the sampler of `base`. Leaves have none.
+    /// Shares the sampler of `base`. Leaves have none. Of water these are its ripples.
     #[texture(5)]
     slopes: Option<Handle<Image>>,
+    /// The trunks and logs that water mirrors, see `mirror.rs`. It is read texel by texel, without a sampler.
+    #[texture(6)]
+    trunks: Option<Handle<Image>>,
     kind: Kind,
+}
+
+impl ForestMaterial {
+    /// The water learns what stands and lies in it and beside it: a map, and where that lies.
+    pub fn mirror(materials: &mut Assets<Self>, place: Vec4, map: &Handle<Image>) {
+        for (_, material) in materials.iter_mut() {
+            if material.kind == Kind::Water {
+                material.light.mirror(place);
+                material.trunks = Some(map.clone());
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -37,8 +52,10 @@ pub enum Kind {
     Foliage,
     /// Has light of its own.
     Glowing,
-    /// Standing water that mirrors the forest.
+    /// Mud that stands and mirrors the forest.
     Pool,
+    /// Floods and streams, through which one sees the ground.
+    Water,
 }
 
 impl From<&ForestMaterial> for Kind {
@@ -94,6 +111,7 @@ impl Material for ForestMaterial {
             }
             Kind::Glowing => "GLOW",
             Kind::Pool => "POOL",
+            Kind::Water => "WATER",
         };
         descriptor.vertex.shader_defs.push(name.into());
         if let Some(fragment) = &mut descriptor.fragment {
@@ -112,7 +130,8 @@ fn cloth(surface: Surface) -> (Texture, Kind) {
         Surface::Leaves | Surface::Plants => (Texture::Plants, Kind::Foliage),
         Surface::Planks => (Texture::Planks, Kind::Solid),
         Surface::Stone => (Texture::Stone, Kind::Solid),
-        Surface::Mud | Surface::Water => (Texture::Mud, Kind::Pool),
+        Surface::Mud => (Texture::Mud, Kind::Pool),
+        Surface::Water => (Texture::Ground, Kind::Water),
         Surface::Metal => (Texture::Metal, Kind::Solid),
     }
 }
@@ -131,8 +150,10 @@ pub struct Wardrobe {
     clothes: Vec<Clothes>,
     /// The pictures, which are made later.
     pub pictures: Vec<Picture>,
-    /// Whether the meshes of the distance are dressed yet. The engine draws in the order in which the shader programs were made, and what is near
-    /// has to be drawn first, because it hides much of what is far.
+    /// Whether anything but water is dressed yet. The engine draws in the order in which the shader programs were made. Water hides its bottom, all of
+    /// it, and what is hidden costs nothing.
+    pub has_near: bool,
+    /// Whether the meshes of the distance are dressed yet. What is near has to be drawn before them, because it hides much of them.
     pub has_far: bool,
 }
 
@@ -142,12 +163,14 @@ impl Wardrobe {
         let mut wardrobe = Self {
             clothes: Vec::new(),
             pictures,
+            has_near: false,
             has_far: false,
         };
-        // Surfaces that share a picture are one after the other and share the materials.
-        let mut last: Option<(Texture, [Handle<ForestMaterial>; 2])> = None;
+        // Surfaces of the same cloth are one after the other and share the materials.
+        let mut last: Option<((Texture, Kind), [Handle<ForestMaterial>; 2])> = None;
         // Drawn in this order: trunks hide much of what comes later, and what is hidden costs nothing.
         for surface in [
+            Surface::Water,
             Surface::Bark,
             Surface::Vine,
             Surface::Ground,
@@ -157,19 +180,24 @@ impl Wardrobe {
             Surface::Planks,
             Surface::Stone,
             Surface::Mud,
-            Surface::Water,
             Surface::Metal,
         ] {
             let (texture, kind) = cloth(surface);
             let [near, far] = match last {
-                Some((other, both)) if other == texture => both,
+                Some((other, both)) if other == (texture, kind) => both,
                 _ => {
+                    let slopes = match kind {
+                        Kind::Foliage => None,
+                        Kind::Water => Some(&wardrobe.picture(Texture::Ripples).colors),
+                        _ => Some(&wardrobe.picture(texture).slopes),
+                    };
                     let mut sew = |kind| {
                         materials.add(ForestMaterial {
                             light: Light::new(texture.coat()),
                             base: wardrobe.picture(texture).colors.clone(),
                             pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
-                            slopes: (kind != Kind::Foliage).then(|| wardrobe.picture(texture).slopes.clone()),
+                            slopes: slopes.cloned(),
+                            trunks: None,
                             kind,
                         })
                     };
@@ -187,7 +215,7 @@ impl Wardrobe {
                 near: near.clone(),
                 far: far.clone(),
             });
-            last = Some((texture, [near, far]));
+            last = Some(((texture, kind), [near, far]));
         }
         wardrobe
     }
@@ -195,6 +223,17 @@ impl Wardrobe {
     pub fn picture(&self, texture: Texture) -> &Picture {
         // `Texture::ALL` lists them in the order of the enumeration.
         &self.pictures[texture as usize]
+    }
+
+    /// Whether a mesh may be dressed yet: water first, then everything nearby, then the distance.
+    fn is_open(&self, surface: Surface, is_far: bool) -> bool {
+        if surface == Surface::Water {
+            true
+        } else if is_far {
+            self.has_far
+        } else {
+            self.has_near
+        }
     }
 
     fn material(&self, surface: Surface, is_far: bool) -> Handle<ForestMaterial> {
@@ -253,7 +292,7 @@ fn dress(
     bare: Query<(Entity, &Surface, Has<Coarse>), Without<MeshMaterial3d<ForestMaterial>>>,
 ) {
     for (entity, surface, is_far) in &bare {
-        if !is_far || wardrobe.has_far {
+        if wardrobe.is_open(*surface, is_far) {
             commands
                 .entity(entity)
                 .insert(MeshMaterial3d(wardrobe.material(*surface, is_far)));
@@ -313,13 +352,20 @@ pub mod tests {
             .collect()
     }
 
-    /// The engine draws in the order in which its programs were made, and what is near has to be drawn first.
+    /// The engine draws in the order in which its programs were made. Water has to be drawn first, because it hides the ground below it, and what is
+    /// near before what is far.
     #[test]
     fn solid_things_wear_less_in_the_distance_but_only_after_those_nearby_are_dressed() {
         let mut app = undressed();
         app.update();
+        for (surface, _, kind) in worn(&mut app) {
+            assert_eq!(kind, (surface == Surface::Water).then_some(Kind::Water), "{surface:?}");
+        }
+        app.world_mut().resource_mut::<Wardrobe>().has_near = true;
+        app.update();
         for (surface, is_far, kind) in worn(&mut app) {
-            assert_eq!(kind, (!is_far).then(|| cloth(surface).1), "{surface:?}");
+            let is_open = !is_far || surface == Surface::Water;
+            assert_eq!(kind, is_open.then(|| cloth(surface).1), "{surface:?}");
         }
         app.world_mut().resource_mut::<Wardrobe>().has_far = true;
         app.update();
@@ -331,11 +377,15 @@ pub mod tests {
     }
 
     /// The numbers behind the name of a constant of `surface.wesl`.
-    fn constant<const COUNT: usize>(name: &str) -> [f32; COUNT] {
-        let shader = include_str!("surface.wesl");
-        let line = shader.lines().find(|line| line.starts_with(&format!("const {name}:")));
+    pub fn constant<const COUNT: usize>(name: &str) -> [f32; COUNT] {
+        constant_of(include_str!("surface.wesl"), name)
+    }
+
+    /// The same of any other text in which constants are written like this.
+    fn constant_of<const COUNT: usize>(text: &str, name: &str) -> [f32; COUNT] {
+        let line = text.lines().find(|line| line.starts_with(&format!("const {name}:")));
         let value = line.unwrap().split_once(" = ").unwrap().1;
-        let words = value.split(|letter: char| !(letter.is_ascii_digit() || letter == '.'));
+        let words = value.split(|letter: char| !(letter.is_ascii_digit() || letter == '.' || letter == '-'));
         // The number in `vec4` is none of them.
         let numbers = words
             .filter(|word| word.contains('.'))
@@ -360,6 +410,21 @@ pub mod tests {
             [world.levels[0].reach],
             "the first level in world.ron has moved: write its reach into surface.wesl"
         );
+    }
+
+    /// The corners of the water say how deep it is and where it flows to. Who writes that is another crate.
+    #[test]
+    fn the_shader_reads_the_water_as_it_is_written() {
+        let written = include_str!("../../flora/src/water.rs");
+        for name in ["LEAST", "RANGE", "LEAN", "OPEN"] {
+            assert_eq!(constant::<1>(name), constant_of(written, name), "{name}");
+        }
+    }
+
+    /// The water has a picture of the ground below it, or its bottom would look different from the shore.
+    #[test]
+    fn water_shows_the_ground() {
+        assert_eq!(cloth(Surface::Water).0, cloth(Surface::Ground).0);
     }
 
     /// Nearby, the pattern gets blurred on the way there until only its smallest version is left. The simpler shader has that as a number.

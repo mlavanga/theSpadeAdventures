@@ -6,6 +6,9 @@
 // larger picture and soft edges of shadows. Nearby these are gone just before the distance begins, see `nearness` and `soft_shadow`.
 //
 // Only what is wet pays for the water on it: two more lookups and the light of the haze in the direction that it mirrors.
+//
+// WATER is the surface of floods and streams. It is drawn before the ground and hides it: one sees the picture of the ground through it, and at
+// the shore that is the ground itself. So it needs no blending, and the ground below costs nothing.
 
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
@@ -26,9 +29,37 @@ import ts_materials::light::{GAPS, Light, air_light, closed, footprint, glade, m
 // r light through the roof of leaves, g patches, b height of moss, a the root of its brightness
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var pattern_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var pattern_sampler: sampler;
-// How steep the relief is to the right and down: 128 is flat, 1 and 255 are STEEPEST heights per width of the picture
+// How steep the relief is to the right and down: 128 is flat, 1 and 255 are STEEPEST heights per width of the picture. Of water: its ripples
 @if(!FOLIAGE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var slope_texture: texture_2d<f32>;
+
+// The wood in and around the water: see mirror.rs. A texel holds the metres to the east and south from its middle to the nearest trunk, the radius of
+// that, and two numbers in one: before the point which thing lies nearby in the water, and behind it how far away the second trunk is, as a share of
+// FARTHEST. The row below the map says where these things lie.
+@if(WATER)
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var wood_texture: texture_2d<f32>;
+// Texels per side of that map
+@if(WATER)
+const SIDE: f32 = 512.0;
+@if(WATER)
+const FARTHEST: f32 = 8.5;
+// How a mirrored ray is followed over it: with at most so many lookups, at least so many metres from one to the next, and never beyond the last
+// number, where the map may end.
+@if(WATER)
+const LOOKUPS: f32 = 10.0;
+@if(WATER)
+const LEAP: f32 = 0.8;
+@if(WATER)
+const LAST: f32 = 42.0;
+// Metres between which the picture of a trunk fades, because beyond them a ray does not always get to it
+@if(WATER)
+const FADES: vec2<f32> = vec2(26.0, 46.0);
+// Its edge is so soft to both sides, in metres for every metre to it.
+@if(WATER)
+const EDGE: f32 = 0.008;
+// Nothing that lies in the water is higher than this, in metres.
+@if(WATER)
+const HIGHEST: f32 = 1.0;
 
 // Like in photos.rs
 @if(!FOLIAGE)
@@ -39,7 +70,7 @@ const STEEPEST: f32 = 128.0;
 const HOLLOWS: f32 = 13.0;
 
 // What water mirrors: metres from the ground to the roof of leaves, and after how many metres the roof and the trunks below it repeat.
-@if(!FOLIAGE && !GLOW && !POOL)
+@if(!FOLIAGE && !GLOW)
 const ROOF: vec2<f32> = vec2(38.0, 28.0);
 
 // Metres from the eye up to which the edges of shadows are soft.
@@ -60,6 +91,23 @@ const BLURRED: f32 = 10.0;
 
 const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
 
+// What the corners of the water say, like in `water.rs` of ts_flora: the depth that alpha 0 stands for, how much more alpha 1 is, and how much the
+// normal leans for every metre per second of the current.
+@if(WATER)
+const LEAST: f32 = -0.85;
+@if(WATER)
+const RANGE: f32 = 1.785;
+@if(WATER)
+const LEAN: f32 = 0.1;
+// By how many pictures water is moved to the right in the meshes of the distance.
+@if(!FOLIAGE && !WATER)
+const OPEN: f32 = 4096.0;
+
+// Seconds that a ripple lives. Two pictures of them take turns, each of them begins anew while only the other one is seen. If one of them ran on
+// for ever, the current, which is fast in the middle and slow at the bank, would tear it.
+@if(WATER)
+const LIVES: f32 = 2.6;
+
 struct Varying {
     @builtin(position) position: vec4<f32>,
     // The place in the picture, zw: the place in the pattern of the light through the leaves
@@ -70,13 +118,18 @@ struct Varying {
     @location(2) tint: vec4<f32>,
     // rgb light of the haze, a: how much mist is in front of it
     @location(3) mist: vec4<f32>,
-    // Solid: the normal, a: how well moss grows here. Leaves: the light of the sun times the tint, a: how much the wet leaf shines
+    // Solid: the normal, a: how well moss grows here. Leaves: the light of the sun times the tint, a: how much the wet leaf shines.
+    // Water: metres per second to the east and south, z: how steep its ripples are
     @location(4) normal: vec4<f32>,
-    // From here to the eye. Solid, w: how wet it is. Leaves, w: 1 on twigs, 0 on plants of the ground
+    // From here to the eye. Solid, w: how wet it is, and more than 1 on open water. Leaves, w: 1 on twigs, 0 on plants of the ground.
+    // Water, w: how many metres deep it is
     @location(5) way: vec4<f32>,
     // Where a leaf passes the line from the eye to the hero, in metres to the right and up, z: how many metres before him
     @if(FOLIAGE)
     @location(6) sight: vec3<f32>,
+    // Metres from the hero to the east and south, z: how steep the rings around him are, w: how high he rises above the water
+    @if(WATER)
+    @location(6) hero: vec4<f32>,
 }
 
 // Light in the shade on a surface with this normal: from above, from the ground, and more of it from where the sun is.
@@ -100,12 +153,19 @@ fn vertex(packed: Vertex) -> Varying {
         world += moved;
         // Leaves turn when they move, so one sees by their light how a gust runs through the crowns, also where the way itself is less than a pixel.
         normal = normalize(normal + moved * light.coat.w);
-    } @else {
+    } @elif(!WATER) {
         // Stems thinner than a pixel would break up into dashes. On a trunk nobody sees half a pixel.
         let ahead = -dot(world - view.world_position, view.world_from_view[2].xyz);
         let pixel = 2.0 * max(ahead, 0.0) / (view.clip_from_view[1][1] * view.main_pass_viewport.w);
         world += normal * (light.own.z * pixel);
     }
+    // Open water in the meshes of the distance lies in the ground, and in its picture it is so far to the right that no ground is there.
+    @if(!FOLIAGE && !WATER)
+    let is_water = vertex.uv.x > 0.5 * OPEN;
+    @if(!FOLIAGE && !WATER)
+    normal = select(normal, vec3(0.0, 1.0, 0.0), is_water);
+    @if(WATER)
+    normal = vec3(0.0, 1.0, 0.0);
     let toward = dot(normal, light.to_sun.xyz);
     let way = view.world_position - world;
     let foot = footprint(light, world);
@@ -143,10 +203,16 @@ fn vertex(packed: Vertex) -> Varying {
     } @else {
         // The leaves of the roof move in the wind, and so do the spots of light between their shadows.
         let spots = foot + stir(light.wind, light.gusts, foot.x, foot.y, globals.time);
+        @if(WATER)
         out.uv = vec4(vertex.uv * light.grain.z, spots / GAPS);
+        @else
+        out.uv = vec4((vertex.uv - vec2(select(0.0, OPEN, is_water), 0.0)) * light.grain.z, spots / GAPS);
         out.world = vec4(world + (normal + light.to_sun.xyz) * light.to_sun.w, out.position.w);
+        @if(WATER)
+        out.way = vec4(way, vertex.color.a * RANGE + LEAST);
         // The first drops change a surface the most.
-        out.way = vec4(way, 1.0 - vertex.color.a * vertex.color.a);
+        @else
+        out.way = vec4(way, select(1.0 - vertex.color.a * vertex.color.a, 30.0, is_water));
         // Every tree has a colour of its own, and so has every piece of ground.
         let kind = sin(world.x * 0.23 + 1.1) * sin(world.z * 0.19 + 0.4) * 0.5 + 0.5;
         let pale = sin(world.x * 0.131 + 2.0 * sin(world.z * 0.083));
@@ -154,11 +220,24 @@ fn vertex(packed: Vertex) -> Varying {
         // Little light reaches the corner in which it begins.
         let corner = 1.0 - light.own.y * exp(-4.0 * max(vertex.uv.y, 0.0));
         out.tint = vec4(vertex.color.rgb * mix(vec3(1.0), tone, light.own.x) * corner, open);
-        // Moss grows where it is wet: on top, near the ground, in patches.
-        let wet = light.coat.x * (0.40 + 0.60 * normal.y + 0.40 * exp(-max(world.y - light.own.w, 0.0) * 0.18));
-        let patches = sin(world.x * 0.8 + 2.0 * sin(world.y * 0.55 + world.z * 0.3)) * sin(world.z * 0.7 + 1.3 * sin(world.x * 0.45));
-        // As `fragment` needs it.
-        out.normal = vec4(normal, (wet + 0.32 * patches - 0.275) / 0.48);
+        @if(WATER) {
+            let flow = vertex.normal.xz / (vertex.normal.y * LEAN);
+            let breeze = normalize(light.gusts.xy) * light.ripples.w;
+            out.normal = vec4(flow + breeze, light.ripples.y + light.ripples.z * length(flow), 0.0);
+            // One metre above his soles, see above. Without him it is 0 m ahead.
+            let hero = view.color_grading.midtone_range;
+            let line = vec2(floor(hero.y) / 512.0, fract(hero.y) * 4.0) - 2.0;
+            let him = view.world_position + (view.world_from_view * vec4(line, -1.0, 0.0)).xyz * hero.x;
+            let deep = world.y + 1.0 - him.y;
+            let wades = smoothstep(0.02, 0.25, deep) * step(deep, 1.8) * step(0.1, hero.x);
+            out.hero = vec4(world.xz - him.xz, light.murk.a * wades, select(0.0, 1.75 - deep, hero.x > 0.1 && deep > -0.6));
+        } @else {
+            // Moss grows where it is wet: on top, near the ground, in patches.
+            let wet = light.coat.x * (0.40 + 0.60 * normal.y + 0.40 * exp(-max(world.y - light.own.w, 0.0) * 0.18));
+            let patches = sin(world.x * 0.8 + 2.0 * sin(world.y * 0.55 + world.z * 0.3)) * sin(world.z * 0.7 + 1.3 * sin(world.x * 0.45));
+            // As `fragment` needs it.
+            out.normal = vec4(normal, select((wet + 0.32 * patches - 0.275) / 0.48, -9.0, is_water));
+        }
     }
     return out;
 }
@@ -252,15 +331,15 @@ fn standing(in: Varying, height: f32) -> f32 {
 // dark in it, and higher up there is the roof of leaves with the sky in its gaps. One lookup shows both. At a flat angle all of it is equally far
 // away, so that trunks are narrow and upright, and they pass by when the eye moves.
 // `whole`: the direction that the whole surface mirrors, `bump`: the one that this bump mirrors. If every bump mirrored another trunk, it would
-// glitter in every pixel. `calm`: 1 for standing water, which shows them clearly, 0 for wet leaves.
-@if(!FOLIAGE && !GLOW && !POOL)
-fn mirrored_forest(in: Varying, whole: vec3<f32>, bump: vec3<f32>, calm: f32) -> vec3<f32> {
+// glitter in every pixel. `calm`: 1 for standing water, which shows them clearly, 0 for wet leaves. `dark`: how bright a trunk is before the haze.
+@if(!FOLIAGE && !GLOW)
+fn mirrored_forest(in: Varying, whole: vec3<f32>, bump: vec3<f32>, calm: f32, dark: f32) -> vec3<f32> {
     let at = (in.world.xz + whole.xz * (ROOF.x / max(whole.y, 0.38))) * (1.0 / ROOF.y);
     let pattern = textureSampleLevel(pattern_texture, pattern_sampler, at, 4.5 - 2.5 * calm).rg;
     let between = saturate((pattern.g - 0.5 * pattern.r - 0.28) * (4.0 + 4.0 * calm));
     let gaps = saturate(2.2 * pattern.r - 0.35) * (0.3 + 0.7 * in.tint.a);
     let above = smoothstep(0.30, 0.75, whole.y);
-    return air_light(light, bump) * mix(0.10 + 0.90 * between, 0.25, above) + light.zenith.rgb * (gaps * above);
+    return air_light(light, bump) * mix(dark + (1.0 - dark) * between, 0.25, above) + light.zenith.rgb * (gaps * above * (0.3 + 0.7 * calm));
 }
 
 // What the air adds (rgb), and which share of the surface is still seen (a).
@@ -319,7 +398,164 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     return finish(color, in.position, air_before(in, farness(in.way.xyz)));
 }
 
-@if(!FOLIAGE)
+// The ripples at this place: how steep the water rises to the east and to the south.
+@if(WATER)
+fn ripples(in: Varying) -> vec2<f32> {
+    let begun = globals.time / LIVES;
+    let ages = fract(vec2(begun, begun + 0.5));
+    // Each of them is seen best in the middle of its life.
+    let other = abs(2.0 * ages.x - 1.0);
+    let first_at = (in.world.xz - in.normal.xy * (LIVES * ages.x)) * light.ripples.x + 0.37 * floor(begun);
+    let other_at = (in.world.xz - in.normal.xy * (LIVES * ages.y)) * (1.37 * light.ripples.x) + 0.61 * floor(begun + 0.5);
+    let first = textureSample(slope_texture, base_sampler, first_at).rg - 128.0 / 255.0;
+    // The other one is turned, or one would see twice the same.
+    let turned = textureSample(slope_texture, base_sampler, vec2(0.8 * other_at.x - 0.6 * other_at.y, 0.6 * other_at.x + 0.8 * other_at.y)).rg
+        - 128.0 / 255.0;
+    let second = vec2(0.8 * turned.x + 0.6 * turned.y, 0.8 * turned.y - 0.6 * turned.x);
+    // Where both are seen they cancel each other out a little. 6 of the picture are the usual slope.
+    let mixed = mix(first, second, other) * (6.0 * in.normal.z * inverseSqrt(other * other + (1.0 - other) * (1.0 - other)));
+    let away = length(in.hero.xy);
+    return mixed + in.hero.xy * (in.hero.z * sin(11.0 * away - 8.0 * globals.time) * exp2(-1.3 * away) / max(away, 0.3));
+}
+
+// How much of the pixel of a mirrored ray is filled by the log with this number, which lies in the water. It counts as a cylinder.
+// `way`: the ray seen from above, `rise`: how many metres it rises for each of them.
+@if(WATER)
+fn lying_ahead(place: vec2<f32>, way: vec2<f32>, rise: f32, number: i32) -> f32 {
+    let middle = textureLoad(wood_texture, vec2(2 * number - 2, i32(SIDE)), 0);
+    // xy: from the middle to an end, z: the radius, w: how high the axis is above the water
+    let form = textureLoad(wood_texture, vec2(2 * number - 1, i32(SIDE)), 0);
+    let to = light.trunks.xy + (middle.xy + 0.5) * light.trunks.w + middle.zw - place;
+    let long = length(form.xy);
+    let axis = form.xy / long;
+    // How fast the ray runs along the axis and across it, and how far it is to the middle in both directions
+    let along = vec2(dot(way, axis), dot(to, axis));
+    let across = vec2(way.x * axis.y - way.y * axis.x, to.x * axis.y - to.y * axis.x);
+    // Seen in the direction of its axis it is a disc: how closely the ray passes the middle of that, where it does so, and how far before and after
+    // that place it is still inside.
+    let speed = across.x * across.x + rise * rise;
+    let beside = abs(across.y * rise - form.w * across.x) * inverseSqrt(speed);
+    let closest = (across.x * across.y + rise * form.w) / speed;
+    let within = sqrt(max(form.z * form.z - beside * beside, 0.0) / speed);
+    let ends = (along.y + vec2(-long, long)) / select(along.x, 1.0e-4, abs(along.x) < 1.0e-4);
+    let enters = max(max(closest - within, min(ends.x, ends.y)), 0.0);
+    let leaves = min(closest + within, max(ends.x, ends.y));
+    return smoothstep(0.0, 0.03, form.z - beside) * saturate(10.0 * (leaves - enters));
+}
+
+// How much of the pixel of a mirrored ray is filled by wood: by trunks, as clearly as the haze shows them, and by what lies in the water. `way` and
+// `rise` as above.
+// Every texel says exactly where its nearest trunk stands, so it does not matter how thin that is, nor whether the ray has just leapt over it. When
+// the distance itself was on the map, small trees got lost between the texels. A trunk that the ray passes no longer holds it up either: from there
+// it may go as far as to the second one.
+@if(WATER)
+fn wood_ahead(place: vec2<f32>, way: vec2<f32>, rise: f32) -> f32 {
+    let start = (place - light.trunks.xy) * light.trunks.z;
+    var gone = 0.0;
+    // How much of the pixel is still free, how far away the last trunk was, and which thing was the last one
+    var free = 1.0;
+    var last = 0.0;
+    var known = 0.0;
+    for (var lookup = 0; lookup < i32(LOOKUPS); lookup += 1) {
+        let at = start + way * (gone * light.trunks.z);
+        let texel = floor(at);
+        let near = textureLoad(wood_texture, vec2<i32>(texel), 0);
+        let number = floor(near.w);
+        if number != known && gone * rise < HIGHEST {
+            known = number;
+            if number > 0.0 {
+                free *= 1.0 - lying_ahead(place, way, rise, i32(number));
+            }
+        }
+        let to = near.xy - (at - texel - 0.5) * light.trunks.w;
+        // Counted from the beginning of the ray, so it is the same for the same trunk, and each of them counts once.
+        let along = gone + dot(to, way);
+        if along > 0.0 && abs(along - last) > 0.05 {
+            last = along;
+            let beside = abs(to.x * way.y - to.y * way.x) - near.z;
+            let fills = 1.0 - smoothstep(-EDGE, EDGE, beside / max(along, 0.1));
+            if fills > 0.0 {
+                // The haze before it, see `closed`
+                let far = along * along * (haze() * haze());
+                free *= 1.0 - fills * exp2(-far * (1.4427 + 0.50494 * far)) * (1.0 - smoothstep(FADES.x, FADES.y, along));
+                // Whatever is behind it stays hidden.
+                if fills == 1.0 {
+                    break;
+                }
+            }
+        }
+        gone += max((near.w - number) * FARTHEST, LEAP);
+        if gone > LAST {
+            break;
+        }
+    }
+    return 1.0 - free;
+}
+
+@if(WATER)
+@fragment
+fn fragment(in: Varying) -> @location(0) vec4<f32> {
+    let square = dot(in.way.xyz, in.way.xyz);
+    let nearby = inverseSqrt(square);
+    let to_eye = in.way.xyz * nearby;
+    let ripple = ripples(in);
+    let normal = normalize(vec3(-ripple.x, 1.0, -ripple.y));
+
+    // The bottom. The light bends on its way out of the water, so it seems to lie higher, and the ripples shake it.
+    let deep = max(in.way.w, 0.0);
+    let bottom_at = in.uv.xy - (to_eye.xz * 0.95 + ripple * 0.6) * (deep * light.grain.z / 3.5);
+    let base = textureSample(base_texture, base_sampler, bottom_at);
+    let again = textureSample(base_texture, base_sampler, bottom_at * light.grain.x + 0.37);
+    let over = saturate(light.soak.w * (again.a - base.a));
+    let height = mix(base.a, again.a, over);
+    let varied = mix(base.rgb * mix(1.0, dot(again.rgb, LUMA) * light.grain.w, light.grain.y), again.rgb, over);
+    // Water stands in the hollows of the wet ground, see `standing`, and rises from there: single leaves still look out of it at the shore.
+    let hollow = textureSampleLevel(pattern_texture, pattern_sampler, in.world.xz * (1.0 / HOLLOWS), 2.0).g;
+    let under = saturate(8.0 * (light.soak.z * (0.2 + 1.6 * hollow) + in.way.w * light.swallow.w - height));
+
+    let facing = light.to_sun.y;
+    let sun = sunlight(in, 1.0);
+    let sunny = light.sun.rgb * (facing * sun);
+    let ambient = shade_on(vec3(0.0, 1.0, 0.0), facing) * (0.95 + 0.22 * in.tint.a);
+    let dark = 1.0 - light.soak.x * saturate(1.3 - 1.5 * dot(varied, LUMA)) * max(0.55 + 0.45 * facing * sun, under);
+    let bottom = varied * in.tint.rgb * dark * (sunny + ambient * (0.55 + 0.60 * height));
+    let left = exp2(-light.swallow.rgb * deep);
+    let body = mix(light.murk.rgb * (sunny + ambient), bottom, left);
+
+    let edge = 1.0 - saturate(dot(normal, to_eye));
+    let share = (0.03 + 0.97 * edge * edge * edge * edge) * under;
+    // Long waves bend the trunks in it, and each ripple mirrors another part of the haze.
+    let calm = normalize(vec3(-0.3 * ripple.x, 1.0, -0.3 * ripple.y));
+    let whole = 2.0 * dot(calm, to_eye) * calm - to_eye;
+    let bump = 2.0 * dot(normal, to_eye) * normal - to_eye;
+    // What stands farther away than the map can say is pale.
+    var mirrored = mirrored_forest(in, whole, bump, 0.4, 0.72);
+    let flat = max(length(whole.xz), 0.01);
+    let ahead = whole.xz / flat;
+    if light.trunks.z > 0.0 {
+        let wood = wood_ahead(in.world.xz, ahead, max(whole.y / flat, 0.01));
+        // One sees the side of it that looks here: against the sun that is the dark one.
+        let bark = (0.45 - 0.55 * dot(whole.xz, light.to_sun.xz)) * (0.5 + 0.9 * in.tint.a);
+        mirrored = mix(mirrored, light.sky.rgb * vec3(0.150, 0.125, 0.075) * bark, wood);
+    }
+    // The hero, as wide as his shoulders: how far away the ray passes him, and at which height.
+    if in.hero.w > 0.0 {
+        let along = -dot(in.hero.xy, ahead);
+        let beside = length(in.hero.xy + ahead * along);
+        let head = in.hero.w - along * whole.y / flat;
+        let him = (1.0 - smoothstep(0.20, 0.34, beside)) * step(0.0, along) * smoothstep(-0.05, 0.15, head);
+        mirrored = mix(mirrored, light.sky.rgb * vec3(0.110, 0.085, 0.070), him);
+    }
+    // The sun is small in water, and therefore bright.
+    let close = saturate(dot(bump, light.to_sun.xyz));
+    let close_4 = close * close * close * close;
+    let close_16 = close_4 * close_4 * close_4 * close_4;
+    let close_64 = close_16 * close_16 * close_16 * close_16;
+    let spark = light.sun.rgb * (4.2 * close_64 * close_64 * under * sun);
+    return finish(body * (1.0 - share) + mirrored * share + spark, in.position, air_before(in, farness(in.way.xyz)));
+}
+
+@if(!FOLIAGE && !WATER)
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let far = farness(in.way.xyz);
@@ -410,7 +646,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     @else
     var mirrored = light.haze.rgb * (fresnel * gloss);
     @if(!GLOW && !POOL) {
-        let wet = in.way.w;
+        let wet = min(in.way.w, 1.0);
         if wet > 0.0 {
             // Water darkens what is dark already more than what is bright, and all colours get stronger. In the shade, where little shines on it,
             // it takes away less, or one would see a black hole and nothing wet.
@@ -428,17 +664,14 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let alike = max(clamp(1.5 * nearby, 0.25, 0.6), under);
             let share = (0.03 + 0.97 * edge * edge * edge * edge * alike) * (normal.y * 0.5 + 0.5) * film;
             let whole = 2.0 * dot(in.normal.xyz, to_eye) * in.normal.xyz - to_eye;
-            mirrored += mirrored_forest(in, whole, 2.0 * faced * normal - to_eye, under) * share;
+            mirrored += mirrored_forest(in, whole, 2.0 * faced * normal - to_eye, under, 0.10) * share;
             color *= 1.0 - share;
         }
     }
     @if(POOL) {
-        let mirror = reflect(-to_eye, normal);
-        // The trunks stand in it upside down, and the plants at the shore darken it.
-        let around = atan2(mirror.z, mirror.x);
-        let trunks = sin(around * 17.0 + in.world.x * 0.35) + sin(around * 29.0 + in.world.z * 0.31);
-        let gaps = smoothstep(-0.3, 1.7, trunks) * smoothstep(0.02, 0.30, mirror.y);
-        mirrored = air_light(light, mirror) * (fresnel * gloss * mix(0.10, 0.65, gaps));
+        // The trunks stand in it upside down. It is thick and does not shake them.
+        let whole = 2.0 * dot(in.normal.xyz, to_eye) * in.normal.xyz - to_eye;
+        mirrored = mirrored_forest(in, whole, 2.0 * faced * normal - to_eye, 0.6, 0.10) * (fresnel * gloss);
     }
     var lit = color * (light.sun.rgb * (facing * sun) + ambient) + light.sun.rgb * (spark * sun) + mirrored;
     let air = air_before(in, far);

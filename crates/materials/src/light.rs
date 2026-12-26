@@ -34,13 +34,17 @@ pub struct Light {
     sharp: Vec4,
     wind: Vec4,
     gusts: Vec4,
+    swallow: Vec4,
+    murk: Vec4,
+    ripples: Vec4,
+    trunks: Vec4,
 }
 
 impl Light {
     pub fn new(coat: Coat) -> Self {
         let light = &graphics().light;
         let with = |color: [f32; 3], last: f32| Vec3::from(color).extend(last);
-        let wind = &coats().wind;
+        let (wind, water) = (&coats().wind, &coats().water);
         let (gusts, strong) = (wind.gusts, wind.gusts.strong);
         // From one gust to the next it is once around.
         let way = Vec2::from(wind.to).normalize_or(Vec2::X) * (TAU / gusts.apart);
@@ -66,6 +70,10 @@ impl Light {
                 wind.leaf.often * TAU,
             ),
             gusts: vec4(way.x, way.y, gusts.speed * TAU / gusts.apart, gusts.weak / strong),
+            swallow: with(water.swallows, 1.0 / water.relief),
+            murk: with(water.murk, water.rings),
+            ripples: vec4(1.0 / water.wide, water.still, water.fast, water.breeze),
+            trunks: Vec4::ZERO,
         }
     }
 
@@ -77,6 +85,11 @@ impl Light {
     /// `mean` is how bright the picture of the surface is on average, in linear light.
     pub fn balance(&mut self, mean: f32) {
         self.grain.w = 1.0 / mean.max(0.01);
+    }
+
+    /// `map`: where the map of the wood lies that water mirrors, see `light.wesl`.
+    pub fn mirror(&mut self, map: Vec4) {
+        self.trunks = map;
     }
 
     /// The haze closes where the forest ends, and weak machines have less in the air. Only for a material that few meshes wear, because
@@ -135,7 +148,7 @@ mod tests {
     #[test]
     fn the_shaders_read_the_light_in_the_order_in_which_it_is_written() {
         let written = fields(include_str!("light.rs"), "pub struct Light {");
-        assert_eq!(written.len(), 16);
+        assert_eq!(written.len(), 20);
         assert_eq!(written, fields(include_str!("light.wesl"), "struct Light {"));
     }
 

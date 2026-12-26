@@ -38,6 +38,17 @@ struct Light {
     // xy the way of the gusts, in radians per metre, z how fast they run, in radians per second, w which share of their strength is left between
     // two of them
     gusts: vec4<f32>,
+    // Only water reads the rest. How often a metre of it halves the red, green and blue light that comes from its bottom, w: 1 / the metres of
+    // water that cover the highest bump of the bottom
+    swallow: vec4<f32>,
+    // rgb what the water itself throws back where one does not see its bottom, w: how clearly rings are seen around whoever wades
+    murk: vec4<f32>,
+    // 1 / the metres after which the ripples repeat, how steep they are where the water stands, how much steeper for every metre per second,
+    // and how many metres per second the wind moves them
+    ripples: vec4<f32>,
+    // The map of the wood that water mirrors, see mirror.rs: the corner in which it begins, its texels per metre, 0 if there is none, and its metres
+    // per texel
+    trunks: vec4<f32>,
 }
 
 // Where the light that reaches a point would meet height 0. All patterns of light are drawn there, so they follow the sun.
