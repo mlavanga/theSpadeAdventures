@@ -8,7 +8,7 @@ use ts_worldgen::noise;
 
 use super::{Brush, straight};
 use crate::draw::{Layer, Parts, Pen};
-use crate::geometry::{Geometry, tint};
+use crate::geometry::{Geometry, Spread, tint};
 use crate::thing::Thing;
 
 /// A cocoon of the spiders.
@@ -20,8 +20,8 @@ pub(super) fn cocoon(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     let seed = thing.seed;
     parts.at(Layer::Stone).blob(
         thing.at + Vec3::Y * (0.55 * thing.size),
-        [7, 4][far],
-        [9, 6][far],
+        [[7, 9], [4, 6]][far],
+        Spread::Around,
         |unit| {
             let wound =
                 1.0 + 0.07 * libm::sinf(9.0 * unit.y + 3.0 * unit.x) + 0.12 * noise(seed, 3.0 * unit.x, 3.0 * unit.y);
@@ -49,8 +49,8 @@ pub(super) fn mushrooms(brush: &Brush, thing: &Thing, parts: &mut Parts) {
         });
         geometry.blob(
             top,
-            [6, 4][far],
-            [9, 6][far],
+            [[6, 9], [4, 6]][far],
+            Spread::Over,
             |unit| unit * vec3(1.0, if unit.y > 0.0 { 0.62 } else { 0.10 }, 1.0) * (0.72 * size),
             |_, normal| tint(hat, light * (0.62 + 0.38 * normal.y)),
         );

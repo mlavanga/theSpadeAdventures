@@ -6,7 +6,7 @@ use glam::{Vec3, vec2, vec3};
 
 use super::straight;
 use crate::draw::{Layer, Parts, Pen};
-use crate::geometry::{Geometry, Tint, tint};
+use crate::geometry::{Geometry, Spread, Tint, tint};
 use crate::tree::{Hut, Tree};
 
 /// A ring or a cone between two circles, seen from above or outside, and from below as well if there is a colour for it.
@@ -148,8 +148,8 @@ pub(super) fn hut(pen: &Pen, tree: &Tree, hut: &Hut, parts: &mut Parts) {
             parts.at(Layer::Planks).tube(&rope, 3, 1.0, |_, _| shade(wood, 0.4));
             parts.at(Layer::Stone).blob(
                 lamp - Vec3::Y * 0.12,
-                4,
-                6,
+                [4, 6],
+                Spread::Around,
                 |unit| unit * vec3(0.13, 0.18, 0.13),
                 |_, _| glow,
             );

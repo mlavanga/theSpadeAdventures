@@ -65,6 +65,15 @@ pub struct Ring {
     pub v: f32,
 }
 
+/// How a picture lies on a ball.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Spread {
+    /// Wound around it, for what is taller than wide. In its highest point it runs together in a star.
+    Around,
+    /// Laid over it from the top like a cloth, for what one looks down at. Only towards its foot it gets a little narrower.
+    Over,
+}
+
 /// Most sides of anything round.
 const MOST_SIDES: usize = 64;
 
@@ -284,8 +293,8 @@ impl Geometry {
     pub fn blob(
         &mut self,
         center: Vec3,
-        rings: usize,
-        sides: usize,
+        [rings, sides]: [usize; 2],
+        spread: Spread,
         shape: impl Fn(Vec3) -> Vec3,
         color: impl Fn(Vec3, Vec3) -> Tint,
     ) {
@@ -296,6 +305,8 @@ impl Geometry {
         let [wide, tall, deep] = Vec3::AXES.map(|axis| (shape(axis) - shape(-axis)).length());
         let around = (0.25 * TAU * (wide + deep)).round().max(1.0);
         let up = 0.25 * TAU * tall;
+        // How far it is from the top along the surface, to the east and to the south, for every radian
+        let away = vec2(wide + tall, deep + tall) * 0.25;
         for ring in 0..=rings {
             let angle = 0.5 * TAU * ring as f32 / rings as f32;
             let (radius, height) = (libm::sinf(angle), -libm::cosf(angle));
@@ -309,7 +320,10 @@ impl Geometry {
                 let place = |offset: Vec3| shape((unit + offset).normalize_or(unit));
                 let normal = (place(east) - place(-east)).cross(place(north) - place(-north));
                 let normal = if normal.dot(position) < 0.0 { -normal } else { normal }.normalize_or(unit);
-                let uv = vec2(k as f32 / sides as f32 * around, ring as f32 / rings as f32 * up);
+                let uv = match spread {
+                    Spread::Around => vec2(k as f32 / sides as f32 * around, ring as f32 / rings as f32 * up),
+                    Spread::Over => vec2(point.x, -point.y) * away * (0.5 * TAU - angle),
+                };
                 self.vertex(center + position, normal, uv, color(position, normal));
             }
         }
@@ -496,8 +510,32 @@ mod tests {
             );
         }
         geometry.clear(Vec3::ZERO);
-        geometry.blob(Vec3::ZERO, 6, 9, |unit| unit * vec3(1.0, 0.6, 1.4), |_, _| WHITE);
+        let shape = |unit: Vec3| unit * vec3(1.0, 0.6, 1.4);
+        geometry.blob(Vec3::ZERO, [6, 9], Spread::Around, shape, |_, _| WHITE);
         assert_faces_outwards(&geometry, "blob");
+    }
+
+    /// Wound around a rock its picture ran together in a star right where one looks at it.
+    #[test]
+    fn a_picture_spread_over_a_rock_is_as_large_everywhere_that_one_sees() {
+        let mut geometry = Geometry::default();
+        let shape = |unit: Vec3| unit * vec3(1.2, 0.8, 0.95);
+        geometry.blob(Vec3::ZERO, [12, 24], Spread::Over, shape, |_, _| WHITE);
+        let mut seen = 0;
+        for corners in geometry.indices.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| corners[i] as usize);
+            let [p, q, r] = [a, b, c].map(|i| Vec3::from(geometry.positions[i]));
+            let [s, t, u] = [a, b, c].map(|i| Vec2::from(geometry.uvs[i]));
+            let area = (q - p).cross(r - p).length();
+            // What lies lower is in the ground.
+            if p.min(q).min(r).y < -0.15 || area < 1e-6 {
+                continue;
+            }
+            let share = (t - s).perp_dot(u - s).abs() / area;
+            assert!((0.6..2.0).contains(&share), "{share} m² of the picture on 1 m² at {p}");
+            seen += 1;
+        }
+        assert!(seen > 24 * 10, "{seen} faces");
     }
 
     #[test]

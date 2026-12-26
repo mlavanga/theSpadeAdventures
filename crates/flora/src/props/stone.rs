@@ -8,7 +8,7 @@ use ts_worldgen::noise;
 
 use super::Brush;
 use crate::draw::{Layer, Parts, Pen};
-use crate::geometry::{Geometry, tint};
+use crate::geometry::{Geometry, Spread, tint};
 use crate::thing::Thing;
 
 const STONE: Vec3 = vec3(0.74, 0.76, 0.70);
@@ -37,8 +37,8 @@ pub(super) fn rock(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     };
     parts.at(Layer::Stone).blob(
         thing.at + Vec3::Y * (0.18 * thing.size),
-        rings,
-        sides,
+        [rings, sides],
+        Spread::Over,
         shape,
         |position, normal| {
             let green = mossy * (1.4 * normal.y - 0.2).clamp(0.0, 1.0);
@@ -118,8 +118,8 @@ pub(super) fn altar(pen: &Pen, altar: Vec3, geometry: &mut Geometry) {
         let (rings, sides) = [(8, 9), (5, 6), (4, 5)][pen.far.min(2)];
         geometry.blob(
             foot + Vec3::Y * (0.42 * height),
-            rings,
-            sides,
+            [rings, sides],
+            Spread::Around,
             |unit| {
                 // A square block with worn edges.
                 let square = unit / unit.abs().max_element().max(0.6);
