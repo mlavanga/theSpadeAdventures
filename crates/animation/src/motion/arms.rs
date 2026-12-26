@@ -217,23 +217,19 @@ impl Motion {
         let chest = rig.way_from_rest(pose, SPINE[2]);
         let [shoulder, elbow, hand] =
             [side.shoulder(), side.elbow(), side.hand()].map(|joint| rig.place_of(pose, joint));
-        let (Ok(along), Ok(goal)) = (Dir3::new(chest.inverse() * (hand - shoulder)), {
-            let way = hand - shoulder;
-            let out = elbow - shoulder;
-            Dir3::new(chest.inverse() * (out - way * (out.dot(way) / way.length_squared().max(1e-9))))
-        }) else {
+        let way = hand - shoulder;
+        let seen = |way: Vec3| Dir3::new(chest.inverse() * way);
+        let (Ok(along), Ok(goal)) = (seen(way), seen((elbow - shoulder).reject_from(way))) else {
             return;
         };
         let mut aside = goal;
         if let Some((before, last)) = self.elbow {
             // Where it would be if it had only gone along with the arm.
-            let last = Quat::from_rotation_arc(*before, *along) * *last;
+            let last = Quat::from_rotation_arc(*before, *along) * last;
             let left = last.cross(*goal).dot(*along).atan2(last.dot(*goal));
             let most = SWINGS * dt;
-            if left.abs() > most
-                && let Ok(way) = Dir3::new(Quat::from_axis_angle(*along, left.signum() * most) * last)
-            {
-                aside = way;
+            if left.abs() > most {
+                aside = Quat::from_axis_angle(*along, left.signum() * most) * last;
                 let place = Vec3::from(rig.grip_of(pose, side).translation);
                 let turn = rig.way_from_rest(pose, side.hand());
                 rig.reach(
