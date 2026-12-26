@@ -52,8 +52,8 @@ pub enum Surface {
     Mud,
     /// Rusty metal of old machines.
     Metal,
-    /// Ponds, floods and streams. Vertex colours: red is the depth / 2.5 m, green the distance to the shore / 3 m, blue how open the roof of
-    /// leaves is; the normal carries the speed of the current in x and z.
+    /// Ponds, floods and streams. The colour of a corner is that of the ground below it, its alpha the depth: 0 stands for -0.85 m (the bank),
+    /// 1 for 1.785 m more. Its normal leans by 0.1 for every metre per second of the current. `ts_flora` writes this, `ts_materials` reads it.
     Water,
 }
 
