@@ -1,143 +1,20 @@
 # TheSpade Adventures — Implementation Plan and Dynamic Workflow
 
-> **Status:** in execution since 2026-12-23. **Amended on 2026-12-23: the base game comes first (§0).** The state of the work is
-> in `docs/STATUS.md`. Written 2026-12-23 from `videogame_specs.md`.
+> **Status:** plan only. Nothing is implemented yet. Written 2026-12-23 from `videogame_specs.md`.
 > **Executor:** one Claude Code session on Opus at max effort (the orchestrator), driving a swarm of
 > Opus max-effort agents through the Workflow tool (§8). The launch query is in §12.
-
-## 0. Amendment 1: the base game first (23 December 2026, late evening)
-
-The owner decided after the first experiments:
-
-1. A **smaller but complete game comes first**, the *base game*. Target: 24 December 2026, 18:00.
-2. It must **run on several platforms**, not only in Chrome on this laptop.
-3. It is the **base on which the full game is built**, not a throw-away version.
-4. The dynamic workflow stays, and the work goes on without stopping.
-
-For the base game this section wins wherever a later one says something else. The later sections remain the target for the
-full game. The requirements in `videogame_specs.md` are unchanged, and the base game answers every one of them (§0.2).
-
-### 0.1 Content
-
-| Topic | Base game | Full game, on top of it (§9) |
-|---|---|---|
-| World | One area of 280 m × 280 m: a village, three places with one ancient seed each, la Grande Ceiba in the middle | 1 km × 1 km, loaded in pieces while playing; water |
-| Movement | All of §5.7 and §5.8: pointer or trackpad, running, climbing, leaping, swinging from vine to vine, dodging | Key remapping, gamepad, way-finding over long distances |
-| Heroes | All four with their own look, 8 weapons, 8 superpowers | Finer effects and animation, power ranks, balance simulation |
-| Enemies | One per family: Ragno Tessitore, Drone Segatore, Troll di Fango. Random ambushes, three difficulties, Facile preset | Three more required kinds, three planned kinds, three bosses |
-| Story | Three seeds, the heart of the forest, an ending; altars; levels 1 to 20 | People of the village, dialogue, tutorial, healing items |
-| Screens | Title, menu, choice of hero and difficulty, options, superpowers, controls, credits, pause, defeat, ending | Map, character sheet, comfort options |
-| Picture | WebGL2 with our own lean shaders; adapts from weak to strong machines by itself | WebGPU bundle, tiers T2 and T3 |
-| Sound | Living forest, effects and quiet music, all synthesised | Richer music and variety |
-| Saving | One slot in SQLite or JSON, settings, configuration file, server for the home network over HTTP | Self-signed HTTPS |
-
-### 0.2 How the base game answers the requirements
-
-| ID (§3) | In the base game | Proof |
-|---|---|---|
-| P1 | `thespade-server` serves the game to every device in the network | The page opened through the network address |
-| P2 | The verdict of §4.2 stands; console flow of screens; a desktop program as the alternative | Play-through, pictures |
-| P3 | SQLite or JSON with exactly one slot, `config/thespade.toml` | Storage and interface tests; save, restart, continue |
-| P4 | Pointer or trackpad, Enter, Tab, Shift; list of superpowers in the menu and in `GUIDA.md` | Input tests in three browsers |
-| P5 | §0.3 | §0.3 |
-| P6 | Lean shaders; resolution and reach of detail follow the measured speed | Budgets of §6.9 in Chrome on this laptop |
-| P7 | Rust everywhere | The workspace |
-| S1 | Free roaming, levels, three seeds, an ending | Play-through |
-| S2, S3 | Four heroes, two weapons and two superpowers each | One test per weapon and power, one start per hero |
-| S4 | Platforms and vines from tree to tree | Route test from the village to every seed and to the Ceiba |
-| S5 | Monster, robot and troll attack at random; Facile, Medio, Difficile | Statistical tests per difficulty |
-| S6 | Fluid movement in the whole area, 60 steps a second | Endurance tests, frame times |
-| S7 | Italian throughout; realism within the limits of §5.1 | Language check, pictures against §7.2 |
-| X1, X2 | Opus agents at max effort build in workflows; nobody reviews their own part | Transcripts, `docs/STATUS.md` |
-
-### 0.3 Platforms
-
-| Platform | How the game runs there | What this laptop can prove |
-|---|---|---|
-| Linux with Chrome, Brave, Firefox | In the browser | Play-through and frame rate in all three |
-| Windows and macOS with Chrome, Edge, Brave, Firefox | In the browser, the same files, from any server in the network | The same browser engines on Linux. Not started on these systems |
-| Safari 16.4 or newer | In the browser | Nothing beyond the checks at the start of the page: there is no Safari here |
-| Linux | Desktop program and server | Built, started, played |
-| Windows 10 and 11 | Desktop program and server | Cross-built, and they need no library that Windows lacks. Not started: there is no Windows here |
-| macOS | Desktop program and server | Type-checked. A Mac builds them with the same command, or the CI file does once the owner puts the repository on a host |
-
-Rules that follow for every part:
-
-1. One command per task on every system: `cargo xtask …`. No shell scripts, no Unix-only calls, no fixed path separators, file
-   names in lower case.
-2. `cargo xtask platforms` type-checks game and server for Windows and macOS. It runs after every integration, in a build folder
-   of its own (`target/cross`), because it would block all other builds otherwise.
-3. Keys are read by position, not by letter. Q and E cast the two powers as well as Tab and Shift, because pressing Shift five
-   times opens a dialog on Windows.
-4. Nothing may assume this laptop's graphics chip, screen or pixel density. Stronger machines get a better picture by
-   themselves, weaker ones a simpler one.
-5. Reports say for every platform whether the game was *played*, only *built* or only *checked* there. Nothing else counts.
-
-### 0.4 A base, not a throw-away version
-
-1. The base game keeps the crates, the ownership, the dependency rules and the contracts of §6. It is simplified by number and by
-   data, never by a shortcut that the full game would have to tear out.
-2. Content is data in `assets/data/`: heroes, weapons, powers, enemies, ambushes, places, difficulty, quality. The next enemy is an
-   entry, a model and a behaviour.
-3. Nothing assumes one area, its size, three enemies or two platforms in view. The forest is built in cells around the camera; a
-   test lays out 1 km × 1 km with the same code and proves its routes.
-4. Saved games carry a version. A game saved in the base game must load in every later version, and a test keeps a sample of it.
-5. The automated play-through of the base game stays as the safety net for every later milestone.
-6. `docs/ARCHITECTURE.md` says where the next hero, enemy, power, place, screen and sound go in.
-
-### 0.5 How it is built
-
-| Stage | Content | Target on 24 December |
-|---|---|---|
-| B0 | Experiments closed, this amendment, shared groundwork in the repository, gates green, commit | 01:00 |
-| B1 | Eleven parts built side by side, each reviewed once by somebody else and repaired | 07:30 |
-| B2 | Everything joined: first playable version, automated play-through in Chrome | 09:30 |
-| B3 | Improvement: play, judge, repair | 14:30 |
-| B4 | Exit criteria of §9: platforms, speed, language, licences | 17:00 |
-| B5 | Packages, player's guide, handover | 18:00 |
-
-**Workflows.** `docs/workflow/thespade-base.js` builds the parts of B1, six at a time: owner, independent reviewer, and a repair when
-the reviewer found something that blocks. `docs/workflow/thespade-milestone.js` (the script of §8.5) then runs B3 with
-`{ milestone: "B" }`: improvement items, integration, evidence, judges, repair, at most two rounds. It has two more lenses,
-`platforms` and `player-experience`. The orchestrator writes the shared groundwork and the composition root, joins the parts and
-re-runs the gates itself. Everything else of §8 stays: Opus at max effort for every agent, no model override, strict ownership,
-no git by agents.
-
-**Time limits.** Two hours per part, half an hour per review, one hour per repair. A part is handed over at its limit even if
-something is missing, and says so. Nobody makes an experiment, a measurement or a test that cannot change a decision.
-
-**If time runs short**, this goes first, in this order: variety of sounds and music, the second judging round, decoration of the
-places. Never: a requirement of the owner, saving, the platform checks, the independent review.
-
-**After the handover** the work goes on with M2 without waiting. The version that was handed over stays available as tag `base` and
-in `dist/`.
-
-### 0.6 What the experiments of M0 changed
-
-They ended on 23 December with S1 to S3, the collision experiment, the build checks and the assets finished. S4 to S7 are dropped: the
-base game answers their questions by being built. S8 becomes one page, `docs/adr/ADR-001-base-game.md`. What counts for the design:
-
-- The lean shaders hold 60 fps in Chrome on this laptop, even at 1920×1080; the engine's standard material reaches 21 to 36 fps.
-- The engine alone needs 5 to 6 ms of the main thread per frame in the browser, plus 6 to 9 µs per draw call. So draw calls are
-  the scarce resource, not pixels (§6.9).
-- WebGL2 draws one shadow cascade, FXAA, SMAA, bloom and distance fog. TAA, volumetric fog, contact shadows and the atmosphere stop
-  the renderer there and must never be requested.
-- Collision with `parry3d` and a controller of our own costs 0.04 ms per step and gives the same result bit for bit in the browser
-  and natively.
-- In the browser the game listens to the page itself; every press reaches exactly one step of the simulation.
 
 ## 1. How to use this document
 
 | Section | Content |
 |---|---|
-| **§0** | **Amendment 1: the base game, its platforms, its schedule. It wins over later sections for the base game** |
 | §2–§3 | What is being built, and how every line of the spec is covered |
 | §4 | Measured facts about this laptop and what they force |
 | §5 | Game design (all in-game names and text are Italian) |
 | §6 | Architecture, file ownership, budgets |
 | §7 | Verification gates and definition of done |
 | §8 | The dynamic workflow: roles, rules, script, concurrency, resume |
-| §9 | Milestones with exit criteria: M0, the base game B, then M1–M7 on top of it |
+| §9 | Milestones M0–M7 with exit criteria |
 | §10–§11 | Risks with pre-decided fallbacks; assumptions to override |
 | §12 | How to launch |
 
@@ -157,12 +34,12 @@ Three rules govern changes during execution:
 | Web graphics | Two WASM bundles: **WebGL2** (baseline) and **WebGPU** (enhanced), chosen at page load |
 | Server | `thespade-server` (axum): static files + save API, HTTP and self-signed HTTPS |
 | Save | **SQLite**, exactly one save slot; `config/thespade.toml` configures server, storage, game, graphics |
-| World | A deterministic generator. The base game runs it at the start and builds the near forest while playing; for the full map it is baked offline (`cargo xtask bake`) and streamed in chunks |
+| World | Baked offline by a deterministic generator (`cargo xtask bake`), streamed in chunks at runtime |
 | Assets | Procedural first, then pinned CC0 downloads with recorded licences. Nothing with unclear rights |
 | Text | Italian only at launch; every string lives in `assets/i18n/it/*.ftl` |
 | Adaptation | Boot probe → quality tier → in-game micro-benchmark → dynamic resolution; manual override |
 | Tests | Unit, headless simulation, server contract, browser E2E, performance bench, screenshot review |
-| Orchestration | The base game first (§0), then the milestones on top of it. Each runs as a workflow: plan → implement → review → fix → integrate → evidence → judge → repair |
+| Orchestration | 8 milestones. Each is one Workflow run: plan → implement → review → fix → integrate → evidence → judge → repair |
 
 Facts verified on 2026-12-23 that these decisions rest on:
 
@@ -174,8 +51,6 @@ Facts verified on 2026-12-23 that these decisions rest on:
   **Engine knowledge from memory is likely stale. Read the pinned sources and migration guides first.**
 
 ## 3. Spec coverage
-
-This table describes the full game. What the base game delivers for each line is in §0.2.
 
 | ID | Spec requirement | How the plan answers it | Proven by | Milestone |
 |---|---|---|---|---|
@@ -237,8 +112,7 @@ This table describes the full game. What the base game delivers for each line is
   compilation, which is what a 4-core CPU needs anyway.
 - Game rules live in **pure Rust crates with no engine dependency** (§6.1). They compile and test in seconds, so most
   agents iterate quickly and only a few touch engine crates at once.
-- At most **4 implementers run in parallel** (§8.6), six for the base game, because in M0 the agents hardly waited for each other's
-  builds (0.1 hours in all). No fat LTO (memory); thin LTO for release only.
+- At most **4 implementers run in parallel** (§8.6). No fat LTO (memory); thin LTO for release only.
 - Performance numbers are valid only when nothing else runs and the laptop is on AC power. Benchmarks therefore run
   in an exclusive step and record the power state.
 - `target/` can exceed 50 GB across targets and profiles. Stop and report if free disk falls under 40 GB.
@@ -251,7 +125,7 @@ This table describes the full game. What the base game delivers for each line is
 | System packages | `sudo -n dnf install -y gcc-c++ clang mold binaryen alsa-lib-devel systemd-devel wayland-devel libxkbcommon-devel libX11-devel libXcursor-devel libXi-devel libXrandr-devel` — confirm the list against the pinned engine's Linux dependency notes |
 | Web bundling | Trunk *(default)*, or `wasm-bindgen-cli` matching the lockfile version |
 | Browser tests | `@playwright/test` in `e2e/`, using the installed Chrome (`channel: 'chrome'`); no browser download |
-| Other platforms | `mingw64-gcc` for the Windows build (installed 2026-12-23), Rust targets `x86_64-pc-windows-gnu` and `aarch64-apple-darwin` |
+| Later (M6) | `mingw64-gcc` for the Windows cross-check |
 
 Install nothing else system-wide. Go, Emscripten and Blender are not needed unless an M0 ADR says otherwise.
 
@@ -349,14 +223,14 @@ Default scheme, designed so a trackpad alone is comfortable:
 | Input | Action |
 |---|---|
 | Left click or tap on the ground | Run there; hold to keep running toward the pointer |
-| Left click on an enemy | Lock target; with a close-combat weapon also run up to it. Hold to stay on its heels |
+| Left click on an enemy | Lock target |
 | Left click on a vine or a branch marker | Smart traversal: the hero runs, jumps and grabs |
 | Two-finger scroll, wheel, pinch | Zoom |
 | Right-button drag (or Alt + drag) | Orbit camera; otherwise the camera follows by itself |
 | Pointer at the left or right screen edge | Slow camera turn (optional) |
 | **Invio (Enter)** | Main action. Context-sensitive and always shown on screen: *Attacca*, *Afferra la liana*, *Lasciati andare*, *Parla*, *Raccogli* |
-| **Tab** (or Q) | Superpotere 1 |
-| **Maiusc (Shift)** (or E) | Superpotere 2 |
+| **Tab** | Superpotere 1 |
+| **Maiusc (Shift)** | Superpotere 2 |
 | Spazio or right click | Dodge roll |
 | 1 / 2, or click the weapon icon | Switch weapon |
 | H | Healing item |
@@ -365,7 +239,7 @@ Default scheme, designed so a trackpad alone is comfortable:
 | F | Full screen |
 
 Enter resolves in this order: let go if swinging → grab a highlighted vine or ledge → interact → attack.
-Every binding is remappable and stored with the settings (after the base game). WASD and the arrow keys move as well; a gamepad is P2.
+Every binding is remappable and stored with the settings. Optional extras: WASD movement, gamepad (P2).
 
 Browser specifics the input layer must handle: prevent the default action of Tab (focus change) and of pinch
 (page zoom); normalise wheel deltas; treat a short right click as dodge and a drag as orbit; pause on focus loss
@@ -446,7 +320,6 @@ Cargo.toml  rust-toolchain.toml  .cargo/config.toml  CLAUDE.md  README.md  GUIDA
 config/thespade.example.toml
 crates/
   core/        ts_core        pure   ids, units, seeded RNG streams, shared data schemas (chunk, tree, anchor formats)
-  collision/   ts_collision   pure   solid shapes, the controller that moves bodies, sweeps and probes
   rules/       ts_rules       pure   stats, damage, status effects, difficulty, XP
   arsenal/     ts_arsenal     pure   the 8 weapons and 8 powers as data plus pure simulation
   traversal/   ts_traversal   pure   vine pendulum, catch, climb, ballistic jump solver, grab selection
@@ -516,8 +389,7 @@ siblings. All game rules sit in fast pure crates; the engine crates are thin ada
  Native game ─ uses ts_save directly ───────────▶└───────────────────────────┘
 ```
 
-- **States:** `Loading → Title → MainMenu → CharacterSelect → InGame`, and inside the game `Running ⇄ Paused`, `Fallen`, `Won`
-  (`ts_contracts`). The forest is built once while loading and is the backdrop of title and menus.
+- **States:** `Boot → Title → MainMenu → CharacterSelect → Loading → InGame ⇄ Paused → GameOver`.
 - **Fixed 60 Hz simulation** with interpolated rendering. Input is sampled every frame and queued with timestamps,
   so a key press is never lost and acts on the next tick.
 - **System order:** Input → Intent → Simulation (traversal, combat, AI) → PostSim (camera, animation parameters) → Presentation.
@@ -649,8 +521,8 @@ E2E tests assert on `state()`, never on pixels. Screenshots are for the visual j
 | This laptop, Chrome, WebGL2, AC power, tier auto, `forest_flythrough` | Average ≥ 55 fps; 95th-percentile frame ≤ 22 ms; 99th ≤ 33 ms; no frame over 100 ms after loading; internal resolution ≥ 1280×720 |
 | This laptop, native | Average ≥ 60 fps at an internal resolution of 900p or more |
 | Responsiveness | Action starts on the next 60 Hz tick after the key press; camera reacts in the same frame |
-| Main-thread CPU in the browser | Simulation ≤ 3 ms and whole frame ≤ 10 ms on this CPU (S2: the engine itself takes 5–6 ms) |
-| Scene complexity at T0 | ≤ 250 draw calls with the shadow pass (S2: 6–9 µs each on the main thread), ≤ 600 k visible triangles |
+| Main-thread CPU in the browser | Simulation ≤ 4 ms and whole frame ≤ 10 ms on this CPU |
+| Scene complexity at T0 | ≤ 400 draw calls, ≤ 600 k visible triangles |
 | Loading on the LAN | First playable frame ≤ 20 s cold, ≤ 8 s with a warm cache |
 | Download | Each WASM bundle ≤ 15 MB compressed; T0 world data ≤ 60 MB |
 | Memory | Browser tab ≤ 1.2 GB at T0 |
@@ -670,7 +542,6 @@ E2E tests assert on `state()`, never on pixels. Screenshots are for the visual j
 | G7 Performance | `cargo xtask bench` | Budgets of §6.9, browser and native. **Exclusive run on AC power**; the report records the power state |
 | G8 Visual | judge | Screenshots scored with the rubric in §7.2 |
 | G9 Language and rights | judges | Italian quality; originality rule; licences in `assets/LICENSES.md` |
-| G11 Platforms | `cargo xtask platforms` | Game and server type-check for Windows and macOS; the packages for Linux and Windows build and need no foreign library (§0.3) |
 | G10 Spec audit | judge (M7) | Every row of §3 backed by a test, a measurement or a screenshot in `docs/SPEC_COMPLIANCE.md` |
 
 A gate counts only with real command output. "Should work" is not evidence.
@@ -698,8 +569,6 @@ build on this laptop at reduced resolution, because this laptop's browser has no
 - No per-frame heap allocation in hot systems; no `unwrap()` outside tests without a justifying comment; no `unsafe`.
 
 ## 8. Dynamic workflow
-
-For the base game §0.5 adds a script of its own and time limits. All rules of this section stay valid.
 
 ### 8.1 Model and effort
 
@@ -749,7 +618,7 @@ For the base game §0.5 adds a script of its own and time limits. All rules of t
 ```
 preflight: Opus + max effort?  sudo -n true?  AC power?  disk?   → else §8.8
 if docs/STATUS.md exists: resume from it; else start at M0
-for M in M0, B (the base game, §0.5), M2 … M7:
+for M in M0 … M7:
   1. scout     read docs/STATUS.md, git log, the repo; confirm the previous milestone tag
   2. bootstrap (M0 only, inline before any agent) §4.4 installs, git init, workspace skeleton,
                CLAUDE.md, pinned versions, warm native and WASM builds, record cold build times
@@ -1002,7 +871,7 @@ return {
 | Setting | Value | Why |
 |---|---|---|
 | Workflow cap | 6 agents at once (tool limit) | Judges use all six; they only read |
-| `maxParallel` | 4 implementers or repairers, 6 for the base game | 4 cores; cargo serialises builds in the shared `target/` anyway |
+| `maxParallel` | 4 implementers or repairers | 4 cores; cargo serialises builds in the shared `target/` anyway |
 | Shared-path work | Alone, never beside other writers | A broken contract crate breaks every build |
 | Evidence runner | Alone | Benchmarks need the whole machine |
 | Worktree isolation | Not used | Each worktree would rebuild the engine and cost several GB; strict ownership already prevents collisions |
@@ -1064,63 +933,6 @@ with the machine to itself, and the orchestrator finalises the budgets in ADR-00
 
 Lenses: functional-spec, performance, code-architecture, originality-licensing.
 **Exit:** ADR-001…007 accepted; go/no-go by §10 R1; skeleton passes the G1–G5 checks that exist so far; tag `m0`.
-
-**Closed on 2026-12-23 by the owner's decision (§0):** finished are the build checks, the assets, S1, S2, S3 and the collision
-experiment. S4 to S7 are dropped, S8 is one page. R1: *go*, with our own lean shaders.
-
-### B — Il Gioco Base: the base game
-
-Content §0.1, platforms §0.3, rules for what follows §0.4, stages and limits §0.5.
-
-| Part | Owns | Deliverable |
-|---|---|---|
-| B.1 Ground | `crates/collision` | The controller of the collision experiment behind the interface of the game |
-| B.2 Forest | `crates/worldgen`, `flora`, `routes`, `world` | Land, trees, platforms, vines, places, altars; built in cells around the camera |
-| B.3 Hero | `crates/input`, `traversal`, `nav`, `player`, `camera` | Pointer and keys, running, leaping, swinging, climbing, dodging, camera |
-| B.4 Looks | `crates/animation`, `assets/characters` | Four heroes with clothes, weapons and animation |
-| B.5 Fights | `crates/rules`, `arsenal`, `combat`, `powers` | 8 weapons, 8 superpowers, damage, effects |
-| B.6 Enemies | `crates/ai`, `enemies` | Spider, drone, troll, ambushes |
-| B.7 Interface | `crates/i18n`, `ui`, `hud`, `story` | Screens, display, story, every Italian text, `GUIDA.md` |
-| B.8 Light | `crates/materials`, `render`, `quality` | Materials, light, render scale, adaptation to the machine |
-| B.9 Saving and server | `crates/save`, `net`, `bins/thespade-server`, `web`, `config` | One slot, settings, server, page |
-| B.10 Platforms | `xtask`, `e2e`, `.github`, `README.md` | Start, package and check commands for all systems; play-through in three browsers |
-| B.11 Sound | `crates/audio` | Ambience, effects, music, all synthesised |
-
-The orchestrator owns `crates/core`, `contracts`, `unify`, `app`, `bins/thespade` and the root manifests.
-
-Lenses of the closing workflow: functional-spec, player-experience, visual-realism, performance, platforms, italian-language.
-
-**Exit:**
-
-1. `cargo xtask ci` is green.
-2. A script plays in Chrome, Brave and Firefox: title → new game → choice of hero → run → climb → at least four vines in a row → win
-   a fight → take a seed → save → reload → *Continua* restores place, level and seeds. The desktop program plays the same on Linux.
-   One run goes on to the ending.
-3. Every weapon defeats an enemy and every superpower does what §5.4 says (tests).
-4. The three families attack at random, by the tables of the chosen difficulty; Facile is preset.
-5. Chrome on this laptop, full screen, AC power: at least 55 fps on average, 95 % of the frames within 22 ms, none over 100 ms after
-   loading, 3D image of 1280×720 or more.
-6. Every line of §0.3 is proven as far as it says. The packages for Linux and Windows lie in `dist/`; the check for macOS passes.
-7. One slot: a restart of the server keeps the game, a second device cannot overwrite it unasked, `config/thespade.toml` is obeyed.
-8. Every text is Italian and comes from `assets/i18n`; the superpowers are listed in the menu and in `GUIDA.md`.
-9. Every third-party file has its licence in `assets/LICENSES.md`; the originality rule holds.
-10. Pictures of this laptop score at least 3.0 on average in the rubric of §7.2, with nothing below 2.
-11. `README.md` explains the start on Windows, macOS and Linux, `docs/ARCHITECTURE.md` where the next content goes in.
-
-### What is left of M1 to M7 after the base game
-
-| Milestone | The base game covers | Left to do |
-|---|---|---|
-| M1 | Everything but HTTPS. It is closed together with the base game | Self-signed HTTPS moves to M6 |
-| M2 | Generator, forest shaders, light, render scale | 1 km × 1 km with five full zones, water, baking and loading in pieces; WebGPU bundle; tiers T2 and T3 |
-| M3 | All moves, four heroes, camera, input | Way-finding over long distances, key remapping, finer animation |
-| M4 | Rules, 8 weapons, 8 powers, three enemies, ambushes | Three required and three planned enemies, three bosses, power ranks, balance simulation |
-| M5 | Screens, display, seeds, altars, ending, saving, sound | People of the village, dialogue, tutorial, map, character sheet, healing items, richer sound |
-| M6 | Packages for Linux and Windows, three browsers | HTTPS, comfort options, macOS package, checks on real Windows and macOS machines, picture and speed of the larger world |
-| M7 | – | Unchanged |
-
-The sections below describe the whole of each milestone; only what the last column names is still built. The time limits of §0.5 and one
-review per item apply to them as well; the lenses at the end of each milestone stay, with at most two rounds.
 
 ### M1 — Scheletro: contracts and a walking skeleton
 
@@ -1250,10 +1062,6 @@ known limitations, and suggested next steps.
 | R11 | macOS and Windows cannot be tested on this laptop | CI matrix, Windows `cargo check`, container clean build; the final report states what was not run |
 | R12 | Agents overwrite each other | Ownership, single integrator for shared paths, no state-changing git by agents |
 | R13 | Benchmarks distorted by battery or background load | Exclusive evidence step; AC recorded; results off AC are invalid |
-| R14 | Eleven parts built at the same time do not fit together | Contracts, practice course and windowless stage in `ts_contracts` before the start; the orchestrator joins parts as soon as they arrive |
-| R15 | Windows, macOS and Safari cannot be tried here | Same browser engines tested on Linux, cross-build and type check after every integration, CI file ready; every statement says *played*, *built* or *checked* (§0.3) |
-| R16 | The base game is late | Time limits and the order of cuts in §0.5; a playable version from stage B2 on |
-| R17 | A shortcut in the base game blocks the full game | §0.4, checked by the reviewers |
 
 ## 11. Assumptions (override any of these before launch)
 
@@ -1270,14 +1078,12 @@ known limitations, and suggested next steps.
 
 ## 12. Launch
 
-The query below started the work on 23 December 2026. The owner's later decision (§0) comes before it where the two differ.
-
 1. Keep the laptop on AC power. Close other heavy applications during benchmark steps.
 2. In `/config`, raise or remove "Dynamic workflow size" (the query also authorises the scale).
 3. Start the executor in this directory and confirm the model with `/model`:
 
    ```
-   cd <the folder of this project>
+   cd /home/mea/Documents/amazing_game
    claude --model opus --effort max --permission-mode auto
    ```
 

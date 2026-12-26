@@ -299,4 +299,5 @@ cannot play it yet. An app for Android, with controls on the screen, is being bu
 | `xtask/` | All commands above |
 | `e2e/` | The script that plays the game |
 
-`videogame_plan.md` describes the design and the plan, `docs/STATUS.md` the present state.
+[`plan/videogame_plan.md`](plan/videogame_plan.md) describes the design and the plan as it is now, [`plan/videogame_plan_original.md`](plan/videogame_plan_original.md) is the plan
+of the first day, and `docs/STATUS.md` says where the work stands.
