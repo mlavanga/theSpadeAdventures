@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use js_sys::{Array, Function, Object, Reflect};
 use ts_contracts::CANVAS;
+use ts_i18n::Language;
 use wasm_bindgen::prelude::*;
 
 const FAILED: &str = "thespade:failed";
@@ -27,6 +28,17 @@ pub fn window() -> Window {
 /// Whatever the graphics chip offers.
 pub fn graphics() -> RenderPlugin {
     RenderPlugin::default()
+}
+
+/// The language of the page. `boot.js` has chosen it: what the player had last, otherwise what the browser prefers.
+pub fn language() -> Language {
+    let page = || web_sys::window()?.document()?.document_element()?.get_attribute("lang");
+    Language::preferred(page().as_deref())
+}
+
+/// The page writes its messages in the same language, and remembers it for the next time.
+pub fn speaks(language: Language) {
+    send("thespade:language", language.key());
 }
 
 /// `boot.js` has looked at the browser and its graphics card already, and has told the player if the game cannot start.

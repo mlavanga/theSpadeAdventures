@@ -66,6 +66,7 @@ fn note(
 }
 
 mod own;
+mod tongue;
 mod touch;
 
 struct Player(App);
@@ -82,6 +83,7 @@ impl Player {
 
     /// The program has just started. Nothing has been drawn yet.
     fn begin(saved: Option<Progress>) -> Self {
+        tongue::begin();
         let window = WindowPlugin {
             primary_window: Some(Window {
                 resolution: WindowResolution::new(1280, 720),
@@ -151,11 +153,12 @@ impl Player {
 
     /// Places of the text in the window, in logical pixels.
     fn find(&mut self, words: &str) -> Option<Vec2> {
+        let words = tongue::now(words);
         let world = self.0.world_mut();
         let mut texts = world.query::<(&Text, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>();
         let found = texts
             .iter(world)
-            .find(|(text, .., visibility)| text.0 == words && visibility.get());
+            .find(|(text, .., visibility)| visibility.get() && words.contains(&text.0));
         found.map(|(_, node, transform, _)| transform.translation * node.inverse_scale_factor())
     }
 
@@ -617,6 +620,7 @@ fn everything_fits_on_every_screen() {
             (&[ArrowRight], "options, picture"),
             (&[ArrowRight], "options, sound"),
             (&[ArrowRight], "options, keys"),
+            (&[ArrowRight], "options, language"),
             (&[Escape, ArrowDown, Enter], "superpowers"),
             (&[ArrowRight], "superpowers of another one"),
             (&[ArrowRight], "superpowers of a third one"),

@@ -26,7 +26,7 @@ meta-altare = Un Altare
 ## La riga sotto la bussola, mentre l'eroe va da solo verso una meta lontana
 
 viaggio-cerca = Cerco la strada…
-viaggio-verso = In viaggio · { $metri } m
+viaggio-verso = In viaggio · { $metri } m
 
 ## Suggerimenti dei primi minuti, uno alla volta. Il disegno del tasto sta davanti alle parole e fa parte della frase:
 ## «Clic sul terreno per correre». Davanti alla meta e all'Altare c'è invece il loro simbolo. Una riga ha posto per circa

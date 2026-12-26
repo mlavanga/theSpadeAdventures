@@ -18,7 +18,7 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::ecs::system::{EntityCommands, SystemParam};
 use bevy::prelude::*;
 use ts_contracts::{Energy, Game, Hero, Life, Listening, Options, Phase, SaveTrouble, SavedGame, Speech, Talk};
-use ts_core::{Control, Difficulty, HeroId, PersonId, Progress, SEEDS, WeaponId};
+use ts_core::{Control, Difficulty, HeroId, Language, PersonId, Progress, SEEDS, WeaponId};
 use ts_i18n::{Key, Value, fill, key, names, text};
 
 use crate::bindings::Outcome;
@@ -64,6 +64,8 @@ pub struct Facts<'w, 's> {
 pub struct Seen {
     is_full: bool,
     speech: Option<Speech>,
+    /// In which it was written
+    language: Option<Language>,
 }
 
 impl Facts<'_, '_> {
@@ -149,7 +151,9 @@ pub fn show(
     let page = pages.top();
     let is_new = *shown != page;
     let has_changed = facts.differ(page, &mut seen);
-    if !(is_new || has_changed || pages.is_stale || facts.form.is_changed()) {
+    let language = Some(ts_i18n::language());
+    let is_translated = std::mem::replace(&mut seen.language, language) != language;
+    if !(is_new || has_changed || is_translated || pages.is_stale || facts.form.is_changed()) {
         return;
     }
     pages.is_stale = false;

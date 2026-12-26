@@ -12,7 +12,7 @@ use bevy::window::{ExitCondition, WindowResolution};
 use bevy::winit::WinitPlugin;
 use ts_contracts::{Fingers, Means, Pad, TOUCH_DESIGN};
 use ts_core::{PowerId, WeaponId};
-use ts_i18n::key;
+use ts_i18n::{fill, key};
 
 use super::*;
 use crate::caps::Cap;
@@ -39,8 +39,8 @@ const LIFT: f32 = 60.0;
 const HIGH: f32 = 600.0;
 
 /// The game on a screen of glass, laid out as on the device, but drawn by nobody.
-struct Glass {
-    test: Test,
+pub struct Glass {
+    pub test: Test,
     density: f32,
     /// Logical pixels
     size: Vec2,
@@ -48,7 +48,7 @@ struct Glass {
 }
 
 impl Glass {
-    fn new((width, height, density): (u32, u32, f32)) -> Self {
+    pub fn new((width, height, density): (u32, u32, f32)) -> Self {
         let window = WindowPlugin {
             primary_window: Some(Window {
                 resolution: WindowResolution::new(width, height).with_scale_factor_override(density),
@@ -89,7 +89,7 @@ impl Glass {
     }
 
     /// Everything of this kind that is seen, in logical pixels.
-    fn seen<C: Component>(&mut self) -> Vec<(Entity, Rect)> {
+    pub fn seen<C: Component>(&mut self) -> Vec<(Entity, Rect)> {
         let density = self.density;
         let world = self.test.0.world_mut();
         let mut nodes =
@@ -126,7 +126,7 @@ impl Glass {
     }
 
     /// As much at once as ever: a fight with a power recharging, a hint, a note, a new level, and saving.
-    fn busy(&mut self) {
+    pub fn busy(&mut self) {
         let test = &mut self.test;
         test.game(|game| {
             game.sap = 3;
@@ -290,7 +290,8 @@ fn the_story_leaves_the_line_of_a_journey_free() {
         });
         glass.test.banner("storia-compito");
         glass.test.play(1.2);
-        assert!(glass.test.shows("In viaggio · 365 m") && glass.test.shows(&text(key!("storia-compito"))));
+        let line = fill(key!("viaggio-verso"), &[("metri", 365.into())]);
+        assert!(glass.test.shows(&line) && glass.test.shows(&text(key!("storia-compito"))));
         glass.nothing_is_covered(4);
     }
 }

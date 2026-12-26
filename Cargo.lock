@@ -6669,6 +6669,7 @@ dependencies = [
  "js-sys",
  "serde",
  "serde_json",
+ "sys-locale",
  "ts_contracts",
  "ts_core",
  "ts_i18n",
@@ -6806,6 +6807,7 @@ name = "ts_i18n"
 version = "0.1.0"
 dependencies = [
  "fluent-bundle",
+ "fluent-syntax",
  "ts_core",
  "unic-langid",
 ]
@@ -7021,6 +7023,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sys-locale",
  "thiserror 2.0.23",
  "unic-langid",
  "wasm-bindgen",

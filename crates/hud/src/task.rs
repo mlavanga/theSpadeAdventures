@@ -166,7 +166,7 @@ pub fn show(
     shown.is_there = found.is_some() && rival.0.is_none();
     brush.show(line.plate, shown.is_there);
     let Some((task, hero)) = found else { return };
-    if before != Some(task) || options.is_changed() || form.is_changed() {
+    if before != Some(task) || options.is_changed() || form.is_changed() || line.is_changed() {
         let values = [("fatti", task.count.into()), ("tutti", task.of.into())];
         brush.write(line.words, say(task.says, *form, &options.0, hero, &values));
         brush.image(line.sign, Some(sign(task.giver).area()));

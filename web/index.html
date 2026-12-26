@@ -100,13 +100,13 @@
     </svg>
     <h1>TheSpade Adventures</h1>
     <div id="bar" class="is-open"><div></div></div>
-    <p data-stage="look">Un momento…</p>
-    <p data-stage="download" hidden>Scarico il gioco… <span data-share></span></p>
-    <p data-stage="start" hidden>La foresta si risveglia…</p>
+    <p data-text="look" data-stage="look">Un momento…</p>
+    <p data-text="download" data-stage="download" hidden>Scarico il gioco… <span data-share></span></p>
+    <p data-text="start" data-stage="start" hidden>La foresta si risveglia…</p>
   </div>
 
   <div id="messages">
-    <section id="message-old" class="panel" role="alertdialog" aria-labelledby="title-old" hidden>
+    <section id="message-old" data-text="old" class="panel" role="alertdialog" aria-labelledby="title-old" hidden>
       <h1 id="title-old">Questo browser è troppo vecchio per il gioco</h1>
       <p>Aggiorna il browser e riapri questa pagina. Va bene ognuno di questi, su Windows, macOS o Linux:</p>
       <ul>
@@ -117,13 +117,13 @@
       <p><button type="button" data-action="reload">Riprova</button></p>
     </section>
 
-    <section id="message-file" class="panel" role="alertdialog" aria-labelledby="title-file" hidden>
+    <section id="message-file" data-text="file" class="panel" role="alertdialog" aria-labelledby="title-file" hidden>
       <h1 id="title-file">Il gioco si apre in un altro modo</h1>
       <p>Hai aperto il file della pagina, ma il gioco ha bisogno del suo server. Nella cartella del gioco fai doppio clic su <em>thespade-server</em>, oppure su <em>Gioca nel browser</em> se usi Linux: la pagina giusta si apre da sola.</p>
       <p>Il server è già acceso? <a href="http://localhost:8080/">Apri il gioco</a>, oppure copia l’indirizzo dalla finestra del server.</p>
     </section>
 
-    <section id="message-webgl" class="panel" role="alertdialog" aria-labelledby="title-webgl" hidden>
+    <section id="message-webgl" data-text="webgl" class="panel" role="alertdialog" aria-labelledby="title-webgl" hidden>
       <h1 id="title-webgl">Questo browser non può mostrare il gioco</h1>
       <p>Per giocare serve WebGL 2, che qui non è disponibile. Quasi sempre basta attivare l’accelerazione grafica:</p>
       <ul>
@@ -135,7 +135,7 @@
       <p><button type="button" data-action="reload">Riprova</button></p>
     </section>
 
-    <section id="message-software" class="panel" role="alertdialog" aria-labelledby="title-software" hidden>
+    <section id="message-software" data-text="software" class="panel" role="alertdialog" aria-labelledby="title-software" hidden>
       <h1 id="title-software">L’accelerazione grafica è disattivata</h1>
       <p>In questo momento il browser disegna con il processore invece che con la scheda grafica, e il gioco sarebbe lentissimo. Per attivare l’accelerazione grafica:</p>
       <ul>
@@ -147,36 +147,212 @@
       <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="continue">Gioca comunque</button></p>
     </section>
 
-    <section id="message-late" class="panel" role="alertdialog" aria-labelledby="title-late" hidden>
+    <section id="message-late" data-text="late" class="panel" role="alertdialog" aria-labelledby="title-late" hidden>
       <h1 id="title-late">Il gioco ci mette più del previsto</h1>
       <p>Su un computer lento la prima volta può servire un po’ di pazienza. Se non succede nulla, chiudi gli altri programmi e riprova.</p>
       <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="wait">Aspetta ancora</button></p>
     </section>
 
-    <section id="message-failure" class="panel" role="alertdialog" aria-labelledby="title-failure" hidden>
+    <section id="message-failure" data-text="failure" class="panel" role="alertdialog" aria-labelledby="title-failure" hidden>
       <h1 id="title-failure">Il gioco non è partito</h1>
       <p>Qualcosa è andato storto durante l’avvio. Controlla che il server del gioco sia acceso e riprova; se succede ancora, riavvia il browser.</p>
       <p>Dettaglio tecnico: <code data-failure></code></p>
       <p><button type="button" data-action="reload">Riprova</button></p>
     </section>
 
-    <section id="message-stopped" class="panel" role="alertdialog" aria-labelledby="title-stopped" hidden>
+    <section id="message-stopped" data-text="stopped" class="panel" role="alertdialog" aria-labelledby="title-stopped" hidden>
       <h1 id="title-stopped">Il gioco si è fermato</h1>
       <p>Ricarica la pagina e scegli <em>Continua</em>: riparti dall’ultimo salvataggio.</p>
       <p>Dettaglio tecnico: <code data-failure></code></p>
       <p><button type="button" data-action="reload">Ricarica</button></p>
     </section>
 
-    <noscript><p class="panel">Per giocare devi attivare JavaScript nel browser.</p></noscript>
+    <noscript>
+      <div class="panel">
+        <p>Per giocare devi attivare JavaScript nel browser.</p>
+        <p lang="en">To play, turn on JavaScript in your browser.</p>
+        <p lang="es">Para jugar, activa JavaScript en el navegador.</p>
+      </div>
+    </noscript>
   </div>
 
   <div id="upright" role="status">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
       <rect x="6.5" y="1.5" width="11" height="21" rx="2.2"/><path d="M10.7 19.6h2.6"/>
     </svg>
-    <p>Gira il <span class="phone">telefono</span><span class="tablet">tablet</span> di lato per giocare</p>
-    <p>Se lo schermo non gira, toccalo oppure togli il blocco della rotazione.</p>
+    <p data-text="turn">Gira il <span class="phone">telefono</span><span class="tablet">tablet</span> di lato per giocare</p>
+    <p data-text="lock">Se lo schermo non gira, toccalo oppure togli il blocco della rotazione.</p>
   </div>
+
+  <!-- The same texts in the other languages. Each one takes the place of the text with its name. No browser shows or runs what stands here. -->
+  <script type="text/html" id="texts-en">
+    <p data-text="look">One moment…</p>
+    <p data-text="download">Downloading the game… <span data-share></span></p>
+    <p data-text="start">The forest is waking up…</p>
+    <section data-text="old">
+      <h1 id="title-old">This browser is too old for the game</h1>
+      <p>Update your browser and open this page again. Any of these will do, on Windows, macOS, or Linux:</p>
+      <ul>
+        <li><strong>Chrome, Edge, or Brave</strong> version 96 or later</li>
+        <li><strong>Firefox</strong> version 101 or later</li>
+        <li><strong>Safari</strong> version 16.4 or later</li>
+      </ul>
+      <p><button type="button" data-action="reload">Try again</button></p>
+    </section>
+    <section data-text="file">
+      <h1 id="title-file">This isn’t how the game opens</h1>
+      <p>You opened the page’s file, but the game needs its server. In the game folder, double-click <em>thespade-server</em>, or <em>Gioca nel browser</em> (“Play in the browser”) if you use Linux: the right page opens by itself.</p>
+      <p>Is the server already running? <a href="http://localhost:8080/">Open the game</a>, or copy the address from the server window.</p>
+    </section>
+    <section data-text="webgl">
+      <h1 id="title-webgl">This browser can’t show the game</h1>
+      <p>The game needs WebGL 2, which isn’t available here. Turning on graphics acceleration almost always helps:</p>
+      <ul>
+        <li><strong>Chrome and Brave:</strong> open <em>Settings → System</em>, turn on <em>Use graphics acceleration when available</em>, and restart the browser.</li>
+        <li><strong>Firefox:</strong> open <em>Settings → General → Performance</em>, uncheck <em>Use recommended performance settings</em>, check <em>Use hardware acceleration when available</em>, and restart the browser.</li>
+        <li><strong>Edge and other browsers:</strong> search the settings for <em>acceleration</em>, turn it on, and restart the browser.</li>
+      </ul>
+      <p>If it’s already on, update the browser and the driver of the graphics card, then restart the computer. If that doesn’t help, this computer has no suitable graphics card: open the game from another computer at home.</p>
+      <p><button type="button" data-action="reload">Try again</button></p>
+    </section>
+    <section data-text="software">
+      <h1 id="title-software">Graphics acceleration is turned off</h1>
+      <p>Right now the browser is drawing with the processor instead of the graphics card, and the game would be extremely slow. To turn on graphics acceleration:</p>
+      <ul>
+        <li><strong>Chrome and Brave:</strong> open <em>Settings → System</em>, turn on <em>Use graphics acceleration when available</em>, and restart the browser.</li>
+        <li><strong>Firefox:</strong> open <em>Settings → General → Performance</em>, uncheck <em>Use recommended performance settings</em>, check <em>Use hardware acceleration when available</em>, and restart the browser.</li>
+        <li><strong>Edge and other browsers:</strong> search the settings for <em>acceleration</em>, turn it on, and restart the browser.</li>
+      </ul>
+      <p>If it’s already on, update the driver of the graphics card. If that doesn’t help, this computer has no suitable graphics card: open the game from another computer at home.</p>
+      <p><button type="button" data-action="reload">Try again</button><button type="button" data-action="continue">Play anyway</button></p>
+    </section>
+    <section data-text="late">
+      <h1 id="title-late">The game is taking longer than expected</h1>
+      <p>On a slow computer, the first time can take a little patience. If nothing happens, close your other programs and try again.</p>
+      <p><button type="button" data-action="reload">Try again</button><button type="button" data-action="wait">Keep waiting</button></p>
+    </section>
+    <section data-text="failure">
+      <h1 id="title-failure">The game didn’t start</h1>
+      <p>Something went wrong while the game was starting. Check that the game server is running and try again; if it happens again, restart the browser.</p>
+      <p>Technical detail: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Try again</button></p>
+    </section>
+    <section data-text="stopped">
+      <h1 id="title-stopped">The game has stopped</h1>
+      <p>Reload the page and choose <em>Continue</em>: you’ll pick up from your last saved game.</p>
+      <p>Technical detail: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Reload</button></p>
+    </section>
+    <p data-text="turn">Turn your <span class="phone">phone</span><span class="tablet">tablet</span> sideways to play</p>
+    <p data-text="lock">If the screen doesn’t rotate, tap it or turn off the rotation lock.</p>
+  </script>
+  <script type="text/html" id="texts-es">
+    <p data-text="look">Un momento…</p>
+    <p data-text="download">Descargando el juego… <span data-share></span></p>
+    <p data-text="start">La selva despierta…</p>
+    <section data-text="old">
+      <h1 id="title-old">Este navegador es demasiado antiguo para el juego</h1>
+      <p>Actualiza el navegador y vuelve a abrir esta página. Sirve cualquiera de estos, en Windows, macOS o Linux:</p>
+      <ul>
+        <li><strong>Chrome, Edge o Brave</strong> a partir de la versión 96</li>
+        <li><strong>Firefox</strong> a partir de la versión 101</li>
+        <li><strong>Safari</strong> a partir de la versión 16.4</li>
+      </ul>
+      <p><button type="button" data-action="reload">Reintentar</button></p>
+    </section>
+    <section data-text="file">
+      <h1 id="title-file">El juego se abre de otra manera</h1>
+      <p>Has abierto el archivo de la página, pero el juego necesita su servidor. En la carpeta del juego, haz doble clic en <em>thespade-server</em> o, si usas Linux, en <em>Gioca nel browser</em>: la página correcta se abre sola.</p>
+      <p>¿El servidor ya está en marcha? <a href="http://localhost:8080/">Abre el juego</a> o copia la dirección que muestra la ventana del servidor.</p>
+    </section>
+    <section data-text="webgl">
+      <h1 id="title-webgl">Este navegador no puede mostrar el juego</h1>
+      <p>Para jugar hace falta WebGL 2, que aquí no está disponible. Casi siempre basta con activar la aceleración gráfica:</p>
+      <ul>
+        <li><strong>Chrome y Brave:</strong> abre <em>Configuración → Sistema</em>, activa <em>Usar la aceleración de gráficos cuando esté disponible</em> y reinicia el navegador.</li>
+        <li><strong>Firefox:</strong> abre <em>Ajustes → General → Rendimiento</em>, desmarca <em>Usar configuración de rendimiento recomendada</em>, marca <em>Usar aceleración de hardware cuando esté disponible</em> y reinicia el navegador.</li>
+        <li><strong>Edge y otros navegadores:</strong> busca <em>aceleración</em> en la configuración, actívala y reinicia el navegador.</li>
+      </ul>
+      <p>Si ya está activada, actualiza el navegador y el controlador de la tarjeta gráfica, y luego reinicia el equipo. Si no basta, este equipo no tiene una tarjeta gráfica adecuada: abre el juego desde otro equipo de casa.</p>
+      <p><button type="button" data-action="reload">Reintentar</button></p>
+    </section>
+    <section data-text="software">
+      <h1 id="title-software">La aceleración gráfica está desactivada</h1>
+      <p>Ahora mismo, el navegador dibuja con el procesador y no con la tarjeta gráfica, así que el juego iría lentísimo. Para activar la aceleración gráfica:</p>
+      <ul>
+        <li><strong>Chrome y Brave:</strong> abre <em>Configuración → Sistema</em>, activa <em>Usar la aceleración de gráficos cuando esté disponible</em> y reinicia el navegador.</li>
+        <li><strong>Firefox:</strong> abre <em>Ajustes → General → Rendimiento</em>, desmarca <em>Usar configuración de rendimiento recomendada</em>, marca <em>Usar aceleración de hardware cuando esté disponible</em> y reinicia el navegador.</li>
+        <li><strong>Edge y otros navegadores:</strong> busca <em>aceleración</em> en la configuración, actívala y reinicia el navegador.</li>
+      </ul>
+      <p>Si ya está activada, actualiza el controlador de la tarjeta gráfica. Si no basta, este equipo no tiene una tarjeta gráfica adecuada: abre el juego desde otro equipo de casa.</p>
+      <p><button type="button" data-action="reload">Reintentar</button><button type="button" data-action="continue">Jugar de todos modos</button></p>
+    </section>
+    <section data-text="late">
+      <h1 id="title-late">El juego tarda más de lo previsto</h1>
+      <p>En un equipo lento, la primera vez puede hacer falta un poco de paciencia. Si no ocurre nada, cierra los demás programas y vuelve a intentarlo.</p>
+      <p><button type="button" data-action="reload">Reintentar</button><button type="button" data-action="wait">Esperar un poco más</button></p>
+    </section>
+    <section data-text="failure">
+      <h1 id="title-failure">El juego no ha arrancado</h1>
+      <p>Algo ha salido mal durante el inicio. Comprueba que el servidor del juego esté en marcha y vuelve a intentarlo; si ocurre otra vez, reinicia el navegador.</p>
+      <p>Detalle técnico: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Reintentar</button></p>
+    </section>
+    <section data-text="stopped">
+      <h1 id="title-stopped">El juego se ha detenido</h1>
+      <p>Recarga la página y elige <em>Continuar</em>: seguirás desde la última partida guardada.</p>
+      <p>Detalle técnico: <code data-failure></code></p>
+      <p><button type="button" data-action="reload">Recargar</button></p>
+    </section>
+    <p data-text="turn">Pon <span class="phone">el teléfono</span><span class="tablet">la tableta</span> en horizontal para jugar</p>
+    <p data-text="lock">Si la pantalla no gira, tócala o quita el bloqueo de rotación.</p>
+  </script>
+
+  <!-- The language of the page is the last one of the game in this browser, otherwise the first one that the browser asks for and that there is
+       here. The game begins in it, and tells the page when the player has chosen another one (crates/app/src/tongue.rs, where the rules are the
+       same). It is written the way it was done long ago, because an old browser has something to say as well. -->
+  <script data-part="language">
+    (function () {
+      var KEPT = 'thespade-language'
+      function each(root, action) {
+        var all = root.querySelectorAll('[data-text]')
+        for (var i = 0; i < all.length; i++) action(all[i], all[i].getAttribute('data-text'))
+      }
+      function read(root) {
+        var texts = {}
+        each(root, function (element, name) { texts[name] = element.innerHTML })
+        return texts
+      }
+      function translated(language) {
+        var box = document.createElement('div')
+        box.innerHTML = document.getElementById('texts-' + language).text
+        return read(box)
+      }
+      function preferred(wishes) {
+        for (var i = 0; i < wishes.length; i++) {
+          var language = String(wishes[i]).slice(0, 2).toLowerCase()
+          if (language === 'it' || language === 'en' || language === 'es') return language
+        }
+        return wishes.length ? 'en' : 'it'
+      }
+      function kept() {
+        try { return localStorage.getItem(KEPT) } catch (error) { return null }
+      }
+      var italian = read(document)
+      function speak(language) {
+        if (language === document.documentElement.lang) return
+        document.documentElement.lang = language
+        var texts = language === 'it' ? italian : translated(language)
+        each(document, function (element, name) { element.innerHTML = texts[name] })
+      }
+      var own = navigator.languages || [navigator.language]
+      speak(preferred(kept() ? [kept()] : own))
+      window.addEventListener('thespade:language', function (event) {
+        speak(preferred([event.detail]))
+        try { localStorage.setItem(KEPT, event.detail) } catch (error) { /* Then it asks the browser again the next time. */ }
+      })
+    })()
+  </script>
 
   <!-- No browser runs boot.js if somebody opens this file with a double click, and one that is too old for its language never does. So this is
        written the way it was done long ago. -->

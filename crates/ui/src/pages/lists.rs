@@ -272,12 +272,14 @@ pub fn credits(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         (key!("riconoscimenti-superfici"), key!("riconoscimenti-superfici-testo")),
         (key!("riconoscimenti-corpi"), key!("riconoscimenti-corpi-testo")),
         (key!("riconoscimenti-lettere"), key!("riconoscimenti-lettere-testo")),
+        // Both stores want it in the game itself.
+        (key!("riconoscimenti-privacy"), key!("riconoscimenti-privacy-testo")),
     ];
     let ground = Node {
         width: form.pick(px(820), percent(100)),
         padding: UiRect::axes(px(form.pick(40, 24)), px(form.pick(26, 18))),
         align_items: AlignItems::Center,
-        ..column(17.0)
+        ..column(15.0)
     };
     let names = |list: &mut Parent| {
         for (title, about) in thanks {
@@ -293,7 +295,6 @@ pub fn credits(sheet: &mut Parent, slide: Slide, facts: &Facts) {
                 ],
             ));
         }
-        list.spawn(symbol(Symbol::Emblem, 54.0, GOLD));
         list.spawn(words(text(key!("riconoscimenti-grazie")), 18.0, MIST));
     };
     if form.is_small {

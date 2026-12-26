@@ -21,7 +21,7 @@ impl Player {
         self.get::<Listening>().0
     }
 
-    fn settings(&self) -> &ts_core::Settings {
+    pub fn settings(&self) -> &ts_core::Settings {
         &self.get::<Options>().0
     }
 
@@ -35,8 +35,10 @@ fn a_key_is_changed_with_the_keys_alone() {
     let mut player = Player::new(None);
     player.press(&[Enter, ArrowDown, Enter]);
     assert_eq!(player.page(), Some(flow::Page::Options));
-    // The sections are the first row, and the last one has the keys. There is nothing behind it.
-    player.press(&[ArrowRight, ArrowRight, ArrowRight, ArrowRight]);
+    // The sections are the first row. There is nothing behind the last one, and the keys are before it.
+    player.press(&[ArrowRight, ArrowRight, ArrowRight, ArrowRight, ArrowRight]);
+    assert!(player.sees("Lingua · Language"));
+    player.press(&[ArrowLeft]);
     assert!(player.sees("Bevi la Linfa"));
     // Third line, then over to the other column
     player.press(&[ArrowDown, ArrowDown, ArrowDown, ArrowRight]);
@@ -165,11 +167,11 @@ fn the_options_stand_in_sections() {
     let sections = [
         (
             "Gioco",
-            ["Difficoltà", "Visuale calma", "Testi", "Consigli dei primi minuti"],
+            &["Difficoltà", "Visuale calma", "Testi", "Consigli dei primi minuti"][..],
         ),
         (
             "Immagine",
-            [
+            &[
                 "Qualità grafica",
                 "Priorità",
                 "Tremolio della visuale",
@@ -177,26 +179,27 @@ fn the_options_stand_in_sections() {
                 "Durante il gioco puoi usare anche il tasto F.",
             ],
         ),
-        ("Suono", ["Volume generale", "Musica", "Voci della foresta", "Effetti"]),
-        ("Tasti", ["Avanti", "Schiva", "Vai alla meta", "Ripristina i tasti"]),
+        ("Suono", &["Volume generale", "Musica", "Voci della foresta", "Effetti"]),
+        ("Tasti", &["Avanti", "Schiva", "Vai alla meta", "Ripristina i tasti"]),
+        ("Lingua", &["Lingua · Language", "Italiano"]),
     ];
     let check = |player: &mut Player, shown: usize| {
         for (index, (name, rows)) in sections.iter().enumerate() {
             assert!(player.sees(name));
-            for row in rows {
+            for row in *rows {
                 assert_eq!(player.sees(row), index == shown, "{row}");
             }
         }
     };
     check(&mut player, 0);
     let title = player.find("Opzioni").unwrap();
-    for shown in [1, 2, 3] {
+    for shown in [1, 2, 3, 4] {
         player.press(&[ArrowRight]);
         check(&mut player, shown);
         let away = player.find("Opzioni").unwrap().distance(title);
         assert!(away < 1.0, "the title jumps by {away} pixels");
     }
-    for shown in [2, 0, 1] {
+    for shown in [2, 0, 4, 1] {
         player.click(sections[shown].0);
         check(&mut player, shown);
     }

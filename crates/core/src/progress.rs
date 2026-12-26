@@ -22,6 +22,34 @@ keyed! {
     Quality { Auto = "auto", Basso = "basso", Medio = "medio", Alto = "alto", Ultra = "ultra" }
 }
 
+keyed! {
+    /// The languages of all texts (`ts_i18n`). The key of each is its folder in `assets/i18n`, and what systems and browsers call it.
+    Language { It = "it", En = "en", Es = "es" }
+}
+
+impl Language {
+    /// The one for a device whose owner prefers these, the best one first: `es-MX`, `en_US.UTF-8`. Whoever prefers others gets along best with
+    /// English. A device that says nothing gets the language in which the game was written.
+    pub fn preferred<'a>(tags: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut has_said = false;
+        for tag in tags {
+            let word = tag.split(['-', '_', '.', '@']).next().unwrap_or_default();
+            // `C` and `POSIX` are what computers have that nobody has ever told a language.
+            if word.len() < 2 || word.eq_ignore_ascii_case("posix") {
+                continue;
+            }
+            has_said = true;
+            let known = Self::ALL
+                .iter()
+                .find(|language| word.eq_ignore_ascii_case(language.key()));
+            if let Some(language) = known {
+                return *language;
+            }
+        }
+        if has_said { Self::En } else { Self::It }
+    }
+}
+
 /// A quest that somebody has given to the hero.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Errand {
@@ -150,6 +178,8 @@ pub struct Settings {
     /// The picture moves as little as possible.
     pub is_calm: bool,
     pub has_large_texts: bool,
+    /// `None` until the player has chosen one: then all texts are in the language of the device.
+    pub language: Option<Language>,
     /// The keys that the player has changed, by [`Control::key`](crate::Control::key). Unknown names do no harm.
     pub keys: BTreeMap<String, Bound>,
     /// Keys of the hints that this player does not need any more, for example `impara-corri`, each of them once.
@@ -169,6 +199,7 @@ impl Default for Settings {
             camera_shake: 0.6,
             is_calm: false,
             has_large_texts: false,
+            language: None,
             keys: BTreeMap::new(),
             learnt: Vec::new(),
         }
@@ -211,6 +242,25 @@ mod tests {
         assert!(!progress.has_finished("rami"));
         progress.errands = vec![errand(Errand::DONE)];
         assert!(progress.has_finished("rami"));
+    }
+
+    #[test]
+    fn everybody_gets_the_language_that_he_understands_best() {
+        for (tags, language) in [
+            (vec!["it-IT"], Language::It),
+            (vec!["IT"], Language::It),
+            (vec!["en_US.UTF-8"], Language::En),
+            (vec!["es-419", "en-US"], Language::Es),
+            (vec!["de-CH", "it-CH", "en"], Language::It),
+            (vec!["de_DE.UTF-8"], Language::En),
+            (vec!["C.UTF-8"], Language::It),
+            (vec!["C", "POSIX", ""], Language::It),
+            // Asturian and Italian Sign Language are neither Spanish nor Italian.
+            (vec!["ast", "ise"], Language::En),
+            (vec![], Language::It),
+        ] {
+            assert_eq!(Language::preferred(tags.iter().copied()), language, "{tags:?}");
+        }
     }
 
     #[test]

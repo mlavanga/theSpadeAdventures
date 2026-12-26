@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sentiero sbagliato · TheSpade Adventures</title>
+  <title>404 · TheSpade Adventures</title>
   <link rel="icon" href="data:,">
   <style>
     html { height: 100%; color-scheme: dark; background: radial-gradient(circle closest-side, #0f2116, #040806 75%) #040806; }
@@ -11,12 +11,37 @@
       font: 1.1rem/1.5 Cantarell, system-ui, sans-serif; color: #f5f0e0; }
     h1 { margin: 0 1rem .5rem; color: #f5c766; }
     p { margin: 0 1rem 1.5rem; }
+    div { margin: 0 0 2rem; }
+    div[hidden] { display: none; }
     a { padding: .5rem 1.4rem; border-radius: .4rem; font-weight: 700; text-decoration: none; color: #040806; background: #f5c766; }
   </style>
 </head>
 <body>
-  <h1>Questo sentiero non porta da nessuna parte</h1>
-  <p>L’indirizzo non esiste. Il gioco comincia dalla prima pagina.</p>
-  <a href="/">Vai al gioco</a>
+  <div lang="it">
+    <h1>Questo sentiero non porta da nessuna parte</h1>
+    <p>L’indirizzo non esiste. Il gioco comincia dalla prima pagina.</p>
+    <a href="/">Vai al gioco</a>
+  </div>
+  <div lang="en">
+    <h1>This path leads nowhere</h1>
+    <p>This address doesn’t exist. The game begins on the first page.</p>
+    <a href="/">Go to the game</a>
+  </div>
+  <div lang="es">
+    <h1>Este sendero no lleva a ninguna parte</h1>
+    <p>Esta dirección no existe. El juego empieza en la primera página.</p>
+    <a href="/">Ir al juego</a>
+  </div>
+  <!-- One of them stays, chosen as in index.html. Without scripts all of them do. -->
+  <script>
+    (function () {
+      var wishes = navigator.languages || [navigator.language], all = document.querySelectorAll('div[lang]')
+      try { wishes = [localStorage.getItem('thespade-language')].filter(Boolean).concat(wishes) } catch (error) { /* Then the browser decides. */ }
+      var known = wishes.map(function (wish) { return String(wish).slice(0, 2).toLowerCase() })
+      var own = known.filter(function (language) { return /^(it|en|es)$/.test(language) })[0] || 'en'
+      document.documentElement.lang = own
+      for (var i = 0; i < all.length; i++) all[i].hidden = all[i].lang !== own
+    })()
+  </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use ts_contracts::{Game, Offers, Options, Phase, SavedGame};
-use ts_core::{Difficulty, HeroId, Progress, Quality, Settings};
+use ts_core::{Difficulty, HeroId, Language, Progress, Quality, Settings};
 
 use crate::fingers::Rolled;
 use crate::flow::{Action, Chosen, Pages};
@@ -16,6 +16,8 @@ pub enum Choice {
     Hero,
     /// Also of the running game, or of the saved one: see [`difficulty`]
     Difficulty,
+    /// Of all texts
+    Language,
     /// For players who feel sick when the view moves much
     Calm,
     /// How large the texts are
@@ -35,7 +37,7 @@ pub enum Choice {
     Effects,
 }
 
-/// The options stand in four sections, so that none of them needs more room than a screen has.
+/// The options stand in sections, so that none of them needs more room than a screen has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
@@ -43,13 +45,18 @@ pub enum Section {
     Picture,
     Sound,
     Keys,
+    /// A name of its own for whoever looks for it in a language that he does not understand
+    Language,
 }
 
 impl Section {
     /// Whoever plays with fingers has no keys to change.
     pub fn all(is_touch: bool) -> &'static [Self] {
-        const ALL: [Section; 4] = [Section::Game, Section::Picture, Section::Sound, Section::Keys];
-        &ALL[..ALL.len() - usize::from(is_touch)]
+        if is_touch {
+            &[Self::Game, Self::Picture, Self::Sound, Self::Language]
+        } else {
+            &[Self::Game, Self::Picture, Self::Sound, Self::Keys, Self::Language]
+        }
     }
 
     /// What can be set there. The keys have rows of their own.
@@ -59,6 +66,7 @@ impl Section {
             Self::Picture => &[Choice::Quality, Choice::Pace, Choice::Shake, Choice::Screen],
             Self::Sound => &[Choice::Volume, Choice::Music, Choice::Forest, Choice::Effects],
             Self::Keys => &[],
+            Self::Language => &[Choice::Language],
         }
     }
 }
@@ -152,6 +160,11 @@ fn level(now: f32, change: Change) -> f32 {
     f32::from(step) / f32::from(STEPS)
 }
 
+/// The language of all texts: the one that the player has chosen, otherwise the one that the device has brought.
+pub fn language(settings: &Settings) -> Language {
+    settings.language.unwrap_or_else(ts_i18n::language)
+}
+
 /// How many steps of the scale are lit.
 pub fn steps(level: f32) -> u8 {
     (level.clamp(0.0, 1.0) * f32::from(STEPS)).round() as u8
@@ -162,6 +175,7 @@ pub fn changed(settings: &Settings, choice: Choice, change: Change, offers: Offe
     let mut settings = settings.clone();
     match choice {
         Choice::Difficulty => settings.difficulty = other(Difficulty::ALL, settings.difficulty, change),
+        Choice::Language => settings.language = Some(other(Language::ALL, language(&settings), change)),
         Choice::Quality => settings.quality = other(qualities(offers), settings.quality, change),
         Choice::Pace => settings.is_smooth = other(&[true, false], settings.is_smooth, change),
         Choice::Calm => settings.is_calm = other(&[false, true], settings.is_calm, change),
@@ -362,7 +376,7 @@ mod tests {
         for (index, choice) in all.iter().enumerate() {
             assert!(!all[..index].contains(choice), "{choice:?} is there twice");
         }
-        assert_eq!(all.len(), 12);
+        assert_eq!(all.len(), 13);
         assert!(!Section::all(true).contains(&Section::Keys), "fingers have no keys");
         let part = Part {
             section: Section::Keys,

@@ -12,7 +12,7 @@ crates, engine         one part each, a Bevy plugin; they know ts_contracts and 
       │
 crates, pure           rules, plans, data; no engine, tests in seconds, same result in every program bit for bit
       │
-assets/data/*.ron      every number that somebody may want to tune; assets/i18n/it/*.ftl every text
+assets/data/*.ron      every number that somebody may want to tune; assets/i18n/<language>/*.ftl every text
 ```
 
 `cargo xtask ci` checks these directions (`xtask/src/deps.rs`). They are why ten parts could be built side by side, and why a part can be

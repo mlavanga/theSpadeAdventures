@@ -243,6 +243,9 @@ pub fn show_powers(
     mut gradients: Query<&mut BackgroundGradient>,
     mut shown: Local<[Shown; 2]>,
 ) {
+    if hands.is_changed() {
+        *shown = default();
+    }
     let Some((hero, energy, recharge)) = heroes.iter().next() else {
         return;
     };
@@ -293,10 +296,13 @@ pub fn show_powers(
     }
 }
 
-pub fn show_weapons(hands: Res<Hands>, heroes: Query<&Hero, Changed<Hero>>, mut brush: Brush) {
+pub fn show_weapons(hands: Res<Hands>, heroes: Query<Ref<Hero>>, mut brush: Brush) {
     let Some(hero) = heroes.iter().next() else {
         return;
     };
+    if !(hero.is_changed() || hands.is_changed()) {
+        return;
+    }
     for (index, (slot, weapon)) in hands.weapons.iter().zip(hero.id.weapons()).enumerate() {
         let is_held = usize::from(hero.held) == index;
         brush.image(slot.symbol, Some(Symbol::Weapon(weapon).area()));
@@ -333,6 +339,9 @@ pub fn show_flask(
     mut brush: Brush,
     mut shown: Local<Sap>,
 ) {
+    if hands.is_changed() {
+        *shown = default();
+    }
     let slot = hands.flask;
     let flasks = game.map_or(0, |game| game.0.sap);
     if shown.flasks != flasks {
@@ -387,7 +396,7 @@ pub fn show_action(
     mut shown: Local<Option<Says>>,
 ) {
     let now = says(*action, &vines, heroes.iter().next());
-    if shown.replace(now) == Some(now) {
+    if shown.replace(now) == Some(now) && !hands.is_changed() {
         return;
     }
     let color = if *action == MainAction::Attack { IVORY } else { GOLD };

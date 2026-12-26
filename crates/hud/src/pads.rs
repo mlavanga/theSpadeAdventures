@@ -443,6 +443,9 @@ pub fn show(
         return;
     };
     let shown = &mut *shown;
+    if pads.is_changed() {
+        *shown = default();
+    }
     let main = match *action {
         MainAction::Attack => Look::calm(Symbol::Weapon(hero.weapon())),
         MainAction::Grab(vine) if vines.0.get(vine).is_some_and(|vine| vine.is_ladder) => Look::golden(Symbol::Ladder),
