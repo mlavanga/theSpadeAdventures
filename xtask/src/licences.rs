@@ -12,7 +12,7 @@ use crate::{files, proc};
 
 const HEAD: &str = "LIBRERIE LIBERE DENTRO I PROGRAMMI DI THESPADE ADVENTURES
 
-Il gioco e il suo server contengono le librerie elencate qui sotto. Ognuna appartiene ai suoi autori, che la offrono con la
+{inside} le librerie elencate qui sotto. Ognuna appartiene ai suoi autori, che la offrono con la
 licenza indicata accanto al nome. I testi delle licenze seguono l'elenco.
 ";
 /// Beginnings of the names of files that say something about rights.
@@ -28,14 +28,24 @@ const STANDARD: [(&str, &str); 4] = [
 /// Lists the libraries of the programs for `triple` and of the bundle for the browser, with the texts of their licences.
 /// Returns how many there are.
 pub fn write(file: &Path, triple: &str) -> Result<usize> {
+    let systems = [triple, "wasm32-unknown-unknown"];
+    write_for(file, &systems, &[GAME, SERVER], "Il gioco e il suo server contengono")
+}
+
+/// The same for the app `package`, which is alone.
+pub fn write_for_app(file: &Path, triple: &str, package: &str) -> Result<usize> {
+    write_for(file, &[triple], &[package], "Il gioco contiene")
+}
+
+fn write_for(file: &Path, systems: &[&str], programs: &[&str], inside: &str) -> Result<usize> {
     let mut libraries = BTreeMap::new();
-    for system in [triple, "wasm32-unknown-unknown"] {
+    for system in systems {
         let metadata = MetadataCommand::new()
             .manifest_path(proc::root().join("Cargo.toml"))
-            .other_options(["--filter-platform".to_owned(), system.to_owned()])
+            .other_options(["--filter-platform".to_owned(), (*system).to_owned()])
             .exec()
             .context("cargo metadata")?;
-        for package in shipped(&metadata)? {
+        for package in shipped(&metadata, programs)? {
             let mut texts = texts(package)?;
             if texts.is_empty() {
                 texts.insert(standard(package)?);
@@ -44,7 +54,7 @@ pub fn write(file: &Path, triple: &str) -> Result<usize> {
             libraries.insert(name, (package.license.clone(), package.repository.clone(), texts));
         }
     }
-    let mut page = HEAD.to_owned();
+    let mut page = HEAD.replace("{inside}", inside);
     let mut texts: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (name, (licence, address, own)) in &libraries {
         let licence = licence.as_deref().unwrap_or("licenza nel testo");
@@ -64,14 +74,14 @@ pub fn write(file: &Path, triple: &str) -> Result<usize> {
     Ok(libraries.len())
 }
 
-/// Every library that becomes a part of the game or of the server.
-fn shipped(metadata: &Metadata) -> Result<Vec<&Package>> {
+/// Every library that becomes a part of one of these programs.
+fn shipped<'a>(metadata: &'a Metadata, programs: &[&str]) -> Result<Vec<&'a Package>> {
     let resolve = metadata.resolve.as_ref().context("no dependencies in the metadata")?;
     let nodes: BTreeMap<&PackageId, _> = resolve.nodes.iter().map(|node| (&node.id, node)).collect();
     let programs = metadata
         .packages
         .iter()
-        .filter(|package| [GAME, SERVER].contains(&package.name.as_str()));
+        .filter(|package| programs.contains(&package.name.as_str()));
     let mut open: Vec<&PackageId> = programs.map(|package| &package.id).collect();
     let mut seen = BTreeSet::new();
     while let Some(id) = open.pop() {
@@ -153,5 +163,19 @@ mod tests {
         );
         // It brings no file of its own.
         assert!(page.matches("taffy 0.").count() > 1, "the text for taffy is missing");
+        assert!(page.contains("\nIl gioco e il suo server contengono le librerie"));
+    }
+
+    #[test]
+    fn the_app_lists_what_only_android_needs_and_nothing_of_the_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("librerie.txt");
+        write_for_app(&file, "aarch64-linux-android", "thespade-android").unwrap();
+        let page = std::fs::read_to_string(&file).unwrap();
+        for name in ["bevy_ecs 0.20.1", "android-activity 0.", "rusqlite 0."] {
+            assert!(page.contains(&format!("\n{name}")), "{name} is missing");
+        }
+        assert!(!page.contains("\naxum 0.") && !page.contains("\nx11rb"));
+        assert!(page.contains("\nIl gioco contiene le librerie"));
     }
 }

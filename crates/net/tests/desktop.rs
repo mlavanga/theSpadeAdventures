@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
+use bevy::window::AppLifecycle;
 use ts_contracts::{AppState, Cause, ContractsPlugin, Game, Options, Overwrite, SaveNow, SavedGame, Saving};
 use ts_core::{Difficulty, HeroId, Progress, Settings};
 use ts_net::NetPlugin;
@@ -138,6 +139,34 @@ fn a_game_survives_a_program_that_the_system_ends() {
     program.0.update();
     program.0.world_mut().clear_all();
     assert_eq!(stored(&folder), Some(game(4)));
+}
+
+/// Nobody tells an app in the background that it is about to be ended: whatever is to survive lies in the folder when its last frame is over.
+#[test]
+fn an_app_that_goes_into_the_background_has_stored_everything_and_can_come_back() {
+    let folder = folder("background");
+    let mut program = Program::start(Some(&folder));
+    program.play(game(3));
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    for (level, last) in [(4, AppLifecycle::Suspended), (5, AppLifecycle::WillSuspend)] {
+        program.0.world_mut().resource_mut::<Game>().0.level = level;
+        program.0.world_mut().resource_mut::<Options>().0.volume = 1.0 / level as f32;
+        program.0.update();
+        program.0.world_mut().write_message(last);
+        program.0.update();
+        assert_eq!(stored(&folder), Some(game(level)));
+        let settings = Store::new(Backend::default(), &folder).read(Slot::Settings);
+        let settings = settings.expect("the folder can be read").document.expect("options");
+        let settings = ts_save::SETTINGS.read(&settings).expect("options of this version");
+        assert_eq!(settings.volume, 1.0 / level as f32);
+        program.0.world_mut().write_message(AppLifecycle::Running);
+        program.0.update();
+    }
+    program.0.world_mut().resource_mut::<Game>().0.level = 6;
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    assert_eq!(stored(&folder), Some(game(6)));
 }
 
 #[test]

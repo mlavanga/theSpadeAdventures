@@ -1,5 +1,5 @@
 //! `ts_net` (engine): keeps the saved game and the options. In the browser the server does it (`bins/thespade-server`), the desktop program
-//! writes into the data folder of the system.
+//! writes into the data folder of the system, the app for Android into the folder that nobody but the app may open.
 //!
 //! - `desk`: the rules, without engine and network: what is sent when, and what the player hears about it.
 //! - `browser` and `desktop`: carry the requests and stay on watch for the end of the page or the program.
@@ -44,7 +44,9 @@ impl Plugin for NetPlugin {
         app.world_mut().resource_mut::<Loading>().report(PART, 0.0);
         app.add_systems(Last, keep);
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Last, carrier::finish.after(keep).in_set(bevy::app::OnAppExitSystems));
+        app.add_message::<bevy::window::AppLifecycle>()
+            .add_systems(Last, carrier::rest.after(keep))
+            .add_systems(Last, carrier::finish.after(keep).in_set(bevy::app::OnAppExitSystems));
     }
 
     /// By now it is known whether there is a window.
@@ -72,10 +74,18 @@ impl NetPlugin {
             Some(folder) => folder.clone(),
             // Nobody plays without a window. What takes pictures of the game must not touch the game of whoever sits at this computer.
             None if windows.iter(app.world()).next().is_none() => return Some(Store::in_memory()),
-            None => ts_save::data_folder()?,
+            None => data_folder()?,
         };
         Some(Store::new(Backend::default(), &folder))
     }
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+use ts_save::data_folder;
+
+#[cfg(target_os = "android")]
+fn data_folder() -> Option<std::path::PathBuf> {
+    bevy::android::ANDROID_APP.get()?.internal_data_path()
 }
 
 /// What the game knows and says.

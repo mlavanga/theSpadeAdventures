@@ -93,6 +93,11 @@ pub fn ready() {
     crate::hooks::set_ready();
 }
 
+/// The program ends with the game.
+pub fn end(exit: AppExit) -> AppExit {
+    exit
+}
+
 /// The game cannot draw any more. It tells the player and ends, because nothing in its window would ever move again.
 pub fn fail(message: &str, world: &mut World) {
     error!("{message}");

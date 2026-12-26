@@ -44,6 +44,9 @@ const ENGINE: [&str; 17] = [
     "ts_world",
 ];
 
+/// They put the parts together: the program for computers and browsers, and the app for Android.
+const GAMES: [&str; 2] = ["thespade", "thespade-android"];
+
 /// Lists the third-party crates of the game so that every engine crate resolves the same features.
 const UNIFY: &str = "ts_unify";
 const HOST: [&str; 3] = ["spike-s5-server", "thespade-server", "xtask"];
@@ -184,9 +187,10 @@ fn rule_violations(packages: &[Package]) -> Vec<String> {
             .iter()
             .filter(|dep| ENGINE.contains(&dep.as_str()) && *dep != "ts_contracts")
             .count();
-        if feature_crates > 0 && name != "thespade" && !engine && !name.starts_with("spike-") {
+        if feature_crates > 0 && !GAMES.contains(&name.as_str()) && !engine && !name.starts_with("spike-") {
             problems.push(format!(
-                "{name} depends on engine feature crates; only bins/thespade may (rule 3)"
+                "{name} depends on engine feature crates; only {} may (rule 3)",
+                GAMES.join(" and ")
             ));
         }
     }
@@ -338,6 +342,7 @@ mod tests {
             package("ts_rules", &["ts_core", "serde"]),
             package("ts_hud", &["bevy", "ts_contracts", "ts_i18n"]),
             package("thespade", &["ts_hud", "ts_ui", "bevy"]),
+            package("thespade-android", &["ts_app", "ts_hud", "bevy"]),
             package("thespade-server", &["ts_core", "ts_save", "axum"]),
             package("ts_unify", &["bevy", "serde"]),
         ];

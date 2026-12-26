@@ -1,16 +1,17 @@
-//! The desktop program: a thread of its own works with the data folder, because a disk can be slow.
+//! The desktop program and the app for Android: a thread of its own works with the data folder, because a disk can be slow.
 
 use std::sync::mpsc::{SendError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use bevy::window::AppLifecycle;
 use ts_save::{Store, StoreError};
 
 use crate::desk::{Answer, Errand};
 use crate::line::{Line, Reply};
 
-/// A program that ends waits at most so long for its disk.
+/// A program that ends, and an app that goes into the background, waits at most so long for its disk.
 const LONGEST_FAREWELL: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
@@ -59,11 +60,23 @@ pub struct Farewell(pub Line);
 
 impl Drop for Farewell {
     fn drop(&mut self) {
-        self.0.hurry();
-        let start = Instant::now();
-        while !self.0.is_quiet() && start.elapsed() < LONGEST_FAREWELL {
-            thread::sleep(Duration::from_millis(2));
-        }
+        store_now(&self.0);
+    }
+}
+
+fn store_now(line: &Line) {
+    line.hurry();
+    let start = Instant::now();
+    while !line.is_quiet() && start.elapsed() < LONGEST_FAREWELL {
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// An app that goes into the background gets this one frame. After it the system may end it at any moment and says nothing.
+pub fn rest(line: Res<Line>, mut changes: MessageReader<AppLifecycle>) {
+    let is_leaving = |change: &AppLifecycle| matches!(change, AppLifecycle::WillSuspend | AppLifecycle::Suspended);
+    if changes.read().filter(|change| is_leaving(change)).count() > 0 {
+        store_now(&line);
     }
 }
 

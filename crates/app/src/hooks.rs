@@ -1,8 +1,10 @@
 //! Test hooks (plan 6.8), only in builds with the feature `testhooks`. With them a script plays the game like a person and sees what happens.
 //!
 //! - In the browser: `window.__thespade.state()` and `window.__thespade.command(json)`. Keys and pointer are real events of the browser.
-//! - The desktop program reads one command per line from its standard input and answers each with one line on its standard output. Keys and
-//!   pointer are commands there.
+//! - The desktop program reads one command per line from its standard input and answers each with one line on its standard output. Keys,
+//!   pointer and fingers are commands there.
+//! - The app for Android speaks the same language with whoever connects to the socket [`SOCKET`], one after another or several at once. From a
+//!   computer: `adb forward tcp:0 localabstract:thespade`, which answers with a port of the computer.
 //!
 //! [`State`] says what `state()` contains. It is taken a few times per second, so wait until something is true instead of looking once.
 //!
@@ -22,6 +24,7 @@
 //! | `{"pointer":[x,y]}` | Desktop: moves the pointer |
 //! | `{"button":["left",true]}` | Desktop: presses or releases a button (`left`, `right`) |
 //! | `{"wheel":1.0}` | Desktop: turns the wheel; positive is away from the player |
+//! | `{"touch":[1,"start",x,y]}` | Desktop: finger 1 touches the screen there. Then `move`, and at last `end` or `cancel` |
 //! | `{"picture":"file.png"}` | Desktop: saves what the window shows |
 //! | `{"exit":true}` | Desktop: ends the program |
 
@@ -175,8 +178,18 @@ enum Command {
     Pointer([f32; 2]),
     Button(String, bool),
     Wheel(f32),
+    Touch(u64, Finger, f32, f32),
     Picture(String),
     Exit(bool),
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Finger {
+    Start,
+    Move,
+    End,
+    Cancel,
 }
 
 /// What the outside and the game leave for each other.
@@ -564,10 +577,21 @@ fn visible_text(
     })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub use desktop::listen_to_stdin;
 
-/// Keys and pointer as the operating system would send them, for the desktop program.
+#[cfg(target_os = "android")]
+pub fn listen_to_socket() {
+    if let Err(error) = desktop::listen_to(SOCKET) {
+        error!("no script can play: {error}");
+    }
+}
+
+/// Name of the socket on Android. It lies in no folder, so nobody needs a permission for it.
+#[cfg(target_os = "android")]
+const SOCKET: &str = "thespade";
+
+/// Keys, pointer and fingers as the operating system would send them, for the desktop program and the app.
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
     use std::io::{BufRead, Write};
@@ -575,29 +599,53 @@ mod desktop {
     use bevy::input::ButtonState;
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
-    use bevy::input::touch::TouchPhase;
+    use bevy::input::touch::{TouchInput, TouchPhase};
     use bevy::prelude::*;
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
     use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
 
-    use super::Command;
+    use super::{Command, Finger};
+
+    /// Answers every line until whoever writes them is gone.
+    fn talk(questions: impl BufRead, mut answers: impl Write) {
+        for line in questions.lines().map_while(Result::ok) {
+            let answer = writeln!(answers, "{}", super::command(&line));
+            if answer.and_then(|()| answers.flush()).is_err() {
+                break;
+            }
+        }
+    }
+
+    /// A socket without a file, which only Linux and Android have.
+    #[cfg(any(target_os = "android", all(test, target_os = "linux")))]
+    pub fn listen_to(name: &str) -> std::io::Result<()> {
+        #[cfg(target_os = "android")]
+        use std::os::android::net::SocketAddrExt;
+        #[cfg(target_os = "linux")]
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener};
+
+        let listener = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
+        std::thread::spawn(move || {
+            for guest in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    if let Ok(answers) = guest.try_clone() {
+                        talk(std::io::BufReader::new(guest), answers);
+                    }
+                });
+            }
+        });
+        Ok(())
+    }
 
     /// Nothing is read unless the program was started with `--remote`: a terminal is no script.
+    #[cfg(not(target_os = "android"))]
     pub fn listen_to_stdin(_: &mut App) {
         if !std::env::args().any(|argument| argument == "--remote") {
             return;
         }
         std::thread::spawn(|| {
-            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-                let mut answers = std::io::stdout().lock();
-                // Whoever started the program may be gone.
-                if writeln!(answers, "{}", super::command(&line))
-                    .and_then(|()| answers.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
+            talk(std::io::stdin().lock(), std::io::stdout());
             super::exchange().orders.push(Command::Exit(true));
         });
     }
@@ -672,6 +720,24 @@ mod desktop {
                     },
                 );
             }
+            Command::Touch(id, finger, x, y) => {
+                let phase = match finger {
+                    Finger::Start => TouchPhase::Started,
+                    Finger::Move => TouchPhase::Moved,
+                    Finger::End => TouchPhase::Ended,
+                    Finger::Cancel => TouchPhase::Canceled,
+                };
+                send(
+                    world,
+                    TouchInput {
+                        phase,
+                        position: Vec2::new(x, y),
+                        window,
+                        force: None,
+                        id,
+                    },
+                );
+            }
             Command::Picture(path) => {
                 world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
@@ -728,8 +794,69 @@ mod tests {
             Some(Command::Key("Enter".into(), true))
         );
         assert_eq!(read(r#"{"strike":30}"#), Some(Command::Strike(30.0)));
+        for (word, finger) in [
+            ("start", Finger::Start),
+            ("move", Finger::Move),
+            ("end", Finger::End),
+            ("cancel", Finger::Cancel),
+        ] {
+            assert_eq!(
+                read(&format!(r#"{{"touch":[1,"{word}",120.5,40]}}"#)),
+                Some(Command::Touch(1, finger, 120.5, 40.0))
+            );
+        }
         assert_eq!(read(r#"{"exit":true}"#), Some(Command::Exit(true)));
         assert!(command(r#"{"fly":1}"#).contains("\"ok\":false"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_finger_of_a_script_is_one_for_the_engine() {
+        use bevy::input::touch::{TouchInput, TouchPhase};
+        use bevy::window::WindowEvent;
+
+        let mut world = World::new();
+        world.init_resource::<Messages<TouchInput>>();
+        world.init_resource::<Messages<WindowEvent>>();
+        let window = world.spawn((Window::default(), PrimaryWindow)).id();
+        desktop::obey(&mut world, Command::Touch(3, Finger::Start, 12.0, 34.0));
+        desktop::obey(&mut world, Command::Touch(3, Finger::End, 56.0, 78.0));
+        let touch = |phase, x, y| TouchInput {
+            phase,
+            position: Vec2::new(x, y),
+            window,
+            force: None,
+            id: 3,
+        };
+        let expected = [
+            touch(TouchPhase::Started, 12.0, 34.0),
+            touch(TouchPhase::Ended, 56.0, 78.0),
+        ];
+        let told: Vec<_> = world.resource_mut::<Messages<TouchInput>>().drain().collect();
+        assert_eq!(told, expected);
+        // `ts_input` reads everything in the order in which it has happened.
+        let told: Vec<_> = world.resource_mut::<Messages<WindowEvent>>().drain().collect();
+        assert_eq!(told, expected.map(WindowEvent::from));
+    }
+
+    /// As on Android, where a script comes and goes and the app stays.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scripts_come_and_go_at_the_socket() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixStream};
+
+        let name = format!("thespade-test-{}", std::process::id());
+        desktop::listen_to(&name).expect("nobody else has this name");
+        for _ in 0..2 {
+            let address = SocketAddr::from_abstract_name(&name).expect("a short name");
+            let mut script = UnixStream::connect_addr(&address).expect("somebody listens");
+            script.write_all(b"{\"state\":true}\n{\"fly\":1}\n").expect("it hears");
+            let mut answers = BufReader::new(script).lines().map_while(Result::ok);
+            assert!(answers.next().is_some_and(|answer| answer.contains("\"is_ready\"")));
+            assert!(answers.next().is_some_and(|answer| answer.contains("\"ok\":false")));
+        }
     }
 
     #[test]

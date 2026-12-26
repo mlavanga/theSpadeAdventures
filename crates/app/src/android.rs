@@ -1,0 +1,159 @@
+//! The app for Android. Whatever only Java can do is in `system.rs`.
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant};
+
+use bevy::android::ANDROID_APP;
+use bevy::android::android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, WindowManagerFlags};
+use bevy::prelude::*;
+use bevy::window::WindowFocused;
+
+use crate::away::AwayPlugin;
+
+mod system;
+
+/// How often somebody asks whether the player has read a message, and whether the system has thrown the app away.
+const EVERY: Duration = Duration::from_millis(100);
+const EVERY_LOOK: Duration = Duration::from_secs(1);
+/// So long the last frame may take to store the game: `rest` of `ts_net` gives up after two seconds.
+const LAST_SAVE: Duration = Duration::from_millis(2500);
+/// Android shows a message within so long, or never.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
+/// The time that Android gets to close the app before its process ends.
+const FAREWELL: Duration = Duration::from_millis(300);
+
+/// Longest technical detail that is shown.
+const LONGEST: usize = 200;
+/// A stand-in until `assets/i18n/it/ui.ftl` has a text for phones. `guasto-finestra` speaks of drivers and of the program for the browser beside it.
+const STOPPED: &str = "Il gioco si è fermato. La partita salvata non è andata persa.\n\n\
+    Se succede ogni volta, il chip grafico di questo dispositivo non basta: al gioco serve Vulkan. Installa gli aggiornamenti di Android \
+    e riprova. Se non cambia niente, apri il gioco nel browser o su un altro dispositivo.\n\n\
+    Dettaglio tecnico: ";
+const CLOSE: &str = "Chiudi";
+
+/// The thread of the game. As long as it does not answer the system nothing on the screen moves, not even a message.
+static GAME: OnceLock<ThreadId> = OnceLock::new();
+/// The game has stopped, and the player is told why.
+static HAS_STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// The engine reads them out of the app itself, whatever this says.
+pub fn assets() -> String {
+    "assets".into()
+}
+
+/// It always fills the screen. The description of the app says that it lies on its side (`xtask/package/android/AndroidManifest.xml`).
+pub fn window() -> Window {
+    Window {
+        title: crate::TITLE.into(),
+        ..default()
+    }
+}
+
+/// Before the engine looks for a graphics chip.
+pub fn begin() -> bool {
+    let _ = GAME.set(thread::current().id());
+    if let Some(app) = ANDROID_APP.get() {
+        let always = WindowManagerFlags::KEEP_SCREEN_ON | WindowManagerFlags::FULLSCREEN;
+        app.set_window_flags(always, WindowManagerFlags::empty());
+    }
+    system::take_the_screen();
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        before(panic);
+        tell(panic.payload_as_str().unwrap_or_default());
+        leave();
+    }));
+    true
+}
+
+pub fn prepare(app: &mut App) {
+    app.add_plugins(AwayPlugin).add_systems(First, stay_full_screen);
+    end_with_the_activity();
+    #[cfg(feature = "testhooks")]
+    crate::hooks::listen_to_socket();
+}
+
+pub fn ready() {
+    #[cfg(feature = "testhooks")]
+    crate::hooks::set_ready();
+}
+
+/// The game cannot draw any more. It tells the player and ends, because nothing on its screen would ever move again.
+pub fn fail(message: &str, world: &mut World) {
+    error!("{message}");
+    #[cfg(feature = "testhooks")]
+    crate::hooks::set_failure(message);
+    tell(message);
+    world.write_message(AppExit::error());
+}
+
+/// An app is a guest in a process of the system, which would go on without the game.
+pub fn end(_: AppExit) -> AppExit {
+    leave()
+}
+
+/// Ends the whole process, after the player has read why the game has stopped. The engine can be started only once in each, and Android would
+/// use this one for the next game as well.
+fn leave() -> ! {
+    if HAS_STOPPED.load(Ordering::Relaxed) {
+        let start = Instant::now();
+        let is_open = || system::is_told().unwrap_or(start.elapsed() < LONGEST_WAIT);
+        while is_open() && !system::is_gone() {
+            wait();
+        }
+    }
+    system::close();
+    thread::sleep(FAREWELL);
+    std::process::exit(0)
+}
+
+/// Says that the game has stopped, and why. Only once: what breaks after that is a consequence.
+fn tell(reason: &str) {
+    // Nobody would close the message while a script plays.
+    let is_told = HAS_STOPPED.swap(!cfg!(feature = "testhooks"), Ordering::Relaxed);
+    if !is_told && !cfg!(feature = "testhooks") {
+        let reason = reason.chars().take(LONGEST);
+        system::tell(crate::TITLE, STOPPED.chars().chain(reason).collect(), CLOSE);
+    }
+}
+
+fn wait() {
+    match ANDROID_APP.get() {
+        Some(app) if GAME.get() == Some(&thread::current().id()) => app.poll_events(Some(EVERY), |event| {
+            if let PollEvent::Main(MainEvent::InputAvailable) = event {
+                leave_unread(app);
+            }
+        }),
+        _ => thread::sleep(EVERY),
+    }
+}
+
+/// An app that does not take what the fingers do counts as hung up.
+fn leave_unread(app: &AndroidApp) {
+    if let Ok(mut inputs) = app.input_events_iter() {
+        while inputs.next(|_| InputStatus::Unhandled) {}
+    }
+}
+
+fn stay_full_screen(mut focus: MessageReader<WindowFocused>) {
+    if focus.read().filter(|change| change.focused).count() > 0 {
+        system::take_the_screen();
+    }
+}
+
+/// Android may throw the activity away and keep the process: because it needs memory, because the player wipes the app off the list, or while the
+/// game still starts. The loop of the window never hears of that, and whatever the player sees next would wait for it. So the process has to go.
+fn end_with_the_activity() {
+    let watch = || {
+        while !system::is_gone() {
+            thread::sleep(EVERY_LOOK);
+        }
+        thread::sleep(LAST_SAVE);
+        std::process::exit(0);
+    };
+    if let Err(error) = thread::Builder::new().name("watch".into()).spawn(watch) {
+        error!("nobody sees when the system closes the app: {error}");
+    }
+}

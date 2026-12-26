@@ -42,6 +42,11 @@ pub fn ready() {
     send("thespade:ready", "");
 }
 
+/// Nothing comes after the game but another page.
+pub fn end(exit: AppExit) -> AppExit {
+    exit
+}
+
 /// The page tells the player and offers to load the game again.
 pub fn fail(message: &str, _: &mut World) {
     send(FAILED, message);

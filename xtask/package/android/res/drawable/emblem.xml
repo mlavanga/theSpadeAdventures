@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- `Symbol::Emblem` of crates/ui/src/look/symbols.rs, in the circle that every phone leaves of an icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="27.6" android:translateY="27.49" android:scaleX="2.2" android:scaleY="2.2">
+        <path android:fillColor="#F5C766" android:pathData="M10.4,8.4L13.6,8.4L13.6,19.4L12,23.4L10.4,19.4z" />
+        <path android:strokeColor="#F5C766" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M7.6,7.6L16.4,7.6" />
+        <path android:strokeColor="#F5C766" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,7L12,3.4" />
+        <path android:fillColor="#F5C766" android:pathData="M10.5,2.2a1.5,1.5 0 1,0 3.0,0a1.5,1.5 0 1,0 -3.0,0z" />
+        <path android:strokeColor="#F5C766" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9.4,21C3.6,19.4 1.8,13 4.6,7.4M14.6,21C20.4,19.4 22.2,13 19.4,7.4" />
+        <path android:fillColor="#F5C766" android:pathData="M4.6,7.4L2.6,5.4L3,2.4L5.6,4.4zM19.4,7.4L21.4,5.4L21,2.4L18.4,4.4zM2.8,12.4L0.4,11.4L-0.6,8.6L2.4,9.4zM21.2,12.4L23.6,11.4L24.6,8.6L21.6,9.4zM3,12L5.4,10.6L7.6,11.8L5.2,13.4zM21,12L18.6,10.6L16.4,11.8L18.8,13.4zM4.2,16.8L1.6,16.8L-0.2,14.6L2.8,14.2zM19.8,16.8L22.4,16.8L24.2,14.6L21.2,14.2zM4.6,17L6.4,14.8L8.8,15.4L7.2,17.8zM19.4,17L17.6,14.8L15.2,15.4L16.8,17.8z" />
+    </group>
+</vector>

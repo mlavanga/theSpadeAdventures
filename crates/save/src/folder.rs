@@ -1,4 +1,4 @@
-//! Where the desktop program keeps its data.
+//! Where the desktop program keeps its data. An app for Android learns its folder from the system when it starts, see `ts_net`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -17,6 +17,8 @@ fn folder_on(system: &str, home: Option<PathBuf>, variable: impl Fn(&str) -> Opt
         return Some(chosen);
     }
     let (folder, name) = match system {
+        // Nobody there has a home folder. What the variable names is `/data`, and that belongs to the system.
+        "android" => return None,
         "windows" => {
             let usual = || home.map(|home| home.join("AppData").join("Roaming"));
             (set("APPDATA").or_else(usual), "TheSpade Adventures")
@@ -60,6 +62,7 @@ mod tests {
             home.join(".local").join("share").join("thespade-adventures")
         );
         assert_eq!(folder_on("linux", None, nothing), None);
+        assert_eq!(folder_on("android", Some("/data".into()), nothing), None);
     }
 
     #[test]

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android knows about the app. `cargo xtask android` adds the version. There is no Java in it, and it asks for no permission. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thespade.adventures">
+
+    <!-- 34 keeps the window beside the hole for the camera, and the way back an ordinary key. -->
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Vulkan 1.0: the engine draws with nothing else on Android. -->
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400000" android:required="true" />
+
+    <application
+        android:label="@string/name"
+        android:icon="@mipmap/icon"
+        android:theme="@style/Game"
+        android:appCategory="game"
+        android:hasCode="false"
+        android:extractNativeLibs="false">
+
+        <!-- The engine starts once in a process, so nothing may start the activity again: no phone that turns round, learns another language or
+             gets other colours (`assetsPaths`). -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="assetsPaths|colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode">
+            <meta-data android:name="android.app.lib_name" android:value="thespade_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

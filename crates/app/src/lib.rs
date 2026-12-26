@@ -1,7 +1,8 @@
 //! `ts_app` (engine): the frame around the parts of the game. It opens the window or takes the canvas of the page, finds the assets, tells
 //! the page when the game is there or has failed, and offers the test hooks of plan 6.8.
 //!
-//! Everything that differs between the browser and a desktop program is in `browser.rs` and `native.rs`, with the same functions.
+//! Everything that differs between the browser, a desktop program and the app for Android is in `browser.rs`, `native.rs` and `android.rs`, with
+//! the same functions.
 
 use bevy::asset::AssetMetaCheck;
 use bevy::log::{Level, LogPlugin};
@@ -12,10 +13,15 @@ use ts_contracts::ContractsPlugin;
 #[cfg(target_arch = "wasm32")]
 #[path = "browser.rs"]
 mod platform;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_os = "android")]
+#[path = "android.rs"]
+mod platform;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 #[path = "native.rs"]
 mod platform;
 
+#[cfg(any(target_os = "android", test))]
+mod away;
 #[cfg(feature = "testhooks")]
 mod clock;
 #[cfg(feature = "testhooks")]
@@ -39,7 +45,7 @@ pub fn run(parts: impl PluginGroup) -> AppExit {
     #[cfg(feature = "testhooks")]
     app.add_plugins(hooks::HooksPlugin);
     platform::prepare(&mut app);
-    app.run()
+    platform::end(app.run())
 }
 
 fn engine() -> impl PluginGroup {

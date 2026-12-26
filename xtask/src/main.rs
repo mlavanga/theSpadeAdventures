@@ -4,6 +4,7 @@
 //! The next command is one more variant of [`Command`] with a module of its own. The next system to build for is one more
 //! variant of `native::System`; the compiler then names every place that has to know about it.
 
+mod android;
 mod anonymous;
 mod archive;
 mod ci;
@@ -45,6 +46,8 @@ enum Command {
     Desktop,
     /// Make the package for players: dist/TheSpade-<system>/, with --archive also as one file
     Dist(dist::Args),
+    /// Make the app for phones and tablets: dist/TheSpade-android.apk
+    Android(android::Args),
     /// Run the quality gates G1 to G5 of plan section 7.1
     Ci(ci::Args),
     /// Check that the game and the server compile for Windows and macOS (G11)
@@ -66,6 +69,7 @@ fn main() -> Result<()> {
         Command::Serve(args) => play::serve(&args),
         Command::Desktop => play::desktop(),
         Command::Dist(args) => dist::run(&args),
+        Command::Android(args) => android::run(&args),
         Command::Ci(args) => ci::run(&args),
         Command::Platforms => platforms::run(),
         Command::E2e(args) => e2e::run(&args),

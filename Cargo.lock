@@ -6194,6 +6194,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "thespade-android"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ts_animation",
+ "ts_app",
+ "ts_audio",
+ "ts_camera",
+ "ts_combat",
+ "ts_contracts",
+ "ts_enemies",
+ "ts_hud",
+ "ts_input",
+ "ts_materials",
+ "ts_net",
+ "ts_player",
+ "ts_powers",
+ "ts_render",
+ "ts_story",
+ "ts_ui",
+ "ts_world",
+]
+
+[[package]]
 name = "thespade-server"
 version = "0.1.0"
 dependencies = [

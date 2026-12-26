@@ -1,9 +1,10 @@
 //! The compiler writes the folder of every source file into a program, for the messages of a crash. The libraries lie below the home folder of
 //! whoever builds, so these paths name their account. Nobody who gets the game needs to know it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use walkdir::WalkDir;
 
 /// Makes the account unreadable wherever a program names the home folder of this computer, and says how often it did.
 pub fn hide_account(program: &Path) -> Result<usize> {
@@ -19,6 +20,41 @@ pub fn hide_account(program: &Path) -> Result<usize> {
     Ok(count)
 }
 
+/// Every file in `folder` that still names the home folder of whoever builds, or the folder of the project.
+pub fn whatever_names(folder: &Path, project: &Path) -> Result<Vec<PathBuf>> {
+    let home = std::env::home_dir().unwrap_or_default();
+    // `/` is everywhere, and names nobody.
+    let places = [home.as_path(), project].map(|place| place.as_os_str().as_encoded_bytes());
+    let places = places.into_iter().filter(|place| place.len() > 1);
+    let places: Vec<_> = places.collect();
+    let mut found = Vec::new();
+    for file in WalkDir::new(folder) {
+        let file = file.with_context(|| folder.display().to_string())?;
+        if !file.file_type().is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(file.path()).with_context(|| file.path().display().to_string())?;
+        if places.iter().any(|place| find(&bytes, place).is_some()) {
+            found.push(file.path().strip_prefix(folder)?.to_owned());
+        }
+    }
+    Ok(found)
+}
+
+/// Where `part` begins. A program has so many bytes that only the places with the right first byte are compared.
+fn find(bytes: &[u8], part: &[u8]) -> Option<usize> {
+    let first = part.first()?;
+    let mut from = 0;
+    while let Some(at) = bytes[from..].iter().position(|byte| byte == first) {
+        from += at;
+        if bytes[from..].starts_with(part) {
+            return Some(from);
+        }
+        from += 1;
+    }
+    None
+}
+
 /// The last folder of `home` becomes a row of crosses. The length stays, so nothing in the program moves.
 fn hide(bytes: &mut [u8], home: &[u8]) -> usize {
     let is_border = |byte: &u8| matches!(byte, b'/' | b'\\');
@@ -29,7 +65,7 @@ fn hide(bytes: &mut [u8], home: &[u8]) -> usize {
     }
     let mut count = 0;
     let mut from = 0;
-    while let Some(at) = bytes[from..].windows(home.len()).position(|part| part == home) {
+    while let Some(at) = find(&bytes[from..], home) {
         from += at + home.len();
         bytes[from - (home.len() - account)..from].fill(b'x');
         count += 1;

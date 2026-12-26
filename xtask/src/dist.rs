@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{anonymous, archive, files, guide, licences, linux, proc, site, trial, web, windows};
+use crate::{android, anonymous, archive, files, guide, licences, linux, proc, site, trial, web, windows};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -17,10 +17,11 @@ pub struct Args {
     /// Folder in which the folder TheSpade-<system> is made, and the website that goes into it
     #[arg(long, default_value = "dist")]
     out: PathBuf,
-    /// Also put the folder into one file to pass on: TheSpade-<system>.tar.gz, for Windows .zip
+    /// Also put the folder into one file to pass on: TheSpade-<system>.tar.gz, for Windows .zip. With the package for this computer comes
+    /// the app for Android, if the Android SDK is here
     #[arg(long)]
     archive: bool,
-    /// Skip wasm-opt: ready minutes sooner, but the game runs a little slower in the browser
+    /// Skip wasm-opt, and the optimisation of the app for Android as a whole: ready minutes sooner, but there the game runs a little slower
     #[arg(long)]
     fast: bool,
 }
@@ -85,6 +86,9 @@ pub fn run(args: &Args) -> Result<()> {
     if let Some(archive) = archive {
         let size = std::fs::metadata(&archive)?.len() as f64 / 1e6;
         println!("the same as one file to pass on: {} ({size:.0} MB)", archive.display());
+        if target.is_this_computer() {
+            android::run_if_possible(&root.join(&args.out), args.fast)?;
+        }
     }
     Ok(())
 }
