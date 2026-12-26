@@ -291,7 +291,7 @@ pub fn for_fingers(hero: &Hero) -> Vec<String> {
 }
 
 pub fn build(app: &mut App) {
-    app.init_resource::<Hints>();
+    app.init_resource::<Hints>().add_systems(PreUpdate, notice);
 }
 
 /// Size of the letters on a key, and of a picture in its place. For fingers the size of a button, of the picture on it, and of a hand.
@@ -396,6 +396,13 @@ pub fn arrange(form: Res<Form>, plate: Res<Plate>, mut shapes: Shapes) {
 }
 
 const GROUND: f32 = 0.84;
+
+/// In every state, because whoever wants to hear everything again may ask for it in the menu before he has been in the forest.
+pub fn notice(options: Res<Options>, mut hints: ResMut<Hints>) {
+    if options.is_changed() && !options.0.learnt.is_empty() {
+        hints.has_kept = true;
+    }
+}
 
 /// Another game begins or goes on. What the player knows he still knows, and a game that goes on tells more.
 pub fn begin(game: Option<Res<Game>>, realm: Option<Res<Realm>>, mut hints: ResMut<Hints>) {

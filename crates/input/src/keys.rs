@@ -68,6 +68,16 @@ const FIXED: [(&str, KeyCode); 3] = named![Escape AltLeft AltRight];
 
 pub const ESC: &str = "Escape";
 
+/// On a page these confirm and move the light, whatever they do in the game.
+const ON_PAGES: [KeyCode; 6] = [
+    KeyCode::Enter,
+    KeyCode::NumpadEnter,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+];
+
 fn is_offered(code: &str) -> bool {
     OFFERED.iter().any(|(name, _)| *name == code)
 }
@@ -133,6 +143,8 @@ pub struct Keys {
     controls: [Option<Control>; OFFERED.len()],
     /// The next key is an answer for the page of the keys ([`ts_contracts::Listening`]).
     pub is_listening: bool,
+    /// The game does not run, so there is a page.
+    pub is_on_page: bool,
 }
 
 impl Default for Keys {
@@ -162,6 +174,7 @@ impl Keys {
         Self {
             controls: OFFERED.map(|(code, _)| settings.control_of(code)),
             is_listening,
+            is_on_page: false,
         }
     }
 
@@ -171,6 +184,11 @@ impl Keys {
         }
         let place = OFFERED.iter().position(|(_, offered)| *offered == key)?;
         self.controls[place]
+    }
+
+    /// Whether this key changes between the window and the full screen now.
+    pub fn is_for_fullscreen(&self, key: KeyCode) -> bool {
+        self.control_of(key) == Some(Control::Schermo) && !(self.is_on_page && ON_PAGES.contains(&key))
     }
 
     pub fn command(&self, key: KeyCode) -> Option<Command> {

@@ -691,6 +691,25 @@ fn whoever_wants_to_hear_the_hints_again_does_so_in_the_running_game() {
     test.teaches("Clic", RUN);
 }
 
+/// The same in the main menu right after the start. The saved game tells that he has run, and it must not count.
+#[test]
+fn whoever_wants_to_hear_the_hints_again_before_he_goes_on_does_so() {
+    let mut test = Test::new();
+    let learnt = |test: &Test| test.0.world().resource::<Options>().0.learnt.clone();
+    test.0.world_mut().resource_mut::<Game>().0.place = Some([40.0, 0.0, 25.0]);
+    test.go(AppState::MainMenu);
+    // Nobody has been in the forest since the program was started.
+    test.set(hints::Hints::default());
+    test.0.world_mut().resource_mut::<Options>().0.learnt = vec!["impara-corri".into()];
+    test.0.update();
+    test.0.world_mut().resource_mut::<Options>().0.learnt.clear();
+    test.0.update();
+    test.go(AppState::InGame);
+    test.play(1.5);
+    assert!(learnt(&test).is_empty(), "written back at once: {:?}", learnt(&test));
+    test.teaches("Clic", RUN);
+}
+
 #[test]
 fn every_hint_of_the_way_comes_when_it_is_needed_and_goes_when_it_is_done() {
     let mut test = Test::new();

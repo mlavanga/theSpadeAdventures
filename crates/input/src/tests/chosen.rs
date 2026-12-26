@@ -364,3 +364,42 @@ fn one_question_gets_one_answer() {
     assert_eq!(heard, [("F5", false), ("KeyJ", true)]);
     assert!(told.is_quiet(), "{told:?}");
 }
+
+/// Whoever gives F to "Attacca, afferra, parla" gets Enter for the full screen. In the menus it confirms all the same.
+#[test]
+fn on_a_page_enter_and_the_arrows_never_change_the_full_screen() {
+    let keys = [
+        KeyCode::Enter,
+        KeyCode::NumpadEnter,
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowRight,
+    ];
+    for key in keys {
+        let mut app = whole_game();
+        choose(&mut app, Control::Schermo, key);
+        assert_eq!(
+            press(&mut app, key, nothing()).game,
+            ["full screen"],
+            "{key:?} in the forest"
+        );
+        for (state, phase) in [
+            (AppState::InGame, Some(Phase::Paused)),
+            (AppState::InGame, Some(Phase::Talking)),
+            (AppState::MainMenu, None),
+        ] {
+            go_to(&mut app, state);
+            if let Some(phase) = phase {
+                go_to(&mut app, phase);
+            }
+            let told = press(&mut app, key, nothing());
+            assert!(told.game.is_empty(), "{key:?} on a page, {phase:?}: {told:?}");
+            assert_eq!(told.menus, [key], "the page has to hear it");
+        }
+    }
+    // Any other key does it everywhere.
+    let mut app = whole_game();
+    go_to(&mut app, Phase::Paused);
+    assert_eq!(press(&mut app, KeyCode::KeyF, letter("f")).game, ["full screen"]);
+}

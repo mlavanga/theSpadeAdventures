@@ -7,7 +7,6 @@ use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
 use bevy::window::{WindowEvent, WindowMode};
 use ts_contracts::KeyHeard;
-use ts_core::Control;
 
 use super::keys;
 use super::mapper::Mapper;
@@ -155,7 +154,7 @@ fn heard(event: &KeyboardInput) -> KeyHeard {
 /// Works in every state of the game.
 pub fn toggle_fullscreen(keys: Res<ButtonInput<KeyCode>>, mapper: Res<Mapper>, mut windows: Query<&mut Window>) {
     let mut pressed = keys.get_just_pressed();
-    if pressed.any(|key| mapper.keys.control_of(*key) == Some(Control::Schermo)) {
+    if pressed.any(|key| mapper.keys.is_for_fullscreen(*key)) {
         for mut window in &mut windows {
             window.mode = match window.mode {
                 WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),

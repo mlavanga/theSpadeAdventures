@@ -99,9 +99,15 @@ impl Plugin for InputPlugin {
 
 /// What the next key means is settled at the end of a frame, because the browser does not wait for the next one: it wants to know at
 /// once whether the page keeps a key for itself.
-fn learn_keys(options: Res<Options>, listening: Res<Listening>, mut mapper: ResMut<Mapper>) {
-    if options.is_changed() || listening.is_changed() {
+fn learn_keys(
+    (options, listening): (Res<Options>, Res<Listening>),
+    phase: Option<Res<State<Phase>>>,
+    mut mapper: ResMut<Mapper>,
+) {
+    let is_on_page = phase.is_none_or(|phase| *phase.get() != Phase::Running);
+    if options.is_changed() || listening.is_changed() || is_on_page != mapper.keys.is_on_page {
         mapper.keys = Keys::new(&options.0, listening.0.is_some());
+        mapper.keys.is_on_page = is_on_page;
         #[cfg(target_arch = "wasm32")]
         dom::learn(mapper.keys);
     }

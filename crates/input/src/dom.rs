@@ -11,7 +11,6 @@ use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use ts_contracts::KeyHeard;
-use ts_core::Control;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -253,7 +252,7 @@ pub fn listen(canvas: &str) -> Result<(), JsValue> {
 }
 
 fn is_fullscreen_key(key: KeyCode) -> bool {
-    SORTER.with_borrow(|sorter| sorter.keys.control_of(key) == Some(Control::Schermo))
+    SORTER.with_borrow(|sorter| sorter.keys.is_for_fullscreen(key))
 }
 
 /// Brings the focus back to the canvas, where the engine hears the keys. Says whether it was there.
