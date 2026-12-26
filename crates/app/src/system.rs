@@ -264,7 +264,7 @@ pub fn take_the_screen() {
 }
 
 /// Shows a message with a button that closes it.
-pub fn tell(title: &'static str, text: String, button: &'static str) {
+pub fn tell(title: &'static str, text: String, button: String) {
     on_the_screen("a message", move |java| {
         let show = || -> Option<usize> {
             type New = unsafe extern "system" fn(*mut Table, Object, Object, *const Value) -> Object;
@@ -283,7 +283,7 @@ pub fn tell(title: &'static str, text: String, button: &'static str) {
             java.object(builder, c"setMessage", TAKES_WORDS, &[java.words(&text)?])?;
             java.object(builder, c"setCancelable", TAKES_TRUTH, &[Value { truth: false }])?;
             // Nobody listens to the button. It closes the message all the same.
-            let button = [java.words(button)?, Value { object: null_mut() }];
+            let button = [java.words(&button)?, Value { object: null_mut() }];
             java.object(builder, c"setPositiveButton", TAKES_BUTTON, &button)?;
             let dialog = java.object(builder, c"show", c"()Landroid/app/AlertDialog;", &[])?;
             // SAFETY: Java has just handed it out. It is kept for the other threads, and never given back, because the app ends with it.

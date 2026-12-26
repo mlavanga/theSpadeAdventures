@@ -22,6 +22,7 @@ pub struct Graphics {
     /// Width and height of the 3D image in pixels.
     pub smallest: (u32, u32),
     pub largest: (u32, u32),
+    pub handheld: Handheld,
     /// Milliseconds per frame.
     pub smooth: f32,
     pub sharp: f32,
@@ -38,6 +39,14 @@ pub struct Graphics {
     pub glow: Glow,
     pub in_the_air: InTheAir,
     pub light: Light,
+}
+
+/// Where the app on a phone or a tablet stops.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Handheld {
+    pub largest: (u32, u32),
+    pub reach: f32,
 }
 
 /// How the automatic level changes the view, and what it does not judge.
@@ -227,6 +236,15 @@ impl Light {
 }
 
 impl Graphics {
+    /// The same for a phone or a tablet: nothing is drawn larger or farther than [`Handheld`] says.
+    fn in_the_hand(mut self) -> Self {
+        let Handheld { largest, reach } = self.handheld;
+        let last = self.step_of(reach);
+        self.steps.truncate(last + 1);
+        self.largest = largest;
+        self
+    }
+
     /// The row of the table with this reach, or the nearest one.
     pub fn step_of(&self, reach: f32) -> usize {
         let distance = |step: &Step| (step.reach - reach).abs();
@@ -253,7 +271,7 @@ impl Graphics {
     }
 }
 
-/// Everything in `assets/data/graphics.ron`.
+/// Everything in `assets/data/graphics.ron` that this device may use.
 pub fn graphics() -> &'static Graphics {
     static GRAPHICS: LazyLock<Graphics> = LazyLock::new(|| {
         let text = include_str!("../../../assets/data/graphics.ron");
@@ -262,7 +280,11 @@ pub fn graphics() -> &'static Graphics {
         let sun = &mut graphics.light.to_sun;
         let length = sun.iter().map(|part| part * part).sum::<f32>().sqrt();
         sun.iter_mut().for_each(|part| *part /= length);
-        graphics
+        if cfg!(target_os = "android") {
+            graphics.in_the_hand()
+        } else {
+            graphics
+        }
     });
     &GRAPHICS
 }
@@ -307,6 +329,28 @@ mod tests {
             assert!((now.air - last.air).abs() < 0.003, "{last:?} -> {now:?}");
             assert!(now.shadow_reach >= last.shadow_reach && now.shadow_size >= last.shadow_size);
             last = now;
+        }
+    }
+
+    #[test]
+    fn a_phone_draws_no_more_than_alto() {
+        let whole = || ron::from_str::<Graphics>(include_str!("../../../assets/data/graphics.ron")).unwrap();
+        let phone = whole().in_the_hand();
+        let last = phone.steps[phone.steps.len() - 1];
+        assert_eq!(phone.steps, whole().steps[..phone.steps.len()]);
+        assert_eq!((last.reach, last.shadow_size), (whole().alto.reach, 2048));
+        assert_eq!(phone.at(9.0), last, "nothing leads beyond it");
+        for (window, size) in [
+            ((2340, 1080), (2340.0, 1080.0)),
+            ((3120, 1440), (2340.0, 1080.0)),
+            ((3200, 2136), (1618.0, 1080.0)),
+        ] {
+            let most = Range::of(window, &phone).most;
+            let drawn = (window.0 as f32 * most, window.1 as f32 * most);
+            assert!(
+                (drawn.0 - size.0).abs() < 1.0 && (drawn.1 - size.1).abs() < 1.0,
+                "{window:?}: {drawn:?}"
+            );
         }
     }
 

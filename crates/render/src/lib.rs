@@ -17,8 +17,14 @@ mod repeat;
 mod sight;
 
 use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::mesh::allocator::MeshAllocatorSettings;
 
 pub use order::Rings;
+
+/// Largest block of memory for the shapes of the forest, in bytes. A full block grows by half, and while the graphics chip copies it the old and the
+/// new one are both there. The engine allows 512 MB: on a phone with a far view one block had 306.
+const BLOCK: u64 = 64 << 20;
 
 /// Registers everything this crate contributes to the game.
 #[derive(Debug, Default, Clone, Copy)]
@@ -38,5 +44,10 @@ impl Plugin for RenderPlugin {
         app.add_plugins(beat::plugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(repeat::plugin);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            let mut settings = MeshAllocatorSettings::default();
+            (settings.max_slab_size, settings.large_threshold) = (BLOCK, BLOCK / 2);
+            render.insert_resource(settings);
+        }
     }
 }

@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 use bevy::android::ANDROID_APP;
 use bevy::android::android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, WindowManagerFlags};
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{WgpuFeatures, WgpuLimits, WgpuSettings};
 use bevy::window::WindowFocused;
+use ts_i18n::{Value, key};
 
 use crate::away::AwayPlugin;
 
@@ -26,12 +29,8 @@ const FAREWELL: Duration = Duration::from_millis(300);
 
 /// Longest technical detail that is shown.
 const LONGEST: usize = 200;
-/// A stand-in until `assets/i18n/it/ui.ftl` has a text for phones. `guasto-finestra` speaks of drivers and of the program for the browser beside it.
-const STOPPED: &str = "Il gioco si è fermato. La partita salvata non è andata persa.\n\n\
-    Se succede ogni volta, il chip grafico di questo dispositivo non basta: al gioco serve Vulkan. Installa gli aggiornamenti di Android \
-    e riprova. Se non cambia niente, apri il gioco nel browser o su un altro dispositivo.\n\n\
-    Dettaglio tecnico: ";
-const CLOSE: &str = "Chiudi";
+/// How the engine begins its complaint if there is no graphics chip that it could use.
+const NO_CHIP: &str = "Unable to find a GPU";
 
 /// The thread of the game. As long as it does not answer the system nothing on the screen moves, not even a message.
 static GAME: OnceLock<ThreadId> = OnceLock::new();
@@ -47,6 +46,34 @@ pub fn assets() -> String {
 pub fn window() -> Window {
     Window {
         title: crate::TITLE.into(),
+        ..default()
+    }
+}
+
+/// The game takes no more of a graphics chip than a browser gives it. It is made for that and tested with it. With everything that Vulkan offers the
+/// engine leaves the choice of what is drawn to the chip, and the driver of a Galaxy S26 Ultra (Adreno 840) gives up three seconds after the
+/// start: `Device is lost`. On a virtual phone nothing of that is seen.
+pub fn graphics() -> RenderPlugin {
+    let limits = WgpuLimits {
+        max_storage_buffers_per_shader_stage: 0,
+        max_storage_textures_per_shader_stage: 0,
+        max_dynamic_storage_buffers_per_pipeline_layout: 0,
+        max_storage_buffer_binding_size: 0,
+        max_compute_workgroup_storage_size: 0,
+        max_compute_invocations_per_workgroup: 0,
+        max_compute_workgroup_size_x: 0,
+        max_compute_workgroup_size_y: 0,
+        max_compute_workgroup_size_z: 0,
+        max_compute_workgroups_per_dimension: 0,
+        ..WgpuLimits::unlimited()
+    };
+    let settings = WgpuSettings {
+        disabled_features: Some(WgpuFeatures::all() - WgpuFeatures::DEPTH_CLIP_CONTROL),
+        constrained_limits: Some(limits),
+        ..default()
+    };
+    RenderPlugin {
+        render_creation: settings.into(),
         ..default()
     }
 }
@@ -114,8 +141,14 @@ fn tell(reason: &str) {
     // Nobody would close the message while a script plays.
     let is_told = HAS_STOPPED.swap(!cfg!(feature = "testhooks"), Ordering::Relaxed);
     if !is_told && !cfg!(feature = "testhooks") {
-        let reason = reason.chars().take(LONGEST);
-        system::tell(crate::TITLE, STOPPED.chars().chain(reason).collect(), CLOSE);
+        let text = if reason.starts_with(NO_CHIP) {
+            key!("guasto-telefono-vecchio")
+        } else {
+            key!("guasto-telefono")
+        };
+        let reason: String = reason.chars().take(LONGEST).collect();
+        let text = ts_i18n::fill(text, &[("motivo", Value::from(reason))]);
+        system::tell(crate::TITLE, text, ts_i18n::text(key!("guasto-chiudi")).into_owned());
     }
 }
 

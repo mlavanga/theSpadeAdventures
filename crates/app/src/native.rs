@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
 use bevy::window::WindowResolution;
 
 #[cfg(not(feature = "testhooks"))]
@@ -52,6 +53,11 @@ pub fn window() -> Window {
     // counts on the size.
     window.set_maximized(!cfg!(feature = "testhooks"));
     window
+}
+
+/// Whatever the graphics chip offers.
+pub fn graphics() -> RenderPlugin {
+    RenderPlugin::default()
 }
 
 /// Before the engine looks for a graphics card. False if the game cannot start; the player has been told.

@@ -56,5 +56,62 @@ game, `adb uninstall thespade.adventures` removes it with its saved game.
 Or with adb over Wi-Fi: *Developer options → Wireless debugging → Pair device with pairing code* shows an address and a code; then `adb pair <address> <code>`,
 `adb connect <address on the page before>`, and the commands of part 1.
 
-*What has been tried: every command of part 1 on a virtual phone with Android 16. The names in the settings of Samsung and Xiaomi are from memory; they may
-differ a little on your devices.*
+## 3. Let the phone test itself
+
+One command does everything that a computer can find out by itself. It takes about eight minutes, and the phone lies still, unlocked. If something is in the way
+it says in one sentence what to press, waits, and goes on by itself.
+
+```bash
+node /home/mea/Documents/amazing_game/artifacts/wt/e2e/touch/phone.mjs
+```
+
+**You prepare:** the battery at 60 % or more, power saving off, the steps *Once, on the phone* of part 1 (Auto Blocker off, then USB debugging on), and the cable.
+Your own games, pictures and messages are not touched: of the log only what concerns this game is kept, and there is no picture of anything else.
+
+| Minute | What the phone does |
+|---|---|
+| 0 to 1 | Perhaps two questions: *Allow USB debugging?* and *Play Protect*. The game with a door for scripts is installed and starts for the first time |
+| 1 to 3 | Zeno stands, runs, swings from vine to vine and fights, while the script counts the pictures; it touches the menus like a finger |
+| 3 | Home key and back, the back key, a finger on the stick; Android ends the app, *Continua* brings the same place back |
+| 3 to 8 | The same at *Bassa*, *Media* and *Alta*; map, sheet and options; then it plays on, to see whether heat makes it slower |
+| At the end | The app for players replaces the one for scripts and opens. A report stands in the terminal; the folder of the report also has the pictures |
+
+*Ctrl+C* stops it at any time and puts everything back. `--minutes 5` makes it shorter: the most important comes first.
+
+**Then you play**, without the cable if you like:
+
+1. *Nuova partita*, any hero. Left thumb to run, right thumb to look around. Climb the ladder at the first tree, catch four vines in a row.
+2. Fight with the large button, both powers and the dodge; change the weapon. Then open the map, tap on a place and let the hero go there.
+3. Turn the phone round so that the hole for the camera is on the other side. Lock it, unlock it. Let somebody call you. Try the loudspeaker and headphones.
+
+**You tell us:** Where did it jerk? What did you press by mistake, or not hit at once? What did a thumb cover, what was too small to read? Did the phone get
+warm? What did you look for and not find? One word for each is enough.
+
+**Undo everything:** hold the icon of the game, *Uninstall* (or `adb uninstall thespade.adventures`); its saved game goes too. *Developer options*: *USB debugging*
+off, and *Revoke USB debugging authorisations* (*Revoca autorizzazioni debug USB*) if this laptop is not to be trusted any longer. *Auto Blocker*: on. The script puts back
+by itself what it changes (the screen that stays on at the cable), and a game that you had saved before.
+
+## 4. What came out on the Galaxy S26 Ultra
+
+26 December 2026: SM-S948B, Android 17, Adreno 840, screen 2340 x 1080 at 60 and 120 Hz. The script played for seven and a half minutes over Wi-Fi.
+
+| | Result |
+|---|---|
+| Pictures a second | 60 standing, running, swinging (8 vines) and fighting, 95 % of them within 18.6 ms, the longest one 36 ms. The same at *Bassa*, *Media* and *Alta*, and after seven minutes |
+| Start | 2.2 s until the title, the second time 1.9 s |
+| Memory | 1.4 to 1.6 GB, 0.9 GB of it for graphics |
+| Heat | battery from 27.8 to 28.6 degrees; Android never slowed the phone down |
+| By touch | menus, new game, stick, ladder, vines, fight, map, sheet, options, back key, home key and return, *Continua* after Android had ended the app |
+
+Two things had to be repaired for it:
+
+- **The game ended three seconds after the start.** The driver of the Adreno 840 gave up when the engine let the graphics chip sort out by itself what is in the
+  picture. The app now asks only for what the version for WebGL2 needs as well (`crates/app/src/android.rs`). A phone without Vulkan gets a message that says so.
+- **It used 1.4 GB for graphics alone**, because *Automatica* went up to the highest step. Phones and tablets now stop at *Alta* (`handheld` in
+  `assets/data/graphics.ron`), and meshes lie in blocks of 64 MB instead of 512 (`crates/render/src/lib.rs`).
+
+`adb devices` can also show the phone without a cable, over Wi-Fi. Then `adb -e` means the phone and not the virtual one: scripts always name the device
+(`-s emulator-5554`).
+
+*Not tried on a real device: a tablet, a phone with another graphics chip, calls and headphones, the game in the browser of a phone. The names in the settings of
+Samsung and Xiaomi are from memory; they may differ a little on your devices.*

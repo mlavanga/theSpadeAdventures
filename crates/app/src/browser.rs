@@ -1,6 +1,7 @@
 //! The browser: `web/boot.js` starts the program and listens to the two events that are sent here.
 
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
 use js_sys::{Array, Function, Object, Reflect};
 use ts_contracts::CANVAS;
 use wasm_bindgen::prelude::*;
@@ -21,6 +22,11 @@ pub fn window() -> Window {
         prevent_default_event_handling: false,
         ..default()
     }
+}
+
+/// Whatever the graphics chip offers.
+pub fn graphics() -> RenderPlugin {
+    RenderPlugin::default()
 }
 
 /// `boot.js` has looked at the browser and its graphics card already, and has told the player if the game cannot start.

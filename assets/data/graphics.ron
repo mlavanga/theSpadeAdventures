@@ -4,6 +4,11 @@
     smallest: (1280, 720),
     largest: (2560, 1440),
 
+    // The app on a phone or a tablet goes no further than this, however fast it is: nobody sees more on so small a screen, and it would cost memory,
+    // battery and heat. largest: as above; reach: the last row of `steps`. On a Galaxy S26 Ultra "Automatica" climbed to 3.00 within half a minute,
+    // and the game took 2.2 GB.
+    handheld: (largest: (2560, 1080), reach: 1.60),
+
     // Milliseconds per frame: with "60 frames per second" in the options, and without it.
     smooth: 16.667,
     sharp: 33.333,
