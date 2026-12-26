@@ -22,6 +22,8 @@ const LET_GO: f32 = 4.0;
 const CATCH_UP: f32 = 0.1;
 /// Seconds in which one stretch of the rush of air turns into the next, and in which it begins: a swing is short.
 const QUICK: f32 = 0.2;
+/// Seconds in which somebody falls silent who has something else to say.
+const BREAK_OFF: f32 = 0.06;
 /// Nobody hears a bed that is softer, as a share of its loudness: it gives its voice back.
 const SILENT: f32 = 0.004;
 
@@ -45,6 +47,8 @@ pub struct Moment<'a> {
     pub is_watched: bool,
     /// The storyteller says something: a line of the story has just appeared.
     pub is_told: bool,
+    /// Somebody of the village talks to the hero.
+    pub is_talking: bool,
     /// How fast the hero flies or swings, in metres per second. 0 on his feet: the wind of a runner would only be in the way.
     pub speed: f32,
     /// Finds a part of the forest: its middle and its radius.
@@ -78,8 +82,8 @@ pub struct Director {
     last: f64,
     /// The speed as it is heard.
     speed: f32,
-    /// How far the music has stepped back, from 0 to 1.
-    hushed: f32,
+    /// How far forest and music have stepped back, from 0 to 1.
+    hushed: [f32; 2],
 }
 
 /// A sound that never ends, as it has to be at this moment.
@@ -126,7 +130,7 @@ impl Director {
             rush: vec![Bedding::default(); library.forest.rush.len()],
             last: 0.0,
             speed: 0.0,
-            hushed: 0.0,
+            hushed: [0.0; 2],
             library,
         }
     }
@@ -197,6 +201,12 @@ impl Director {
         self.stock.begin(now, ear, sound, asked, out);
     }
 
+    /// Lets everything fade that still sounds of an entry.
+    pub fn break_off(&mut self, now: f64, sound: usize, out: &mut impl Output) {
+        let voices = &mut self.stock.voices;
+        voices.break_off(now, sound, BREAK_OFF, |slot| out.stop(slot, BREAK_OFF));
+    }
+
     /// Goes on: everything follows the listener, the forest lives, and the music plays.
     pub fn go_on(&mut self, now: f64, moment: &Moment, out: &mut impl Output) {
         let passed = ((now - self.last) as f32).clamp(0.0, 0.1);
@@ -211,16 +221,25 @@ impl Director {
         self.make_music(now, moment, out);
     }
 
-    /// The music makes room for the storyteller, and for whoever cries or gets ready to strike near the hero.
+    /// The music makes room for the storyteller, and for whoever cries or gets ready to strike near the hero. When somebody talks to him,
+    /// the forest does so as well.
     fn step_back(&mut self, now: f64, passed: f32, moment: &Moment) {
         let hush = &self.library.mix.hush;
         let voices = &mut self.stock.voices;
-        self.hushed = if moment.is_told || voices.is_somebody_speaking(now, &moment.ear) {
-            (self.hushed + passed / hush.down).min(1.0)
-        } else {
-            (self.hushed - passed / hush.up).max(0.0)
-        };
-        voices.balance(moment.is_paused, smooth(self.hushed));
+        let is_spoken = moment.is_told || voices.is_somebody_speaking(now, &moment.ear);
+        for (hushed, steps_back) in self
+            .hushed
+            .iter_mut()
+            .zip([moment.is_talking, moment.is_talking || is_spoken])
+        {
+            *hushed = if steps_back {
+                (*hushed + passed / hush.down).min(1.0)
+            } else {
+                (*hushed - passed / hush.up).max(0.0)
+            };
+        }
+        let [forest, music] = self.hushed.map(smooth);
+        voices.balance(moment.is_paused, forest, music);
     }
 
     /// Wind, water and insects never end, and never come round again.
@@ -534,6 +553,7 @@ mod tests {
         is_paused: false,
         is_watched: false,
         is_told: false,
+        is_talking: false,
         speed: 0.0,
         home: &|_| None,
     };

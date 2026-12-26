@@ -4,6 +4,7 @@
 //! - `waves/`: every variant of every sound.
 //! - `minute.wav`: one minute of play, from the village over some vines to the mud pit, and a fight. The same with only one group of
 //!   sounds says what covers what: `minute-effects.wav`, `minute-forest.wav`, `minute-music.wav`.
+//! - `village.wav`: everybody in the village says three pages, and then what the story brings: flask, quests and bell.
 //! - `places/`: the forest alone, in every part of it, high up in the trees and near an enemy.
 //! - One file for every mood of the music, and with a number of seconds `forest.wav`: the forest alone for as long as that.
 
@@ -113,6 +114,9 @@ fn main() {
         let minute = play(&mut director, &mut mixer);
         write(&folder.join(format!("minute{name}.wav")), RATE, 2, &minute);
     }
+    let (mut villagers, mut stage) = again(library.clone());
+    let sides = village(&mut villagers, &mut stage);
+    write(&folder.join("village.wav"), RATE, 2, &sides);
     std::fs::create_dir_all(folder.join("places")).expect("a folder for the places");
     for (name, place, height, is_watched) in [
         ("bosco", None, 2.0, false),
@@ -135,6 +139,7 @@ fn main() {
             is_paused: false,
             is_watched,
             is_told: false,
+            is_talking: false,
             speed: 0.0,
             home: &home,
         };
@@ -210,10 +215,51 @@ fn listen(director: &mut Director, mixer: &mut Mixer, mood: Option<&str>, second
         is_paused: false,
         is_watched: matches!(mood, Some("fight" | "boss")),
         is_told: false,
+        is_talking: false,
         speed: 0.0,
         home: &home,
     };
     go(director, mixer, seconds as f32, moment, |_, _, _, _| {})
+}
+
+/// Everybody has eight seconds and talks during six of them. A quest begins after the first talk. The level comes with the end of a quest.
+fn village(director: &mut Director, mixer: &mut Mixer) -> Vec<f32> {
+    let people = ["mirta", "ambra", "toro", "iara", "zeno"];
+    let pages = people
+        .iter()
+        .enumerate()
+        .flat_map(|(index, name)| [1.0, 3.0, 5.0].map(|page| (8.0 * index as f32 + page, format!("{name}-voce"))));
+    let news = [
+        (7.3, "ErrandNew"),
+        (41.0, "Sip"),
+        (44.0, "ErrandDone"),
+        (48.0, "ErrandDone"),
+        (48.0, "LevelUp"),
+        (52.0, "Bell"),
+    ];
+    let score: Vec<(f32, String)> = pages.chain(news.map(|(at, name)| (at, name.into()))).collect();
+    let moment = |time: f32| Moment {
+        ear: Ear {
+            at: VILLAGE + Vec3::new(0.0, 2.6, 5.0),
+            ..Ear::default()
+        },
+        height: 2.6,
+        mood: Some("roam"),
+        is_paused: false,
+        is_watched: false,
+        is_told: false,
+        is_talking: time < 40.0 && (1.0..7.0).contains(&(time % 8.0)),
+        speed: 0.0,
+        home: &home,
+    };
+    go(director, mixer, 60.0, moment, |director, mixer, ear, time| {
+        for (_, name) in score
+            .iter()
+            .filter(|(at, _)| (*at..*at + (FRAME * CHUNK) as f32 / RATE as f32).contains(&time))
+        {
+            sound(director, mixer, ear, name, Some(VILLAGE + Vec3::Y * 1.5), 12.0);
+        }
+    })
 }
 
 /// One minute of play. The times are those of the game: a step every third of a second, blows as in `weapons.ron`, and an enemy that is
@@ -333,6 +379,7 @@ fn play(director: &mut Director, mixer: &mut Mixer) -> Vec<f32> {
             is_paused: false,
             is_watched: (31.0..58.0).contains(&time),
             is_told: false,
+            is_talking: false,
             speed: speed(time),
             home: &home,
         }

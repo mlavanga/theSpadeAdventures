@@ -3,7 +3,8 @@
 //
 // The next weapon: `<key>` when it strikes or shoots, and `<key>-colpo` for what it adds when it meets something.
 // The next power: `<key>`. The next enemy: `<key>` when it is struck, `<key>-voce` before it strikes, `<key>-cade` when it falls.
-// Whoever has none of the three borrows those of the first of its family. `late: true` for everything that the title does not need.
+// Whoever has none of the three borrows those of the first of its family. The next person of the village: `<key>-voce` for each page.
+// `late: true` for everything that the title does not need.
 // Any other sound that the game plays has the name of `ts_contracts::Sound`. A test of crates/audio says which entry is missing.
 // One more voice of the forest: a sound and an entry under `forest`. One more mood of the music: an entry under `music`.
 // Hertz, seconds, metres, decibels. Fields that are left out keep the default of crates/audio/src/library.rs and layers.rs.
@@ -18,8 +19,8 @@
         // What is left of forest and music during a pause.
         paused: -9.0,
         // The music steps back while somebody speaks within so many metres, or gets ready to strike: every sound with `speaks`. For a line
-        // of the story it does so for `line` seconds.
-        hush: (by: -6.5, within: 26.0, down: 0.12, up: 0.9, line: 4.0),
+        // of the story it does so for `line` seconds. While somebody of the village talks to the hero, the forest steps back as well.
+        hush: (by: -6.5, forest: -4.0, within: 26.0, down: 0.12, up: 0.9, line: 4.0),
         // Full loudness up to here: the camera is a few metres behind the hero.
         near: 8.0,
         width: 0.85,
@@ -127,11 +128,11 @@
             step: 0.29, key: 33, scale: [0, 1, 3, 5, 7, 8, 10], bar: 16,
             chords: [[0, 7, 12], [0, 7, 13], [-4, 3, 8], [1, 8, 13]],
             parts: [
-                (sound: "tamburo", beat: "x.....xxx.......", plays: Key, gain: 0.0),
-                (sound: "tamburo", beat: "....x.......x.o.", chance: 0.5, plays: Key, octave: 1, gain: -7.0, side: 0.3),
-                (sound: "corda", beat: "x...x...x...x.x.", plays: Root, octave: 0, gain: -4.0, side: -0.15),
-                (sound: "coro", beat: "x...............", plays: Chord, octave: 1, gain: -7.0),
-                (sound: "tamburello", beat: "..o...o...x...xx", chance: 0.5, plays: Key, octave: 1, gain: -10.0, side: 0.35),
+                (sound: "tamburo", beat: "x.....xxx.......", plays: Key, gain: -1.2),
+                (sound: "tamburo", beat: "....x.......x.o.", chance: 0.5, plays: Key, octave: 1, gain: -8.2, side: 0.3),
+                (sound: "corda", beat: "x...x...x...x.x.", plays: Root, octave: 0, gain: -5.2, side: -0.15),
+                (sound: "coro", beat: "x...............", plays: Chord, octave: 1, gain: -8.2),
+                (sound: "tamburello", beat: "..o...o...x...xx", chance: 0.5, plays: Key, octave: 1, gain: -11.2, side: 0.35),
             ],
         ),
         // The heart of the forest burns again: D major, bells and choir. It comes out of the last chord of the fanfare.
@@ -217,7 +218,7 @@
             ],
         ),
         "Land-fango": (
-            takes: 2, loose: 0.10, pitch: 0.05, gain: -5.0, reach: 55.0, echo: 0.16, rate: 16000, late: true,
+            takes: 3, loose: 0.10, pitch: 0.05, gain: -5.0, reach: 55.0, echo: 0.16, rate: 16000, late: true,
             layers: [
                 Tone(hz: [110.0, 42.0], shape: (0.003, 0.010, 0.22), gain: 1.0),
                 Air(hz: [900.0, 300.0], q: 0.6, shape: (0.003, 0.03, 0.26), gain: 1.4, is_soft: true),
@@ -883,6 +884,65 @@
             ],
         ),
 
+        // ---- The people of the village. `<key>-voce` is what somebody murmurs while a page is read: no words, only who he is.
+
+        // Mirta: dry and warm. Twice through her closed mouth, and then a sigh about all this haste.
+        "mirta-voce": (
+            takes: 3, loose: 0.12, pitch: 0.03, gain: -12.0, reach: 40.0, speaks: true, echo: 0.10, rate: 22050, late: true,
+            layers: [
+                Throat(hz: [190.0, 208.0, 182.0], shape: (0.020, 0.045, 0.14), rough: 0.28, breath: 0.16, gain: 0.9,
+                       mouth: [([300.0, 340.0, 300.0], 3.0, 1.0), ([1150.0], 5.0, 0.35), ([2500.0], 6.0, 0.20)]),
+                Throat(at: 0.15, hz: [200.0, 220.0, 194.0], shape: (0.020, 0.045, 0.16), rough: 0.28, breath: 0.16, gain: 0.8,
+                       mouth: [([300.0, 350.0, 320.0], 3.0, 1.0), ([1150.0], 5.0, 0.35), ([2500.0], 6.0, 0.20)]),
+                Throat(at: 0.33, hz: [222.0, 208.0, 180.0, 156.0], shape: (0.030, 0.13, 0.27), rough: 0.32, breath: 0.22, gain: 1.0,
+                       mouth: [([380.0, 620.0, 590.0, 500.0], 5.0, 1.0), ([1300.0, 1700.0, 1650.0, 1500.0], 6.0, 1.10), ([2750.0], 7.0, 0.45)]),
+            ],
+        ),
+        // Ambra: few words, a breath of scorn, and an eyebrow that goes up.
+        "ambra-voce": (
+            takes: 3, loose: 0.12, pitch: 0.03, gain: -12.0, reach: 40.0, speaks: true, echo: 0.10, rate: 22050, late: true,
+            layers: [
+                Air(hz: [1500.0, 1000.0], q: 1.5, shape: (0.020, 0.01, 0.08), gain: 0.10),
+                Throat(at: 0.035, hz: [220.0, 247.0, 204.0], shape: (0.020, 0.055, 0.17), rough: 0.10, breath: 0.16, gain: 1.0,
+                       mouth: [([520.0, 860.0, 740.0], 5.0, 1.0), ([1150.0, 1450.0, 1350.0], 6.0, 1.0), ([2900.0], 7.0, 0.45)]),
+                Throat(at: 0.22, hz: [208.0, 233.0, 311.0], shape: (0.025, 0.09, 0.22), rough: 0.08, breath: 0.14, gain: 0.9,
+                       mouth: [([500.0, 830.0, 800.0], 5.0, 1.0), ([1150.0, 1500.0, 1600.0], 6.0, 1.0), ([2950.0], 7.0, 0.45)]),
+            ],
+        ),
+        // Toro: from deep in the chest, round and slow.
+        "toro-voce": (
+            takes: 3, loose: 0.12, pitch: 0.03, gain: -12.0, reach: 40.0, speaks: true, echo: 0.10, rate: 16000, late: true,
+            layers: [
+                Throat(hz: [80.0, 96.0, 92.0, 78.0], shape: (0.06, 0.17, 0.25), rough: 0.14, breath: 0.08, gain: 1.0,
+                       mouth: [([220.0, 380.0, 400.0, 330.0], 3.5, 1.0), ([640.0, 700.0, 740.0, 680.0], 6.0, 0.7), ([2250.0], 8.0, 0.15)]),
+                Throat(at: 0.34, hz: [88.0, 80.0, 66.0], shape: (0.06, 0.13, 0.33), rough: 0.16, breath: 0.10, gain: 0.85,
+                       mouth: [([350.0, 270.0, 220.0], 3.5, 1.0), ([720.0, 660.0, 640.0], 6.0, 0.5), ([2200.0], 8.0, 0.10)]),
+            ],
+        ),
+        // Iara: one breath that rises and falls like water.
+        "iara-voce": (
+            takes: 3, loose: 0.08, pitch: 0.03, gain: -15.0, reach: 40.0, speaks: true, echo: 0.16, rate: 16000, late: true,
+            layers: [
+                Throat(hz: [262.0, 294.0, 349.0, 330.0, 277.0, 233.0], shape: (0.12, 0.34, 0.38), rough: 0.03, breath: 0.30, gain: 1.0,
+                       mouth: [([320.0, 400.0, 560.0, 540.0, 430.0, 340.0], 3.5, 1.0), ([780.0, 850.0, 1020.0, 980.0, 860.0, 780.0], 6.0, 0.8), ([2800.0], 8.0, 0.40)]),
+            ],
+        ),
+        // Zeno: quick, and already at the next thought. A tool clicks between two of them.
+        "zeno-voce": (
+            takes: 3, loose: 0.12, pitch: 0.03, gain: -12.5, reach: 40.0, speaks: true, echo: 0.10, rate: 22050, late: true,
+            layers: [
+                Throat(hz: [148.0, 166.0, 156.0], shape: (0.014, 0.050, 0.13), rough: 0.08, breath: 0.10, gain: 0.9,
+                       mouth: [([320.0, 520.0, 460.0], 4.0, 0.6), ([1500.0, 1850.0, 1750.0], 5.0, 2.2), ([2550.0], 6.0, 1.2)]),
+                Throat(at: 0.11, hz: [172.0, 180.0, 160.0], shape: (0.014, 0.045, 0.12), rough: 0.08, breath: 0.10, gain: 0.8,
+                       mouth: [([320.0, 460.0, 420.0], 4.0, 0.6), ([1700.0, 2050.0, 1950.0], 5.0, 2.2), ([2650.0], 6.0, 1.2)]),
+                Throat(at: 0.21, hz: [156.0, 164.0, 150.0], shape: (0.014, 0.050, 0.12), rough: 0.08, breath: 0.10, gain: 0.9,
+                       mouth: [([320.0, 560.0, 480.0], 4.0, 0.6), ([1400.0, 1700.0, 1650.0], 5.0, 2.2), ([2500.0], 6.0, 1.2)]),
+                Throat(at: 0.33, hz: [164.0, 184.0, 214.0], shape: (0.014, 0.075, 0.21), rough: 0.08, breath: 0.12, gain: 1.0,
+                       mouth: [([320.0, 500.0, 440.0], 4.0, 0.6), ([1600.0, 1950.0, 2100.0], 5.0, 2.2), ([2650.0], 6.0, 1.2)]),
+                Strike(at: 0.30, hz: 1150.0, contact: 0.0009, gain: 0.10, times: (2, 0.028), rings: [(1.0, 1.0, 0.018), (1.63, 0.7, 0.012)]),
+            ],
+        ),
+
         // ---- Story
 
         "Seed": (
@@ -937,6 +997,61 @@
                 Strike(at: 0.56, hz: 880.0, contact: 0.00068, gain: 0.35, rings: [(1.0, 1.0, 1.5), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
                 Strike(at: 0.84, hz: 1174.7, contact: 0.00051, gain: 0.32, rings: [(1.0, 1.0, 1.8), (2.0, 0.3, 0.8), (4.0, 0.1, 0.4)]),
                 Strike(at: 1.12, hz: 1480.0, contact: 0.00041, gain: 0.32, rings: [(1.0, 1.0, 2.2), (2.0, 0.3, 1.0), (4.0, 0.1, 0.4)]),
+            ],
+        ),
+
+        // The hero drinks Linfa: the stopper, two gulps, and a glow that spreads.
+        "Sip": (
+            takes: 3, loose: 0.02, pitch: 0.015, gain: -9.0, reach: 40.0, echo: 0.18, rate: 16000, late: true,
+            layers: [
+                Drops(count: 1, over: 0.001, each: (0.030, 0.036), hz: (560.0, 680.0), climb: 1.2, gain: 0.9),
+                Air(hz: [1500.0, 900.0], q: 0.9, shape: (0.001, 0.002, 0.030), gain: 0.25),
+                Tone(at: 0.14, hz: [190.0, 400.0], shape: (0.022, 0.015, 0.09), overtones: [1.0, 0.45, 0.18], gain: 0.55),
+                Drops(at: 0.14, count: 6, over: 0.08, early: 1.0, each: (0.018, 0.042), hz: (380.0, 1000.0), climb: 0.9, gain: 0.8),
+                Tone(at: 0.33, hz: [210.0, 460.0], shape: (0.022, 0.015, 0.09), overtones: [1.0, 0.45, 0.18], gain: 0.5),
+                Drops(at: 0.33, count: 6, over: 0.08, early: 1.0, each: (0.018, 0.042), hz: (430.0, 1150.0), climb: 0.9, gain: 0.7),
+                Strike(at: 0.50, hz: 880.0, contact: 0.0010, gain: 0.20, rings: [(1.0, 1.0, 0.90), (2.0, 0.25, 0.45)]),
+                Strike(at: 0.62, hz: 1174.7, contact: 0.0008, gain: 0.18, rings: [(1.0, 1.0, 1.00), (2.0, 0.20, 0.45)]),
+                Air(at: 0.50, hz: [600.0, 950.0, 700.0], q: 1.4, shape: (0.10, 0.04, 0.30), gain: 0.14, is_soft: true),
+            ],
+        ),
+        // A quest begins: a knock on wood, and three notes that climb and leave the question open.
+        "ErrandNew": (
+            gain: -10.0, echo: 0.35, rate: 16000, late: true,
+            layers: [
+                Tone(hz: [165.0, 110.0], shape: (0.003, 0.0, 0.18), gain: 0.5),
+                Strike(hz: 440.0, contact: 0.0030, gain: 0.8, rings: [(1.0, 1.0, 0.80), (2.0, 0.12, 0.45), (5.43, 0.14, 0.12)]),
+                Strike(at: 0.13, hz: 587.3, contact: 0.0025, gain: 0.8, rings: [(1.0, 1.0, 0.90), (2.0, 0.12, 0.45), (5.43, 0.12, 0.10)]),
+                Strike(at: 0.29, hz: 659.3, contact: 0.0022, gain: 0.9, rings: [(1.0, 1.0, 1.10), (2.0, 0.14, 0.60), (5.43, 0.10, 0.10)]),
+                Tone(at: 0.29, hz: [659.3], shape: (0.12, 0.10, 0.50), overtones: [1.0, 0.22, 0.08], vibrato: (0.006, 4.8), gain: 0.16),
+            ],
+        ),
+        // It is finished: the same notes come home, into a chord that is warm like a fire.
+        "ErrandDone": (
+            gain: -12.0, echo: 0.40, rate: 16000, late: true,
+            layers: [
+                Tone(hz: [110.0, 73.4], shape: (0.004, 0.0, 0.40), gain: 0.45),
+                Tone(hz: [146.8], shape: (0.14, 0.75, 1.30), overtones: [1.0, 0.65, 0.35, 0.18], choir: (3, 0.006), gain: 0.32),
+                Tone(hz: [220.0], shape: (0.18, 0.70, 1.30), overtones: [1.0, 0.50, 0.24], choir: (3, 0.006), gain: 0.30),
+                Tone(at: 0.34, hz: [370.0], shape: (0.20, 0.45, 1.20), overtones: [1.0, 0.35, 0.12], choir: (3, 0.006), gain: 0.22),
+                Strike(hz: 440.0, contact: 0.0030, gain: 0.55, rings: [(1.0, 1.0, 1.10), (2.0, 0.12, 0.50), (5.43, 0.12, 0.12)]),
+                Strike(at: 0.16, hz: 659.3, contact: 0.0025, gain: 0.55, rings: [(1.0, 1.0, 0.90), (2.0, 0.12, 0.45), (5.43, 0.10, 0.10)]),
+                Strike(at: 0.34, hz: 587.3, contact: 0.0025, gain: 0.65, rings: [(1.0, 1.0, 1.60), (2.0, 0.14, 0.70), (5.43, 0.10, 0.12)]),
+                Strike(at: 0.52, hz: 293.7, contact: 0.0040, gain: 0.60, rings: [(1.0, 1.0, 1.60), (2.0, 0.20, 0.80), (5.43, 0.08, 0.12)]),
+            ],
+        ),
+        // The bell of the village. It has a dent, and so its low voice trembles.
+        "Bell": (
+            takes: 2, loose: 0.01, gain: -7.0, reach: 170.0, near: 20.0, echo: 0.50, rate: 16000, late: true,
+            layers: [
+                Strike(hz: 246.95, contact: 0.0012, gain: 0.55, rings: [(1.0, 1.0, 5.2)]),
+                Strike(hz: 493.9, contact: 0.0009, gain: 1.0, rings: [(1.0, 0.50, 4.4), (1.0045, 0.35, 4.0)]),
+                Strike(hz: 493.9, contact: 0.0009, gain: 1.0, rings: [(1.2, 0.60, 3.2), (1.5, 0.22, 2.0)]),
+                Strike(hz: 987.8, contact: 0.0008, gain: 1.0, rings: [(1.0, 0.70, 2.3), (1.0045, 0.35, 2.1)]),
+                Strike(hz: 493.9, contact: 0.0006, gain: 1.0,
+                       rings: [(2.52, 0.24, 1.2), (2.67, 0.26, 1.0), (3.0, 0.30, 0.9), (4.1, 0.20, 0.55), (5.4, 0.12, 0.35), (6.8, 0.07, 0.20)]),
+                // The clapper
+                Air(hz: [1800.0, 900.0], q: 0.7, shape: (0.001, 0.002, 0.030), gain: 0.30),
             ],
         ),
 

@@ -39,6 +39,18 @@ impl Speaker {
         if !app.is_plugin_added::<bevy::audio::AudioPlugin>() {
             return None;
         }
+        let (speaker, stream) = Self::open(mix);
+        app.add_audio_source::<Endless>();
+        let world = app.world_mut();
+        let endless = world
+            .resource_mut::<Assets<Endless>>()
+            .add(Endless(Mutex::new(Some(stream))));
+        world.spawn((Name::new("sound"), AudioPlayer(endless)));
+        Some(speaker)
+    }
+
+    /// Both ends: the one that takes the orders of the game, and the one at which the device asks for samples, or a test that listens.
+    pub fn open(mix: &Mix) -> (Self, Stream) {
         let (orders, inbox) = channel();
         let clock = Arc::<AtomicU64>::default();
         let stream = Stream {
@@ -48,17 +60,12 @@ impl Speaker {
             chunk: [[0.0; 2]; CHUNK],
             at: 2 * CHUNK,
         };
-        app.add_audio_source::<Endless>();
-        let world = app.world_mut();
-        let endless = world
-            .resource_mut::<Assets<Endless>>()
-            .add(Endless(Mutex::new(Some(stream))));
-        world.spawn((Name::new("sound"), AudioPlayer(endless)));
-        Some(Self {
+        let speaker = Self {
             orders,
             clock,
             last: (0, Instant::now()),
-        })
+        };
+        (speaker, stream)
     }
 
     pub fn keep(&mut self, wave: Wave) {
@@ -143,7 +150,7 @@ impl Source for Player {
     }
 }
 
-struct Stream {
+pub struct Stream {
     mixer: Mixer,
     inbox: Receiver<Order>,
     clock: Arc<AtomicU64>,
@@ -152,7 +159,8 @@ struct Stream {
 }
 
 impl Stream {
-    fn sample(&mut self) -> f32 {
+    /// The next one: left, right, left ...
+    pub fn sample(&mut self) -> f32 {
         if self.at == 2 * CHUNK {
             self.at = 0;
             while let Ok(order) = self.inbox.try_recv() {

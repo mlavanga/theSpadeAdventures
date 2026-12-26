@@ -38,6 +38,8 @@ pub struct Mix {
 pub struct Hush {
     /// Decibels that the music loses.
     pub by: f32,
+    /// What the forest loses as well, but only while somebody of the village talks to the hero.
+    pub forest: f32,
     /// Farthest voice that counts, in metres.
     pub within: f32,
     /// Seconds in which it steps back and in which it comes again.
@@ -229,11 +231,12 @@ impl Voices {
         self.volumes[group as usize] > 0.0
     }
 
-    /// Makes forest and music softer during a pause, and the music while somebody speaks: `hushed` goes from 0 to 1.
-    pub fn balance(&mut self, is_paused: bool, hushed: f32) {
-        let less = if is_paused { self.mix.paused } else { 0.0 };
-        self.levels[1] = decibel(self.mix.forest + less);
-        self.levels[2] = decibel(self.mix.music + less + self.mix.hush.by * hushed);
+    /// Makes forest and music softer during a pause, and while somebody speaks: how far they step back goes from 0 to 1.
+    pub fn balance(&mut self, is_paused: bool, forest: f32, music: f32) {
+        let Mix { hush, paused, .. } = self.mix;
+        let less = if is_paused { paused } else { 0.0 };
+        self.levels[1] = decibel(self.mix.forest + less + hush.forest * forest);
+        self.levels[2] = decibel(self.mix.music + less + hush.by * music);
     }
 
     /// Whether somebody near the ear is speaking, and not only the last breath of it is left.
@@ -387,6 +390,12 @@ impl Voices {
         self.dismiss(now, seconds, |voice| voice.request.group == group, stop);
     }
 
+    /// The same for every voice of one sound that is still heard.
+    pub fn break_off(&mut self, now: f64, sound: usize, seconds: f32, stop: impl FnMut(usize)) {
+        let is_heard = |voice: &Voice| voice.request.sound == sound && voice.ends > now;
+        self.dismiss(now, seconds, is_heard, stop);
+    }
+
     /// The same for every voice that has been held long enough.
     pub fn let_go(&mut self, now: f64, seconds: f32, stop: impl FnMut(usize)) {
         let is_over = |voice: &Voice| {
@@ -464,6 +473,7 @@ mod tests {
             paused: -6.0,
             hush: Hush {
                 by: -6.0,
+                forest: -3.0,
                 within: 20.0,
                 down: 0.1,
                 up: 1.0,

@@ -297,6 +297,7 @@ mod tests {
             paused: -6.0,
             hush: Hush {
                 by: -6.0,
+                forest: -3.0,
                 within: 20.0,
                 down: 0.1,
                 up: 1.0,

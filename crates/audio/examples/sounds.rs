@@ -9,7 +9,7 @@ use ts_audio::AudioPlugin;
 use ts_contracts::{
     AppState, BossFight, ContractsPlugin, Enemy, Hero, Life, MainCamera, Options, Phase, PlaySound, Sound,
 };
-use ts_core::{EnemyKind, HeroId, PowerId, WeaponId};
+use ts_core::{EnemyKind, HeroId, PersonId, PowerId, WeaponId};
 
 /// Who attacks, one round after the other.
 const ROUNDS: [[EnemyKind; 3]; 3] = [
@@ -144,7 +144,7 @@ fn keys(
             at: None,
         });
     } else if keys.just_pressed(KeyCode::Enter) {
-        const ALL: [Sound; 12] = [
+        const ALL: [Sound; 21] = [
             Sound::Weapon(WeaponId::LameGemelle),
             Sound::Weapon(WeaponId::MartelloSismico),
             Sound::Weapon(WeaponId::ArcoDiOssidiana),
@@ -157,6 +157,15 @@ fn keys(
             Sound::LevelUp,
             Sound::Altar,
             Sound::Victory,
+            Sound::Speech(PersonId::Mirta),
+            Sound::Speech(PersonId::Ambra),
+            Sound::Speech(PersonId::Toro),
+            Sound::Speech(PersonId::Iara),
+            Sound::Speech(PersonId::Zeno),
+            Sound::Sip,
+            Sound::ErrandNew,
+            Sound::ErrandDone,
+            Sound::Bell,
         ];
         sounds.write(PlaySound {
             sound: ALL[*count % ALL.len()],

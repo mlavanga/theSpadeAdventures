@@ -1,9 +1,9 @@
 //! `ts_audio` (engine): everything that is heard. There are no sound files: every wave is made from `assets/data/audio.ron` while loading.
 //!
-//! The next weapon, power or enemy: its entries under `sounds`, named by its `key()` (see [`names`] and [`blow_of`]). A test says which one
-//! is missing. Any other sound that the game plays: an entry named like its value in `ts_contracts::Sound`, and a line in [`names`]. The
-//! next voice of the forest, animal, wind or rush of air: an entry under `forest`. The next mood of the music: an entry under `music` and
-//! a line in [`mood`]. A sound that no mixture of the present layers can make: one more kind of layer in `layers.rs`.
+//! The next weapon, power, enemy or person: its entries under `sounds`, named by its `key()` (see [`names`] and [`blow_of`]). A test says
+//! which one is missing. Any other sound that the game plays: an entry named like its value in `ts_contracts::Sound`, and a line in
+//! [`names`]. The next voice of the forest, animal, wind or rush of air: an entry under `forest`. The next mood of the music: an entry under
+//! `music` and a line in [`mood`]. A sound that no mixture of the present layers can make: one more kind of layer in `layers.rs`.
 //! `examples/listen.rs` writes everything into files, to look at and to listen to.
 //!
 //! What the title does not need says `late` in the data and is made behind it, in thin slices ([`prepare`]). [`Studio::entry`] knows what is
@@ -24,7 +24,7 @@ use ts_contracts::{
     AppState, Banner, Body, BossFight, Enemy, Hero, Landmark, Life, Loading, MainCamera, Options, Phase, PlaySound,
     Realm, Sound, Way, Wound,
 };
-use ts_core::{EnemyKind, PowerId, Settings, WeaponId};
+use ts_core::{EnemyKind, PersonId, PowerId, Settings, WeaponId};
 
 use crate::blows::Weapons;
 use crate::director::{Director, Moment, Output};
@@ -117,6 +117,10 @@ fn names(library: &Library) -> impl Iterator<Item = (Sound, String)> {
         LevelUp,
         Altar,
         Victory,
+        Sip,
+        ErrandNew,
+        ErrandDone,
+        Bell,
         MenuMove,
         MenuAccept,
         MenuBack,
@@ -132,7 +136,13 @@ fn names(library: &Library) -> impl Iterator<Item = (Sound, String)> {
             (Sound::Voice(*kind), format!("{key}-voce")),
         ]
     });
-    plain.chain(weapons).chain(powers).chain(enemies)
+    let people = PersonId::ALL.iter().map(|id| (Sound::Speech(*id), murmur_of(*id)));
+    plain.chain(weapons).chain(powers).chain(enemies).chain(people)
+}
+
+/// What somebody of the village murmurs.
+fn murmur_of(id: PersonId) -> String {
+    format!("{}-voce", id.key())
 }
 
 /// Whose sounds an enemy has: its own, or as long as it has none those of the first of its family.
@@ -152,6 +162,12 @@ struct Puddle {
 }
 
 impl Puddle {
+    /// The one over the ground on which somebody stands, or hangs, however high above it.
+    fn under(soles: Vec3, realm: &Realm, water: &Water) -> Option<Self> {
+        let level = realm.solids.water(soles.x, soles.z)?;
+        Some(Self::at(soles, level, &realm.places.landmarks, water))
+    }
+
     /// `level` is the height of its surface. The world does not tell mud from water, but there is mud only in some places.
     fn at(soles: Vec3, level: f32, landmarks: &[Landmark], water: &Water) -> Self {
         let is_mud = |place: &Landmark| !place.is_zone() && water.mud.iter().any(|name| name == place.name);
@@ -258,6 +274,10 @@ impl Studio {
         let wounds = wounds.iter().filter(|wound| is_pain && wound.lost > 0.0);
         let wound = wounds.clone().find(|wound| Some(wound.strike.at) == asked.at);
         let touch = wound.map_or(Touch::PLAIN, |wound| self.touch(wound));
+        // Nobody says two things at once, however quickly the player turns the pages.
+        if matches!(asked.sound, Sound::Speech(_)) {
+            self.director.break_off(now, entry, out);
+        }
         self.director.play(now, ear, entry, asked.at, touch, out);
         let blow = match asked.sound {
             Sound::Weapon(id) => {
@@ -416,10 +436,8 @@ fn perform(
     });
     for asked in waiting.take(time).chain(sounds.read().copied()) {
         let water = &studio.director.library().water;
-        let puddle = asked.at.zip(realm.as_deref()).and_then(|(soles, realm)| {
-            let level = realm.solids.water(soles.x, soles.z)?;
-            Some(Puddle::at(soles, level, &realm.places.landmarks, water))
-        });
+        let puddle = asked.at.zip(realm.as_deref());
+        let puddle = puddle.and_then(|(soles, realm)| Puddle::under(soles, realm, water));
         if !puddle.is_some_and(|puddle| studio.splash(now, &ear, &asked, puddle, &mut *speaker)) {
             studio.play(now, clock.elapsed_secs(), &ear, &asked, &hurt, &mut *speaker);
         }
@@ -467,6 +485,7 @@ fn perform(
         is_paused: phase == Some(Phase::Paused),
         is_watched: threat != Threat::None || nearest < shy_of,
         is_told: studio.line_ends > time,
+        is_talking: phase == Some(Phase::Talking),
         speed,
         home: &home,
     };
@@ -576,9 +595,12 @@ mod tests {
         let library = library();
         for (sound, name) in names(&library) {
             assert!(library.sounds.contains_key(&name), "{name} is missing for {sound:?}");
+            if let Sound::Speech(id) = sound {
+                assert!(name.starts_with(id.key()), "{id:?} has the voice of somebody else");
+            }
             let is_frequent = matches!(
                 sound,
-                Sound::Step | Sound::Weapon(_) | Sound::Struck(_) | Sound::HeroHurt
+                Sound::Step | Sound::Weapon(_) | Sound::Struck(_) | Sound::HeroHurt | Sound::Speech(_)
             );
             assert!(
                 !is_frequent || library.sounds[&name].takes >= 3,
@@ -716,12 +738,186 @@ mod tests {
             }
             assert!(!hear(&mut studio, Sound::HeroHurt, 0.3, is_mud));
         }
-        for name in ["Step-acqua", "Step-guado", "Step-fango"] {
+        // The heavy steps of large enemies are landings.
+        for name in ["Step-acqua", "Step-guado", "Step-fango", "Land-acqua", "Land-fango"] {
             assert!(
                 studio.director.library().sounds[name].takes >= 3,
                 "{name} is always the same"
             );
         }
+    }
+
+    /// The whole way from a message to the ears. There is no device: the test takes the samples itself.
+    struct Room {
+        app: App,
+        stream: crate::platform::Stream,
+    }
+
+    impl Room {
+        /// A game that has just begun. `volumes` are those of forest and music.
+        fn new(library: Library, volumes: [f32; 2]) -> Self {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, StatesPlugin, ContractsPlugin));
+            let settings = &mut app.world_mut().resource_mut::<Options>().0;
+            settings.volume = 1.0;
+            [settings.ambience, settings.music] = volumes;
+            let (mut speaker, stream) = Speaker::open(&library.mix);
+            let mut studio = Studio::new(library);
+            while let Some(wave) = studio.director.make() {
+                speaker.keep(wave);
+            }
+            app.insert_non_send(speaker)
+                .insert_resource(studio)
+                .add_systems(PostUpdate, perform);
+            let mut room = Self { app, stream };
+            room.listen(0.1);
+            room.go(AppState::InGame);
+            room
+        }
+
+        fn go<S: bevy::state::state::FreelyMutableState>(&mut self, state: S) {
+            self.app.world_mut().resource_mut::<NextState<S>>().set(state);
+        }
+
+        /// Goes on for some seconds. Returns how loud they were, in decibels.
+        fn listen(&mut self, seconds: f32) -> f32 {
+            let (mut power, mut count) = (0.0, 0);
+            for _ in 0..(60.0 * seconds) as usize {
+                self.app.update();
+                for _ in 0..2 * crate::mixer::RATE / 60 {
+                    power += self.stream.sample().powi(2);
+                    count += 1;
+                }
+            }
+            10.0 * (power / count as f32).max(1e-12).log10()
+        }
+
+        fn hear(&mut self, sound: Sound, at: Vec3) -> f32 {
+            let at = Some(at);
+            self.app.world_mut().write_message(PlaySound { sound, at });
+            self.listen(0.5)
+        }
+    }
+
+    /// A2: people talked in silence, and errands began and ended without a sound.
+    #[test]
+    fn people_flask_errands_and_bell_are_heard_when_their_message_arrives_and_the_title_does_not_wait_for_them() {
+        let people = PersonId::ALL.iter().map(|id| Sound::Speech(*id));
+        let news = [Sound::Sip, Sound::ErrandNew, Sound::ErrandDone, Sound::Bell];
+        let library = library();
+        let names: HashMap<Sound, String> = names(&library).collect();
+        let mut room = Room::new(library.clone(), [0.0; 2]);
+        for sound in people.chain(news) {
+            let recipe = library.sounds.get(&names[&sound]);
+            assert!(recipe.is_some_and(|recipe| recipe.late), "{sound:?}");
+            let before = room.listen(0.2);
+            assert!(before < -90.0, "{before:.0} dB before {sound:?}");
+            let heard = room.hear(sound, Vec3::NEG_Z * 2.0);
+            assert!(heard > -40.0, "{sound:?} has {heard:.0} dB");
+            // Until its echo has gone as well.
+            room.listen(9.0);
+        }
+    }
+
+    /// The same seconds of forest and music are heard twice, once with a talk in them.
+    #[test]
+    fn music_and_forest_step_back_a_little_while_somebody_talks_and_come_back() {
+        let library = library();
+        let listen = |volumes: [f32; 2], phase: Phase| {
+            let mut room = Room::new(library.clone(), volumes);
+            let before = room.listen(4.0);
+            room.go(phase);
+            room.listen(0.2);
+            let during = room.listen(3.0);
+            room.go(Phase::Running);
+            room.listen(1.0);
+            [before, during, room.listen(3.0)]
+        };
+        for (volumes, least, most) in [([1.0, 0.0], 2.5, 5.0), ([0.0, 1.0], 4.0, 7.5)] {
+            let [quiet, talk] = [Phase::Running, Phase::Talking].map(|phase| listen(volumes, phase));
+            let less: Vec<f32> = quiet.iter().zip(talk).map(|(quiet, talk)| quiet - talk).collect();
+            assert!(less[0].abs() < 0.1 && less[2].abs() < 0.5, "{volumes:?}: {less:.1?}");
+            assert!((least..most).contains(&less[1]), "{volumes:?}: {less:.1?}");
+        }
+    }
+
+    /// E15: nobody tested the way from the water of the world to the sound of a step in it.
+    #[test]
+    fn a_step_of_the_hero_is_wet_where_the_world_has_water() {
+        let world = || {
+            let (mut realm, _) = ts_contracts::course();
+            // A lake whose surface lies at 5 m, and mud around an island in it.
+            realm.solids = realm.solids.with_water(|x, _| (x > 3.0).then_some(5.0));
+            realm.places.landmarks.push(Landmark {
+                name: "luogo-isola",
+                center: Vec3::new(14.0, 5.0, 0.0),
+                radius: 4.0,
+            });
+            realm
+        };
+        let places = [
+            ("Step", Vec3::new(0.0, 4.5, 0.0)),
+            // On a bridge
+            ("Step", Vec3::new(6.0, 7.0, 0.0)),
+            ("Step-acqua", Vec3::new(6.0, 4.85, 0.0)),
+            ("Step-guado", Vec3::new(6.0, 4.5, 0.0)),
+            ("Step-fango", Vec3::new(14.0, 4.5, 0.0)),
+        ];
+        for name in ["Step", "Step-acqua", "Step-guado", "Step-fango"] {
+            // The others are played as well, but nobody hears them.
+            let mut library = library();
+            library.sounds.retain(|sound, _| sound.starts_with("Step"));
+            let others = library.sounds.iter_mut().filter(|(sound, _)| *sound != name);
+            others.for_each(|(_, recipe)| recipe.gain = -120.0);
+            let mut room = Room::new(library, [0.0; 2]);
+            room.app.insert_resource(world());
+            for (wanted, soles) in places {
+                let heard = room.hear(Sound::Step, soles);
+                assert_eq!(heard > -70.0, name == wanted, "{name} at {soles}: {heard:.0} dB");
+                room.listen(2.5);
+            }
+        }
+    }
+
+    /// Remembers which voices begin, and which are told to end.
+    #[derive(Default)]
+    struct Slots {
+        started: Vec<usize>,
+        stopped: Vec<usize>,
+    }
+
+    impl Output for Slots {
+        fn start(&mut self, start: Start) {
+            self.started.push(start.slot);
+        }
+
+        fn steer(&mut self, _: usize, _: &Heard) {}
+
+        fn stop(&mut self, slot: usize, _: f32) {
+            self.stopped.push(slot);
+        }
+    }
+
+    #[test]
+    fn whoever_turns_the_pages_quickly_hears_one_voice_and_not_two() {
+        let mut studio = Studio::new(library());
+        while studio.director.make().is_some() {}
+        let mut say = |now: f32, who: PersonId| {
+            let mut out = Slots::default();
+            let asked = PlaySound {
+                sound: Sound::Speech(who),
+                at: Some(Vec3::NEG_Z * 3.0),
+            };
+            studio.play(f64::from(now), now, &Ear::default(), &asked, &[], &mut out);
+            assert_eq!(out.started.len(), 1, "{who:?} is silent");
+            (out.started[0], out.stopped)
+        };
+        let (first, _) = say(1.0, PersonId::Toro);
+        let (second, stopped) = say(1.35, PersonId::Toro);
+        assert_eq!(stopped, [first], "he has something else to say");
+        assert_ne!(first, second);
+        assert!(say(1.6, PersonId::Iara).1.is_empty(), "she lets him finish");
+        assert!(say(4.0, PersonId::Toro).1.is_empty(), "he had finished");
     }
 
     /// In the large world the zone of the mud pit is a marsh with real water, and the mud lies on an island in it.

@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 
 use glam::Vec3;
-use ts_core::{EnemyKind, PowerId, WeaponId};
+use ts_core::{EnemyKind, PersonId, PowerId, WeaponId};
 
 use crate::director::{Director, Moment};
 use crate::library::{Library, Touch, Wave};
@@ -186,6 +186,26 @@ fn sample(library: &Library, name: &str) -> Heard {
     Heard::new(&[&all], rate)
 }
 
+/// Each of its variants alone, as it is played close to the hero.
+fn takes(library: &Library, name: &str) -> Vec<Heard> {
+    let recipe = &library.sounds.get(name).unwrap_or_else(|| panic!("{name} is missing"));
+    let gain = decibel(recipe.gain + library.mix.master);
+    let take = |take: u32| {
+        let Wave { samples, rate } = recipe.make(name, take, library.seed);
+        let silence = std::iter::repeat_n(0.0, (0.4 * rate as f32) as usize);
+        let played: Vec<f32> = samples.iter().map(|sample| gain * sample).chain(silence).collect();
+        Heard::new(&[&played], rate as f32)
+    };
+    (0..recipe.takes).map(take).collect()
+}
+
+fn murmurs() -> impl Iterator<Item = String> {
+    PersonId::ALL.iter().map(|id| format!("{}-voce", id.key()))
+}
+
+/// What the story brings.
+const NEWS: [&str; 4] = ["Sip", "ErrandNew", "ErrandDone", "Bell"];
+
 fn blows() -> impl Iterator<Item = String> {
     WeaponId::ALL.iter().map(|id| format!("{}-colpo", id.key()))
 }
@@ -209,6 +229,8 @@ fn close() -> Vec<String> {
         .chain(blows())
         .chain(powers)
         .chain(enemies)
+        .chain(murmurs())
+        .chain(NEWS.map(Into::into))
         .chain(others.map(Into::into))
         .collect()
 }
@@ -265,7 +287,7 @@ fn everything_that_counts_is_heard_on_a_small_loudspeaker() {
 
 /// What looks alike sounds alike: a player who does not look has to know what it was.
 #[test]
-fn weapons_blows_and_enemies_are_told_apart() {
+fn weapons_blows_enemies_and_people_are_told_apart() {
     let library = library();
     let of = |names: Vec<String>| -> Vec<(String, Heard)> {
         names
@@ -284,6 +306,7 @@ fn weapons_blows_and_enemies_are_told_apart() {
         (of(enemies("")), 0.30),
         (of(enemies("-voce")), 0.30),
         (of(enemies("-cade")), 0.25),
+        (of(murmurs().collect()), 0.30),
     ] {
         for (index, (name, heard)) in group.iter().enumerate() {
             for (other, there) in &group[index + 1..] {
@@ -339,6 +362,7 @@ const STILL: Moment = Moment {
     is_paused: false,
     is_watched: false,
     is_told: false,
+    is_talking: false,
     speed: 0.0,
     home: &|_| None,
 };
@@ -498,8 +522,8 @@ fn an_enemy_that_gets_ready_is_heard_over_the_music_from_its_side() {
         let mut stage = Stage::new(library());
         stage.listen(4.0, &fight);
         let music = both(&stage.listen(6.0, &fight));
-        // The lords have music of their own.
-        for kind in voiced().filter(|kind| kind.is_boss() == (mood == "boss")) {
+        // The lords have music of their own. Whom they call for help has to be heard over it as well.
+        for kind in voiced().filter(|kind| !kind.is_boss() || mood == "boss") {
             let name = format!("{}-voce", kind.key());
             // On the right, a little behind the camera: nobody sees it there.
             let place = Vec3::new(12.0, 0.0, 4.0);
@@ -548,6 +572,61 @@ fn the_music_steps_back_while_somebody_speaks_near_the_hero() {
     assert!(less(1, 1).abs() < 0.5, "it comes back: {:.1} dB", less(1, 1));
     assert!(less(2, 0).abs() < 0.5, "far away nobody cares: {:.1} dB", less(2, 0));
     assert!((-7.5..-4.0).contains(&less(3, 0)), "the story: {:.1} dB", less(3, 0));
+}
+
+/// A2: no words, only a breath of a voice, and never the same one on two pages.
+#[test]
+fn everybody_murmurs_in_three_ways_for_half_a_second_to_almost_a_whole_one() {
+    let library = library();
+    for name in murmurs() {
+        let recipe = &library.sounds.get(&name).unwrap_or_else(|| panic!("{name} is missing"));
+        assert!(recipe.takes >= 3, "{name} is always the same");
+        for take in 0..recipe.takes {
+            let seconds = recipe.make(&name, take, library.seed).seconds();
+            assert!((0.5..=0.9).contains(&seconds), "{name} lasts {seconds:.2} s");
+        }
+    }
+}
+
+/// A2: the hero stands two metres from whoever talks to him, and the camera so near that everything has its full loudness. What the village
+/// lets hear at its loudest is compared with the softest murmur.
+#[test]
+fn a_murmur_is_heard_over_music_and_forest_and_nothing_clips() {
+    let library = library();
+    let home = |name: &str| (name == "luogo-villaggio").then_some((Vec3::ZERO, 20.0));
+    let talk = Moment {
+        mood: Some("roam"),
+        is_talking: true,
+        home: &home,
+        ..STILL
+    };
+    let mut stage = Stage::new(library.clone());
+    stage.listen(4.0, &talk);
+    let around = both(&stage.listen(30.0, &talk)).loud;
+    let place = Vec3::NEG_Z * 2.0;
+    let mut soft = Vec::new();
+    for name in murmurs() {
+        let more = takes(&library, &name)
+            .iter()
+            .map(|take| take.loud - around)
+            .fold(f32::MAX, f32::min);
+        if more < 5.0 {
+            soft.push(format!("{name}: {more:.1} dB"));
+        }
+        stage.sound(&name, place);
+        let peak = highest(&stage.listen(1.0, &talk));
+        assert!(peak < 0.55, "the mixer presses {name} together: {peak:.2}");
+    }
+    assert!(soft.is_empty(), "too soft over {around:.1} dB: {}", soft.join(", "));
+    // The worst that can happen: a quest ends, a level comes with it, the bell rings, and everybody has something to say.
+    let all = murmurs().chain(NEWS.map(String::from));
+    all.chain(["LevelUp".into()]).for_each(|name| stage.sound(&name, place));
+    let peak = highest(&stage.listen(3.0, &talk));
+    assert!(peak < 1.0, "it clips: {peak:.2}");
+}
+
+fn highest(sides: &[Vec<f32>; 2]) -> f32 {
+    sides.iter().flatten().fold(0.0, |peak, value| peak.max(value.abs()))
 }
 
 /// A minute of the forest does not come round again: the beds are compared with themselves some time later.
