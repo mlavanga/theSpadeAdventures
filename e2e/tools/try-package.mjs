@@ -73,6 +73,7 @@ export function handsOf(platform, folder) {
       browse: url => ['open', '-a', 'Safari', url],
       // `open` only passes the wish on.
       browser: ['pgrep', '-x', 'Safari'],
+      signatures: ['TheSpade Adventures.app', 'thespade-server'].map(name => ['codesign', '--verify', '--strict', '--verbose=2', join(folder, name)]),
     }
   }
   throw new Error('This is for Windows and macOS. On Linux `cargo xtask dist` tries the package.')
@@ -80,6 +81,19 @@ export function handsOf(platform, folder) {
 
 /** The size of the saved game, 0 if there is none yet. */
 const sizeOf = folder => existsSync(join(folder, 'thespade.db')) ? statSync(join(folder, 'thespade.db')).size : 0
+
+/**
+ * Whether everything in the package is as it was signed. If not, a Mac calls the app that somebody has downloaded damaged and offers nothing but the bin.
+ * Files that come over any other way start all the same, so only this tells it.
+ */
+export function trySignatures({ hands: { signatures = [] }, say }) {
+  return signatures.flatMap(([command, ...words]) => {
+    const { status, stderr, error } = spawnSync(command, words, { encoding: 'utf8' })
+    const answer = String(error?.message ?? stderr).trim().replaceAll('\n', ', ')
+    say(`signature: ${answer}`)
+    return status === 0 ? [] : [`the signature: ${answer}`]
+  })
+}
 
 /** Starts the server and asks for the game. Gives the reason why it does not work, or nothing, and what stops the server. */
 export async function startServer({ program, results, data, say, port = PORT }) {
@@ -202,10 +216,11 @@ async function main() {
   const begin = Date.now()
   const say = text => console.log(`[${String(Math.round((Date.now() - begin) / 1000)).padStart(4)} s] ${text}`)
   const hands = handsOf(process.platform, folder)
+  const damaged = trySignatures({ hands, say })
   const { failure, stop } = await startServer({ program: hands.server, results, data: empty(join(results, 'data')), say })
   await stop()
   const trial = { hands, results, patience: Number(values.patience), say }
-  const wrong = [...failure ? [`the server: ${failure}`] : [], ...await tryGame(trial), ...failure ? [] : await tryBrowser(trial)]
+  const wrong = [...damaged, ...failure ? [`the server: ${failure}`] : [], ...await tryGame(trial), ...failure ? [] : await tryBrowser(trial)]
   for (const file of ['server.txt', 'game.txt']) console.log(`\n-- ${file}\n${readFileSync(join(results, file), 'utf8').slice(-3000)}`)
   writeFileSync(join(results, 'report.json'), JSON.stringify({ system: process.platform, wrong }, null, 2))
   console.log(wrong.length ? `\nWRONG:\n  ${wrong.join('\n  ')}` : '\nThe package works on this computer.')

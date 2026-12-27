@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { WAY, handsOf, tryBrowser, tryGame } from '../tools/try-package.mjs'
+import { WAY, handsOf, tryBrowser, tryGame, trySignatures } from '../tools/try-package.mjs'
 
 const skip = process.platform === 'win32'
 
@@ -147,6 +147,17 @@ test('whatever goes wrong in the browser is named', { skip }, async () => {
     assert.equal(wrong.length, 1, `${JSON.stringify(behaviour)}: ${wrong.join(' | ')}`)
     assert.match(wrong[0], reason)
   }))
+})
+
+test('a package that has changed after it was signed is named', { skip }, () => {
+  const said = []
+  const signatures = [['sh', '-c', 'echo "valid on disk" >&2'], ['sh', '-c', 'echo "a sealed resource is missing" >&2; exit 1'], ['no-such-command']]
+  const wrong = trySignatures({ hands: { signatures }, say: line => said.push(line) })
+  assert.deepEqual([wrong.length, said[0], wrong[0]], [2, 'signature: valid on disk', 'the signature: a sealed resource is missing'])
+  assert.match(wrong[1], /ENOENT/)
+  // Windows starts programs without one.
+  assert.deepEqual(trySignatures({ hands: handsOf('win32', 'package'), say: line => said.push(line) }), [])
+  assert.equal(handsOf('darwin', 'package').signatures.length, 2)
 })
 
 test('Windows and macOS have hands for every key of the way, and Linux says what it has instead', () => {
