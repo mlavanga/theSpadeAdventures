@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { COSTS, clocks, costs } from './play/costs.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
-import { summary } from './play/helpers.mjs'
+import { dearest, summary } from './play/helpers.mjs'
 import { textsIn } from './play/language.mjs'
 import { Player } from './play/player.mjs'
 import { STEPS } from './play/steps.mjs'
@@ -33,10 +33,16 @@ const { values: options } = parseArgs({
 })
 const name = options.desktop ? 'desktop' : options.browser
 
-/** Plan 6.9: seconds until the title, frames per second, milliseconds, pixels. */
+/**
+ * Plan 6.9: seconds until the title, frames per second, milliseconds, pixels. `rules` and `game` are milliseconds of work for one frame: of the
+ * simulation, and of the whole thread that it shares with everything else that the game does in Chrome. ADR-001, rows 19, 22 and 23.
+ */
 const LIMITS = options.desktop
-  ? { cold: 20, warm: 8, rate: 59, p95: 22, p99: 33, longest: 100, pixels: [1600, 900] }
-  : { cold: 20, warm: 8, rate: 55, p95: 22, p99: 33, longest: 100, pixels: [1280, 720] }
+  ? { cold: 20, warm: 8, rate: 59, p95: 22, p99: 33, longest: 100, pixels: [1600, 900], rules: 3 }
+  : { cold: 20, warm: 8, rate: 55, p95: 22, p99: 33, longest: 100, pixels: [1280, 720], rules: 3, game: 13 }
+
+/** The columns of the table for work: what Linux says, and what the game itself has timed of its rules. */
+const WORK = [...COSTS, 'rules']
 
 /** Up to this share of the processor may be in use before the start. */
 const AT_REST = 0.08
@@ -119,26 +125,30 @@ try {
   console.log(`${report.version}, ${options.hero}, ${report.screen.join(' x ')}, ${around.busy} % of the processor in use before, ${around.isOnMains ? 'on mains' : 'ON BATTERY'}`)
 
   const measured = async (part, play) => {
-    await driver.send({ frames: true })
+    await driver.send({ frames: true }, { measure: 3600 })
     const before = costs()
     const ticks = []
     const clock = setInterval(() => ticks.push(clocks()), 250)
     const failure = await play().then(() => null, error => error)
     clearInterval(clock)
     const after = costs()
-    const [{ frames }] = await driver.send({ frames: true })
+    const [{ frames }] = await driver.send({ frames: true }, { measure: 0 })
     await player.letGoOfEverything().catch(() => {})
     all.push(...frames)
-    const { reach, pixels } = await player.look()
+    const { reach, pixels, measured } = await player.until('the times of the game', state => state.measured?.frames > 0)
+    const spent = Object.fromEntries(Object.entries(measured.spent).map(([kind, milliseconds]) => [kind, Number(milliseconds.toFixed(2))]))
     const isKnown = kind => frames.length > 0 && Number.isFinite(before?.[kind]) && Number.isFinite(after[kind])
     const work = COSTS.map(kind => [kind, isKnown(kind) ? Number(((after[kind] - before[kind]) / frames.length).toFixed(1)) : null])
-    const line = { ...summary(frames), reach, pixels, work: Object.fromEntries(work), clock: { processor: mean(ticks, 'processor'), card: mean(ticks, 'card') } }
+    const line = {
+      ...summary(frames), reach, pixels, work: { ...Object.fromEntries(work), rules: spent.steps }, spent,
+      clock: { processor: mean(ticks, 'processor'), card: mean(ticks, 'card') },
+    }
     report.parts[part] = line
     console.log(`  ${part.padEnd(9)} ${text(line)}`)
     if (failure) throw failure
   }
-  console.log('                                                                                      | ms of work for one frame          | clock in %')
-  console.log(`            seconds   frames    rate     95 %     99 %  longest   reach  3D image     |  ${COSTS.join('  ')}  |  processor  card`)
+  console.log(`${' '.repeat(86)}|${' ms of work for one frame'.padEnd(WORK.join('  ').length + 4)}| clock in %`)
+  console.log(`            seconds   frames    rate     95 %     99 %  longest   reach  3D image     |  ${WORK.join('  ')}  |  processor  card`)
   for (const name of ['menu', 'new-game', 'hero']) await step(name).play(player, { hero: options.hero })
   await measured('look', () => lookAround(player))
   for (const name of ['run', 'climb', 'swing', 'fight', 'seed']) await measured(name, () => step(name).play(player, { hero: options.hero }))
@@ -162,7 +172,7 @@ function mean(ticks, kind) {
 function text({ seconds, frames, rate, p95, p99, longest, reach, pixels, work, clock }) {
   const numbers = [seconds, frames, rate, p95, p99, longest, reach?.toFixed(2)].map((value, i) => String(value ?? '').padStart(i ? 8 : 7))
   const columns = (values, names) => (values ? ` |${names.map(name => String(values[name] ?? '-').padStart(name.length + 2)).join('')} ` : '')
-  return `${numbers.join(' ')}  ${(pixels?.join(' x ') ?? '').padEnd(12)}${columns(work, COSTS)}${columns(clock, ['processor', 'card'])}`.trimEnd()
+  return `${numbers.join(' ')}  ${(pixels?.join(' x ') ?? '').padEnd(12)}${columns(work, WORK)}${columns(clock, ['processor', 'card'])}`.trimEnd()
 }
 
 const whole = summary(all)
@@ -178,6 +188,10 @@ report.limits = [
   [`longest frame ${whole.longest} ms`, `at most ${LIMITS.longest}`, whole.longest <= LIMITS.longest],
   ...(smallest ? [[`3D image of ${smallest.join(' x ')} pixels`, `at least ${LIMITS.pixels.join(' x ')}`,
     smallest[0] * smallest[1] >= LIMITS.pixels[0] * LIMITS.pixels[1]]] : []),
+  ...[['rules', 'the rules'], ['game', 'the busiest thread']].flatMap(([kind, who]) => {
+    const most = dearest(report.parts, kind)
+    return most ? [[`${most.ms} ms of work for ${who} in a frame of the part "${most.part}"`, `at most ${LIMITS[kind]}`, most.ms <= LIMITS[kind]]] : []
+  }),
 ].map(([what, limit, isKept]) => ({ what, limit, isKept }))
 for (const { what, limit, isKept } of report.limits) console.log(`  ${isKept ? 'ok' : 'NO'}  ${what} (${limit})`)
 for (const error of report.errors.slice(0, 5)) console.log(`  error: ${error.slice(0, 300)}`)

@@ -21,7 +21,7 @@
 //! | `{"level":3}` | The hero has this level (1 to 20), as if he had just reached it. Who comes in an ambush depends on it |
 //! | `{"summon":["troll_di_fango",8]}` | This enemy appears so many metres before the hero, on the ground of the forest, and hunts him |
 //! | `{"slow":3}` | No frame moves the game on by more than so many milliseconds, for pictures of a quick moment. `0`: as always |
-//! | `{"measure":15}` | Measures the frames of the next 15 seconds; then `state().measured` has the result |
+//! | `{"measure":15}` | Measures the frames of the next 15 seconds; then `state().measured` has the result. `0` ends it with the next frame |
 //! | `{"frames":true}` | `"frames":[...]` are the times between the frames since the last such command, in milliseconds. `false` stops counting |
 //! | `{"holes":[[0,360,52,412]]}` | The screen has holes there, as phones have for the camera: left, top, right and bottom in pixels as pointer events count them. `[]`: none |
 //! | `{"state":true}` | Desktop: `"state"` is what `state()` returns in the browser |
@@ -395,6 +395,13 @@ fn carry_out(world: &mut World, order: Command) {
                 longest => Duration::from_secs_f32(longest.max(0.1) / 1000.0),
             };
             world.resource_mut::<Time<Virtual>>().set_max_delta(longest);
+        }
+        // A result only comes from frames that have been counted.
+        Command::Measure(seconds) if seconds <= 0.0 => {
+            let mut measurement = world.resource_mut::<Measurement>();
+            if measurement.seconds_left > 0.0 {
+                measurement.seconds_left = f32::MIN_POSITIVE;
+            }
         }
         Command::Measure(seconds) => {
             clock::restart();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  angleOf, brief, checksum, complaintsOf, flatDistance, heading, lostBetween, nearestOnHisLevel, nextVine, readTexts, summary, turnBetween, turned, viewAngle,
+  angleOf, brief, checksum, complaintsOf, dearest, flatDistance, heading, lostBetween, nearestOnHisLevel, nextVine, readTexts, summary, turnBetween, turned, viewAngle,
 } from '../play/helpers.mjs'
 import { Player } from '../play/player.mjs'
 
@@ -128,4 +128,11 @@ test('the checksum is the one of the game', () => {
 test('frames are summed up', () => {
   const times = Array.from({ length: 101 }, (_, i) => 101 - i)
   assert.deepEqual(summary(times), { seconds: 5.2, frames: 101, rate: 19.6, p95: 96, p99: 100, longest: 101 })
+})
+
+test('the part with the most work is found, also where one cannot tell', () => {
+  const parts = { look: { work: { game: 10, rules: 0.6 } }, fight: { work: { game: 12.3, rules: 0.9 } }, seed: { work: { game: null, rules: 0.7 } }, broken: {} }
+  assert.deepEqual(dearest(parts, 'game'), { part: 'fight', ms: 12.3 })
+  assert.deepEqual(dearest(parts, 'rules'), { part: 'fight', ms: 0.9 })
+  assert.equal(dearest({ look: { work: { game: null } } }, 'game'), undefined)
 })

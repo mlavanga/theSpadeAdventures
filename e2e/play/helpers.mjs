@@ -46,6 +46,15 @@ export function summary(times) {
   }
 }
 
+/**
+ * The part of a run in which one frame took most of a kind of work, and how many milliseconds. Nothing if nobody can tell: only Chrome and its
+ * relatives give the game a thread of its own.
+ */
+export function dearest(parts, kind) {
+  const known = Object.entries(parts).map(([part, { work }]) => ({ part, ms: work?.[kind] })).filter(({ ms }) => Number.isFinite(ms))
+  return known.sort((a, b) => b.ms - a.ms)[0]
+}
+
 /** Texts of the game by their names. Reads what the files need of the Fluent format: `name = text`, no selections, no `{ }`. */
 export function readTexts(...files) {
   const entries = files.flatMap(file => [...file.matchAll(/^([a-z][\w-]*) = (.+)$/gm)])
