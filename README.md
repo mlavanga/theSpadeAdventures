@@ -272,7 +272,8 @@ fails if they ask for more.
 
 ### Five minutes on a computer that nobody has tried
 
-Nobody has tried Windows, macOS and Safari yet (see [the table](#what-has-been-tried-on-which-system)). If you have one of them, go through its list.
+A script has tried Windows, on a computer without a graphics card; nobody has tried macOS and Safari yet (see [the table](#what-has-been-tried-on-which-system)). If you
+have one of them, go through its list.
 Write down the version of the system or the browser and, for every step, whether it went as described. If something fails, take a photograph of the
 screen: the exact words help most. Then the table can say *played* instead of *not tried yet*, or what does not work.
 
@@ -321,7 +322,11 @@ Nothing has to be installed on the Mac. Any computer at home runs the server, fr
 | `cargo xtask bench` | Measures how fast the game loads and runs, against the limits of the plan. With `--desktop` the desktop program. It needs the real screen, so leave the computer alone meanwhile. The result only counts on a quiet computer on mains power. On Linux it also shows how long the processor and the graphics card work for one picture. That can be compared on a busy computer as well, if the clock beside it was about the same: a hot laptop lowers it. |
 
 `.github/workflows/ci.yml` runs the quick checks on Windows, macOS and Linux and makes the three packages, each as one file to pass on; GitHub wraps
-it in one more ZIP file for the download. It starts only by hand, on GitHub under *Actions*, *CI*, *Run workflow*. It has not run yet.
+it in one more ZIP file for the download. It starts only by hand, on GitHub under *Actions*, *CI*, *Run workflow*. On 27 December 2026
+everything passed on Linux and on a Mac, and 91 of 93 steps on Windows: the two others were mistakes of the tests themselves, and are repaired.
+
+`.github/workflows/try.yml` (*Actions*, *Try*) takes finished packages, those of the latest release or of a run of *CI*, starts server and game on a Windows computer and on a Mac at
+GitHub, goes into the forest with a few keys and keeps pictures of the screen. `node e2e/tools/try-package.mjs` does the same on any computer at which nobody works.
 
 ### What has been tried on which system
 
@@ -332,7 +337,7 @@ game with the same place, level and seeds after a restart, and one lord of the f
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
 | Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices, and by touch at the size of a phone and of a tablet. In each of the three the graphics card was taken away once: half a minute later the hero stood at the same place again. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played on to the ending (test commands brought the hero to the arena of the lord, to the last two seeds and to the Ceiba), and one fight against each of the three lords; also started from the same unpacked file. In a small Debian 13 the server starts as well |
-| Windows | Not tried yet | Built on Linux, needs only libraries that every Windows has. Never started | The same as the server |
+| Windows (Server 2025, at GitHub) | Not tried yet | The one of version 1.0.0, as everybody downloads it: starts and gives out the game | The one of version 1.0.0: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That computer has neither graphics card nor sound: nothing is known about both, and nobody has played there |
 | macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others, up to the lord: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
 
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
