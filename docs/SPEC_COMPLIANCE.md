@@ -45,6 +45,14 @@ cooled laptop on mains power.
 | Releases of the `.apk` in the public repository | <https://github.com/mlavanga/theSpadeAdventures/releases>: versions 0.9.0 and 1.0.0 since 27 December, signed with the key of the game, loaded again without an account and compared byte by byte | met |
 | An app for iPhone and iPad | the same program in Rust, made by `cargo xtask ios` on a Mac | made on a Mac of GitHub and played by touch on a simulated iPhone 17 Pro and iPad Pro 13", iOS 26.5, sixteen steps each ([run](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840)). No real device yet |
 
+## Added by the owner on 27 December
+
+| Requirement | Answer | State |
+|---|---|---|
+| Trials on GitHub's Macs, only if they are free | Standard computers cost nothing for a public repository, and nothing else is used. `.github/workflows/{ci,ios,try}.yml`, each started by hand | met: see P5 and the app for iPhone and iPad |
+| The packages for Linux and Windows on GitHub as well | in the same releases as the app, loaded again without an account and compared byte by byte | met |
+| The app for Android published in the Play Console that is open in the owner's own browser | everything that the console asks for lies ready (`store/ANSWERS.md`) | waits for the owner: the door in the browser, a public address for the store page, and a yes to Google's declarations |
+
 ## How it was made
 
 | Requirement | Answer |
