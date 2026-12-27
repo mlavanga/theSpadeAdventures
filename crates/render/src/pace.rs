@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use bevy::light::{CascadeShadowConfig, DirectionalLightShadowMap};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use bevy::render::render_resource::PollType;
+use bevy::render::renderer::{RenderAdapterInfo, RenderDevice};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::PrimaryWindow;
@@ -123,10 +126,28 @@ pub fn plugin(app: &mut App) {
             (
                 (|watch: Res<Watch>| watch.0.drawing.store(watch.now(), Ordering::Relaxed))
                     .in_set(RenderSystems::Queue),
+                finish_slow_pictures.in_set(RenderSystems::Cleanup),
                 (|watch: Res<Watch>| watch.0.drawn.store(watch.now(), Ordering::Relaxed))
                     .in_set(RenderSystems::PostCleanup),
             ),
         );
+    }
+}
+
+/// Without a graphics card, or without its driver, the processor draws, and a picture may take it longer than a second. No longer than that does the
+/// engine wait on Windows until there is room for the next one: the pictures pile up, show what was minutes ago and fill the memory until the game
+/// ends. So there every picture is finished before the next one begins.
+fn finish_slow_pictures(card: Res<RenderAdapterInfo>, device: Res<RenderDevice>, mut is_slow: Local<bool>) {
+    if card.is_changed() {
+        // The engine does not pass on the type of this field, only its name.
+        *is_slow = format!("{:?}", card.device_type) == "Cpu";
+    }
+    if *is_slow {
+        // Whatever takes longer than this will never be finished. The next picture finds out why.
+        let _ = device.poll(PollType::Wait {
+            submission_index: None,
+            timeout: Some(Duration::from_secs(30)),
+        });
     }
 }
 

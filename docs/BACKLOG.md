@@ -51,5 +51,4 @@ from playing. Whoever works on a crate in a later milestone takes its lines alon
 | `render`, `powers` | The glow of Iara's water snake ends with a hard edge where the snake enters water or ground (seen in the pictures for the stores) | pictures |
 | `map` | Right after a start on a busy laptop the map is blank paper for about a second | pictures |
 | `ui` | On an iPhone (402 points high) the box of the hero cuts through the row of the second weapon until somebody scrolls. The bar at its side shows that there is more | pictures |
-| `app` | On a Windows computer without a graphics card that needs more than a second for a picture, pictures pile up: they come minutes late, and the program ends only after the last one. wgpu 30 waits a second for a free picture and then goes on without one (`acquire_texture` in `wgpu-hal/src/dx12`). The game warns of such a computer at its start | trial at GitHub |
 | `app` | If only the density of the pixels changes while the game runs, the picture stays blurred until the window changes its size (seen only in Chrome's imitation of a phone) | pictures |
