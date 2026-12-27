@@ -13,7 +13,7 @@ use bevy::render::settings::WgpuLimits;
 use bevy::window::WindowFocused;
 use ts_i18n::{Language, Value, key};
 
-use crate::away::AwayPlugin;
+use crate::away::{AwayPlugin, Telephone};
 use crate::hole::Holes;
 
 mod system;
@@ -21,8 +21,8 @@ mod system;
 /// How often somebody asks whether the player has read a message, and whether the system has thrown the app away.
 const EVERY: Duration = Duration::from_millis(100);
 const EVERY_LOOK: Duration = Duration::from_secs(1);
-/// How often the game asks where the camera is.
-const EVERY_HOLE: Duration = Duration::from_millis(500);
+/// How often the game asks where the camera is and whether the telephone rings.
+const EVERY_QUESTION: Duration = Duration::from_millis(500);
 /// So long the last frame may take to store the game: `rest` of `ts_net` gives up after two seconds.
 const LAST_SAVE: Duration = Duration::from_millis(2500);
 /// Android shows a message within so long, or never.
@@ -87,8 +87,10 @@ pub fn begin() -> bool {
 }
 
 pub fn prepare(app: &mut App) {
-    app.add_plugins(AwayPlugin(size))
-        .add_systems(First, (stay_full_screen, look_for_holes));
+    app.add_plugins(AwayPlugin(size)).add_systems(
+        First,
+        (stay_full_screen, ask, look_for_holes, listen_to_the_telephone).chain(),
+    );
     end_with_the_activity();
     #[cfg(feature = "testhooks")]
     crate::hooks::listen_to_socket();
@@ -169,12 +171,22 @@ fn size() -> Option<UVec2> {
     Some(UVec2::new(width.ok()?, height.ok()?))
 }
 
-/// The camera changes its side when the phone is turned round, and leaves the window if another app stands there.
-fn look_for_holes(mut asked: Local<Option<Instant>>, mut before: Local<Option<Vec<Rect>>>, mut holes: ResMut<Holes>) {
-    if asked.is_none_or(|asked| asked.elapsed() >= EVERY_HOLE) {
+/// The answers come a little later.
+fn ask(mut asked: Local<Option<Instant>>) {
+    if asked.is_none_or(|asked| asked.elapsed() >= EVERY_QUESTION) {
         *asked = Some(Instant::now());
         system::ask_for_holes();
+        system::ask_for_calls();
     }
+}
+
+/// Android shows a call as a banner above the game and tells it nothing.
+fn listen_to_the_telephone(mut telephone: ResMut<Telephone>) {
+    telephone.set_if_neq(system::telephone());
+}
+
+/// The camera changes its side when the phone is turned round, and leaves the window if another app stands there.
+fn look_for_holes(mut before: Local<Option<Vec<Rect>>>, mut holes: ResMut<Holes>) {
     // Only what is new, so that a script can pretend a hole.
     if let Some(now) = system::holes()
         && before.as_ref() != Some(&now)

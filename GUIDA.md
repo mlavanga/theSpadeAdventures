@@ -97,8 +97,8 @@ casa offre il gioco. Lo stesso elenco si trova anche nel gioco, alla voce **Coma
 | Pulsanti attorno a quello grande | I due superpoteri, la schivata, l'altra arma e la Linfa |
 | Pulsanti in alto a destra | La scheda dell'eroe, la mappa e la pausa |
 
-Il tasto Indietro apre la pausa. Se esci dal gioco o rispondi a una chiamata, la partita si ferma e si salva da sola. Mentre il telefono squilla,
-invece, il gioco continua: se non vuoi rispondere subito, tocca prima il pulsante della pausa.
+Il tasto Indietro apre la pausa. Se esci dal gioco, la partita si ferma e si salva da sola. L'app per Android lo fa anche quando squilla il telefono o
+rispondi a una chiamata. Nel browser, invece, mentre il telefono squilla il gioco continua: tocca prima il pulsante della pausa.
 
 ## I viaggi
 

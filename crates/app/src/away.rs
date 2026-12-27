@@ -1,5 +1,6 @@
 //! What a phone does to a game that a computer never does: it puts the game out of sight in the middle of a fight, it gives it another window
-//! meanwhile, and it has a key for "back". (A message above the game takes the focus away. That pauses it on every computer, see `ts_ui`.)
+//! meanwhile, it rings, and it has a key for "back". (A message above the game takes the focus away. That pauses it on every computer, see
+//! `ts_ui`.)
 
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
@@ -9,6 +10,19 @@ use ts_contracts::{Keep, Phase};
 /// Tells how large the window is on the screen, in pixels. Nothing while there is none.
 pub struct AwayPlugin(pub fn() -> Option<UVec2>);
 
+/// What the telephone does: the later here, the more the player has to do with it. The platform keeps it up to date if it can.
+#[derive(Resource, Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(
+    target_os = "ios",
+    expect(dead_code, reason = "nobody has tried yet what a call does there")
+)]
+pub enum Telephone {
+    #[default]
+    Rests,
+    Rings,
+    Talks,
+}
+
 #[derive(Resource)]
 struct RealSize(fn() -> Option<UVec2>);
 
@@ -16,6 +30,7 @@ impl Plugin for AwayPlugin {
     fn build(&self, app: &mut App) {
         // Before anybody reads a key, and early enough for the hero to be stored in the same frame: there is no other one.
         app.add_message::<AppLifecycle>()
+            .init_resource::<Telephone>()
             .insert_resource(RealSize(self.0))
             .add_systems(First, (back_is_escape, pause_and_keep, take_the_size));
     }
@@ -40,14 +55,18 @@ fn take_the_size(real: Res<RealSize>, mut windows: Query<&mut Window, With<Prima
     }
 }
 
-/// Whoever comes back finds the page of the pause, and *Continua* the same place if the system has ended the app meanwhile.
+/// Whoever comes back finds the page of the pause, and *Continua* the same place if the system has ended the app meanwhile. A call pauses the game
+/// when it begins to ring and when somebody takes it, so whoever goes on to play all the same is left alone.
 fn pause_and_keep(
     mut changes: MessageReader<AppLifecycle>,
+    telephone: Res<Telephone>,
+    mut before: Local<Telephone>,
     phase: Option<Res<State<Phase>>>,
     next: Option<ResMut<NextState<Phase>>>,
     mut keep: MessageWriter<Keep>,
 ) {
-    if changes.read().filter(|change| is_leaving(change)).count() == 0 {
+    let is_called = std::mem::replace(&mut *before, *telephone) < *telephone;
+    if changes.read().filter(|change| is_leaving(change)).count() == 0 && !is_called {
         return;
     }
     let (Some(phase), Some(mut next)) = (phase, next) else {
@@ -130,6 +149,31 @@ mod tests {
         assert_eq!(leave(Some(Phase::Running)), (Some(Phase::Paused), true));
         assert_eq!(leave(Some(Phase::Paused)), (Some(Phase::Paused), true));
         assert_eq!(leave(Some(Phase::Talking)), (Some(Phase::Talking), true));
+    }
+
+    /// The banner of a call covers the middle of the game, which stays in front and would go on below it.
+    #[test]
+    fn a_call_pauses_the_game_when_it_rings_and_when_somebody_talks() {
+        let mut app = app(Some(Phase::Running));
+        let mut hears = |telephone: Telephone, phase: Phase| {
+            app.world_mut().resource_mut::<NextState<Phase>>().set(phase);
+            app.update();
+            app.world_mut().resource_mut::<Messages<Keep>>().clear();
+            app.insert_resource(telephone);
+            app.update();
+            let is_kept = !app.world().resource::<Messages<Keep>>().is_empty();
+            (0..3).for_each(|_| app.update());
+            (*app.world().resource::<State<Phase>>().get(), is_kept)
+        };
+        assert_eq!(hears(Telephone::Rests, Phase::Running), (Phase::Running, false));
+        assert_eq!(hears(Telephone::Rings, Phase::Running), (Phase::Paused, true));
+        // He goes on and lets it ring.
+        assert_eq!(hears(Telephone::Rings, Phase::Running), (Phase::Running, false));
+        assert_eq!(hears(Telephone::Talks, Phase::Running), (Phase::Paused, true));
+        // He goes on and talks while he plays, and then hangs up.
+        assert_eq!(hears(Telephone::Talks, Phase::Running), (Phase::Running, false));
+        assert_eq!(hears(Telephone::Rests, Phase::Running), (Phase::Running, false));
+        assert_eq!(hears(Telephone::Talks, Phase::Fallen), (Phase::Fallen, false));
     }
 
     #[test]

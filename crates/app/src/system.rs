@@ -1,5 +1,6 @@
 //! What the app asks Android for, because neither the engine nor `NativeActivity` offers it: a screen without the bars of the system and with an
-//! even pace, where the camera looks through it, a message with a button, and whether the system has thrown the app away.
+//! even pace, where the camera looks through it, whether the telephone rings, a message with a button, and whether the system has thrown the app
+//! away.
 //!
 //! All of that is Java. None of the crates that the game uses hands Java's native interface on, so its functions are taken out of its table by
 //! their places, which the specification fixes for ever: <https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html>. Besides the
@@ -9,12 +10,15 @@
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use bevy::android::ANDROID_APP;
 use bevy::android::android_activity::AndroidApp;
 use bevy::log::warn;
 use bevy::math::Rect;
+
+use crate::away::Telephone;
 
 /// An object, a class or a method of Java.
 type Object = *mut c_void;
@@ -68,6 +72,8 @@ const PACE: f32 = 60.0;
 static MESSAGE: OnceLock<Option<usize>> = OnceLock::new();
 /// The last answer to [`ask_for_holes`].
 static HOLES: Mutex<Option<Vec<Rect>>> = Mutex::new(None);
+/// The last answer to [`ask_for_calls`]: `AudioManager.MODE_NORMAL`, `MODE_RINGTONE`, `MODE_IN_CALL`, `MODE_IN_COMMUNICATION` or a later one.
+static MODE: AtomicI32 = AtomicI32::new(0);
 
 /// One argument of a method.
 #[derive(Clone, Copy)]
@@ -314,6 +320,32 @@ pub fn ask_for_holes() {
 /// The answer to [`ask_for_holes`], once: every hole in pixels of the window.
 pub fn holes() -> Option<Vec<Rect>> {
     HOLES.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// Asks whether the telephone rings or somebody talks. Whoever hears a call has no need to know who it is, so Android wants no permission for this.
+/// The answer comes a little later, see [`telephone`].
+pub fn ask_for_calls() {
+    on_the_screen("whether the telephone rings", |java| {
+        const FIND: &CStr = c"(Ljava/lang/String;)Ljava/lang/Object;";
+        let sound = java.object(java.activity, c"getSystemService", FIND, &[java.words("audio")?])?;
+        // A device without any sound has none.
+        if !sound.is_null() {
+            MODE.store(
+                java.ask(CALL_FOR_NUMBER, sound, c"getMode", c"()I", &[])?,
+                Ordering::Relaxed,
+            );
+        }
+        Some(())
+    });
+}
+
+/// The last answer to [`ask_for_calls`]. A telephone that rings without a sound says so only when somebody takes the call.
+pub fn telephone() -> Telephone {
+    match MODE.load(Ordering::Relaxed) {
+        1 => Telephone::Rings,
+        2 | 3 => Telephone::Talks,
+        _ => Telephone::Rests,
+    }
 }
 
 /// Shows a message with a button that closes it.
