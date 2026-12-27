@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
-use ts_contracts::{Figure, MainCamera};
+use ts_contracts::{Detail, Figure, MainCamera};
 use ts_quality::graphics;
 
 use crate::look::{Sun, color, white};
@@ -100,29 +100,43 @@ pub fn around(images: &mut Assets<Image>) -> EnvironmentMapLight {
     }
 }
 
-/// The haze as heroes and enemies have it. The forest takes from here how thick it is.
-pub fn haze(reach: f32, Share(sun): Share) -> DistanceFog {
+/// Light that the haze sends towards the eye from this direction, without its glow around the sun: `air_light` in `light.wesl`, on the horizon.
+fn air(direction: Vec3) -> Vec3 {
+    let light = &graphics().light;
+    let [cool, haze, to_sun] = [light.cool, light.haze, light.to_sun].map(Vec3::from);
+    let share = ((direction.dot(to_sun) + 0.75) / 1.30).clamp(0.0, 1.0);
+    cool.lerp(haze, share * share * (3.0 - 2.0 * share))
+}
+
+/// The haze as enemies have it when the camera looks `ahead`. The forest takes from here how thick it is.
+pub fn haze(reach: f32, Share(sun): Share, ahead: Dir3) -> DistanceFog {
     let light = &graphics().light;
     let toward: [f32; 3] = std::array::from_fn(|i| light.glare[i] / (light.sun[i] * PI * sun));
+    // Whoever is so far away that the haze counts stands on the horizon, however steeply the camera looks down.
+    let level = ahead.with_y(0.0).normalize_or(Vec3::NEG_Z);
+    // The engine raises the cosine to a power, the forest (1 + cosine) / 2. This one lets both glow alike on the horizon.
+    let along = (1.0 - light.to_sun[1] * light.to_sun[1]).sqrt();
+    let focus = light.glare_focus * (0.5 + 0.5 * along).ln() / along.ln();
     DistanceFog {
-        color: color(light.haze),
+        color: color(air(level).to_array()),
         directional_light_color: color(toward),
-        directional_light_exponent: light.glare_focus,
+        directional_light_exponent: focus,
         falloff: bevy::pbr::FogFalloff::ExponentialSquared {
             density: 1.0 / light.clear_at(reach),
         },
     }
 }
 
-/// Turns the surroundings with the camera, and gives the hero as much sun as the forest has where he stands.
+/// Turns the surroundings and the haze with the camera, and gives the hero as much sun as the forest has where he stands.
 fn follow(
     time: Res<Time>,
+    detail: Res<Detail>,
     figures: Query<&Transform, With<Figure>>,
     mut share: ResMut<Share>,
-    mut cameras: Query<(&Transform, &mut EnvironmentMapLight), (With<MainCamera>, Without<Figure>)>,
+    mut cameras: Query<(&Transform, &mut EnvironmentMapLight, &mut DistanceFog), (With<MainCamera>, Without<Figure>)>,
     mut suns: Query<&mut DirectionalLight, With<Sun>>,
 ) {
-    let Ok((camera, mut around)) = cameras.single_mut() else {
+    let Ok((camera, mut around, mut fog)) = cameras.single_mut() else {
         return;
     };
     around.rotation = Quat::from_rotation_y(camera.rotation.to_euler(EulerRot::YXZ).0);
@@ -139,6 +153,7 @@ fn follow(
             sun.illuminance = illuminance() * now.0;
         }
     }
+    *fog = haze(detail.reach, *share, camera.forward());
 }
 
 #[cfg(test)]
@@ -153,6 +168,33 @@ mod tests {
         // The front is not in the dark either: it gets more than the ground beside it, whose relief takes 15 % of the light of the sky.
         let ground = 0.85 * Vec3::from(graphics().light.sky).dot(vec3(0.2126, 0.7152, 0.0722));
         assert!(front > ground, "{front} in front, {ground} on the ground");
+    }
+
+    /// An enemy far away lies in the same haze as the trunks beside him, wherever the camera looks. Against the sun he was a blue spot in gold.
+    #[test]
+    fn enemies_and_the_forest_lie_in_the_same_haze() {
+        let light = &graphics().light;
+        let [to_sun, glare] = [light.to_sun, light.glare].map(Vec3::from);
+        let share = Share(light.heroes.sun.1);
+        let linear = |color: Color| Vec3::from(color.to_linear().to_f32_array_no_alpha());
+        for turn in 0..24 {
+            let ahead = Quat::from_rotation_y(turn as f32 * PI / 12.0) * Dir3::NEG_Z;
+            // Looking down does not change what is on the horizon.
+            let down = Dir3::new(ahead.with_y(-0.5)).expect("it is long enough");
+            let fog = haze(1.0, share, down);
+            for aside in [-0.6_f32, -0.3, 0.0, 0.3, 0.6] {
+                let way = Quat::from_rotation_y(aside) * *ahead;
+                let along = way.dot(to_sun);
+                let forest = air(way) + glare * (0.5 + 0.5 * along).powf(light.glare_focus);
+                // What the engine makes of it: its light is that of the sun, times pi and the share of the hero.
+                let sun = Vec3::from(light.sun) * PI * share.0;
+                let glow = along.max(0.0).powf(fog.directional_light_exponent);
+                let enemy = linear(fog.color) + linear(fog.directional_light_color) * sun * glow;
+                // The two curves cannot be the same everywhere. With the power of the forest they were 0.59 apart below the sun, of 0.84.
+                let off = (enemy - forest).abs().max_element();
+                assert!(off < 0.1, "{off} between {enemy} and {forest}, {along} along the sun");
+            }
+        }
     }
 
     /// The six sides fit together: neighbours across an edge of the cube look nearly the same way.

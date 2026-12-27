@@ -4,7 +4,6 @@
 use bevy::camera::Exposure;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, ShadowFilteringMethod};
-use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 use ts_contracts::{Detail, MainCamera};
@@ -28,7 +27,7 @@ pub fn plugin(app: &mut App) {
         // In the frame in which the camera appears.
         .add_systems(PostStartup, dress)
         .add_systems(First, wake)
-        .add_systems(PostUpdate, (dress, thicken).chain());
+        .add_systems(PostUpdate, dress);
 }
 
 /// Candela per square metre that the camera shows as 1.
@@ -84,7 +83,7 @@ fn dress(
             ColorGrading::default(),
             ShadowFilteringMethod::Hardware2x2,
             around(&mut images),
-            haze(1.0, Share(graphics().light.heroes.sun.1)),
+            haze(1.0, Share(graphics().light.heroes.sun.1), Dir3::NEG_Z),
         ));
     }
 }
@@ -96,14 +95,6 @@ fn wake(mut commands: Commands, mut cameras: Query<(Entity, &mut Camera, &mut As
             commands.entity(entity).remove::<Asleep>();
         } else {
             asleep.0 -= 1;
-        }
-    }
-}
-
-fn thicken(detail: Res<Detail>, share: Res<Share>, mut cameras: Query<&mut DistanceFog, With<MainCamera>>) {
-    if detail.is_changed() || share.is_changed() {
-        for mut fog in &mut cameras {
-            *fog = haze(detail.reach, *share);
         }
     }
 }
