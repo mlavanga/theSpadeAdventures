@@ -37,7 +37,7 @@ and nobody has repaired stands in `docs/BACKLOG.md`. The steps below stay for th
 
 ## What the final report has to say to the owner
 
-- How to start each version, what was tried and what not (no judgement by real ears and hands, no tablet, no phone with another graphics chip, no Mac).
+- How to start each version, what was tried and what not (no judgement by real ears and hands, no tablet, no phone with another graphics chip, Windows and Mac only by a script on computers of GitHub).
 - What was left for later: the list in `docs/STATUS.md`.
 - **The accident with the saved game:** on 26 December a trial of the orchestrator saved over the owner's desktop game. It was brought back from its backup (25 December, 23:32, Ambra,
   level 1). Copies: `artifacts/full/node/final/desktop-save-after-trial/`. The causes are repaired.
