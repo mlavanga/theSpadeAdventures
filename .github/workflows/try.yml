@@ -1,5 +1,6 @@
 # Tries finished packages on computers that nobody here has: one with Windows and a Mac. It takes the very files that players download, starts the server
-# and the game, goes into the forest with a few keys and keeps pictures of the screen. All work is done by e2e/tools/try-package.mjs.
+# and the game, goes into the forest with a few keys and keeps pictures of the screen. All work is done by e2e/tools/try-package.mjs, and by e2e/tools/witness.mjs
+# if a browser shows nothing.
 #
 # Starts only by hand (Actions, Try, "Run workflow") and takes about ten minutes. It costs nothing as long as the repository is public.
 name: Try
@@ -24,6 +25,10 @@ on:
         description: 'How much longer to wait everywhere than on a computer with a graphics card'
         type: string
         default: '2'
+      witness:
+        description: 'Not the usual trial, but why the game cannot be seen in these browsers: safari,chrome,iphone (Mac only)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -75,9 +80,11 @@ jobs:
         if: steps.package.outputs.is_there
         env:
           PATIENCE: ${{ inputs.patience }}
+          WITNESS: ${{ inputs.witness }}
         run: |
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          node e2e/tools/try-package.mjs "package/TheSpade-${{ matrix.system }}" artifacts/try --patience "$PATIENCE" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$WITNESS" ]; then how=(e2e/tools/witness.mjs --in "$WITNESS"); else how=(e2e/tools/try-package.mjs); fi
+          node "${how[@]}" "package/TheSpade-${{ matrix.system }}" artifacts/try --patience "$PATIENCE" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.package.outputs.is_there }}
         with:

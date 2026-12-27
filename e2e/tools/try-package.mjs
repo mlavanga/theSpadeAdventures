@@ -9,7 +9,7 @@
 // and the Macs of GitHub. They have no graphics card, so everything is slow there, and Windows shows the warning about that.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -132,6 +132,15 @@ export async function startServer({ program, results, data, say, port = PORT }) 
 /** Whether the server has a saved game. Options alone are none, although they lie in the same file. */
 const hasGame = port => fetch(`http://127.0.0.1:${port}/api/save`).then(answer => answer.status === 200, () => false)
 
+/** Bytes for each pixel in a picture of the screen. */
+const LITTLE = 0.5
+
+/** Whether there is something to see. A PNG file loses nothing: a forest fills it, and a page of one colour or a page with a few words does not. */
+export function isRich(file) {
+  const picture = readFileSync(file)
+  return picture.length > 24 && picture.length / (picture.readUInt32BE(16) * picture.readUInt32BE(20)) > LITTLE
+}
+
 /** Does what the hands name. Whatever fails is said and does not end the trial: the pictures and the saved game tell whether it mattered. */
 function act(command, what, say) {
   const { status, stdout, stderr, error } = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 60_000 })
@@ -139,16 +148,22 @@ function act(command, what, say) {
   if (status !== 0) say(`  ${what} failed: ${String(error?.message ?? stderr).trim().slice(0, 300)}`)
 }
 
-/** Goes the way by the clock: waits, takes a picture, presses the key. Stops as soon as the game has ended by itself. */
+/** Goes the way by the clock: waits, takes a picture, presses the key. Stops as soon as the game has ended by itself. Gives what was wrong with the pictures. */
 async function follow({ way, name: who, id, hands: { picture, press }, results, patience, say, hasEnded = () => false }) {
   const begin = Date.now()
+  const wrong = []
   for (const [i, { name, after, key, hold = 0.09 }] of way.entries()) {
     for (const until = Date.now() + after * 1000 * patience; !hasEnded() && Date.now() < until;) await sleep(Math.min(200, after * 100))
-    act(picture(join(results, `${who}-${String(i + 1).padStart(2, '0')}-${name}.png`)), 'the picture', say)
-    say(`${who}: ${name} after ${Math.round((Date.now() - begin) / 1000)} s${hasEnded() ? ', but it has ended' : ''}`)
-    if (hasEnded()) return
+    const file = join(results, `${who}-${String(i + 1).padStart(2, '0')}-${name}.png`)
+    act(picture(file), 'the picture', say)
+    const isSeen = existsSync(file) && isRich(file)
+    say(`${who}: ${name} after ${Math.round((Date.now() - begin) / 1000)} s${hasEnded() ? ', but it has ended' : isSeen ? '' : ', there is little to see'}`)
+    if (hasEnded()) return wrong
+    // It may be played, heard and saved behind a black page.
+    if (name === 'forest' && !isSeen) wrong.push(`the forest cannot be seen (${who})`)
     if (key) act(press(key, hold, id), key, say)
   }
+  return wrong
 }
 
 /** Nobody has played here yet. */
@@ -164,14 +179,13 @@ const NOTHING_SAVED = 'has saved nothing: it did not get as far as the forest, o
 export async function tryGame({ hands, results, patience, say, way = WAY, port = PORT }) {
   const saved = empty(join(results, 'saved'))
   const log = openSync(join(results, 'game.txt'), 'w')
-  const wrong = []
   const begin = Date.now()
   const game = spawn(hands.game, [], { cwd: dirname(hands.game), stdio: ['ignore', log, log], env: { ...process.env, THESPADE_STORAGE_FOLDER: saved, THESPADE_SETTINGS_VOLUME: '0.0' } })
   let end = null
   game.on('exit', (code, signal) => { end ??= { code, signal, after: Math.round((Date.now() - begin) / 1000) } })
   game.on('error', error => { end ??= { code: null, signal: error.message, after: 0 } })
   const told = ({ code, signal }) => code === null ? `by ${signal}` : `with exit code ${code}`
-  await follow({ way, name: 'game', id: game.pid, hands, results, patience, say, hasEnded: () => Boolean(end) })
+  const wrong = await follow({ way, name: 'game', id: game.pid, hands, results, patience, say, hasEnded: () => Boolean(end) })
   if (end) return [`the game ended by itself after ${end.after} s ${told(end)}`]
   act(hands.close(game.pid), 'closing the window', say)
   for (const until = Date.now() + 30_000 * patience; !end && Date.now() < until;) await sleep(200)
@@ -212,13 +226,13 @@ export async function tryBrowser({ hands, results, patience, say, way = WAY_IN_A
     }
     await sleep(100)
     if (missing || !id) return [`the browser does not start${missing ? `: ${missing}` : ''}`]
-    await follow({ way, name: 'browser', id, hands, results, patience, say })
+    const wrong = await follow({ way, name: 'browser', id, hands, results, patience, say })
     act(hands.close(id), 'closing the browser', say)
     // A page that is closed hands its game over in the last moment.
     let isSaved = await hasGame(port)
     for (const end = Date.now() + 30_000 * patience; !isSaved && Date.now() < end; isSaved = await hasGame(port)) await sleep(300)
     say(`browser: closed, the server has ${isSaved ? 'the' : 'no'} game`)
-    return isSaved ? [] : [`the game in the browser ${NOTHING_SAVED}`]
+    return isSaved ? wrong : [...wrong, `the game in the browser ${NOTHING_SAVED}`]
   } finally {
     await stop()
     try {

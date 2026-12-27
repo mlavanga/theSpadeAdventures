@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { lookInto, startWitness } from '../tools/witness.mjs'
+
+/** A server with a page and one file, and a witness in front of it. */
+async function between(use) {
+  const results = mkdtempSync(join(tmpdir(), 'witness-'))
+  const asked = []
+  const game = createServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`)
+    response.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "script-src 'self'", 'x-full-length': '7' }).end(request.url === '/' ? '<html><head><title>Game</title>' : 'program')
+  })
+  await new Promise(done => game.listen(0, '127.0.0.1', done))
+  const witness = await startWitness({ onward: `http://127.0.0.1:${game.address().port}`, results })
+  try {
+    await use({ witness, results, asked })
+  } finally {
+    witness.stop()
+    game.close()
+    game.closeAllConnections()
+    rmSync(results, { recursive: true, force: true })
+  }
+}
+
+/** What the script in the page does with orders, without a browser, until the witness has gone. A page that is told to go somewhere is another one from then on. */
+async function pageAt(address, answers) {
+  for (let page = 'first'; ;) {
+    const next = await fetch(`${address}/witness/next?page=${page}`).then(order => order.json(), () => null)
+    if (!next) return
+    const { id, name, word } = next
+    if (name === 'go') page = word
+    else await fetch(`${address}/witness/done`, { method: 'POST', body: JSON.stringify({ id, ...answers(name, page, word) }) }).catch(() => {})
+  }
+}
+
+test('the witness puts its script into the page, passes everything else on and writes down what it hears', () => between(async ({ witness: { address }, results, asked }) => {
+  const page = await fetch(`${address}/`)
+  assert.equal(page.headers.get('content-security-policy'), null, 'the page would not run a strange script')
+  assert.match(await page.text(), /^<html><head><script src="\/witness\/page.js"><\/script><title>Game/)
+  const file = await fetch(`${address}/gl/game.wasm`)
+  assert.deepEqual([await file.text(), file.headers.get('x-full-length')], ['program', '7'])
+  await fetch(`${address}/api/save`, { method: 'PUT', body: '{}' })
+  assert.deepEqual(asked, ['GET /', 'GET /gl/game.wasm', 'PUT /api/save'])
+  for (const own of ['/witness/page.js', '/plain']) assert.match(await (await fetch(`${address}${own}`)).text(), /witness\/next|<head|<!doctype/, own)
+  await fetch(`${address}/witness/said`, { method: 'POST', body: JSON.stringify({ at: 12, level: 'error', text: 'no colour' }) })
+  assert.match(readFileSync(join(results, 'said.txt'), 'utf8'), /12 error: no colour/)
+}))
+
+test('a page answers orders, and one that is on its way out is not asked any more', () => between(async ({ witness: { address, order } }) => {
+  await assert.rejects(order('state', null, 50), /does not answer to state/, 'nobody is there yet')
+  pageAt(address, (name, page) => (name === 'fails' ? { error: 'not here' } : { value: `${name} on ${page}` }))
+  assert.equal(await order('state'), 'state on first')
+  await order('go', 'second')
+  assert.equal(await order('state'), 'state on second')
+  await assert.rejects(order('fails'), /not here/)
+}))
+
+test('as long as the game cannot be seen, it is tried with other canvases', () => between(async ({ witness, results }) => {
+  const isOpaque = page => decodeURIComponent(page).includes('"alpha":false')
+  let shown = 'first'
+  const helped = []
+  pageAt(witness.address, (name, page, word) => {
+    shown = page
+    if (name === 'help') helped.push(word)
+    if (name === 'state') return { value: page === 'first' ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: {} } }
+    return { value: { presents: 5, canvas: [8, 8], colours: [[1, 0, 0, 1]], picture: 'data:image/jpeg;base64,QUJD' } }
+  })
+  const picture = file => {
+    const data = Buffer.alloc(isOpaque(shown) ? 9000 : 900)
+    for (const at of [16, 20]) data.writeUInt32BE(100, at)
+    writeFileSync(file, data)
+  }
+  const said = []
+  const unseen = await lookInto({ name: 'test', open: () => {}, picture, witness, results, patience: 0.001, say: text => said.push(text) })
+  assert.deepEqual(unseen, ['game'], said.join('\n'))
+  assert.deepEqual(helped, ['lifted', 'alone', 'copied'])
+  assert.equal(readFileSync(join(results, 'test-opaque-canvas.jpg'), 'utf8'), 'ABC')
+  assert.ok(['test-plain.json', 'test-game.json', 'test-opaque-screen.png'].every(name => readdirSync(results).includes(name)))
+}))

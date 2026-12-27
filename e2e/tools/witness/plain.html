@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Canvases</title>
+<!-- Plain canvases of every kind, to learn which of them a browser really shows. Behind them the page is purple, so whatever is not shown is purple. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #a0f; color: #fff; font: 700 15px sans-serif; }
+  #whole { position: fixed; inset: 0; width: 100%; height: 100%; }
+  main { position: relative; display: flex; flex-wrap: wrap; gap: 14px; padding: 14px; }
+  figure { margin: 0; } figure canvas { display: block; width: 200px; height: 110px; } figcaption { background: #000; padding: 2px 6px; max-width: 188px; }
+</style>
+<canvas id="whole"></canvas>
+<main></main>
+<script>
+  const main = document.querySelector('main')
+  const kinds = []
+  const add = (name, canvas, start) => {
+    if (!canvas) {
+      const figure = main.appendChild(document.createElement('figure'))
+      canvas = figure.appendChild(document.createElement('canvas'))
+      figure.appendChild(document.createElement('figcaption')).textContent = name
+      Object.assign(canvas, { width: 200, height: 110 })
+    }
+    try { kinds.push({ name, canvas, ...start(canvas) }) } catch (error) { kinds.push({ name, canvas, draw() {}, error: String(error) }) }
+  }
+  const clear = (kind, options, colour) => canvas => {
+    const gl = canvas.getContext(kind, options)
+    return { gl, draw() { gl.clearColor(...colour); gl.clear(gl.COLOR_BUFFER_BIT) } }
+  }
+  /** As the graphics library of the game does it: into a texture, and from there with a program and without any array to the canvas. */
+  const likeTheGame = isSrgb => canvas => {
+    const gl = canvas.getContext('webgl2', { antialias: false })
+    const program = gl.createProgram()
+    const shader = (kind, text) => { const one = gl.createShader(kind); gl.shaderSource(one, text); gl.compileShader(one); gl.attachShader(program, one) }
+    shader(gl.VERTEX_SHADER, `#version 300 es
+      const vec2[3] P = vec2[](vec2(0.0, -3.0), vec2(-3.0, 1.0), vec2(3.0, 1.0));
+      out vec2 uv;
+      void main() { uv = P[gl_VertexID] * 0.5 + 0.5; gl_Position = vec4(P[gl_VertexID], 0.0, 1.0); }`)
+    shader(gl.FRAGMENT_SHADER, `#version 300 es
+      precision mediump float; in vec2 uv; uniform sampler2D picture; out vec4 colour;
+      void main() { colour = texture(picture, uv); }`)
+    gl.linkProgram(program)
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filter, gl.NEAREST)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, isSrgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, 200, 110)
+    const target = gl.createFramebuffer()
+    return {
+      gl,
+      draw() {
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target)
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+        gl.clearBufferfv(gl.COLOR, 0, [1, 0.5, 0, 1])
+        gl.viewport(0, 0, 200, 110)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+        gl.bindTexture(gl.TEXTURE_2D, texture)
+        gl.useProgram(program)
+        gl.drawBuffers([gl.BACK])
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+      },
+    }
+  }
+  const whole = document.getElementById('whole')
+  Object.assign(whole, { width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })
+  add('whole page, webgl2, blue', whole, clear('webgl2', { antialias: false }, [0, 0.2, 0.7, 1]))
+  add('2d, green', null, canvas => { const pen = canvas.getContext('2d'); return { draw() { pen.fillStyle = '#0a0'; pen.fillRect(0, 0, 200, 110) } } })
+  add('webgl, red', null, clear('webgl', {}, [1, 0, 0, 1]))
+  add('webgl2, red', null, clear('webgl2', {}, [1, 0, 0, 1]))
+  add('webgl2 antialias:false, red', null, clear('webgl2', { antialias: false }, [1, 0, 0, 1]))
+  add('webgl2 alpha:false, red', null, clear('webgl2', { alpha: false }, [1, 0, 0, 1]))
+  add('webgl2 preserve, red', null, clear('webgl2', { preserveDrawingBuffer: true }, [1, 0, 0, 1]))
+  add('like the game, orange', null, likeTheGame(false))
+  add('like the game, sRGB, orange', null, likeTheGame(true))
+  let count = 0
+  const step = () => { count++; for (const { draw } of kinds) draw(); requestAnimationFrame(step) }
+  step()
+  /** What every canvas holds, whether anybody can see it or not. */
+  window.plain = () => ({
+    count,
+    kinds: kinds.map(({ name, gl, draw, error }) => {
+      if (!gl) return { name, error }
+      draw()
+      const pixel = new Uint8Array(4)
+      gl.readPixels(20, 20, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+      const names = gl.getExtension('WEBGL_debug_renderer_info')
+      return { name, pixel: [...pixel], error: error ?? gl.getError(), isLost: gl.isContextLost(), renderer: names && gl.getParameter(names.UNMASKED_RENDERER_WEBGL) }
+    }),
+  })
+</script>
+</html>

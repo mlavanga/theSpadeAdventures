@@ -11,10 +11,14 @@ const skip = process.platform === 'win32'
 /** Hands without a screen. Whoever presses a key or closes the window waits until the game listens, and after a key until it was heard: how busy the computer is does not count. */
 const PRESS = 'until [ -e "$1/listens" ]; do sleep 0.02; done; kill -USR2 "$2"; until [ -e "$1/heard-$3" ]; do sleep 0.02; done'
 const CLOSE = 'until [ -e "$1/listens" ]; do sleep 0.02; done; kill -TERM "$2"'
-const handsIn = folder => {
+const handsIn = (folder, isBlack = false) => {
   let presses = 0
+  // A picture of 100 x 100 points: only its size says how much there is to see.
+  const picture = Buffer.alloc(isBlack ? 900 : 9000)
+  for (const at of [16, 20]) picture.writeUInt32BE(100, at)
+  writeFileSync(join(folder, 'screen.png'), picture)
   return {
-    picture: file => ['touch', file],
+    picture: file => ['cp', join(folder, 'screen.png'), file],
     press: (key, hold, id) => ['sh', '-c', PRESS, 'sh', folder, String(id), String(++presses)],
     close: id => ['sh', '-c', CLOSE, 'sh', folder, String(id)],
   }
@@ -69,7 +73,7 @@ setInterval(() => {}, 1000)
 writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
   const said = []
-  const hands = { ...handsIn(folder), game, server: serverIn(folder) }
+  const hands = { ...handsIn(folder, behaviour.isBlack), game, server: serverIn(folder) }
   try {
     // Whoever waits for a window that never closes waits half a minute, so there the clock runs faster.
     const wrong = await tryGame({ hands, results: folder, patience: behaviour.staysOpen ? 0.05 : 1, say: line => said.push(line), way, port: await freePort() })
@@ -89,6 +93,7 @@ test('whatever goes wrong with a package is named', { skip }, async () => {
   const cases = [
     [{ endsAtFirstKey: true }, /ended by itself after \d+ s with exit code 3/],
     [{ savesNothing: true }, /has saved nothing/],
+    [{ isBlack: true }, /the forest cannot be seen \(game\)/],
     [{ staysOpen: true }, /does not end when its window is closed/],
     [{ code: 7 }, /ended with exit code 7 when its window was closed/],
     [{ says: '2026-12-27T15:42:22Z ERROR wgpu: the device is lost' }, /reports: ERROR wgpu: the device is lost/],
@@ -102,7 +107,7 @@ test('whatever goes wrong with a package is named', { skip }, async () => {
 })
 
 /** A server and a browser that behave as told. The page saves through the server when it is closed. */
-async function trialInTheBrowser({ savesNothing = false, isPassedOn = false, serves = true, isThere = true }) {
+async function trialInTheBrowser({ savesNothing = false, isPassedOn = false, serves = true, isThere = true, isBlack = false }) {
   const way = [{ name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: 0, key: 'Enter' }, { name: 'forest', after: 0 }]
   const folder = mkdtempSync(join(tmpdir(), 'try-browser-'))
   const server = serverIn(folder, serves)
@@ -118,7 +123,7 @@ writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
   // Windows starts the browser itself, a Mac asks another program to do it and then looks for it.
   const hands = {
-    ...handsIn(folder),
+    ...handsIn(folder, isBlack),
     server,
     browse: url => isPassedOn ? ['sh', '-c', '"$1" "$2" & echo $! > "$3"', 'sh', browser, url, join(folder, 'number')] : [isThere ? browser : join(folder, 'nowhere'), url],
     ...isPassedOn ? { browser: ['cat', join(folder, 'number')] } : {},
@@ -143,6 +148,7 @@ test('the browser of the system comes as far as the game in its window, however 
 test('whatever goes wrong in the browser is named', { skip }, async () => {
   const cases = [
     [{ savesNothing: true }, /the game in the browser has saved nothing/],
+    [{ isBlack: true }, /the forest cannot be seen \(browser\)/],
     [{ serves: false }, /the server: \/ answers 404 with 4 bytes/],
     [{ isThere: false }, /the browser does not start: .*ENOENT/],
   ]
