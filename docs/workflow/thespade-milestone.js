@@ -70,7 +70,9 @@ const LENS = {
     'locked screen; is anything still named by a key; will the hour with the owner\'s phone work at the first attempt?',
   'performance': 'Compare the bench reports with the budgets in plan section 6.9. A missed budget on this laptop is at least major. Look for hitches, memory growth and bundle size.',
   'visual-realism': 'Open the screenshots and score them with the rubric in plan section 7.2. Cite file names for every score.',
-  'italian-language': 'Every player-facing string must be correct, natural Italian with proper accents and a consistent glossary (plan 5.13). Look for overflowing, hardcoded or English text.',
+  'three-languages': 'Every player-facing string must be correct, natural Italian with proper accents and a consistent glossary (plan 5.13), and since ADR-003 just as correct and natural in ' +
+    'English and in Spanish, with the same meaning and the names of docs/design/terms.md. Read all texts in assets/i18n as a native speaker of each. Look in the pictures for text that overflows, is ' +
+    'cut, is hardcoded or stands in the wrong language, on a phone too.',
   'code-architecture': 'Review the changes since the last milestone tag: bugs, broken dependency or ownership rules (plan 6.1, 6.2), missing tests, per-frame allocations, unwrap or unsafe misuse.',
   'robustness-security': 'Attack server and client on paper and with focused tests: malformed or oversized saves, path traversal, concurrent writes, focus loss, resize, context loss, server down.',
   'originality-licensing': 'Check the originality rule (plan 5.1) and that every third-party asset and dependency has a recorded, compatible licence in assets/LICENSES.md.',
@@ -86,6 +88,17 @@ const ask = async (prompt, opts) => { // an agent that dies on a connection erro
   if (answer) return answer
   log('No answer from ' + opts.label + ': trying once more')
   return agent(prompt, opts)
+}
+const pooled = async (list, size, work) => { // the answers in the order of the list, at most `size` at work at once, null for one that fails
+  const answers = list.map(() => null)
+  let next = 0
+  await parallel(Array.from({ length: Math.min(size, list.length) }, () => async () => {
+    while (next < list.length) {
+      const i = next++
+      answers[i] = await work(list[i]).catch(() => null)
+    }
+  }))
+  return answers
 }
 const area = p => { // map a finding's owner to the crate or folder one repairer may edit
   const s = String(p || '').trim().replace(/^ts_([a-z0-9_]+)/, 'crates/$1')
@@ -229,13 +242,13 @@ while (round < cfg.maxVerifyRounds) {
     { label: 'evidence:' + M + '#' + round, phase: 'Evidence', schema: REPORT, ...MAX })
 
   phase('Judge')
-  const verdicts = await parallel(lenses.map(lens => () => ask(
+  const verdicts = await pooled(lenses, cfg.maxParallel, lens => ask(
     'You are the ' + lens + ' judge for milestone ' + M + '. Read CLAUDE.md in the repository root first. ' + cfg.note + ' ' + LENS[lens] +
     ' Evidence is in ' + dir + '/ (start with INDEX.md). Requirements are in videogame_specs.md and ' + PLAN +
     ' (exit criteria of ' + M + ' in section 9). Do not start the game, the server or benchmarks yourself: missing evidence is a finding. ' +
     'Default to fail when a requirement is not proven. Name the owning crate or path in each finding. ' +
     'Evidence runner report: ' + JSON.stringify(evidence),
-    { label: 'judge:' + lens + '#' + round, phase: 'Judge', schema: FINDINGS, ...MAX })))
+    { label: 'judge:' + lens + '#' + round, phase: 'Judge', schema: FINDINGS, ...MAX }))
   unverified = lenses.filter((l, i) => !verdicts[i])
   if (unverified.length) log('No verdict from: ' + unverified.join(', ') + ' (unverified, not passed)')
   found = verdicts.filter(Boolean).flatMap(v => v.findings)
