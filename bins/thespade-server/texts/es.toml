@@ -19,7 +19,12 @@ no-window = "Hace falta la ventana de una terminal, pero no encuentro ninguna. A
 browser-not-opened = "No puedo abrir el navegador. Ábrelo tú y escribe la dirección {address}"
 restored = "Los datos de {slot} estaban dañados: he recuperado la copia de seguridad. Detalle técnico: {cause}"
 lost = "Los datos de {slot} están dañados y no hay copia de seguridad. Detalle técnico: {cause}"
-storage-failed = "No puedo leer o escribir las partidas guardadas: {cause}"
+storage-failed = "No puedo leer ni escribir las partidas guardadas: {cause}"
+foreign-name = """
+TheSpade Adventures no responde al nombre "{name}". Es una protección: con un nombre así, un sitio web ajeno podría llegar a la partida guardada.
+- Para jugar, abre la dirección que ves en la ventana del servidor.
+- Si este nombre se lo has dado tú al equipo del servidor, escribe names = ["{name}"] debajo de [server] en config/thespade.toml y reinicia el servidor.
+"""
 
 failed = "El servidor no ha arrancado."
 press-enter = "Pulsa Enter para cerrar."
@@ -30,7 +35,8 @@ No encuentro el juego: falta {file}.
 - Si tienes el código fuente, usa "cargo xtask play". Para indicar otra carpeta usa --web CARPETA."""
 config-unreadable = "No puedo leer {file}: {cause}"
 config-wrong = "Hay un error en {file}:\n{cause}"
-variable-wrong = "El valor de {name} no sirve: {value}"
+variable-wrong = "El valor de {name} no es válido: {value}"
+wrong-name = "{value} no es el nombre de un equipo. Escríbelo como juego.example.com, sin http:// delante."
 no-port = "No puedo abrir el puerto {port} para la dirección {bind}: {cause}"
 unknown-option = "No conozco la opción {option}. Con --help las ves todas."
 missing-value = "Falta el valor después de {option}."

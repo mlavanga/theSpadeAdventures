@@ -12,6 +12,7 @@ use toml::{Table, Value};
 use ts_core::Settings;
 use ts_save::Backend;
 
+use crate::names::Name;
 use crate::texts::{TEXTS, fill};
 
 const EXAMPLE: &str = include_str!("../../../config/thespade.example.toml");
@@ -30,6 +31,8 @@ pub struct Config {
 pub struct Server {
     pub bind: IpAddr,
     pub port: u16,
+    /// Those that the player has given to this computer, besides what it is called at home.
+    pub names: Vec<Name>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,6 +48,7 @@ impl Default for Server {
         Self {
             bind: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             port: 8080,
+            names: Vec::new(),
         }
     }
 }
@@ -184,6 +188,7 @@ mod tests {
         let variables = [
             ("THESPADE_SERVER_PORT", "9001"),
             ("THESPADE_SERVER_BIND", "127.0.0.1"),
+            ("THESPADE_SERVER_NAMES", "[\"gioco.example.com\"]"),
             ("THESPADE_STORAGE_BACKEND", "json"),
             ("THESPADE_STORAGE_FOLDER", "C:\\giochi"),
             ("THESPADE_SETTINGS_DIFFICULTY", "difficile"),
@@ -192,6 +197,7 @@ mod tests {
         ];
         let config = read(text, &variables).0.unwrap();
         assert_eq!((config.server.port, config.server.bind.is_loopback()), (9001, true));
+        assert_eq!(config.server.names, [Name::read(b"gioco.example.com").unwrap()]);
         assert_eq!(config.storage.backend, Backend::Json);
         assert_eq!(config.storage.folder, PathBuf::from("C:\\giochi"));
         assert_eq!(config.settings.difficulty, Difficulty::Difficile);
@@ -206,6 +212,10 @@ mod tests {
             error.contains("port = \"otto\"") && error.contains("thespade.toml"),
             "{error}"
         );
+        let error = read("[server]\nnames = [\"http://gioco.example.com\"]", &[])
+            .0
+            .unwrap_err();
+        assert!(error.to_string().contains("\"http://gioco.example.com\""), "{error}");
         let error = read("", &[("THESPADE_SETTINGS_QUALITY", "massimo")]).0.unwrap_err();
         assert!(error.to_string().contains("THESPADE_SETTINGS_QUALITY"), "{error}");
         let error = read("", &[("THESPADE_SERVER_PORT", "x y")]).0.unwrap_err();

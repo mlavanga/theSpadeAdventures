@@ -8,7 +8,8 @@
 //! | `GET /api/settings`, `PUT /api/settings` | 200. As long as nothing is stored: what the configuration says |
 //! | `GET /api/config`, `GET /api/health` | 200 with JSON |
 //!
-//! Everything else that goes wrong is JSON with one entry `error`: a word for programs.
+//! Everything else that goes wrong is JSON with one entry `error`: a word for programs. Whoever asks for the name of a stranger does not get
+//! this far: [`crate::names`].
 
 use std::fmt::Display;
 use std::sync::Arc;

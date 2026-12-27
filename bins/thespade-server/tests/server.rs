@@ -116,7 +116,6 @@ impl Server<'_> {
     }
 
     fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Answer {
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         let mut request = format!(
             "{method} {path} HTTP/1.1\r\nconnection: close\r\ncontent-length: {}\r\n",
             body.len()
@@ -127,6 +126,12 @@ impl Server<'_> {
         for (name, value) in headers {
             request += &format!("{name}: {value}\r\n");
         }
+        self.send(&request, body)
+    }
+
+    /// The request as it is, without a header more.
+    fn send(&self, request: &str, body: &[u8]) -> Answer {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream.write_all(format!("{request}\r\n").as_bytes()).unwrap();
         // A server that refuses a long body may close the door before it has heard everything.
         let _ = stream.write_all(body);
@@ -360,6 +365,158 @@ fn pages_from_elsewhere_can_change_nothing() {
     assert_eq!(server.get("/api/save").status, 204);
     let network = [("origin", "http://192.168.1.20:8080"), ("host", "192.168.1.20:8080")];
     assert_eq!(put(&network).status, 200, "the page itself, on another device");
+}
+
+/// The name of a hostile page leads to its own server at first and to this computer a moment later. For the browser both are the same place, so
+/// it lets the page ask, with the same name in `Origin` and `Host`.
+#[test]
+fn a_page_that_sends_its_own_name_here_gets_nothing() {
+    let place = Place::new();
+    let server = place.start("json");
+    server.save(&game(4), 0);
+    let (save, settings) = (
+        SAVE.write(&game(1)).to_text(),
+        SETTINGS.write(&Settings::default()).to_text(),
+    );
+    for name in [
+        "example.com",
+        "localhost.example.com",
+        "192.168.1.20.example.com",
+        "salotto.local.example.com",
+        "example-fritz.box",
+    ] {
+        let host = format!("{name}:{}", server.port);
+        let origin = format!("http://{host}");
+        for (method, path, body) in [
+            ("GET", "/", ""),
+            ("HEAD", "/", ""),
+            ("GET", "/gl/thespade.js", ""),
+            ("GET", "/gl/missing.js", ""),
+            ("GET", "/api/health", ""),
+            ("GET", "/api/save", ""),
+            ("GET", "/api/settings", ""),
+            ("GET", "/api/nothing", ""),
+            ("OPTIONS", "/api/save", ""),
+            ("POST", "/api/save", &save),
+            ("PUT", "/api/save", &save),
+            ("PUT", "/api/settings", &settings),
+            ("DELETE", "/api/save", ""),
+        ] {
+            let mut page = vec![("host", &*host), ("origin", &*origin)];
+            if matches!(method, "PUT" | "DELETE") {
+                page.push(("if-match", "\"1\""));
+            }
+            let answer = server.ask(method, path, &page, body.as_bytes());
+            assert_eq!(answer.status, 421, "{method} {path} for {name}");
+            assert_eq!(answer.header("etag"), None, "{method} {path} for {name}");
+        }
+    }
+    // No browser gives two names. If somebody does, neither may be foreign. HTTP/2 has its name where the first of these requests has it.
+    for (target, hosts) in [
+        ("http://example.com/api/save", &[("host", "localhost")][..]),
+        ("http://localhost/api/save", &[("host", "example.com")]),
+        ("/api/save", &[("host", "localhost"), ("host", "example.com")]),
+    ] {
+        assert_eq!(server.ask("GET", target, hosts, b"").status, 421, "{target} {hosts:?}");
+    }
+    let answer = server.get("/api/save");
+    assert_eq!((answer.revision(), answer.game()), (1, game(4)), "nothing has changed");
+}
+
+#[test]
+fn addresses_and_names_of_a_home_network_get_an_answer() {
+    let place = Place::new();
+    let server = place.start("json");
+    let settings = SETTINGS.write(&Settings::default()).to_text();
+    for name in [
+        "127.0.0.1",
+        "192.168.1.20",
+        "[::1]",
+        "[fd00::20]",
+        "[::ffff:192.168.1.20]",
+        "localhost",
+        "gioco.localhost",
+        "salotto",
+        "Salotto_2",
+        "salotto.",
+        "salotto.local",
+        "SALOTTO.LOCAL.",
+        "salotto.lan",
+        "salotto.home",
+        "salotto.home.arpa",
+        "salotto.internal",
+        "salotto.localdomain",
+        "salotto.fritz.box",
+    ] {
+        for host in [name.to_owned(), format!("{name}:{}", server.port)] {
+            let origin = format!("http://{host}");
+            let page = [("host", &*host), ("origin", &*origin)];
+            for (method, path, body) in [
+                ("GET", "/", ""),
+                ("GET", "/gl/thespade.js", ""),
+                ("GET", "/api/settings", ""),
+                ("PUT", "/api/settings", &settings),
+            ] {
+                let answer = server.ask(method, path, &page, body.as_bytes());
+                assert_eq!(answer.status, 200, "{method} {path} for {host}");
+            }
+        }
+    }
+    // Every browser gives a name. What gives none is a simple program, and no page speaks through it.
+    assert_eq!(server.send("GET /api/health HTTP/1.0\r\n", b"").status, 200);
+}
+
+#[test]
+fn a_name_from_the_configuration_gets_an_answer() {
+    let place = Place::new();
+    fs::create_dir(place.path("config")).unwrap();
+    let config = "[server]\nnames = [\"Gioco.Example.com\", \"example.org\"]\n";
+    fs::write(place.path("config/thespade.toml"), config).unwrap();
+    let server = place.start("json");
+    for (host, status) in [
+        ("gioco.example.com", 200),
+        ("GIOCO.example.com.:8080", 200),
+        ("example.org:8080", 200),
+        ("localhost", 200),
+        ("example.com", 421),
+        ("altro.gioco.example.com", 421),
+    ] {
+        assert_eq!(server.ask("GET", "/", &[("host", host)], b"").status, status, "{host}");
+    }
+}
+
+#[test]
+fn a_refused_name_is_explained_to_the_player() {
+    let place = Place::new();
+    for (language, words) in [
+        ("it", "non risponde al nome \"gioco.example.com\""),
+        ("en", "doesn't answer to the name \"gioco.example.com\""),
+        ("es", "no responde al nombre \"gioco.example.com\""),
+    ] {
+        let mut command = place.command("json");
+        command.env("THESPADE_LANGUAGE", language);
+        let server = Server::start(command);
+        let ask = |host: &str| server.ask("GET", "/", &[("host", host)], b"");
+        let answer = ask("Gioco.Example.com:8080");
+        assert_eq!(answer.header("content-type"), Some("text/plain; charset=utf-8"));
+        for part in [words, "names = [\"gioco.example.com\"]", "config/thespade.toml"] {
+            assert!(answer.text().contains(part), "{part} in {}", answer.text());
+        }
+        // Whatever else a stranger writes there is not repeated.
+        let long = format!("{}.example.com", "x".repeat(1000));
+        for odd in [
+            "<b>gioco</b>.example.com",
+            "giocò.example.com",
+            "a b.example.com",
+            "",
+            &long,
+        ] {
+            let answer = ask(odd);
+            assert_eq!(answer.status, 421, "{odd}");
+            assert!(answer.text().contains("\"…\""), "{}", answer.text());
+            assert!(!answer.text().contains("example"), "{}", answer.text());
+        }
+    }
 }
 
 #[test]

@@ -155,7 +155,7 @@ the workflow *iOS* on GitHub (Actions, iOS, *Run workflow*) makes both apps ther
 ### Useful, but not required
 
 - `wasm-opt` from [Binaryen](https://github.com/WebAssembly/binaryen/releases), version 126 or newer, on the `PATH`. It makes the program for the
-  browser a sixth smaller and somewhat faster, and takes a few minutes. Over the network the game is 16 MB with it and without it.
+  browser a sixth smaller and somewhat faster, and takes a few minutes. Over the network the game is 17 MB with it and without it.
 - Node 22 or newer and Chrome, Brave or Firefox, only for the script that plays the game (see [Checks](#checks)).
 
 ### If the build does not work
@@ -210,12 +210,13 @@ network. Allow it: without that permission they say that the address cannot be r
 Security → Local Network.
 
 There is no password: whoever is in the network can play, and replace the saved game. To keep the game to this computer, write
-`bind = "127.0.0.1"` in `config/thespade.toml`.
+`bind = "127.0.0.1"` in `config/thespade.toml`. Websites stay outside: the server answers only to addresses, to names that exist nowhere but at
+home, such as `localhost`, `pc.local` or `pc.fritz.box`, and to those that you add to `names` in the same file.
 
 ### Settings of the server, and the saved game
 
 `config/thespade.toml` appears at the first start as a copy of [config/thespade.example.toml](config/thespade.example.toml), which explains every
-entry: address, port, where and how the game is saved, first values of the options.
+entry: address, port, names, where and how the game is saved, first values of the options.
 
 The server speaks Italian, English or Spanish, whichever the computer speaks. `THESPADE_LANGUAGE=it` (or `en`, `es`) chooses another one.
 
@@ -321,14 +322,15 @@ it in one more ZIP file for the download. It starts only by hand, on GitHub unde
 
 ### What has been tried on which system
 
-As of 24 December 2026. "Played" means that the script went from the title through a new game, four vines in a row, a fight and an ancient
-seed to the saved game, and found the same place, level and seeds after a restart.
+As of 27 December 2026. "Played" means that the script went the whole way of a new player with real keys and a real pointer: a new game, Mirta's lesson, the first
+quest of a guardian, four vines in a row, a fight, an ancient seed, the page of the hero, the map, a journey, another key for a command, all three languages, the saved
+game with the same place, level and seeds after a restart, and one lord of the forest.
 
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
-| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (once on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played, once on to the ending (test commands brought the hero to the last two seeds and to the Ceiba); also started from the same unpacked file, where it ran for 20 seconds without an error. In a small Debian 13 the server starts as well |
+| Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices, and by touch at the size of a phone and of a tablet. In each of the three the graphics card was taken away once: half a minute later the hero stood at the same place again. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played on to the ending (test commands brought the hero to the arena of the lord, to the last two seeds and to the Ceiba), and one fight against each of the three lords; also started from the same unpacked file. In a small Debian 13 the server starts as well |
 | Windows | Not tried yet | Built on Linux, needs only libraries that every Windows has. Never started | The same as the server |
-| macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
+| macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, played the base game of 24 December up to the saved game: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
 
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDE.md` says where to change that.

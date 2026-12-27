@@ -1,12 +1,13 @@
 //! `thespade-server`: serves the game to every device of the home network and keeps the one saved game (plan 6.6 and 6.7).
 //!
-//! `site` gives out the files, `api` the saved game and the settings. One more request: a route in `api::router` and a line in the table of its
-//! head comment. One more entry of the configuration: `config`. What the player reads on the console, in three languages:
-//! `texts/`.
+//! `site` gives out the files, `api` the saved game and the settings, and `names` refuses whoever asks for a name that a stranger may own. One
+//! more request: a route in `api::router` and a line in the table of its head comment. One more entry of the configuration: `config`. What the
+//! player reads, in three languages: `texts/`.
 
 mod api;
 mod arguments;
 mod config;
+mod names;
 mod network;
 mod single;
 mod site;
@@ -20,6 +21,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use axum::Router;
+use axum::middleware::from_fn_with_state;
 use axum::response::IntoResponse;
 use axum::serve::ListenerExt;
 use tokio::net::TcpListener;
@@ -30,6 +32,7 @@ use tracing_subscriber::EnvFilter;
 use ts_save::Store;
 
 use crate::arguments::{Arguments, Says};
+use crate::names::Name;
 use crate::texts::{TEXTS, fill};
 
 /// How long requests that are under way may take after Ctrl+C.
@@ -111,7 +114,8 @@ async fn run(arguments: Arguments) -> Result<()> {
         }
     };
     let store = Store::new(config.storage.backend, &data);
-    let app = router(&web, api::router(store, config.storage.backend, config.settings));
+    let api = api::router(store, config.storage.backend, config.settings);
+    let app = router(&web, api, config.server.names);
 
     let bind = config.server.bind;
     let port = arguments.port.unwrap_or(config.server.port);
@@ -182,13 +186,16 @@ fn address(ip: IpAddr, port: u16) -> String {
     }
 }
 
-/// Game and interface under one address. Pages from elsewhere may not change anything.
-fn router(web: &Path, api: Router) -> Router {
+/// Game and interface under one address. Pages from elsewhere may not change anything. `names` are those that the player has added.
+fn router(web: &Path, api: Router, names: Vec<Name>) -> Router {
     let refuse = |_: ProtectionError| api::Refusal::ForeignOrigin.into_response();
+    let guard = from_fn_with_state(names.into(), names::guard);
     Router::new()
         .nest("/api", api)
         .merge(site::router(web))
         .layer(CsrfLayer::new().with_rejection_response(refuse))
+        // Comes last here and is asked first, before anything is read or changed.
+        .layer(guard)
 }
 
 /// Until the player ends the program.

@@ -15,6 +15,8 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::Response;
 use tower_http::services::{ServeDir, ServeFile};
 
+use crate::names::Name;
+
 pub const START: &str = "index.html";
 const PACKED: [&str; 2] = ["br", "gz"];
 
@@ -96,12 +98,8 @@ fn beside(file: &Path, kind: &str) -> PathBuf {
 }
 
 fn is_this_computer(host: &HeaderValue) -> bool {
-    let host = host.to_str().unwrap_or_default();
-    let name = host
-        .rsplit_once(':')
-        .filter(|(_, port)| port.bytes().all(|digit| digit.is_ascii_digit()))
-        .map_or(host, |(name, _)| name);
-    matches!(name, "localhost" | "127.0.0.1" | "[::1]")
+    let name = Name::read(host.as_bytes());
+    name.is_some_and(|name| matches!(name.as_str(), "localhost" | "127.0.0.1" | "[::1]"))
 }
 
 #[cfg(test)]

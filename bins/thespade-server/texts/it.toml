@@ -20,6 +20,11 @@ browser-not-opened = "Non riesco ad aprire il browser. Aprilo tu e scrivi l'indi
 restored = "I dati in {slot} erano danneggiati: ho ripreso la copia di riserva. Dettaglio tecnico: {cause}"
 lost = "I dati in {slot} sono danneggiati e non c'è una copia di riserva. Dettaglio tecnico: {cause}"
 storage-failed = "Non riesco a leggere o scrivere i salvataggi: {cause}"
+foreign-name = """
+TheSpade Adventures non risponde al nome "{name}". È una protezione: con un nome così un sito estraneo potrebbe arrivare alla partita salvata.
+- Per giocare apri l'indirizzo che vedi nella finestra del server.
+- Se questo nome l'hai dato tu al computer del server, scrivi names = ["{name}"] sotto [server] in config/thespade.toml e riavvia il server.
+"""
 
 failed = "Il server non è partito."
 press-enter = "Premi Invio per chiudere."
@@ -31,6 +36,7 @@ Non trovo il gioco: manca {file}.
 config-unreadable = "Non riesco a leggere {file}: {cause}"
 config-wrong = "C'è un errore in {file}:\n{cause}"
 variable-wrong = "Il valore di {name} non va bene: {value}"
+wrong-name = "{value} non è il nome di un computer. Scrivilo come gioco.example.com, senza http:// davanti."
 no-port = "Non riesco ad aprire la porta {port} per l'indirizzo {bind}: {cause}"
 unknown-option = "Non conosco l'opzione {option}. Con --help le vedi tutte."
 missing-value = "Dopo {option} manca il valore."
