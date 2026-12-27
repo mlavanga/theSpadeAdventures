@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { clocks, costs } from '../play/costs.mjs'
+import { clocks, costs, memory } from '../play/costs.mjs'
 
 const skip = process.platform !== 'linux'
 
@@ -19,6 +20,22 @@ test('the work of a program counts on all its threads, and nobody guesses which 
     assert.deepEqual([found.game, found.drawing], [null, null])
   } finally {
     program.kill('SIGKILL')
+  }
+})
+
+test('only the largest page of a browser counts, with everything that it holds', { skip }, async () => {
+  assert.equal(memory(), null, 'no browser is running')
+  // Two programs that call themselves pages of a browser. One of them holds 300 MB, and says so.
+  const page = megabytes => spawn(process.execPath,
+    ['-e', `const held = Buffer.alloc(${megabytes} * 2 ** 20, 1); console.log(held.length); setInterval(() => held[0], 1000)`, '--', '--type=renderer'],
+    { stdio: ['ignore', 'pipe', 'inherit'] })
+  const pages = [page(300), page(1)]
+  try {
+    await Promise.all(pages.map(({ stdout }) => once(stdout, 'data')))
+    const found = memory()
+    assert.ok(found > 300 && found < 420, `${found} MB`)
+  } finally {
+    for (const page of pages) page.kill('SIGKILL')
   }
 })
 

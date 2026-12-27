@@ -21,6 +21,15 @@ const LEVELS = ['auto', 'basso', 'medio', 'alto']
 /** What Android remembers of a game that it has ended because somebody asked for it. */
 const ENDED = 'reason=10 (USER REQUESTED) subreason=24 (KILL BACKGROUND) status=0 description=kill state=empty'
 
+/** As much of a picture as somebody reads who only wants to know whether there is something to see on it: width, height, and how long it is. */
+export function pngOf(width, height, bytes) {
+  const png = Buffer.alloc(bytes)
+  png.writeUInt32BE(width, 16)
+  png.writeUInt32BE(height, 20)
+  return png
+}
+const THE_GAME = pngOf(240, 108, 3000)
+
 /** A database is no text: whoever takes it for one loses some of these. */
 const BYTES = Buffer.from([0, 13, 10, 255, 128, 10])
 
@@ -39,6 +48,8 @@ export class PretendPhone {
       disk: new Map(), folders: [],
       /** What `adb install` says about an app that the phone does not take. */
       refusals: {},
+      /** What the next pictures of the screen show instead of the game. */
+      early: [],
       pause: 1, isGivenUp: false, say: () => {},
     })
   }
@@ -169,7 +180,7 @@ export class PretendPhone {
 
   async pid() { return this.isRunning ? 77 : null }
 
-  async picture() { return Buffer.from('a picture') }
+  async picture() { return this.early.shift() ?? THE_GAME }
 
   follow(onLine) { this.tell = onLine; return { stop() {} } }
 

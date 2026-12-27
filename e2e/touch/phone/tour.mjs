@@ -2,7 +2,7 @@
 import { createWriteStream, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { flatDistance, plus } from '../../play/helpers.mjs'
+import { flatDistance, isOfOneColour, plus } from '../../play/helpers.mjs'
 import { ACTIVITY, APP } from './adb.mjs'
 import { Game } from './game.mjs'
 import { GameOver, Hand } from './hand.mjs'
@@ -16,6 +16,10 @@ import { isIn, isRunning } from './steps.mjs'
 
 /** Lines of other programs that say something about the game. */
 const ABOUT_US = /thespade/i
+/** A picture is taken so often at most, until it shows the game. The curtain of the game stays shut for up to three seconds (crates/ui/src/curtain.rs). */
+const PICTURE_TRIES = 9
+/** Not when it is black, and not when it stands upright: then the phone still shows what was there before. */
+const showsTheGame = png => png !== null && !isOfOneColour(png) && png.readUInt32BE(16) > png.readUInt32BE(20)
 /** Drivers say the same thing for every picture: after so many times it is not written down any more. */
 const OFTEN = 40
 
@@ -524,10 +528,15 @@ export class Tour {
 
   /** The screen as it is, but only while the game is in front: everything else on it is private. */
   async picture(name) {
-    const focus = /mCurrentFocus=(.*)/.exec(await this.phone.shell('dumpsys window | grep -m1 mCurrentFocus='))?.[1] ?? 'nothing'
-    if (!focus.includes(APP)) throw new Error(`no picture, because something else is in front of the game: ${focus.replace(/^Window\{\S+ u\d+ /, '').replace(/\}$/, '')}`)
+    let png = null
+    for (let tries = 0; tries < PICTURE_TRIES && !showsTheGame(png); tries++) {
+      if (tries) await this.pause(500)
+      const focus = /mCurrentFocus=(.*)/.exec(await this.phone.shell('dumpsys window | grep -m1 mCurrentFocus='))?.[1] ?? 'nothing'
+      if (!focus.includes(APP)) throw new Error(`no picture, because something else is in front of the game: ${focus.replace(/^Window\{\S+ u\d+ /, '').replace(/\}$/, '')}`)
+      png = await this.phone.picture()
+    }
     const file = `${String(this.found.pictures.length + 1).padStart(2, '0')}-${name}.png`
-    writeFileSync(join(this.folder, file), await this.phone.picture())
+    writeFileSync(join(this.folder, file), png)
     this.found.pictures.push(file)
   }
 

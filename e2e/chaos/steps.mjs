@@ -4,6 +4,7 @@
 // In its second argument a step finds `seed` and `minutes` for the dice, `server` with `stop()`, `start()` and `saved()`, which is the saved game
 // as another device would get it, `picture(name)` for a picture in between, and `log(line)`. `loads`: so often the step loads the page again.
 import { setTimeout as sleep } from 'node:timers/promises'
+import { memory } from '../play/costs.mjs'
 import { brief, failureOf, flatDistance, heading, isNewer, lostBetween } from '../play/helpers.mjs'
 import { textsIn } from '../play/language.mjs'
 import { SEEN_FRAMES } from '../play/player.mjs'
@@ -32,6 +33,8 @@ const STANDS = 0.4
 /** So long the server stays away at least. The game tries again after 2, 4, 8, 16 and then every 30 seconds (PAUSES in crates/net/src/desk.rs). */
 const AWAY_MS = 15_000
 const LONGEST_PAUSE = 30
+/** Megabytes that the tab may hold (row 24 of ADR-001), also while the page is loaded again and the browser still has the old game. */
+const TAB = 1200
 /** The four controls that make him walk, in the order in which `walk` tries them, and the same ones the other way round. */
 const HERE = ['avanti', 'sinistra', 'indietro', 'destra']
 const BACK = ['indietro', 'destra', 'avanti', 'sinistra']
@@ -219,8 +222,16 @@ export const STEPS = [
       const { hero, game } = await player.look()
       player.note(`${unsaved(player.state).toFixed(1)} m from the place that was saved last`)
       player.state = null
-      await player.driver.restart()
-      await player.until('the title after the page was loaded again', isIn('Title'), { seconds: 90 })
+      let megabytes = 0
+      const watch = setInterval(() => { megabytes = Math.max(megabytes, memory() ?? 0) }, 100)
+      try {
+        await player.driver.restart()
+        await player.until('the title after the page was loaded again', isIn('Title'), { seconds: 90 })
+      } finally {
+        clearInterval(watch)
+      }
+      if (megabytes) player.note(`the tab held at most ${megabytes.toFixed(0)} MB while the page was loaded again`)
+      if (megabytes > TAB) throw new Error(`the tab may hold ${TAB} MB`)
       await player.pressUntil('Enter', 'the menu', isIn('MainMenu'))
       await player.until('"Continua" in the menu', state => player.find(state, 'menu-continua'))
       await player.frames(SEEN_FRAMES * 6, 4)

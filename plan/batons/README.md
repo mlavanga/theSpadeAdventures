@@ -82,8 +82,8 @@ They lie in `artifacts/`, which git ignores: they exist only here. All paths fro
 | All evidence for judges (17 jobs) | `artifacts/full/evidence/collect.sh <folder> <page with hooks> <program with hooks>` |
 | Bring packages to the owner | `artifacts/full/node/final/deliver.sh here`, `there`, `compare` (takes them from `artifacts/full/node/final/out/`) |
 
-Three build folders exist: `target` and `.target-2` in the worktree, and the `target` of the main folder, which belongs to the frozen copy. Two cargo commands at the same
-time need two of them. The app has one of its own (`artifacts/full/android/target`), checks for other systems use `target/cross`.
+Two build folders exist: `target` in the worktree, and the `target` of the main folder, which belongs to the frozen copy. Two cargo commands at the same time need two of
+them (`docs/workflow/full/README.md` says how to make a third one, `.target-2`). The app has one of its own (`artifacts/full/android/target`), checks for other systems use `target/cross`.
 
 ## Traps that cost hours
 

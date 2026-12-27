@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import {
-  chooseBundle, download, fallbackAddress, fullLength, isSoftwareRenderer, limitVisibleTime, probeWebAssembly, probeWebGl2, probeWebGpu,
+  chooseBundle, clearUp, download, fallbackAddress, fullLength, isSoftwareRenderer, limitVisibleTime, probeWebAssembly, probeWebGl2, probeWebGpu,
   readRequest, readState, wakeSound,
 } from '../../../web/boot.js'
 
@@ -184,6 +184,16 @@ test('the WebGL2 probe reports the renderer, believes the browser and gives its 
   assert.equal(probeWebGl2(documentWith({ renderer: null })), null)
   assert.deepEqual(probeWebGl2(documentWith({ renderer: SOFTWARE_GL.renderer })), SOFTWARE_GL)
   assert.deepEqual(probeWebGl2(documentWith({ renderer: 'Generic Renderer', slow: true })), { renderer: 'Generic Renderer', software: true })
+})
+
+test('clearing up asks for more than any browser gives, and goes on whatever the answer is', () => {
+  const asked = []
+  const refusing = class { constructor(size) { asked.push(size); throw new RangeError('Array buffer allocation failed') } }
+  const giving = class { constructor(size) { asked.push(size) } }
+  for (const ArrayBuffer of [refusing, giving]) clearUp({ ArrayBuffer })
+  assert.equal(asked.length, 2)
+  // Firefox ends at 16 GB. From 32 GB on Chrome refuses at once, without having cleared up.
+  for (const size of asked) assert.ok(size > 16 * 2 ** 30 && size < 32 * 2 ** 30, `${size}`)
 })
 
 test('sound waits for a key or a click, and Safari gets it back after an interruption', async () => {

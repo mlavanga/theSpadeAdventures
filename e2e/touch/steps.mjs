@@ -462,17 +462,28 @@ async function slide(player, row, valueOf, wanted) {
   const middle = (player.find(state, 'opzione-fluidita') ?? player.find(state, 'opzione-nitidezza')).at[0]
   const y = player.find(state, row).at[1]
   const before = valueOf(state)
-  await player.down('slide', [middle, y])
-  for (let x = middle, tries = 0; tries < 40; tries++) {
-    await sleep(60)
-    const value = valueOf(await player.look())
-    if (Math.abs(value - wanted) < 0.06) break
-    x += Math.sign(wanted - value) * 10
-    await player.slide('slide', [x, y])
+  // On a busy computer the game hears of the finger later. Only a value that stays tells where the finger lies now.
+  const settled = async () => {
+    for (let last = null, looks = 0; ; looks++) {
+      await player.frames(3)
+      const value = valueOf(player.state)
+      if (value === last || looks === 10) return value
+      last = value
+    }
   }
-  await player.lift('slide')
-  await sleep(200)
-  const value = valueOf(await player.look())
+  let value = before
+  // As a person does, who sees that it is not right yet.
+  for (let again = 0; again < 3 && Math.abs(value - wanted) > 0.06; again++) {
+    await player.down('slide', [middle, y])
+    for (let x = middle, tries = 0; tries < 40; tries++) {
+      value = await settled()
+      if (Math.abs(value - wanted) < 0.06) break
+      x += Math.sign(wanted - value) * 10
+      await player.slide('slide', [x, y])
+    }
+    await player.lift('slide')
+    value = await settled()
+  }
   if (Math.abs(value - wanted) > 0.06) throw new Error(`the scale of ${row} went from ${before} to ${value} and not to ${wanted}`)
   return player.state
 }

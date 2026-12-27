@@ -19,7 +19,8 @@ game that is fluid and nice to play, and for one that runs on many computers. Ju
   in one command. Nobody builds the page or the whole program (10 minutes for everybody) unless his item says so: the integrator plays the joined game in
   the browser. If a crate of somebody else does not compile for a moment, wait a minute and try again; do not repair it. Some crates build on others
   (`worldgen`, `routes`, `flora`, `ai`), so save only what compiles: add first, remove last.
-- **Two build folders.** `.target-2` is a copy of `target` with the engine compiled already. If cargo says "Blocking waiting for file lock on build directory",
+- **Two build folders.** While several people build, a copy of `target` with the engine compiled already helps: `cp -a --reflink=auto target .target-2` (68 GB, removed on
+  27 December 2026 because nobody needed it any more). If cargo says "Blocking waiting for file lock on build directory",
   do not stand in line: stop it and give the same command to the other folder, `. ~/.cargo/env; CARGO_TARGET_DIR=$PWD/.target-2 cargo test -p ts_x -j 3`. This is the
   one exception to rule 3 of `CLAUDE.md`; all other rules hold there too (never clean, no other features, no other folder of your own). Bundles for
   the browser (`cargo xtask build-web`) and checks for wasm32 stay in `target`.

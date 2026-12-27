@@ -14,7 +14,7 @@ import { MOVERS } from './movers.mjs'
 import {
   batteryOf, chipOf, complaintsOf, devicesOf, exitsOf, frameOf, heatOf, lineOf, lockOf, memoryOf, propertiesOf, ratesOf, roomOf, rowOf, rowsOf, screenOf,
 } from './reads.mjs'
-import { PretendMover, PretendPhone, databaseOf } from './pretend.mjs'
+import { PretendMover, PretendPhone, databaseOf, pngOf } from './pretend.mjs'
 import { paceOf, problemsOf, reportOf, restOf } from './report.mjs'
 import { STEPS } from './steps.mjs'
 import { Tour } from './tour.mjs'
@@ -533,6 +533,24 @@ test('bytes go through adb as they are, in both directions', SKIP, async () => {
     await phone.adb(['shell', 'take this'], { input: bytes })
     assert.equal(bytes.compare((await phone.adb(['exec-out', 'give it'], { isBinary: true })).out), 0)
   } finally { rmSync(folder, { recursive: true, force: true }) }
+})
+
+test('a picture that came too early is taken again: the curtain of the game is black, and the home screen stands upright', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'thespade-pictures-'))
+  const [black, home, game] = [pngOf(240, 108, 60), pngOf(108, 240, 3000), pngOf(240, 108, 3000)]
+  const phone = Object.assign(new PretendPhone(TEXTS), { isRunning: true, early: [black, home, black, game] })
+  try {
+    const tour = new Tour({ phone, folder, texts: TEXTS, rows: [1], minutes: 1, mover: PretendMover, hero: 'zeno', tempo: 0.002 })
+    await tour.picture('pause')
+    assert.deepEqual(readFileSync(join(folder, '01-pause.png')), game)
+    // A tablet may stand upright for good. Better such a picture than none.
+    phone.early = Array(100).fill(home)
+    await tour.picture('map')
+    assert.deepEqual(readFileSync(join(folder, '02-map.png')), home)
+    assert.ok(phone.early.length > 80, `${100 - phone.early.length} pictures for one`)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 })
 
 test('what lies in front of the game is never photographed', async () => {

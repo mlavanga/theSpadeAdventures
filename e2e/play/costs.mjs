@@ -1,4 +1,4 @@
-// What a running game costs, read from Linux: processor time and time of the graphics card. Unlike the time between two frames this does not
+// What a running game costs, read from Linux: processor time, time of the graphics card, and memory. Unlike the time between two frames this does not
 // grow when other programs use the computer, so it can be compared while people work, as long as the clock was about the same: a hot laptop
 // lowers it, and the same work takes up to four times as long. Elsewhere there is nothing to read.
 import { readdirSync, readFileSync } from 'node:fs'
@@ -19,6 +19,9 @@ function family(root) {
   for (const pid of found) found.push(...parents.filter(([, parent]) => parent === pid).map(([child]) => child))
   return found
 }
+
+/** What a process of Chrome and its relatives is there for: `renderer` for a page, `gpu-process`, ... */
+const kind = pid => /--type=([\w-]+)/.exec(read(`/proc/${pid}/cmdline`))?.[1]
 
 /** Milliseconds that a thread has used a processor. */
 const ofThread = (pid, thread) => Number(read(`/proc/${pid}/task/${thread}/schedstat`).split(' ')[0] || 0) / 1e6
@@ -60,7 +63,6 @@ export function clocks() {
 export function costs(root = process.pid) {
   if (process.platform !== 'linux') return null
   const programs = family(root).filter(pid => pid !== root && read(`/proc/${pid}/comm`).trim() !== 'thespade-server')
-  const kind = pid => /--type=([\w-]+)/.exec(read(`/proc/${pid}/cmdline`))?.[1]
   const pages = programs.filter(pid => kind(pid) === 'renderer')
   const isDivided = pages.length > 0
   return {
@@ -69,4 +71,17 @@ export function costs(root = process.pid) {
     drawing: isDivided ? sum(programs.filter(pid => kind(pid) === 'gpu-process').map(ofProgram)) : null,
     card: ofCard(programs),
   }
+}
+
+/**
+ * Megabytes in the process of a page, of the largest one if there are several: what it has for itself and its share of what others use as well,
+ * also what Linux has moved to the disk. Without the graphics card. `null` if there is no such process or nothing to read.
+ */
+export function memory(root = process.pid) {
+  if (process.platform !== 'linux') return null
+  const sizes = family(root).filter(pid => kind(pid) === 'renderer').map(pid => {
+    const text = read(`/proc/${pid}/smaps_rollup`)
+    return sum(['Pss', 'SwapPss'].map(name => Number(new RegExp(`^${name}:\\s+(\\d+) kB`, 'm').exec(text)?.[1] ?? 0))) / 1024
+  })
+  return sizes.length ? Math.max(...sizes) : null
 }

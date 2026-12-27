@@ -22,7 +22,7 @@ new package run there.
 
 Build leftovers in the worktree that nobody needs any more. Look at each before you delete it:
 
-`.target-2`; the worktrees `artifacts/full/lang` and `artifacts/full/ios/tree` once their branches are joined (`git worktree remove`); in `artifacts/full/`: `android/bundle-trial`, `android/target`, `android/avd`, `N1`, `M2/try`, `T4`, `W7/bin`, `W7/libs`, `E16/balance-now`, `E16/repair/balance`, `E16/weapons/balance-*`, `K4`, `join/unpacked`,
+The worktrees `artifacts/full/lang` and `artifacts/full/ios/tree` once their branches are joined (`git worktree remove`); in `artifacts/full/`: `android/bundle-trial`, `android/target`, `android/avd`, `N1`, `M2/try`, `T4`, `W7/bin`, `W7/libs`, `E16/balance-now`, `E16/repair/balance`, `E16/weapons/balance-*`, `K4`, `join/unpacked`,
 `app/{pages,evening,keys,life,spot,tour-evening*,split,pause,blows,blows2,shade,ladder,target-xtask}`, `hooks`, `E6/work`, `E7/work`, `E4/before/enemies-old`, `F2/frozen`; also `artifacts/straight`, `artifacts/linux-quiet/pack`,
 `artifacts/phone/wrap/stage`, `target/x86_64-pc-windows-gnu`.
 

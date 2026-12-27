@@ -20,6 +20,10 @@ export const MESSAGES = {
 
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|swrast|software (rasterizer|renderer|adapter)|basic render/i
 const LONGEST_REASON = 200
+/** Bytes that no browser gives away in one piece. */
+const TOO_MUCH = 24 * 2 ** 30
+/** Milliseconds */
+const CLEAR_UP_AGAIN = 300
 
 export const isSoftwareRenderer = name => SOFTWARE.test(name)
 
@@ -249,6 +253,20 @@ export function fillScreen(window) {
   })
 }
 
+/**
+ * A page that is loaded again shares its process with the game that ran there before, and a browser throws that one away when it finds the time.
+ * Until then there are two games in the memory, and three after the next time. No page can ask for it to be done now. But Chrome, Edge and Brave
+ * clear up before they refuse a block of memory, which takes them a tenth of a second. Other browsers refuse at once.
+ */
+export function clearUp(window) {
+  try {
+    // Should one ever get it: nobody writes into it, so it takes no real memory, and it is forgotten at once.
+    new window.ArrayBuffer(TOO_MUCH)
+  } catch {
+    // As expected
+  }
+}
+
 async function boot(window) {
   const { document, location, performance } = window
   const element = id => document.getElementById(id)
@@ -333,6 +351,9 @@ async function boot(window) {
   window.addEventListener('unhandledrejection', event => notice(event.reason))
   wakeSound(window)
   fillScreen(window)
+  // At first something in the browser may still hold the old game. It has to be gone before the new one starts.
+  clearUp(window)
+  setTimeout(() => clearUp(window), CLEAR_UP_AGAIN)
 
   try {
     record.probe = await probeBrowser(window, config)
@@ -355,6 +376,7 @@ async function boot(window) {
     ])
     finished.then(() => {
       mark('downloaded')
+      if (record.timeline.started === undefined) clearUp(window)
       enter('start')
       showShare(null)
     }, error => {
