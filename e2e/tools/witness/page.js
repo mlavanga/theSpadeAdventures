@@ -10,6 +10,9 @@
   addEventListener('error', event => note('pageerror', `${event.message} ${event.filename}:${event.lineno}`))
   addEventListener('unhandledrejection', event => note('pageerror', event.reason))
   for (const name of ['thespade:ready', 'thespade:failed']) addEventListener(name, event => note('event', `${name} ${event.detail ?? ''}`))
+  /** The keys that have reached the page, wherever they were pressed. */
+  const keys = []
+  addEventListener('keydown', event => { if (!event.repeat) keys.push(event.isTrusted ? event.code : `${event.code} by itself`) }, true)
   document.addEventListener('visibilitychange', () => note('event', document.visibilityState))
 
   /** What the address wants to have changed in the canvas, to find out what helps: ?canvas={"alpha":false} */
@@ -161,10 +164,18 @@
   const orders = {
     go: address => { location.href = address },
     /** The last picture on the canvas, with the colours that it really has there. */
-    see: () => finished(() => ({ ...about(), ...look(null, [0, 0, canvas.width, canvas.height]), asImage: `${canvas.toDataURL('image/jpeg').length} letters`, pixels: whole() })),
+    // `toDataURL` comes last: Safari on those Macs cannot do it, and half of the pictures that were read after it were black.
+    see: () => finished(() => ({ pixels: whole(), ...about(), ...look(null, [0, 0, canvas.width, canvas.height]), asImage: `${canvas.toDataURL('image/jpeg').length} letters` })),
     trace: () => finished(() => { beginTrace(); return { presents } }),
-    state: () => ({ presents, hasCanvas: Boolean(canvas), ...window.__thespade?.state(), plain: window.plain?.() }),
+    state: () => ({ presents, hasCanvas: Boolean(canvas), keys, hasFocus: document.hasFocus(), active: document.activeElement?.id, ...window.__thespade?.state(), plain: window.plain?.() }),
     help: name => helps[name](),
+    /** A key for a page that gets none from outside. */
+    press: async ({ key, hold }) => {
+      const tell = kind => canvas.dispatchEvent(new KeyboardEvent(kind, { code: key, key: key === 'KeyW' ? 'w' : key, bubbles: true, cancelable: true }))
+      tell('keydown')
+      await new Promise(done => setTimeout(done, hold * 1000))
+      tell('keyup')
+    },
     goOn: () => document.querySelector('section:not([hidden]) [data-action=continue]')?.click(),
   }
   const page = Math.random().toString(36).slice(2)

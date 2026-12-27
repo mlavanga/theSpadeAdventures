@@ -43,10 +43,21 @@ export const WAY = [
  * In a browser the page itself asks whether to go on without a graphics card, and there Enter means *Try again*: Tab leads to *Play anyway*. Where the page
  * has nothing to ask, Tab does nothing, and Enter leaves the title a little earlier.
  */
-export const WAY_IN_A_BROWSER = [{ name: 'page', after: 15, key: 'Tab' }, { name: 'answer', after: 1, key: 'Enter' }, ...WAY.slice(1)]
+/** Safari gives its first keys to the address: *Enter* opens the page again there, until somebody has clicked into it. */
+export const WAY_IN_A_BROWSER = [{ name: 'page', after: 15, hasClick: true, key: 'Tab' }, { name: 'answer', after: 1, key: 'Enter' }, ...WAY.slice(1)]
 
 /** What to press on Windows (number of the key, place on the keyboard) and on a Mac. */
 const KEYS = { Enter: { windows: [0x0d, 0x1c], mac: 36 }, Tab: { windows: [0x09, 0x0f], mac: 48 }, Escape: { windows: [0x1b, 0x01], mac: 53 }, KeyW: { windows: [0x57, 0x11], mac: 13 } }
+
+/** Clicks with the real mouse of a Mac into the middle of a window that begins in the upper left corner of the screen, as Safari's does there. */
+const clickOnAMac = id => `
+  ObjC.import('CoreGraphics')
+  Application('System Events').processes.whose({ unixId: ${id} })[0].frontmost = true
+  delay(0.5)
+  for (const kind of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind, { x: 512, y: 440 }, $.kCGMouseButtonLeft))
+    delay(0.1)
+  }`
 
 /**
  * What each system calls the programs, and how it is asked for a picture, a key and the end of a program. Every answer is a command with its words.
@@ -76,6 +87,7 @@ export function handsOf(platform, folder) {
       press: (key, hold, id) => hold > 0.1
         ? ['osascript', ...front(id), ...event(`key down "${key.at(-1).toLowerCase()}"`), '-e', `delay ${hold}`, ...event(`key up "${key.at(-1).toLowerCase()}"`)]
         : ['osascript', ...front(id), ...event(`key code ${KEYS[key].mac}`)],
+      click: id => ['osascript', '-l', 'JavaScript', '-e', clickOnAMac(id)],
       close: id => ['osascript', ...front(id), ...event('keystroke "q" using command down')],
       browse: url => ['open', '-a', 'Safari', url],
       // `open` only passes the wish on.
@@ -149,11 +161,11 @@ async function act(deed, what, say) {
   if (status !== 0) say(`  ${what} failed: ${String(error?.message ?? stderr).trim().slice(0, 300)}`)
 }
 
-/** Goes the way by the clock: waits, takes a picture, presses the key. Stops as soon as the game has ended by itself. Gives what was wrong with the pictures. */
-export async function follow({ way, name: who, id, hands: { picture, press }, results, patience, say, hasEnded = () => false }) {
+/** Goes the way by the clock: waits, takes a picture, clicks where that is needed, presses the key. Stops as soon as the game has ended by itself. Gives what was wrong with the pictures. */
+export async function follow({ way, name: who, id, hands: { picture, press, click }, results, patience, say, hasEnded = () => false }) {
   const begin = Date.now()
   const wrong = []
-  for (const [i, { name, after, key, hold = 0.09 }] of way.entries()) {
+  for (const [i, { name, after, hasClick, key, hold = 0.09 }] of way.entries()) {
     for (const until = Date.now() + after * 1000 * patience; !hasEnded() && Date.now() < until;) await sleep(Math.min(200, after * 100))
     const file = join(results, `${who}-${String(i + 1).padStart(2, '0')}-${name}.png`)
     await act(picture(file), 'the picture', say)
@@ -162,6 +174,7 @@ export async function follow({ way, name: who, id, hands: { picture, press }, re
     if (hasEnded()) return wrong
     // It may be played, heard and saved behind a black page.
     if (name === 'forest' && !isSeen) wrong.push(`the forest cannot be seen (${who})`)
+    if (hasClick && click) await act(click(id), 'the click', say)
     if (key) await act(press(key, hold, id), key, say)
   }
   return wrong

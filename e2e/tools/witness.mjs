@@ -11,9 +11,9 @@
 // `.github/workflows/try.yml` starts it on the Macs of GitHub. It photographs the whole screen: never start it where somebody works.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request as ask } from 'node:http'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -28,7 +28,7 @@ const SCRIPT = '<script src="/witness/page.js"></script>'
 /** Pages without the game: only words, one canvas, and canvases of every kind. */
 const PLAIN = [{ name: 'words', only: '^$' }, { name: 'canvas', only: '^webgl2, red' }, { name: 'plain', only: '' }]
 /** The page says when the title is there, so nobody has to wait for it. */
-const WAY_ON = [{ ...WAY[1], after: 2 }, ...WAY.slice(2)]
+const WAY_ON = [{ ...WAY[1], after: 2, hasClick: true }, ...WAY.slice(2)]
 /** What to try with the page as it is, if the game cannot be seen: `helps` in witness/page.js. */
 const HELPS = ['lifted', 'alone', 'copied']
 /** After that the game starts again, with other options for its canvas. */
@@ -123,10 +123,10 @@ async function waitFor(order, isThere, limitMs) {
 }
 
 /**
- * Opens a browser and looks at the plain pages and at the game. Says what can be seen, and gives the names of what cannot. `picture` photographs the screen, and `press` presses a
- * key as the hands of try-package.mjs do; without it the game stays at its title.
+ * Opens a browser and looks at the plain pages and at the game. Says what can be seen, and gives the names of what cannot. `picture` photographs the screen, `click` clicks into the
+ * page and `press` presses a key as the hands of try-package.mjs do. If the key does not reach the page, or without `press`, the script in the page presses it.
  */
-export async function lookInto({ name: browser, open, picture, press, way = WAY_ON, witness: { address, order }, results, patience, say }) {
+export async function lookInto({ name: browser, open, picture, press, click, way = WAY_ON, witness: { address, order }, results, patience, say }) {
   const keep = (name, data) => writeFileSync(join(results, `${browser}-${name}.json`), JSON.stringify(data, null, 1))
   const photograph = async name => {
     const file = join(results, `${browser}-${name}-screen.png`)
@@ -140,6 +140,16 @@ export async function lookInto({ name: browser, open, picture, press, way = WAY_
     const [rows, line] = [Buffer.from(pixels, 'base64'), width * 4]
     writeFileSync(file, toPng(width, height, Buffer.concat(Array.from({ length: height }, (_, y) => rows.subarray((height - 1 - y) * line, (height - y) * line)))))
     return seen
+  }
+  /** Presses a key from outside, and once more in the page if it has not arrived there. */
+  const pressSurely = (key, hold) => async () => {
+    const state = () => order('state', null, 20_000 * patience)
+    const { keys: before = [] } = await state()
+    if (press) await press(key, hold)()
+    const { keys = [], hasFocus, active } = await state()
+    if (keys.length > before.length) return
+    say(`  ${key} does not reach the page (${hasFocus ? 'it has' : 'it does not have'} the focus, in it ${active || 'nothing'}): the page presses it itself`)
+    await order('press', { key, hold }, 60_000 * patience)
   }
   const unseen = []
   let plain = null
@@ -168,8 +178,10 @@ export async function lookInto({ name: browser, open, picture, press, way = WAY_
         await order('trace', null, 60_000 * patience)
         // The next picture ends it, and every call of it is asked for its error.
         await sleep(15_000 * patience)
-        const hands = { picture: file => () => see(file), press }
-        if (press) for (const fault of await follow({ way, name: `${browser}-way`, hands, results, patience, say })) say(`${browser}: ${fault}`)
+        const hands = { picture: file => () => see(file), press: pressSurely, click }
+        for (const fault of await follow({ way, name: `${browser}-way`, hands, results, patience, say })) say(`${browser}: ${fault}`)
+        const { keys } = await order('state')
+        say(`${browser}: keys in the page: ${keys}`)
       }
     } catch (error) {
       say(`${browser}: ${name} ${error.message}`)
@@ -198,10 +210,16 @@ function run([program, ...words], timeout = 60_000) {
 
 const processOf = name => Number(run(['pgrep', '-x', name]).split('\n')[0])
 
+/** What `hands` names, a command with its words, as something that can be done. */
+const doing = words => async () => { run(words) }
+
 /** How each browser is opened, photographed and played. */
 const BROWSERS = {
   safari(hands) {
-    return { open: url => run(hands.browse(url)), picture: file => run(hands.picture(file)), press: (key, hold) => hands.press(key, hold, processOf('Safari')) }
+    return {
+      open: url => run(hands.browse(url)), picture: file => run(hands.picture(file)),
+      press: (key, hold) => doing(hands.press(key, hold, processOf('Safari'))), click: () => hands.click(processOf('Safari')),
+    }
   },
   chrome(hands, profile) {
     const program = process.platform === 'darwin' ? ['open', '-na', 'Google Chrome', '--args'] : ['google-chrome']
@@ -214,7 +232,7 @@ const BROWSERS = {
         await once(browser, 'spawn')
       },
       picture: file => run(hands.picture(file)),
-      press: hands.press && ((key, hold) => hands.press(key, hold, processOf('Google Chrome'))),
+      press: hands.press && ((key, hold) => doing(hands.press(key, hold, processOf('Google Chrome')))),
     }
   },
   iphone() {
@@ -263,6 +281,12 @@ async function main() {
       // Chrome stays open and may still be writing.
       try { rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) } catch (error) { say(`${name}: ${error.message}`) }
     }
+  }
+  // When the graphics process of Safari has broken down, a Mac writes down where.
+  const reports = join(homedir(), 'Library/Logs/DiagnosticReports')
+  for (const name of existsSync(reports) ? readdirSync(reports).filter(name => name.startsWith('com.apple.WebKit')).slice(0, 4) : []) {
+    say(`report of a breakdown: ${name}`)
+    copyFileSync(join(reports, name), join(results, name))
   }
 }
 

@@ -20,7 +20,7 @@ node store/pictures.mjs --web dist/e2e --server target/release/thespade-server -
 | Folder in `dist/store/` | Pixels | Play Console or App Store Connect |
 |---|---|---|
 | `google/<language>/phone/` | 1920 × 1080 | Store listing, *Phone screenshots* |
-| `google/<language>/tablet/` | 2560 × 1600 | *7-inch* and *10-inch tablet screenshots* |
+| `google/<language>/tablet/` | 2560 × 1440 | *7-inch* and *10-inch tablet screenshots*, both; anything but 16:9 is refused |
 | `google/icon.png` | 512 × 512, 32 bits | *App icon* |
 | `google/banner.png` | 1024 × 500 | *Feature graphic*, the same one for all languages |
 | `apple/<language>/iphone/` | 2868 × 1320 | *iPhone*, the largest display (6.9") |

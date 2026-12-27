@@ -30,7 +30,7 @@ const DEVICES = {
     scenes: ['swing', 'mapinguari', 'heroes', 'water', 'colosso', 'village', 'map', 'ceiba'],
   },
   tablet: {
-    store: 'google', points: [1280, 800], density: 2, // 2560 x 1600
+    store: 'google', points: [1280, 720], density: 2, // 2560 x 1440: the console takes nothing but 16:9 for tablets, too
     scenes: ['swing', 'mapinguari', 'heroes', 'water'],
   },
   iphone: {
