@@ -19,6 +19,10 @@ because they share the code. Italian stays the language of the specification (Pl
 - Programs with test hooks always start in Italian on the desktop and in the app. In the browser the scripts ask for `it-IT` (`openBrowser`).
 - A page in the browser remembers the language that was chosen last (`thespade-language` in the storage of the browser), because its first messages come before the game knows the saved options.
 
+**Seen on 27 December** in Chrome at 1280 x 720: every page of the menu, the village with the first quest, sheet, map, keys and saving in English and in Spanish, and the change of the language in the running
+game once around all three (`node e2e/play.mjs --language en`, step `lingua`). At the size of a phone, by touch: menu, heroes, first talk, map, sheet, options, saving in both
+(`node e2e/touch/play.mjs --language es --screen phone`). Pictures: `artifacts/full/languages/seen/` and `touch/`.
+
 Left over:
 
 - The window of the server, the entry *Gioca nel browser*, `LEGGIMI.txt` and `GUIDA.md` are Italian only.
