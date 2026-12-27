@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import test from 'node:test'
 import { productsOf } from '../lib/characters.mjs'
 
@@ -38,6 +38,17 @@ test('every font has a row and the licence text beside it', () => {
   assert.deepEqual(files.toSorted(), ['Cantarell-Bold.otf', 'Cantarell-OFL.txt', 'Cantarell-Regular.otf'])
   for (const file of files) assertRow(`assets/fonts/${file}`, hash(`assets/fonts/${file}`), /^OFL-1\.1/)
   assert.match(readFileSync(join(ROOT, 'assets/fonts/Cantarell-OFL.txt'), 'utf8'), /SIL OPEN FONT LICENSE Version 1\.1/)
+})
+
+/** Written or made by this repository. `vendor` is raw material, which is checked where it is fetched. */
+const OURS = ['LICENSES.md', 'data', 'enemies', 'i18n', 'vendor']
+
+test('every file that others have a part in has a row', () => {
+  const files = readdirSync(join(ROOT, 'assets'), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+  const names = files.map(({ parentPath, name }) => relative(ROOT, join(parentPath, name)).replaceAll('\\', '/'))
+  const others = names.filter(name => !OURS.includes(name.split('/')[1]))
+  assert.ok(others.length > 10, `${others.length} files`)
+  assert.deepEqual(others.filter(name => !rows.has(name)), [])
 })
 
 test('the rows equal the files on disk', () => {

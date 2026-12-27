@@ -18,6 +18,7 @@ mod ios;
 mod licences;
 mod linux;
 mod native;
+mod notices;
 mod platforms;
 mod play;
 mod proc;

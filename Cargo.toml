@@ -18,9 +18,14 @@ bevy = { version = "=0.20.1", default-features = false, features = [
     "std", "async_executor", "multi_threaded", "debug", "bevy_log", "bevy_state", "bevy_winit", "x11", "wayland", "custom_cursor",
     "keyboard", "mouse", "touch", "gestures",
     # rendering: webgl2 is the baseline; the webgpu feature of the binaries overrides it
-    "3d_bevy_render", "webgl2", "jpeg",
-    # interface
-    "ui_bevy_render", "bevy_ui_widgets", "bevy_picking", "ui_picking", "default_font",
+    "webgl2", "jpeg",
+    # "3d_bevy_render" in parts, without "tonemapping_luts" and "smaa_luts": these are pictures by others that the game never shows, but
+    # that would lie in every program. So a camera needs a Tonemapping that does without a table, such as AcesFitted, or everything is pink
+    "common_api", "bevy_light", "bevy_mikktspace", "ktx2", "morph", "morph_animation", "zstd_rust",
+    "bevy_render", "bevy_core_pipeline", "bevy_gizmos_render", "bevy_anti_alias", "bevy_gltf", "bevy_pbr", "bevy_post_process",
+    "gltf_animation",
+    # interface. Without "default_font", which is a font by others with a licence of its own: every text names its font
+    "ui_bevy_render", "bevy_ui_widgets", "bevy_picking", "ui_picking",
     # sound
     "bevy_audio", "vorbis",
 ] }

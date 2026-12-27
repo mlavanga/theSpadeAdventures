@@ -7,14 +7,16 @@ use walkdir::{DirEntry, WalkDir};
 
 use crate::proc;
 
-const SCANNED: [&str; 11] = [
+const SCANNED: [&str; 13] = [
     "assets",
     "bins",
     "config",
     "crates",
     "e2e",
     "spikes",
+    "store",
     "web",
+    "xtask/package",
     "README.md",
     "GUIDA.md",
     "GUIDE.md",

@@ -20,8 +20,13 @@ const TEST_PROGRAMS: usize = 3;
 /// `tracing` below the engine, and then no other release build, such as the benchmark of a spike, can reuse that engine.
 const SHIPPED: [&str; 2] = [GAME, SERVER];
 
-/// Folders with nothing but tests for Node.
-const SCRIPT_TESTS: [&str; 2] = ["bins/thespade-server/page-tests", "e2e/tests"];
+/// Tests for Node: folders with nothing else in them, and single files.
+const SCRIPT_TESTS: [&str; 3] = [
+    "bins/thespade-server/page-tests",
+    "e2e/tests",
+    // Whether every file by others stands in assets/LICENSES.md, as it is
+    "spikes/s7-character/tools/tests/licences.test.mjs",
+];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -97,9 +102,13 @@ fn scripts() -> Result<String> {
     }
     let mut node = Command::new("node");
     node.current_dir(proc::root()).arg("--test");
-    for folder in SCRIPT_TESTS {
-        for entry in std::fs::read_dir(proc::root().join(folder))? {
-            node.arg(entry?.path());
+    for tests in SCRIPT_TESTS.map(|tests| proc::root().join(tests)) {
+        if tests.is_dir() {
+            for entry in std::fs::read_dir(tests)? {
+                node.arg(entry?.path());
+            }
+        } else {
+            node.arg(tests);
         }
     }
     quiet(&mut node)

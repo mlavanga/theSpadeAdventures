@@ -255,7 +255,7 @@ riconoscimenti-titolo = Credits
 riconoscimenti-gioco = The Game
 riconoscimenti-gioco-testo = Story, forest, enemies, sounds, and music were all created just for this adventure.
 riconoscimenti-motore = The Engine
-riconoscimenti-motore-testo = Written in Rust with Bevy, a free, open-source engine (MIT and Apache 2.0).
+riconoscimenti-motore-testo = Written in Rust with Bevy (MIT, Apache 2.0). All licenses: “licenze” folder.
 riconoscimenti-superfici = Surfaces and Leaves of the Forest
 riconoscimenti-superfici-testo = Photographs by Poly Haven (CC0 1.0).
 riconoscimenti-corpi = Bodies and Movements of the Heroes
@@ -302,7 +302,7 @@ guasto-telefono-vecchio =
 
     Technical detail: { $motivo }
 guasto-iphone =
-    The game has stopped. Your saved game is not lost: close the game, open it again and tap Continue.
+    The game has stopped. Your saved game is not lost: close the game, open it again, and tap Continue.
 
     If it happens every time, install the latest updates for your device and try again. If that doesn't help, open the game in the browser or on another device.
 

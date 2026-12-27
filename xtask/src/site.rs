@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
-use crate::{files, proc, web};
+use crate::{files, licences, proc, web};
 
 /// Where the finished folder lies.
 pub const FOLDER: &str = "dist/web";
@@ -17,6 +17,9 @@ pub fn build(args: &web::Args) -> Result<()> {
     let bytes = web::build(args, "gl")?;
     let folder = root.join(&args.out);
     furnish(&root, &folder)?;
+    let texts = folder.join("licenze");
+    files::create_folder(&texts)?;
+    licences::write_for_page(&texts.join("librerie.txt"))?;
     println!("{}: {:.0} MB of WebAssembly", folder.display(), bytes as f64 / 1e6);
     Ok(())
 }
