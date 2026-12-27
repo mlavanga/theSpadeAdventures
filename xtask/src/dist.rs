@@ -69,10 +69,14 @@ pub fn run(args: &Args) -> Result<()> {
         }
     }
     if target.system == System::Macos {
-        let app = folder.join(APP);
-        link_assets(&app)?;
-        if let Err(error) = proc::capture(&mut signature(&app)) {
-            println!("{APP} is not signed, so another Mac will call it damaged: {error:#}");
+        link_assets(&folder.join(APP))?;
+        for changed in signed(&folder) {
+            if let Err(error) = proc::capture(&mut signature(&changed)) {
+                println!(
+                    "{} is not signed, so a Mac may refuse to start it: {error:#}",
+                    changed.display()
+                );
+            }
         }
     }
     let count = licences::write(&folder.join(LICENCES).join("librerie.txt"), target.triple())?;
@@ -219,7 +223,13 @@ fn link_assets(app: &Path) -> Result<()> {
     made.with_context(|| format!("link {}", link.display()))
 }
 
-/// Signs the app without the certificate of a registered developer. A Mac still wants the consent of the player before it starts. But without
+/// What needs a new signature on a Mac. The linker has signed both programs, and [`pack`] has changed them since then: a Mac with an Apple
+/// processor ends a program that no longer matches its signature. That of the app holds for the game in it.
+fn signed(folder: &Path) -> [PathBuf; 2] {
+    [folder.join(APP), folder.join(SERVER)]
+}
+
+/// Signs without the certificate of a registered developer. A Mac still wants the consent of the player before it starts. But without
 /// any signature it says that the app is damaged, and offers nothing but the bin.
 fn signature(app: &Path) -> Command {
     let mut codesign = Command::new("codesign");
@@ -354,6 +364,30 @@ mod tests {
                 }
                 assert!(text.contains("\"config/thespade.toml\"") && has("config"));
             }
+        }
+    }
+
+    /// On a Mac nobody has tried it yet.
+    #[test]
+    fn every_program_of_a_mac_is_signed_after_it_was_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let built = project(root.path());
+        let folder = root.path().join("dist").join("macos");
+        pack(root.path(), &built, System::Macos, &folder).unwrap();
+        let signed = signed(&folder);
+        let files = walkdir::WalkDir::new(&folder).into_iter().map(Result::unwrap);
+        let programs = files.filter(|file| {
+            let content = std::fs::read_to_string(file.path()).unwrap_or_default();
+            ["target/game", "target/server"].contains(&content.as_str())
+        });
+        let programs: Vec<_> = programs.map(walkdir::DirEntry::into_path).collect();
+        assert_eq!(programs.len(), 2, "{programs:?}");
+        for program in programs {
+            assert!(
+                signed.iter().any(|signed| program.starts_with(signed)),
+                "{} is not signed",
+                program.display()
+            );
         }
     }
 

@@ -337,9 +337,9 @@ systems switch the trackpad off for a moment after every key, which is made for 
 
 Edge has not been tried either; it is built on the same engine as Chrome.
 
-**A second laptop**, 26 December 2026: the same package, copied to a Dell Latitude 5480 with Ubuntu 22.04 (GNOME on X11, HD Graphics 630). The desktop program ran
+**A second laptop**, 26 December 2026: the package of the base game, copied to a Dell Latitude 5480 with Ubuntu 22.04 (GNOME on X11, HD Graphics 630). The desktop program ran
 with 45 to 55 pictures a second in a window of 1844 x 1016, the browser version with about 49 in Chrome 135, and the server answered 20 360 requests in
-40 seconds without a failure. That was a look of a few minutes and no play-through.
+40 seconds without a failure. That was a look of a few minutes and no play-through. The finished game has not been there yet.
 
 **Android**, 26 December 2026: on a Samsung Galaxy S26 Ultra with Android 17, 60 pictures a second standing, running, swinging and fighting, for seven and a half
 minutes without getting warm; new game by touch, home key, back key, the app ended by the system, *Continua*. The same by touch on a virtual phone with Android 16.
