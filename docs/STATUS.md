@@ -55,7 +55,7 @@ four work at the same moment. On 26 December in the morning the owner set this o
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
 Carnivora and Torretta Laser (E7, E8), things worth finding and bridges (W8, W9, W10), Mirta's own body (A3), hair and cloth that move (H2), litter, roots and vines (F3,
-F4), music by place (the rest of A2), what the quests change in the village (A10), living prompts (K5), weight in the air (K7), more about lost connections (K9), light from effects (L1),
+F4), music by place (the rest of A2), the bell of the village as a thing to look at (the rest of A10: it is heard, and Zeno's lamps hang on the ladders), living prompts (K5), weight in the air (K7), more about lost connections (K9), light from effects (L1),
 T2 and T3 (M6, R3), WebGPU and https (G1, K11).
 
 ## Milestones
