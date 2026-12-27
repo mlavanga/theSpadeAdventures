@@ -78,10 +78,21 @@ test('whoever opens the file or has a very old browser is told so, although boot
 
 test('both messages about missing acceleration give the same steps', () => {
   // With acceleration off, Chrome 155 has no WebGL2 at all, while other browsers draw it with the processor.
-  const steps = id => element(id).match(/<ul>[\s\S]*<\/ul>/)?.[0]
+  const steps = id => element(id).match(/<ul class="desk">[\s\S]*<\/ul>/)?.[0]
   assert.equal(steps(MESSAGES.webgl), steps(MESSAGES.software))
   assert.match(steps(MESSAGES.webgl), /Chrome e Brave[\s\S]*Usa l’accelerazione grafica quando disponibile/)
   assert.match(steps(MESSAGES.webgl), /Firefox[\s\S]*Utilizza l’accelerazione hardware quando disponibile/)
+})
+
+test('phones and tablets get advice of their own, because drivers and settings of a computer do not help them', () => {
+  for (const id of [MESSAGES.webgl, MESSAGES.software]) {
+    const advice = element(id).match(/<p class="glass">([\s\S]*?)<\/p>/)?.[1] ?? ''
+    assert.match(advice, /Aggiorna il browser e il sistema/, id)
+    assert.doesNotMatch(advice, /computer|driver|Impostazioni/, id)
+    const always = element(id).replace(/<(p|ul) class="(?:desk|glass)">[\s\S]*?<\/\1>/g, '')
+    assert.doesNotMatch(always, /computer|driver|Impostazioni/, `${id}: everybody reads this`)
+  }
+  assert.match(html, /\.panel \.glass \{ display: none; \}\s*@media \(pointer: coarse\) \{ \.panel \.desk \{ display: none; \} \.panel \.glass \{ display: block; \} \}/)
 })
 
 test('player-facing text lives in the page, not in the script', () => {
