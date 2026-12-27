@@ -278,8 +278,8 @@ export class Player {
   }
 
   /**
-   * Runs with the button held down until the hero is near a place on the map. If something stands in the way, it passes beside it.
-   * `isEnough` ends the run earlier.
+   * Runs with the button held down until the hero is near a place on the map. If something stands in the way, it passes beside it. If a vine
+   * takes him along, he lets go of it at the end of its swing. `isEnough` ends the run earlier.
    */
   async runTo(goal, { near = 1.5, seconds = 60, isEnough = () => false } = {}) {
     let stand = { at: this.state.hero.at, since: Date.now(), detours: 0 }
@@ -288,6 +288,10 @@ export class Player {
       state => !state.hero || flatDistance(state.hero.at, goal) < near || isEnough(state), {
         seconds,
         meanwhile: async ({ hero }) => {
+          if (hero.way.startsWith('Vine')) {
+            await this.run(false)
+            return this.dismount()
+          }
           const now = Date.now()
           if (flatDistance(hero.at, stand.at) > 0.5) stand = { at: hero.at, since: now, detours: 0 }
           else if (now - stand.since > 700 * this.patience) {

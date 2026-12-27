@@ -109,6 +109,16 @@ test('where no way begins he tries again, and the third time it is a defect of t
   await assert.rejects(travel([moment(0), ...Array(4).fill(moment(0, refused))]), /no way begins at 0\.0 1\.8 0\.0/)
 })
 
+test('whoever gets hold of a vine while he runs lets go of it and runs on', async () => {
+  const moment = (x, way = 'Free') => ({ screen: 'InGame', phase: 'Running', hero: { at: [x, 0, 0], way } })
+  const player = playerOf([moment(0), moment(4), moment(6, 'Vine(31)'), moment(9), moment(20)])
+  player.state = moment(0)
+  player.pointAhead = async () => {}
+  player.run = async isOn => player.deeds.push(isOn ? 'runs' : 'stops')
+  await player.runTo([20, 0, 0], { seconds: 2 })
+  assert.deepEqual(player.deeds, ['runs', 'runs', 'stops', 'dismount', 'runs', 'stops'])
+})
+
 test('whoever comes down to the ground climbs up again, and only vines in a row count', async () => {
   const vines = [1, 2, 3, 4, 5].map(index => ({ index, is_ladder: false, anchor: [index * 12, 24, 0], tip: [index * 12, 12, 0] }))
   const ladder = { index: 9, is_ladder: true, anchor: [0, 12, 1], tip: [0, 0, 1] }
