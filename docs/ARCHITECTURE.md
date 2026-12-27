@@ -114,6 +114,7 @@ Most rows need no code outside their crate. If one does, the place is a message 
 | `cargo xtask dist --archive` | The package for this system in one file, which is then unpacked and started as a trial |
 | `cargo xtask android`, `--bundle` | The app for Android as an `.apk`, and as a bundle for Google Play. `--emulator` and `--test` make one that obeys a script |
 | `node e2e/play.mjs --gallery`, `--films` | Every weapon and power, and how the hero runs, swings, fights and falls, in series of pictures |
+| `node e2e/chaos.mjs --help` | Mistreats the game in the browser: keys and mouse at random, windows of every size, a lost keyboard, a server that goes away, a page that is loaded again |
 | `cargo xtask bench` | Frames per second and loading times on a quiet computer |
 | `node e2e/tools/run-page.mjs --help` | One page in the real Chrome on the graphics chip |
 
