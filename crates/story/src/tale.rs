@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use serde::Deserialize;
+use ts_contracts::Sound;
 use ts_i18n::Key;
 
 #[derive(Debug, Deserialize)]
@@ -46,6 +47,44 @@ pub struct Village {
     pub leaves: f32,
     /// Quests, and what is said when they go on.
     pub further: Vec<(String, Line)>,
+    /// Pages on which the hero is told to listen, what he hears then, and how far above whoever speaks.
+    pub heard: Vec<(Line, Heard, f32)>,
+    pub bell: Bell,
+    pub lamps: Lamps,
+}
+
+/// The bell of the village.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bell {
+    /// The quest that brings it back
+    pub after: String,
+    pub near: f32,
+    pub far: f32,
+    pub high: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lamps {
+    /// The quest that lights them
+    pub after: String,
+    pub seen: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub enum Heard {
+    Bell,
+    Toucan,
+}
+
+impl Heard {
+    pub fn sound(self) -> Sound {
+        match self {
+            Self::Bell => Sound::Bell,
+            Self::Toucan => Sound::Toucan,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,10 +141,13 @@ mod tests {
         assert!(altar.radius < altar.left_at, "else it would help without end");
         assert!(altar.seconds * altar.share_per_second >= 1.0, "it heals completely");
         assert!((2.0..8.0).contains(&tale.ending.seconds));
-        for (quest, _) in &tale.village.further {
+        let village = &tale.village;
+        let further = village.further.iter().map(|(quest, _)| quest);
+        for quest in further.chain([&village.bell.after, &village.lamps.after]) {
             let mut quests = ts_quests::quests().iter();
             assert!(quests.any(|known| known.name == quest), "nobody asks for {quest}");
         }
+        assert!(village.bell.near < village.bell.far, "else it would ring without end");
     }
 
     /// What the words promise is checked here, where they belong. `ts_hud` shows them and only fills in whether the game can be saved.

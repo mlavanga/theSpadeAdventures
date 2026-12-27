@@ -53,6 +53,8 @@ pub struct Moment<'a> {
     pub speed: f32,
     /// Finds a part of the forest: its middle and its radius.
     pub home: &'a dyn Fn(&str) -> Option<(Vec3, f32)>,
+    /// Whether the forest sounds as if this quest was finished.
+    pub is_settled: &'a dyn Fn(&str) -> bool,
 }
 
 impl Moment<'_> {
@@ -62,6 +64,7 @@ impl Moment<'_> {
             height: self.height,
             is_watched: self.is_watched,
             home: self.home,
+            is_settled: self.is_settled,
         }
     }
 }
@@ -556,6 +559,7 @@ mod tests {
         is_talking: false,
         speed: 0.0,
         home: &|_| None,
+        is_settled: &|_| true,
     };
 
     /// Remembers what it should have played.

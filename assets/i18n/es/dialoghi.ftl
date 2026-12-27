@@ -63,20 +63,20 @@ dialogo-mirta-re-dopo-2 = Eso sí, quítate ese barro de encima. Aquí acabamos 
 
 ## Ambra, the Huntress: few words, a little mockery, open ears
 
-dialogo-ambra-offerta-1 = Silencio un momento… Escucha. Algún grillo y nada más: nadie canta.
-dialogo-ambra-offerta-2 = Los Monstruos han llenado de telarañas hasta las copas de los árboles, y los pájaros se han ido. Sin su canto ya no sé por dónde llega el peligro.
-dialogo-ambra-offerta-3 = Ahuyenta a tres Monstruos y luego vuela en tres lianas seguidas sin tocar el suelo. Que los pájaros vean que ya pueden volver.
-dialogo-ambra-rinvio = Está bien. El silencio no se va a ninguna parte.
+dialogo-ambra-offerta-1 = Silencio un momento… Escucha. Silbidos, trinos, algún grillo. Pero ni un tucán.
+dialogo-ambra-offerta-2 = Los Monstruos han tejido sus telas hasta en las copas, y los tucanes se han ido. Eran mis centinelas: ahora ya no sé por dónde llega el peligro.
+dialogo-ambra-offerta-3 = Ahuyenta a tres Monstruos y luego vuela en tres lianas seguidas sin tocar el suelo. Que los tucanes vean que ya pueden volver.
+dialogo-ambra-rinvio = Está bien. Los tucanes no se escapan: ya se han escapado.
 dialogo-ambra-mostri = ¿Las arañas saltan? Espera a que aterricen: por un instante se quedan quietas.
 dialogo-ambra-liane = Los Monstruos ya lo han entendido. Ahora las lianas: tres seguidas. Las plataformas valen, el suelo no.
-dialogo-ambra-grazie-1 = ¿Los oyes? ¡El primer tucán en un mes! Arma un escándalo terrible. Es precioso.
+dialogo-ambra-grazie-1 = ¿Lo oyes? ¡El primer tucán en un mes! Arma un escándalo terrible. Es precioso.
 dialogo-ambra-grazie-2 = Toma esta pluma de halcón: tus superpoderes volverán más rápido.
 dialogo-ambra-dopo = Si los pájaros callan de golpe, detente. Es su manera de gritar.
 dialogo-ambra-fine = Mañana te reto: de aquí a la Gran Ceiba, solo lianas. Quien toque el suelo, cocina.
 
 ## Toro, the Guardian: a gentle giant who is ashamed of being moved
 
-dialogo-toro-offerta-1 = Mira ahí, { $nome }: la viga está, la cuerda está. La campana no.
+dialogo-toro-offerta-1 = Aquí falta algo, { $nome }: la campana de la aldea.
 dialogo-toro-offerta-2 = Se la llevaron los Troles, de noche. Les gusta el ruido, creo. Pero era ella quien nos avisaba del peligro: desde entonces dormimos con un ojo abierto.
 dialogo-toro-offerta-3 = Yo no puedo dejar la aldea. Detén a dos Troles: uno de ellos la llevará encima.
 dialogo-toro-rinvio = Cuando quieras. Yo de aquí no me muevo.

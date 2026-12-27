@@ -8,8 +8,8 @@ mod tests;
 use bevy::prelude::*;
 use ts_collision::{Solids, graze};
 use ts_contracts::{
-    Answer, AppState, Does, Follow, Game, Intent, MainAction, Person, Phase, PlaySound, Realm, ShowSet, Sound, Speech,
-    Talk, Vines,
+    Answer, AppState, Body, Does, Follow, Game, Hero, Intent, MainAction, Person, Phase, PlaySound, Realm, ShowSet,
+    Sound, Speech, Talk, Vines,
 };
 use ts_core::PersonId;
 use ts_quests::{Conversation, Villager};
@@ -201,6 +201,39 @@ fn say(conversation: &Conversation, place: Vec3, talk: &mut Talk, sounds: &mut M
         sound: Sound::Speech(who),
         at: Some(place + Vec3::Y * MOUTH),
     });
+    let mut heard = TALE.village.heard.iter();
+    if let Some((_, heard, above)) = heard.find(|(page, ..)| page.name() == conversation.text()) {
+        sounds.write(PlaySound {
+            sound: heard.sound(),
+            at: Some(place + Vec3::Y * *above),
+        });
+    }
+}
+
+/// The bell greets whoever comes home, once it hangs there again.
+pub fn ring(
+    realm: Option<Res<Realm>>,
+    heroes: Query<&Body, With<Hero>>,
+    game: Option<Res<Game>>,
+    mut course: ResMut<Course>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    let (Some(realm), Some(hero), Some(game)) = (realm, heroes.iter().next(), game) else {
+        return;
+    };
+    let (bell, home) = (&TALE.village.bell, realm.places.start);
+    let far = hero.mover.feet.with_y(home.y).distance(home);
+    if !course.is_away && far > bell.far {
+        course.is_away = true;
+    } else if course.is_away && far < bell.near {
+        course.is_away = false;
+        if ts_quests::is_settled(&game.0, &bell.after) {
+            sounds.write(PlaySound {
+                sound: Sound::Bell,
+                at: Some(home + Vec3::Y * bell.high),
+            });
+        }
+    }
 }
 
 /// The player has answered: the next page, or the end. The last page stays until the phase has changed.

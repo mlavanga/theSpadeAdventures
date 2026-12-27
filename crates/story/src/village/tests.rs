@@ -2,12 +2,20 @@
 
 use ts_collision::{Capsule, Solids};
 use ts_contracts::{Act, Body, Deed, Defeat, Effect, Hero, Places, Respawn, Vine, Way};
-use ts_core::{Difficulty, EnemyKind, HeroId, Progress};
+use ts_core::{Difficulty, EnemyKind, Errand, HeroId, Progress};
 use ts_quests::{Event, Quest};
 
 use super::*;
 use crate::deeds::Deeds;
 use crate::tests::Test;
+
+fn finished(name: &str) -> Errand {
+    Errand {
+        name: name.into(),
+        step: Errand::DONE,
+        count: 0,
+    }
+}
 
 impl Test {
     fn people(&mut self) -> Vec<(Person, Transform)> {
@@ -57,6 +65,11 @@ impl Test {
     /// Task and count of a quest.
     fn errand(&self, name: &str) -> Option<(u8, u32)> {
         self.game().errand(name).map(|errand| (errand.step, errand.count))
+    }
+
+    /// How often this was heard.
+    fn count(&self, sound: Sound) -> usize {
+        self.heard().sounds.iter().filter(|heard| **heard == sound).count()
     }
 
     fn defeat(&mut self, kind: EnemyKind) {
@@ -372,6 +385,7 @@ fn a_quest_from_the_first_word_to_the_gift() {
     let before = test.game().clone();
     test.talk_to(PersonId::Toro);
     let here = test.person(PersonId::Toro).1.translation + Vec3::X * 1.5;
+    assert_eq!(test.count(Sound::Bell), 1, "he says how well it sings");
     assert_eq!(test.read(0), ["dialogo-toro-grazie-1", "dialogo-toro-grazie-2"]);
     assert!(test.game().has_finished("campana"));
     assert_eq!(
@@ -434,6 +448,106 @@ fn the_first_lesson_is_learnt_by_doing() {
     );
     assert!(test.game().has_finished("passi"));
     assert_eq!((test.game().sap, test.game().experience), (3, quest("passi").worth));
+}
+
+/// What Toro, Ambra and Zeno promise after their quests is there.
+#[test]
+fn the_bell_greets_whoever_comes_home_after_it_has_been_found() {
+    let come_home = |test: &mut Test| {
+        let start = test.places().start;
+        let before = test.count(Sound::Bell);
+        test.stand(start + Vec3::X * 95.0);
+        for far in [60.0, 41.0] {
+            test.stand(start + Vec3::X * far);
+        }
+        assert_eq!(test.count(Sound::Bell), before, "he is not there yet");
+        test.stand(start + Vec3::X * 39.0);
+        test.stand(start + Vec3::X * 80.0);
+        test.stand(start);
+        test.count(Sound::Bell) - before
+    };
+    let mut test = Test::begin();
+    assert_eq!(come_home(&mut test), 0, "the Trolls have it");
+    let mut done = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
+    done.errands = vec![finished("campana")];
+    let mut test = Test::new(done);
+    assert_eq!(
+        test.count(Sound::Bell),
+        0,
+        "whoever goes on in the village has not come home"
+    );
+    assert_eq!(
+        come_home(&mut test),
+        1,
+        "once, and not at every step around the village"
+    );
+    assert_eq!(come_home(&mut test), 1);
+    // Where Toro is the hero, nobody has stolen it.
+    let mut test = Test::new(Progress::new(HeroId::Toro, Difficulty::Facile, 1));
+    assert_eq!(come_home(&mut test), 1);
+}
+
+#[test]
+fn the_first_toucan_is_heard_when_ambra_hears_it() {
+    let mut done = Progress::new(HeroId::Zeno, Difficulty::Facile, 1);
+    done.errands = vec![
+        finished("passi"),
+        Errand {
+            name: "rami".into(),
+            step: 2,
+            count: 0,
+        },
+    ];
+    let mut test = Test::new(done);
+    test.talk_to(PersonId::Ambra);
+    assert_eq!(test.count(Sound::Toucan), 1);
+    let pages = test.read(0);
+    assert_eq!(pages[0], "dialogo-ambra-grazie-1");
+    assert_eq!(test.count(Sound::Toucan), 1, "only on that page");
+}
+
+#[test]
+fn the_lamps_of_zeno_hang_on_every_ladder_near_the_camera() {
+    let lamps = |errands: Vec<Errand>, far: f32| {
+        let mut progress = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
+        progress.errands = errands;
+        let beam = [Vec3::new(3.0, 9.0, 0.0), Vec3::new(1.0, 9.5, 0.0)];
+        let mut test = Test::at(progress, |_, vines| {
+            for vine in vines.0.iter_mut().filter(|vine| vine.is_ladder) {
+                let rungs = ts_contracts::Rungs {
+                    aside: Vec3::Z,
+                    step: 0.42,
+                    half: 0.21,
+                };
+                *vine = vine.with_beam(beam).with_rungs(rungs);
+            }
+        });
+        let world = test.0.world_mut();
+        let ladders = world.resource::<Vines>().0.iter().filter(|vine| vine.is_ladder).count();
+        world.spawn((
+            ts_contracts::MainCamera,
+            GlobalTransform::from(Transform::from_translation(beam[0] + Vec3::X * far)),
+        ));
+        test.play(0.1);
+        let world = test.0.world_mut();
+        let mut lamps = world.query_filtered::<(&Visibility, &Transform), With<crate::glow::Lamp>>();
+        let lit: Vec<bool> = lamps
+            .iter(world)
+            .map(|(lamp, place)| {
+                assert_eq!(place.translation, beam[0], "it hangs at the free end of the beam");
+                *lamp != Visibility::Hidden
+            })
+            .collect();
+        assert!(ladders > 0 && lit.len() == ladders, "{ladders} ladders, {lit:?}");
+        lit
+    };
+    assert!(lamps(vec![], 5.0).iter().all(|lit| !lit), "nobody has asked him yet");
+    let done = || vec![finished("ferri")];
+    assert!(lamps(done(), 5.0).iter().all(|lit| *lit));
+    assert!(
+        lamps(done(), 70.0).iter().all(|lit| !lit),
+        "from afar they would only cost time"
+    );
 }
 
 /// One cast counts once, however many steps it lasts, and a second one of the same power counts again.

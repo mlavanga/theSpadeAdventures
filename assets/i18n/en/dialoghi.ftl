@@ -63,10 +63,10 @@ dialogo-mirta-re-dopo-2 = Do wipe that mud off, though. We just swept the floor.
 
 ## Ambra, the Huntress: few words, a little mockery, open ears
 
-dialogo-ambra-offerta-1 = Quiet for a second… Listen. A few crickets, and then nothing. No one's singing.
-dialogo-ambra-offerta-2 = The Monsters have strung their webs up into the treetops, and the birds are gone. Without their song, I can't tell where danger is coming from.
-dialogo-ambra-offerta-3 = Drive off three Monsters, then swing on three vines in a row without touching the ground. The birds need to see it's safe up there again.
-dialogo-ambra-rinvio = Fine. The silence isn't going anywhere.
+dialogo-ambra-offerta-1 = Quiet for a second… Listen. Whistles, trills, a few crickets. But not one toucan.
+dialogo-ambra-offerta-2 = The Monsters strung their webs up into the treetops, and the toucans left. They were my lookouts: now I can't tell where danger is coming from.
+dialogo-ambra-offerta-3 = Drive off three Monsters, then swing on three vines in a row without touching the ground. The toucans need to see it's safe up there again.
+dialogo-ambra-rinvio = Fine. The toucans won't fly away. They already have.
 dialogo-ambra-mostri = Spiders leaping at you? Wait for them to land: for an instant they freeze.
 dialogo-ambra-liane = The Monsters got the message. Now the vines: three in a row. Platforms are fine, the ground isn't.
 dialogo-ambra-grazie-1 = Hear that? The first toucan in a month! It makes a terrible racket. It's beautiful.
@@ -76,7 +76,7 @@ dialogo-ambra-fine = Tomorrow we race: from here to the Great Ceiba, vines only.
 
 ## Toro, the Guardian: a gentle giant who is ashamed of being moved
 
-dialogo-toro-offerta-1 = See that, { $nome }? The beam's there, the rope's there. The bell isn't.
+dialogo-toro-offerta-1 = Something's missing here, { $nome }: the village bell.
 dialogo-toro-offerta-2 = The Trolls took her, at night. They like the noise, I think. But she was the one who warned us of danger. We've slept with one eye open ever since.
 dialogo-toro-offerta-3 = I can't leave the village. Stop two Trolls: one of them will have her.
 dialogo-toro-rinvio = Whenever you like. I'll be right here.

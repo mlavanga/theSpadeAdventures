@@ -19,6 +19,7 @@ serde.workspace = true
 ts_arsenal.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
+ts_quests.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys.workspace = true

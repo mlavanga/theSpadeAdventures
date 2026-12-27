@@ -126,6 +126,8 @@ pub enum Sound {
     ErrandDone,
     /// The bell of the village.
     Bell,
+    /// The first toucan that comes back.
+    Toucan,
     // by `ts_ui`
     MenuMove,
     MenuAccept,

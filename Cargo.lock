@@ -6731,6 +6731,7 @@ dependencies = [
  "ts_arsenal",
  "ts_contracts",
  "ts_core",
+ "ts_quests",
  "wasm-bindgen",
  "web-sys",
 ]

@@ -55,7 +55,7 @@
             (sound: "grilli", toward: 290.0, far: 25.0, up: 1.0, sway: 5.0, above: (13.0, 6.0), is_shy: true),
             // The mud pit, the camp of the machines, and the den.
             (sound: "acqua", toward: 330.0, far: 9.0, up: -1.0, sway: 3.0, home: "luogo-fangaia"),
-            (sound: "generatore", toward: 60.0, far: 12.0, up: 0.0, sway: 2.0, home: "luogo-cantiere"),
+            (sound: "generatore", toward: 60.0, far: 12.0, up: 0.0, sway: 2.0, home: "luogo-cantiere", until: "ferri"),
             (sound: "cavita", toward: 170.0, far: 12.0, up: 1.0, sway: 8.0, home: "luogo-tana"),
         ],
         // Air that rushes past the hero in a swing or a fall: metres per second at which it begins and at which it is loudest, and decibels
@@ -69,7 +69,7 @@
             (sound: "trillo", every: (10.0, 30.0), far: (12.0, 35.0), up: (4.0, 16.0), answer: 0.3, shy: 8.0),
             (sound: "cinguettio", every: (6.0, 20.0), far: (10.0, 30.0), up: (4.0, 14.0), answer: 0.4, shy: 8.0),
             (sound: "colomba", every: (18.0, 50.0), far: (25.0, 55.0), up: (8.0, 20.0), answer: 0.35, shy: 12.0),
-            (sound: "tucano", every: (25.0, 70.0), far: (25.0, 60.0), up: (12.0, 24.0), answer: 0.5, shy: 12.0),
+            (sound: "tucano", every: (25.0, 70.0), far: (25.0, 60.0), up: (12.0, 24.0), answer: 0.5, shy: 12.0, after: "rami"),
             (sound: "picchio", every: (30.0, 90.0), far: (25.0, 60.0), up: (6.0, 18.0), shy: 14.0),
             (sound: "fronda", every: (14.0, 40.0), far: (8.0, 25.0), up: (2.0, 12.0)),
             (sound: "scricchiolio", every: (20.0, 55.0), far: (8.0, 25.0), up: (4.0, 14.0)),

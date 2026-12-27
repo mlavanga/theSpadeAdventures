@@ -36,6 +36,13 @@
         leaves: 45.0,
         // What is said when a quest goes on.
         further: [("campana", "avviso-campana")],
+        // Pages on which somebody tells the hero to listen, and what he hears then, so many metres above whoever speaks.
+        heard: [("dialogo-ambra-grazie-1", Toucan, 9.0), ("dialogo-toro-grazie-1", Bell, 4.0)],
+        // What a finished quest leaves behind (audio.ron: the toucans and the generator). The bell rings when the hero comes nearer than `near`
+        // to the place where a new game begins, once he has been farther away than `far`, and hangs so high above it.
+        bell: (after: "campana", near: 40.0, far: 90.0, high: 4.0),
+        // Little lamps on all ladders, and how far away the camera still sees them.
+        lamps: (after: "ferri", seen: 60.0),
     ),
     ending: (
         text: "storia-cuore",

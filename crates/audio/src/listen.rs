@@ -365,6 +365,8 @@ const STILL: Moment = Moment {
     is_talking: false,
     speed: 0.0,
     home: &|_| None,
+    // The toucan is back, and the generator still runs: everything that there is can be heard.
+    is_settled: &|quest| quest == "rami",
 };
 
 impl Stage {

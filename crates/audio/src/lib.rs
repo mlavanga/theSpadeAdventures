@@ -21,8 +21,8 @@ use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use ts_contracts::{
-    AppState, Banner, Body, BossFight, Enemy, Hero, Landmark, Life, Loading, MainCamera, Options, Phase, PlaySound,
-    Realm, Sound, Way, Wound,
+    AppState, Banner, Body, BossFight, Enemy, Game, Hero, Landmark, Life, Loading, MainCamera, Options, Phase,
+    PlaySound, Realm, Sound, Way, Wound,
 };
 use ts_core::{EnemyKind, PersonId, PowerId, Settings, WeaponId};
 
@@ -126,6 +126,7 @@ fn names(library: &Library) -> impl Iterator<Item = (Sound, String)> {
         MenuBack,
     );
     let plain = plain.into_iter().map(|(sound, name)| (sound, name.to_owned()));
+    let toucan = (Sound::Toucan, "tucano".to_owned());
     let weapons = WeaponId::ALL.iter().map(|id| (Sound::Weapon(*id), id.key().to_owned()));
     let powers = PowerId::ALL.iter().map(|id| (Sound::Power(*id), id.key().to_owned()));
     let enemies = EnemyKind::ALL.iter().flat_map(|kind| {
@@ -137,7 +138,12 @@ fn names(library: &Library) -> impl Iterator<Item = (Sound, String)> {
         ]
     });
     let people = PersonId::ALL.iter().map(|id| (Sound::Speech(*id), murmur_of(*id)));
-    plain.chain(weapons).chain(powers).chain(enemies).chain(people)
+    plain
+        .chain([toucan])
+        .chain(weapons)
+        .chain(powers)
+        .chain(enemies)
+        .chain(people)
 }
 
 /// What somebody of the village murmurs.
@@ -403,7 +409,7 @@ fn perform(
     (time, clock): (Res<Time<Real>>, Res<Time>),
     (state, phase): (Res<State<AppState>>, Option<Res<State<Phase>>>),
     boss: Res<BossFight>,
-    realm: Option<Res<Realm>>,
+    (realm, game): (Option<Res<Realm>>, Option<Res<Game>>),
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<(&GlobalTransform, Option<&Body>, Option<&Way>), With<Hero>>,
     enemies: Query<(&GlobalTransform, &Life), With<Enemy>>,
@@ -488,6 +494,8 @@ fn perform(
         is_talking: phase == Some(Phase::Talking),
         speed,
         home: &home,
+        // Behind the title the forest is whole.
+        is_settled: &|quest| game.as_ref().is_none_or(|game| ts_quests::is_settled(&game.0, quest)),
     };
     studio.director.go_on(now, &moment, &mut *speaker);
 }

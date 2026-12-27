@@ -142,6 +142,7 @@ fn main() {
             is_talking: false,
             speed: 0.0,
             home: &home,
+            is_settled: &|quest| quest == "rami",
         };
         go(&mut director, &mut mixer, 6.0, moment, |_, _, _, _| {});
         let sides = go(&mut director, &mut mixer, 30.0, moment, |_, _, _, _| {});
@@ -218,6 +219,7 @@ fn listen(director: &mut Director, mixer: &mut Mixer, mood: Option<&str>, second
         is_talking: false,
         speed: 0.0,
         home: &home,
+        is_settled: &|quest| quest == "rami",
     };
     go(director, mixer, seconds as f32, moment, |_, _, _, _| {})
 }
@@ -251,6 +253,7 @@ fn village(director: &mut Director, mixer: &mut Mixer) -> Vec<f32> {
         is_talking: time < 40.0 && (1.0..7.0).contains(&(time % 8.0)),
         speed: 0.0,
         home: &home,
+        is_settled: &|quest| quest == "rami",
     };
     go(director, mixer, 60.0, moment, |director, mixer, ear, time| {
         for (_, name) in score
@@ -382,6 +385,7 @@ fn play(director: &mut Director, mixer: &mut Mixer) -> Vec<f32> {
             is_talking: false,
             speed: speed(time),
             home: &home,
+            is_settled: &|quest| quest == "rami",
         }
     };
     go(director, mixer, 60.0, moment, |director, mixer, ear, time| {

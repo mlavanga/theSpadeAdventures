@@ -60,6 +60,9 @@ pub struct Bed {
     /// Falls silent when an enemy is near.
     #[serde(default)]
     pub is_shy: bool,
+    /// Falls silent for ever when this quest is finished.
+    #[serde(default)]
+    pub until: Option<String>,
 }
 
 /// The hero's own speed, as it is heard while he flies or hangs on a vine. Several of them together sound brighter the faster it goes.
@@ -95,6 +98,9 @@ pub struct Call {
     /// Seconds before it dares to go on after an enemy was near. Water and wood do not care.
     #[serde(default)]
     pub shy: f32,
+    /// Stays away until this quest is finished.
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 /// What the forest knows about the listener.
@@ -106,6 +112,8 @@ pub struct Listener<'a> {
     pub is_watched: bool,
     /// Finds a part of the forest: its middle and its radius.
     pub home: &'a dyn Fn(&str) -> Option<(Vec3, f32)>,
+    /// Whether the forest sounds as if this quest was finished.
+    pub is_settled: &'a dyn Fn(&str) -> bool,
 }
 
 /// Seconds without a question after which nobody remembers when he wanted to call: the first moment, and after a long stop.
@@ -213,12 +221,11 @@ impl Life {
         if now < self.pause {
             return;
         }
-        // One at a time: whoever has been waiting longest.
-        let due = forest
-            .calls
-            .iter()
-            .zip(&mut self.next)
-            .filter(|(call, next)| **next <= now && !(listener.is_watched && call.shy > 0.0));
+        // One at a time: whoever has been waiting longest. Who comes back after a quest is overdue, and is heard at once.
+        let due = forest.calls.iter().zip(&mut self.next).filter(|(call, next)| {
+            let is_silent = listener.is_watched && call.shy > 0.0;
+            **next <= now && !is_silent && call.after.as_deref().is_none_or(listener.is_settled)
+        });
         let Some((call, next)) = due.min_by(|a, b| a.1.total_cmp(b.1)) else {
             return;
         };
@@ -266,7 +273,7 @@ impl Bed {
 
     /// How much of it is heard where the listener is.
     fn presence(&self, listener: &Listener) -> f32 {
-        if self.is_shy && listener.is_watched {
+        if self.is_shy && listener.is_watched || self.until.as_deref().is_some_and(listener.is_settled) {
             return 0.0;
         }
         let high = self
@@ -298,6 +305,7 @@ mod tests {
             above: None,
             answer: 0.3,
             shy,
+            after: None,
         };
         let bed = |sound: &str| Bed {
             sound: sound.into(),
@@ -309,6 +317,7 @@ mod tests {
             home: None,
             above: None,
             is_shy: false,
+            until: None,
         };
         Forest {
             beds: vec![
@@ -364,6 +373,7 @@ mod tests {
             height: 2.0,
             is_watched,
             home: &home,
+            is_settled: &|_| false,
         }
     }
 
@@ -489,6 +499,53 @@ mod tests {
         let watched = beds(&at, 12.0);
         assert_eq!(watched[1], 0.0, "crickets hold their breath");
         assert!(watched[0] > 0.1 && watched[2] > 0.1, "wind and water do not");
+    }
+
+    /// People of the village say that a bird has come back, or that a machine has stopped.
+    #[test]
+    fn a_finished_quest_brings_a_bird_back_at_once_and_stops_a_machine_for_ever() {
+        let mut forest = forest();
+        forest.calls[0].after = Some("birds".into());
+        forest.beds[0].until = Some("machine".into());
+        let after = |done: &'static str| Listener {
+            is_settled: if done == "birds" {
+                &|quest| quest == "birds"
+            } else {
+                &|quest| quest == "machine"
+            },
+            ..listener(false)
+        };
+        let mut life = Life::new(&forest, 3);
+        let mut heard = Vec::new();
+        for frame in 0..60 * 80 {
+            let now = f64::from(frame) / 60.0;
+            let listener = if now < 40.0 { listener(false) } else { after("birds") };
+            life.call(now, &forest, &listener, |call, _, _| {
+                if call.sound == forest.calls[0].sound {
+                    heard.push(now);
+                }
+            });
+        }
+        assert!((40.0..42.0).contains(&heard[0]) && heard.len() > 4, "{heard:?}");
+        let mut level = |listener: &Listener, seconds: u32| {
+            let mut last = 0.0;
+            for frame in 0..60 * seconds {
+                life.sway(
+                    80.0 + f64::from(frame) / 60.0,
+                    1.0 / 60.0,
+                    &forest,
+                    listener,
+                    |index, level, _| {
+                        if index == 0 {
+                            last = level;
+                        }
+                    },
+                );
+            }
+            last
+        };
+        assert!(level(&listener(false), 12) > 0.1);
+        assert_eq!(level(&after("machine"), 3), 0.0);
     }
 
     #[test]

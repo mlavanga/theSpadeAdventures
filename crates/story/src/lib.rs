@@ -47,6 +47,8 @@ struct Course {
     altar: Option<usize>,
     /// The hero has appeared somewhere: an altar that is there already has done its work.
     is_new_here: bool,
+    /// He has left the village behind him.
+    is_away: bool,
     /// The player has been told that the flasks are empty, and has not drunk since then.
     is_told: bool,
     /// Seconds since the seeds were planted
@@ -81,6 +83,7 @@ impl Plugin for StoryPlugin {
                     deeds::report,
                     lords::whisper,
                     village::greet,
+                    village::ring,
                     rekindle,
                 )
                     .chain()

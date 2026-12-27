@@ -1,5 +1,5 @@
 //! The ancient seeds: kernels that float and shine, and a beam of light that shows them from afar. The same light stands at the foot of
-//! the great Ceiba when all seeds have been found, and a lower one in green at every altar.
+//! the great Ceiba when all seeds have been found, and a lower one in green at every altar. Zeno's little lamps hang on the ladders.
 //!
 //! All of them share three meshes and three materials, so they cost few draw calls. Only a seed on a platform has a light and a pool of its
 //! own: they also reach down to the ground, where somebody at the foot of the tree sees them.
@@ -9,7 +9,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use ts_contracts::{AppState, Game, Loading, MainCamera, Realm, ShowSet};
+use ts_contracts::{AppState, Game, Loading, MainCamera, Realm, ShowSet, Vines};
 use ts_core::SEEDS;
 
 use crate::Course;
@@ -23,6 +23,9 @@ const BEAM: f32 = 26.0;
 /// through it, and that of a dozen altars costs draw calls for nothing. The last metres before that make it narrower and narrower.
 const SEEN: f32 = 120.0;
 const LAST: f32 = 30.0;
+/// Metres from the beam of a ladder to the lamp beside it, and from there down to the middle of its light.
+const ARM: f32 = 0.30;
+const BELOW: f32 = 0.17;
 
 /// The name under which this part reports to [`Loading`], and the frames in which it shows itself behind the loading screen.
 const PART: &str = "story";
@@ -36,6 +39,8 @@ struct Looks {
     pool: Handle<Mesh>,
     /// The same light in the colour of the altars
     altar: Handle<StandardMaterial>,
+    /// A lamp and its light, in the material of the kernels
+    lamp: [Handle<Mesh>; 2],
 }
 
 /// The seed with this number, waiting at its place.
@@ -63,6 +68,14 @@ struct Altar;
 #[derive(Component)]
 struct Heart;
 
+/// One of Zeno's lamps.
+#[derive(Component)]
+pub struct Lamp;
+
+/// Its light, which flickers.
+#[derive(Component)]
+struct Flame;
+
 /// Only shown while loading.
 #[derive(Component)]
 struct Specimen;
@@ -75,7 +88,9 @@ pub fn build(app: &mut App) {
             Update,
             (
                 rehearse.run_if(in_state(AppState::Loading)),
-                (vanish, move_lights).chain().run_if(in_state(AppState::InGame)),
+                (vanish, move_lights, light_lamps)
+                    .chain()
+                    .run_if(in_state(AppState::InGame)),
             )
                 .in_set(ShowSet::Effects),
         );
@@ -102,6 +117,7 @@ impl FromWorld for Looks {
         let altar = light(Color::linear_rgb(0.10, 0.62, 0.42));
         let [kernel_mesh, light_mesh, pool] = [kernel_mesh(), light_mesh(None), pool_mesh(None)]
             .map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
+        let lamp = [lamp_mesh(), flame_mesh()].map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
         let [kernel, light, altar] =
             [kernel, gold, altar].map(|material| world.resource_mut::<Assets<StandardMaterial>>().add(material));
         Self {
@@ -109,6 +125,7 @@ impl FromWorld for Looks {
             light: (light_mesh, light),
             pool,
             altar,
+            lamp,
         }
     }
 }
@@ -205,6 +222,7 @@ fn scatter(
     looks: Res<Looks>,
     mut meshes: ResMut<Assets<Mesh>>,
     realm: Option<Res<Realm>>,
+    vines: Option<Res<Vines>>,
     game: Option<Res<Game>>,
 ) {
     let (Some(realm), Some(game)) = (realm, game) else {
@@ -235,6 +253,9 @@ fn scatter(
             pool(&looks, &looks.light.1, Vec3::new(1.6, 1.0, 1.6)),
         ],
     ));
+    if let Some(vines) = vines {
+        hang_lamps(&mut commands, &looks, &vines);
+    }
     // A low light that is seen from the next clearing.
     for altar in &realm.places.altars {
         commands.spawn((
@@ -248,6 +269,62 @@ fn scatter(
             ],
         ));
     }
+}
+
+/// A lamp beside the upper end of every ladder. Nobody sees them before Zeno has lit them.
+fn hang_lamps(commands: &mut Commands, looks: &Looks, vines: &Vines) {
+    let ladders = vines.0.iter().filter(|vine| vine.is_ladder);
+    for ([end, _], rungs) in ladders.filter_map(|ladder| ladder.beam.zip(ladder.rungs)) {
+        let turn = Quat::from_rotation_y(f32::atan2(-rungs.aside.z, rungs.aside.x));
+        let part = |mesh: &Handle<Mesh>| {
+            let material = MeshMaterial3d(looks.kernel.1.clone());
+            (Mesh3d(mesh.clone()), material, bevy::light::NotShadowCaster)
+        };
+        commands.spawn((
+            Lamp,
+            Transform::from_translation(end).with_rotation(turn),
+            Visibility::Hidden,
+            DespawnOnExit(AppState::InGame),
+            part(&looks.lamp[0]),
+            children![(Flame, Transform::from_xyz(ARM, -BELOW, 0.0), part(&looks.lamp[1]))],
+        ));
+    }
+}
+
+/// Those that are far away would cost draw calls for a light that nobody sees.
+fn light_lamps(
+    time: Res<Time>,
+    game: Option<Res<Game>>,
+    cameras: Query<&GlobalTransform, With<MainCamera>>,
+    mut lamps: Query<(&mut Visibility, &Transform), (With<Lamp>, Without<Flame>)>,
+    mut flames: Query<(&mut Transform, &InheritedVisibility, &GlobalTransform), With<Flame>>,
+) {
+    let (Some(game), Some(camera)) = (game, cameras.iter().next()) else {
+        return;
+    };
+    let tuning = &TALE.village.lamps;
+    let is_lit = ts_quests::is_settled(&game.0, &tuning.after);
+    for (mut lamp, place) in &mut lamps {
+        let is_near = camera.translation().distance_squared(place.translation) < tuning.seen * tuning.seen;
+        lamp.set_if_neq(if is_lit && is_near {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    for (mut flame, is_seen, place) in &mut flames {
+        if is_seen.get() {
+            let place = place.translation();
+            flame.scale = Vec3::splat(flicker(time.elapsed_secs() + 0.7 * place.x + 1.3 * place.z));
+        }
+    }
+}
+
+/// How large the light of a lamp is. It trembles, and now and then it nearly goes out.
+fn flicker(seconds: f32) -> f32 {
+    let trembles = 0.93 + 0.07 * (seconds * 9.0).sin() * (seconds * 5.3).sin();
+    let is_faint = (seconds * 0.9).sin() > 0.985 && (seconds * 14.0).sin() > 0.0;
+    if is_faint { 0.45 * trembles } else { trembles }
 }
 
 fn vanish(
@@ -406,6 +483,85 @@ fn kernel_mesh() -> Mesh {
     mesh(positions, colors, indices).with_computed_smooth_normals()
 }
 
+/// Rings around the vertical axis, from above, each with its height, its radius and its colour. Eight corners are enough for something so small.
+fn turned(
+    center: Vec3,
+    rings: &[(f32, f32, [f32; 4])],
+    positions: &mut Vec<Vec3>,
+    colors: &mut Vec<[f32; 4]>,
+    indices: &mut Vec<u32>,
+) {
+    const AROUND: u32 = 8;
+    let first = positions.len() as u32;
+    for (height, radius, color) in rings {
+        for step in 0..AROUND {
+            let angle = TAU * step as f32 / AROUND as f32;
+            positions.push(center + Vec3::new(radius * angle.cos(), *height, radius * angle.sin()));
+            colors.push(*color);
+        }
+    }
+    for ring in 0..rings.len() as u32 - 1 {
+        for step in 0..AROUND {
+            let next = (step + 1) % AROUND;
+            let [a, b, c, d] = [(ring, step), (ring, next), (ring + 1, step), (ring + 1, next)]
+                .map(|(ring, step)| first + ring * AROUND + step);
+            indices.extend([a, b, c, b, d, c]);
+        }
+    }
+}
+
+/// A cap of copper on a thin arm. The beam of the ladder ends at the origin, and the arm goes along +X.
+fn lamp_mesh() -> Mesh {
+    const COPPER: [f32; 4] = [0.075, 0.055, 0.075, 1.0];
+    const EDGE: [f32; 4] = [0.16, 0.12, 0.14, 1.0];
+    const THIN: f32 = 0.013;
+    let (mut positions, mut colors, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    let ends = [Vec3::ZERO, Vec3::new(ARM + THIN, 0.0, 0.0)];
+    let corners = [
+        Vec2::new(-1.0, -1.0),
+        Vec2::new(1.0, -1.0),
+        Vec2::new(1.0, 1.0),
+        Vec2::new(-1.0, 1.0),
+    ];
+    for end in ends {
+        for corner in corners {
+            positions.push(end + Vec3::new(0.0, corner.y, corner.x) * THIN);
+            colors.push(if corner.y > 0.0 { EDGE } else { COPPER });
+        }
+    }
+    for side in 0..4 {
+        let next = (side + 1) % 4;
+        indices.extend([side, side + 4, next, next, side + 4, next + 4]);
+    }
+    indices.extend([4, 7, 6, 4, 6, 5]);
+    let cap = [
+        (0.0, 0.006, COPPER),
+        (-0.055, 0.008, COPPER),
+        (-0.065, 0.040, EDGE),
+        (-0.105, 0.085, COPPER),
+        (-0.112, 0.085, EDGE),
+        (-0.100, 0.0, COPPER),
+    ];
+    turned(Vec3::X * ARM, &cap, &mut positions, &mut colors, &mut indices);
+    mesh(positions, colors, indices).with_computed_smooth_normals()
+}
+
+/// A drop of light, brightest in its middle.
+fn flame_mesh() -> Mesh {
+    let (mut positions, mut colors, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    let light = |share: f32| [0.9 * share, share, 1.5 * share, 1.0];
+    let rings = [
+        (0.080, 0.0, light(0.7)),
+        (0.055, 0.036, light(0.8)),
+        (0.010, 0.058, light(1.0)),
+        (-0.035, 0.046, light(1.0)),
+        (-0.070, 0.018, light(0.8)),
+        (-0.080, 0.0, light(0.7)),
+    ];
+    turned(Vec3::ZERO, &rings, &mut positions, &mut colors, &mut indices);
+    mesh(positions, colors, indices).with_computed_smooth_normals()
+}
+
 fn paint(strength: f32) -> [f32; 4] {
     [1.0, 1.0, 1.0, strength]
 }
@@ -561,6 +717,42 @@ mod tests {
         assert!(widths[29] < 0.04, "it vanishes without a jump: {widths:?}");
         assert_eq!(widths[30], 0.0);
         assert_eq!(width(400.0, f32::INFINITY), 1.0);
+    }
+
+    #[test]
+    fn a_lamp_trembles_and_never_goes_out() {
+        let sizes: Vec<f32> = (0..60 * 60).map(|frame| flicker(frame as f32 / 60.0)).collect();
+        assert!(sizes.iter().all(|size| (0.3..=1.0).contains(size)));
+        let faint = sizes.iter().filter(|size| **size < 0.6).count() as f32 / sizes.len() as f32;
+        assert!((0.005..0.08).contains(&faint), "{faint} of the time it is faint");
+    }
+
+    /// Everything is seen from outside: the material hides whatever turns its back.
+    #[test]
+    fn the_sides_of_a_lamp_look_outwards() {
+        for (mesh, middle) in [
+            (lamp_mesh(), Vec3::X * ARM),
+            (flame_mesh(), Vec3::ZERO),
+            (kernel_mesh(), Vec3::ZERO),
+        ] {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("a lamp has corners");
+            };
+            let at = |index: usize| Vec3::from(positions[index]);
+            let indices: Vec<usize> = mesh.indices().expect("it has sides").iter().collect();
+            let sides = indices.chunks(3).map(|side| [at(side[0]), at(side[1]), at(side[2])]);
+            let (mut out, mut all) = (0, 0);
+            for [a, b, c] in sides {
+                let (way, center) = ((b - a).cross(c - a), (a + b + c) / 3.0 - middle);
+                if way.length() > 1e-8 && center.with_y(0.0).length() > 0.02 && (center.x.abs() < 0.12) {
+                    all += 1;
+                    out += usize::from(way.with_y(0.0).dot(center) > -1e-7 || way.y.abs() > way.with_y(0.0).length());
+                }
+            }
+            assert!(all > 20 && out * 10 >= all * 9, "{out} of {all} sides look outwards");
+        }
     }
 
     #[test]
