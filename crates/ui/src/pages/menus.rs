@@ -51,6 +51,8 @@ pub fn title(sheet: &mut Parent, form: Form) {
             (
                 strong(text(key!("titolo")), form.pick(84.0, 62.0), IVORY),
                 rim(),
+                // Half the screen of a phone breaks both lines.
+                TextLayout::justify(Justify::Center),
                 Node {
                     margin: UiRect::top(px(10)),
                     ..default()
@@ -63,7 +65,8 @@ pub fn title(sheet: &mut Parent, form: Form) {
                     form.pick(24.0, 21.0),
                     IVORY.with_alpha(0.86)
                 ),
-                rim()
+                rim(),
+                TextLayout::justify(Justify::Center)
             ),
             (Pulse, strong(text(begin), 28.0, GOLD), rim(), start),
         ],
