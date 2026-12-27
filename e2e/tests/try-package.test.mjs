@@ -7,35 +7,44 @@ import { WAY, handsOf, tryGame } from '../tools/try-package.mjs'
 
 const skip = process.platform === 'win32'
 
+/** Whoever presses a key or closes the window waits until the game listens, and after a key until it was heard: how busy the computer is does not count. */
+const PRESS = 'until [ -e "$1/listens" ]; do sleep 0.02; done; kill -USR2 "$2"; until [ -e "$1/heard-$3" ]; do sleep 0.02; done'
+const CLOSE = 'until [ -e "$1/listens" ]; do sleep 0.02; done; kill -TERM "$2"'
+
 /**
  * A game that behaves as told, tried with hands that leave a trace of everything they do. Keys come to it as signals: the second one makes it save. It
  * ends as the real one does when its window is closed.
  */
 async function trial(behaviour) {
-  // Whoever waits for a window that never closes waits half a minute, so there the clock runs faster. The way takes the same time.
-  const patience = behaviour.staysOpen ? 0.05 : 1
-  const way = [{ name: 'start', after: 1 }, { name: 'title', after: 0.2, key: 'Enter' }, { name: 'menu', after: 0.2, key: 'Enter' }, { name: 'forest', after: 0.4 }]
-    .map(step => ({ ...step, after: step.after / patience }))
+  // A game that ends by itself is waited for, but no longer than it takes.
+  const way = [{ name: 'start', after: 0 }, { name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: behaviour.endsAtFirstKey ? 60 : 0, key: 'Enter' }, { name: 'forest', after: 0 }]
   const folder = mkdtempSync(join(tmpdir(), 'try-package-'))
   const program = join(folder, 'game')
   writeFileSync(program, `#!${process.execPath}
+const { writeFileSync } = require('node:fs')
 let keys = 0
-process.on('SIGUSR2', () => { if (++keys === 2 && ${!behaviour.savesNothing}) require('node:fs').writeFileSync(process.env.THESPADE_STORAGE_FOLDER + '/thespade.db', 'saved') })
+process.on('SIGUSR2', () => {
+  if (++keys === 2 && ${!behaviour.savesNothing}) writeFileSync(process.env.THESPADE_STORAGE_FOLDER + '/thespade.db', 'saved')
+  writeFileSync(${JSON.stringify(folder)} + '/heard-' + keys, '')
+  if (${Boolean(behaviour.endsAtFirstKey)}) process.exit(3)
+})
 process.on('SIGTERM', () => { if (${!behaviour.staysOpen}) process.exit(${behaviour.code ?? 0}) })
 console.error(${JSON.stringify(behaviour.says ?? '')})
-${behaviour.endsAfter ? `setTimeout(() => process.exit(3), ${behaviour.endsAfter})` : ''}
 setInterval(() => {}, 1000)
+writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
   chmodSync(program, 0o755)
   const said = []
+  let presses = 0
   const hands = {
     game: program,
     picture: file => ['touch', file],
-    press: (key, hold, id) => ['kill', '-USR2', String(id)],
-    close: id => ['kill', '-TERM', String(id)],
+    press: (key, hold, id) => ['sh', '-c', PRESS, 'sh', folder, String(id), String(++presses)],
+    close: id => ['sh', '-c', CLOSE, 'sh', folder, String(id)],
   }
   try {
-    const wrong = await tryGame({ hands, results: folder, patience, say: line => said.push(line), way })
+    // Whoever waits for a window that never closes waits half a minute, so there the clock runs faster.
+    const wrong = await tryGame({ hands, results: folder, patience: behaviour.staysOpen ? 0.05 : 1, say: line => said.push(line), way })
     return { wrong, said, pictures: way.filter(({ name }, i) => existsSync(join(folder, `0${i + 1}-${name}.png`))).length }
   } finally {
     rmSync(folder, { recursive: true, force: true })
@@ -50,7 +59,7 @@ test('a package that starts, saves and closes passes, and the busy sound card is
 
 test('whatever goes wrong with a package is named', { skip }, async () => {
   const cases = [
-    [{ endsAfter: 100 }, /ended by itself after \d+ s with exit code 3/],
+    [{ endsAtFirstKey: true }, /ended by itself after \d+ s with exit code 3/],
     [{ savesNothing: true }, /has saved nothing/],
     [{ staysOpen: true }, /does not end when its window is closed/],
     [{ code: 7 }, /ended with exit code 7 when its window was closed/],
