@@ -29,8 +29,8 @@ const SIMULATOR: Kind = Kind {
 pub const PACKAGE: &str = "thespade-ios";
 /// The description of the app calls the program so.
 const PROGRAM: &str = "TheSpade";
-const APP: &str = "TheSpade.app";
-const IPA: &str = "TheSpade-ios-unsigned.ipa";
+pub const APP: &str = "TheSpade.app";
+pub const IPA: &str = "TheSpade-ios-unsigned.ipa";
 /// The first system that runs only on chips which can compare depths (A9 and newer), as the engine does for every shadow. iPadOS 15 still runs on
 /// an iPad Air 2, which cannot.
 const OLDEST: &str = "16.0";
@@ -171,11 +171,7 @@ pub fn run(args: &Args) -> Result<()> {
         warn(&format!("the app is larger than it has to be: {error:#}"));
     }
     let ipa = dist.join(IPA);
-    // `zip` would add to the old one.
-    if ipa.exists() {
-        std::fs::remove_file(&ipa).with_context(|| format!("remove {}", ipa.display()))?;
-    }
-    proc::capture(&mut pack(&built.join("app"), &ipa))?;
+    pack(&built.join("app"), &ipa)?;
     files::remove_folder(&built.join("app"))?;
     let size = std::fs::metadata(&ipa)?.len() as f64 / 1e6;
     println!(
@@ -352,7 +348,15 @@ fn signature(app: &Path) -> Command {
 }
 
 /// The archive that a device takes, once the app inside is signed.
-fn pack(stage: &Path, ipa: &Path) -> Command {
+pub fn pack(stage: &Path, ipa: &Path) -> Result<()> {
+    // `zip` would add to the old one.
+    if ipa.exists() {
+        std::fs::remove_file(ipa).with_context(|| format!("remove {}", ipa.display()))?;
+    }
+    proc::capture(&mut zip(stage, ipa)).map(drop)
+}
+
+fn zip(stage: &Path, ipa: &Path) -> Command {
     let mut zip = Command::new("zip");
     zip.args(["-q", "-r", "-X"]).arg(ipa).arg("Payload").current_dir(stage);
     zip
@@ -571,7 +575,7 @@ mod tests {
 
     #[test]
     fn an_archive_for_a_device_begins_with_the_folder_that_it_looks_for() {
-        let zip = pack(Path::new("stage"), Path::new("/dist/game.ipa"));
+        let zip = zip(Path::new("stage"), Path::new("/dist/game.ipa"));
         assert_eq!(words(&zip), "zip -q -r -X /dist/game.ipa Payload");
         assert_eq!(zip.get_current_dir(), Some(Path::new("stage")));
     }

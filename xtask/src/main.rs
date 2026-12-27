@@ -15,6 +15,7 @@ mod e2e;
 mod files;
 mod guide;
 mod ios;
+mod ios_sign;
 mod licences;
 mod linux;
 mod native;
@@ -52,6 +53,8 @@ enum Command {
     Android(android::Args),
     /// Make the app for iPhone and iPad, only on a Mac: dist/TheSpade-ios-unsigned.ipa
     Ios(ios::Args),
+    /// Sign that app for the App Store and send it there, only on a Mac: dist/TheSpade-ios.ipa
+    IosSign(ios_sign::Args),
     /// Run the quality gates G1 to G5 of plan section 7.1
     Ci(ci::Args),
     /// Check that the game compiles for Windows, macOS and iOS, and the server for the first two (G11)
@@ -75,6 +78,7 @@ fn main() -> Result<()> {
         Command::Dist(args) => dist::run(&args),
         Command::Android(args) => android::run(&args),
         Command::Ios(args) => ios::run(&args),
+        Command::IosSign(args) => ios_sign::run(&args),
         Command::Ci(args) => ci::run(&args),
         Command::Platforms => platforms::run(),
         Command::E2e(args) => e2e::run(&args),

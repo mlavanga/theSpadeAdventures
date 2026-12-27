@@ -41,6 +41,7 @@ Apps built with the iOS **27** SDK do not start at all unless they use the *UISc
 | Description of the app, icon, start picture, privacy | `xtask/package/ios`; `tools/ios_pictures.py` draws the pictures again |
 | Building and packing, `cargo xtask ios [--simulator] [--fast] [--number N]` | `xtask/src/ios.rs` |
 | Playing by touch in the simulator, `node e2e/touch/play.mjs --app dist/ios-simulator/TheSpade.app` | `e2e/touch/simulator.mjs` |
+| Signing it for the store and sending it there, `cargo xtask ios-sign` | `xtask/src/ios_sign.rs` |
 | All of it on GitHub, started by hand | `.github/workflows/ios.yml` |
 
 Decided, with the reasons in the comments there:
@@ -72,34 +73,37 @@ Decided, with the reasons in the comments there:
 
 ### Signing and TestFlight
 
-Not in the workflow, because it needs the keys of the developer. On their Mac, with `TheSpade-ios-unsigned.ipa` from the run. Once, on <https://developer.apple.com/account>: the identifier `thespade.adventures`
-(no extra abilities), a certificate *Apple Distribution*, and a profile *App Store Connect* for both, saved as `TheSpade.mobileprovision`; and on <https://appstoreconnect.apple.com> a new app with this identifier. Then:
+`cargo xtask ios-sign` signs the app for the store (`dist/TheSpade-ios.ipa`), and with `--send` it hands it to Apple. It runs on a Mac of the developer or, as the last job of
+`.github/workflows/ios.yml`, on GitHub's. **Neither has been tried:** nobody has given a key yet. It sends the game to Apple in the name of the developer, so it needs their consent and the owner's yes.
+
+**The developer makes these once,** on <https://developer.apple.com/account> and <https://appstoreconnect.apple.com>:
+
+| What | Where | Name of the secret |
+|---|---|---|
+| The identifier `thespade.adventures`, without extra abilities | *Identifiers* | |
+| The app, with this identifier | App Store Connect, *Apps*, **+** | |
+| A certificate *Apple Distribution*, exported with its private key as a `.p12` file with a password | *Certificates*, then the keychain of their Mac: *Export* | `IOS_CERTIFICATE` (the file as base64), `IOS_CERTIFICATE_PASSWORD` |
+| A profile of the kind *App Store Connect* for the identifier and this certificate, a `.mobileprovision` file | *Profiles* | `IOS_PROFILE` (the file as base64) |
+| A key for App Store Connect with the role *Developer* or *App Manager*. The file can be loaded only once | App Store Connect, *Users and Access*, *Integrations*, *App Store Connect API* | `APPLE_KEY` (the text of the `.p8` file), `APPLE_KEY_ID`, `APPLE_ISSUER_ID` |
+
+**On GitHub:** *Settings → Environments → New environment*, name `store`. Under *Required reviewers* the developer or the owner, so that somebody is asked before the keys are used. Under *Deployment branches* only
+`main`. The six secrets of the table under *Environment secrets*. `base64 -i file | pbcopy` puts a file into the clipboard of a Mac, `base64 -w0 file` prints it on Linux. Visitors cannot read secrets, and no pull request
+of a stranger gets them, but whoever may write to the repository can use them. The key opens all apps of the developer, not only this one: they have to know that.
+Narrower would be an *individual key* of a user whom the developer lets see this app alone (role *Developer*); whether `altool` takes one has to be tried.
+
+Then *Run workflow* with a tick at *Sign the app and send it to App Store Connect*. The job waits until the app has been played in the simulator and packed for devices.
+
+**On a Mac of the developer** the certificate already lies in the keychain and nothing has to be uploaded anywhere. The key goes to `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`, the unsigned app from the run or from `cargo xtask ios` to `dist/`:
 
 ```bash
-unzip -q TheSpade-ios-unsigned.ipa
-cp TheSpade.mobileprovision Payload/TheSpade.app/embedded.mobileprovision
-cat > rights.plist <<'END'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>application-identifier</key><string>TEAM.thespade.adventures</string>
-  <key>com.apple.developer.team-identifier</key><string>TEAM</string>
-  <key>beta-reports-active</key><true/>
-  <key>get-task-allow</key><false/>
-</dict></plist>
-END
-# TEAM is the number of ten letters and digits behind the name of the certificate: security find-identity -v -p codesigning
-sed -i '' 's/TEAM/ABCDE12345/' rights.plist
-codesign --force --sign "Apple Distribution" --entitlements rights.plist Payload/TheSpade.app
-codesign --verify --strict --verbose=2 Payload/TheSpade.app
-zip -q -r -X TheSpade.ipa Payload
+APPLE_KEY_ID=… APPLE_ISSUER_ID=… cargo xtask ios-sign --profile TheSpade.mobileprovision --send
 ```
 
-`TheSpade.ipa` goes up with Apple's app *Transporter* (Mac App Store): drop it there, *Deliver*. After some minutes the build appears in App Store Connect under *TestFlight*, and testers of the team get it at once.
-For a device with a cable the same steps with a certificate *Apple Development*, a profile *iOS App Development* that lists the device, `get-task-allow` true and without `beta-reports-active`.
+Without `--send` nothing leaves the Mac; Apple's app *Transporter* (Mac App Store) can send the file as well. After some minutes the build appears in App Store Connect under *TestFlight*, and testers of the team get it at once.
 
-These lines are written from memory and have not been tried. Every upload needs a higher number than the one before: the workflow takes the number of its run, by hand it is `--number`.
-Later a second workflow can do this with *secrets* that the owner enters on GitHub. It sends the app to Apple and needs a yes of its own.
+- **To check at the first run:** the job *Played in the simulator* prints `xcrun altool --help`. Apple calls `--upload-app`, which the command uses, older than `--upload-package`. If it is gone, `send` in `xtask/src/ios_sign.rs` is the place.
+- Every upload needs a higher number than the one before: the workflow takes the number of its run, by hand it is `cargo xtask ios --number`.
+- For a device on a cable: a certificate *Apple Development*, a profile *iOS App Development* that lists the device, and `get-task-allow` true. The command refuses such a profile, because the store does.
 
 ### B. With a Mac or the runner
 
