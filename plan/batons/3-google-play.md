@@ -14,8 +14,10 @@ test with 12 people for 14 days falls away.
 **Built in the night to 27 December 2026:** the key (part D), `cargo xtask android --bundle` (part B: it makes the `.apk` and the `.aab` out of the same parts, tested with the real tools), target API 36 in the
 manifest with the word about the back key (part A, steps 1 and 2), the texts of the store in three languages, `store/ANSWERS.md` and `store/PRIVACY.md` (part C, without pictures).
 
-**Left over:** the trials on a virtual phone with Android 16 (part A, steps 3 to 5; look into `docs/STATUS.md` how far they are), what Google would send to a phone (part B, step 3), and the pictures of the store
-(icon 512, banner, phone, tablet).
+**Done in the same night:** the trials on virtual phones with Android 16 and 15 (`docs/PHONE.md`, part 5), what Google would send to a phone (the same files as in the `.apk`), version 0.9.0 as a release on GitHub
+(`v0.9.0`), and all pictures of the store in three languages (`store/README.md`; they lie in `dist/store/` of the main folder).
+
+**Left over:** version 1.0.0 with a new `.aab` for the store (part B, step 4), the pictures once more from the final page, a look at Android 9, and what only the owner and the developer can do.
 
 Known since 26 December:
 

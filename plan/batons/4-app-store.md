@@ -112,7 +112,8 @@ Later a second workflow can do this with *secrets* that the owner enters on GitH
 Written: `store/apple/{it,en-US,es-ES}/` holds name (30), subtitle (30), description (4 000), keywords (100) and what is new, and `python3 -I store/check.py` counts the letters. `store/ANSWERS.md` has the answers for
 age rating, privacy (*no data collected*), encryption (none) and the notes for the reviewer; whether the developer is a trader in the EU is the owner's decision. The page about privacy is `store/PRIVACY.md`.
 
-Pictures: iPhone 2622 × 1206 or 2556 × 1179, iPad 2752 × 2064, no transparency. `store/README.md` says how `store/pictures.mjs` makes them.
+Pictures: six for the iPhone (2868 × 1320, the largest display) and four for the iPad (2752 × 2064) in each language, no transparency. They are made and lie in `dist/store/apple/` of the main folder; `store/README.md`
+says how `store/pictures.mjs` makes them again.
 
 ## What only the owner can do
 

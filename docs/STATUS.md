@@ -16,7 +16,7 @@ The plan is `docs/design/README.md` with its designs (the plan of the base game:
 |---|---|
 | How the apps are built, why Rust, how to publish: a document that is not in git | `dist/BUILD_AND_PUBLISH.md` of the main folder |
 | Italian, English and Spanish, to be chosen in the menu | built for all platforms: *Opzioni → Lingua*, at the first start the language of the device (`docs/adr/ADR-003-three-languages.md`) |
-| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | the bundle (`cargo xtask android --bundle`), the texts, the answers and the page about privacy (`store/`) are ready, and the app has passed its trial on Android 16 (`docs/PHONE.md`, part 5). Pictures for the store page: in work. Baton 3 |
+| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | the bundle (`cargo xtask android --bundle`), the texts, the answers and the page about privacy (`store/`) are ready, and the app has passed its trial on Android 16 (`docs/PHONE.md`, part 5). The pictures for both stores are in `dist/store/` of the main folder, made by `store/pictures.mjs`. Baton 3 |
 | Releases of the `.apk` on GitHub | version 0.9.0, signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**). `artifacts/full/releases/publish.sh` makes a release |
 | An app for iPhone and iPad | written and joined: the whole game compiles for both, and `cargo xtask ios` packs it on a Mac. Nobody has a Mac: it can only be linked and tried on one. **The owner has not yet said whether the Macs of GitHub may be used** (asked on 26 December, 23:43); until then nothing is started there. Baton 4 |
 | Batons for whoever goes on | `plan/batons/` |
