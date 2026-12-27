@@ -83,6 +83,11 @@ impl Player {
         assert_eq!(self.screen(), size);
     }
 
+    fn set(&mut self, means: Means) {
+        self.0.insert_resource(means);
+        self.wait(0.1);
+    }
+
     fn screen(&mut self) -> Vec2 {
         let world = self.0.world_mut();
         let mut windows = world.query_filtered::<&Window, With<PrimaryWindow>>();
@@ -387,6 +392,28 @@ fn every_page_fits_a_phone_with_large_texts() {
 #[test]
 fn every_page_fits_a_tablet_with_large_texts() {
     every_page_on(TABLET, true);
+}
+
+/// On Windows a window that has been put away has the size 0 x 0, and nobody forbids one of ten pixels. The open map stopped the program.
+#[test]
+fn a_window_without_room_stops_nothing() {
+    for size in [(0, 0), (1, 1), (100, 10), (10, 100)] {
+        for means in [Means::Touch, Means::Keys] {
+            let mut player = Player::on(TABLET, Some(saved()));
+            player.set(means);
+            player.press(&[Enter, Enter]);
+            for (panel, page) in [(Panel::Map, flow::Page::Map), (Panel::Sheet, flow::Page::Sheet)] {
+                player.ask_for(panel);
+                for (width, height) in [size, (2560, 1600)] {
+                    player.take((width, height, 2.0));
+                    player.set(means);
+                    player.wait(0.5);
+                    assert_eq!(player.page(), Some(page), "{width} x {height}, {means:?}");
+                }
+                player.turn(Phase::Running);
+            }
+        }
+    }
 }
 
 /// What the player finds instead of a menu with his game in it is longer than a summary.

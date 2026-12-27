@@ -42,6 +42,11 @@ impl Curtain {
     pub fn is_closing(&self) -> bool {
         self.waiting.is_some()
     }
+
+    /// The whole picture can be seen, and nothing is about to change it.
+    pub fn is_open(&self) -> bool {
+        self.waiting.is_none() && self.darkness == 0.0
+    }
 }
 
 #[derive(Component)]

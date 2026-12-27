@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{Parent, full};
-use crate::look::approach;
+use crate::look::{approach, rim_of};
 
 /// Comes in while the page appears.
 #[derive(Component)]
@@ -94,7 +94,7 @@ pub fn play(
     time: Res<Time<Real>>,
     mut slides: Query<(&mut Slide, &mut UiTransform)>,
     mut glances: Query<&mut Glance>,
-    mut pulses: Query<&mut TextColor, With<Pulse>>,
+    mut pulses: Query<(&mut TextColor, &mut TextShadow), With<Pulse>>,
     mut rises: Query<(&mut Rise, &mut BackgroundGradient)>,
     mut laters: Query<(&mut Later, &mut Visibility)>,
 ) {
@@ -111,8 +111,10 @@ pub fn play(
             glance.0 -= delta;
         }
     }
-    for mut color in &mut pulses {
-        color.0.set_alpha(0.72 + 0.28 * (time.elapsed_secs() * 2.2).sin());
+    for (mut color, mut rim) in &mut pulses {
+        let share = 0.72 + 0.28 * (time.elapsed_secs() * 2.2).sin();
+        color.0.set_alpha(share);
+        *rim = rim_of(share);
     }
     for (mut rise, mut gradient) in &mut rises {
         if rise.share < 1.0 {

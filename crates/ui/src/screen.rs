@@ -70,7 +70,9 @@ pub fn fit(
     mut scale: ResMut<UiScale>,
 ) {
     let camera = interface.get().and_then(|camera| cameras.get(camera).ok());
-    let Some(size) = camera.and_then(Camera::logical_target_size) else {
+    let size = camera.and_then(Camera::logical_target_size);
+    // A window that has been put away has no size on Windows. It comes back as it was.
+    let Some(size) = size.filter(|size| size.min_element() > 0.0) else {
         return;
     };
     let is_touch = *means == Means::Touch;

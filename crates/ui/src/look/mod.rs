@@ -93,9 +93,14 @@ fn plain(text: String, font: Handle<Font>, size: f32, color: Color) -> impl Bund
 
 /// Dark rim that keeps words readable on any background.
 pub fn rim() -> TextShadow {
+    rim_of(1.0)
+}
+
+/// The rim of words that are visible only to this share. As dark as ever, it would stand there alone while they come and go.
+pub fn rim_of(share: f32) -> TextShadow {
     TextShadow {
         offset: Vec2::splat(1.5),
-        color: Color::BLACK.with_alpha(0.75),
+        color: Color::BLACK.with_alpha(0.75 * share),
     }
 }
 

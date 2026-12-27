@@ -126,7 +126,7 @@ const COVERED: (f32, f32) = (200.0, 30.0);
 /// Of a tie, and of each pixel of it.
 const TIE: (f32, f32) = (25.0, 0.3);
 /// Of a tie across a sign, a name or another tie.
-const CROSSED: f32 = 40.0;
+const CROSSED: f32 = 90.0;
 /// Of a name that would be taken for the one of another place if there were no tie.
 const MISTAKEN: f32 = 40.0;
 

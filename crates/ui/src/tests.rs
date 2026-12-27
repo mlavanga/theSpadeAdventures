@@ -573,6 +573,90 @@ fn a_conflict_is_asked_once_and_with_the_game_at_rest() {
     );
 }
 
+/// What `ts_net` says at the end of a frame, whenever the other computer has answered.
+fn refuse(player: &mut Player) {
+    *player.0.world_mut().resource_mut::<Saving>() = Saving::Conflict;
+}
+
+/// Over a slow network the answer comes at any moment. The question was asked once, and gone if something cleared the pages in the next frames:
+/// from then on nothing was saved, and nobody said so.
+#[test]
+fn the_question_about_another_device_stays_until_it_is_answered() {
+    let ways: [(&str, fn(&mut Player), &str, AppState); 2] = [
+        (
+            "to the menu",
+            |player| player.interrupt(),
+            "Torna al menu",
+            AppState::MainMenu,
+        ),
+        (
+            "to the altar",
+            |player| player.turn(Phase::Fallen),
+            "Continua dall'ultimo Altare",
+            AppState::InGame,
+        ),
+    ];
+    for (way, begin, choice, state) in ways {
+        for frames in [0, 4, 8, 12, 16, 40] {
+            let mut player = Player::new(Some(saved()));
+            player.press(&[Enter, Enter]);
+            begin(&mut player);
+            let place = player.find(choice).unwrap_or_else(|| panic!("nowhere: {choice}"));
+            player.point(place);
+            player.tap();
+            for _ in 0..frames {
+                player.0.update();
+            }
+            refuse(&mut player);
+            player.wait(4.0);
+            assert_eq!(
+                (player.state(), player.page()),
+                (state, Some(flow::Page::Conflict)),
+                "{way}, {frames} frames after the choice"
+            );
+            assert_eq!(player.get::<Asked>().respawns, usize::from(state == AppState::InGame));
+            // Whoever says what he wants is not asked again.
+            player.press(&[ArrowRight, Enter]);
+            player.wait(1.0);
+            assert_eq!(player.get::<Asked>().overwrites, 1);
+            assert_ne!(player.page(), Some(flow::Page::Conflict), "{way}: it is answered");
+        }
+    }
+    // The pause ends in the same frame.
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    player.interrupt();
+    player.key(Escape, ButtonState::Pressed);
+    refuse(&mut player);
+    player.key(Escape, ButtonState::Released);
+    player.wait(2.0);
+    assert_eq!(
+        (player.page(), player.phase()),
+        (Some(flow::Page::Conflict), Phase::Paused)
+    );
+}
+
+/// Nobody tells of a defeat twice. If the pause for the question took its place, the hero lay dead in a game that went on.
+#[test]
+fn a_defeat_comes_before_the_question_about_another_device() {
+    let mut player = Player::new(Some(saved()));
+    player.press(&[Enter, Enter]);
+    // As `ts_combat` does it: in a step of the simulation, when the phase of this frame has begun and nobody has asked yet.
+    let fall = |mut next: ResMut<NextState<Phase>>| next.set(Phase::Fallen);
+    player.0.add_systems(FixedUpdate, fall.run_if(run_once));
+    refuse(&mut player);
+    player.wait(3.0);
+    assert_eq!(
+        (player.page(), player.phase()),
+        (Some(flow::Page::Conflict), Phase::Fallen)
+    );
+    player.press(&[ArrowRight, Enter]);
+    assert_eq!(player.page(), Some(flow::Page::Fallen));
+    player.wait(3.0);
+    player.press(&[Enter]);
+    assert_eq!((player.get::<Asked>().respawns, player.phase()), (1, Phase::Running));
+}
+
 #[test]
 fn the_hero_on_show_stands_on_the_ground_in_front_of_the_camera() {
     let mut player = Player::new(None);
@@ -1546,6 +1630,51 @@ fn only_places_that_were_found_have_names_on_the_map() {
     for landmark in &many_places()[5..] {
         assert!(player.find(landmark.name).is_some(), "{}", landmark.name);
     }
+}
+
+/// Whether a name stands in one line or in two, some paper is left at both ends of its slip. "Los Palafitos de" had none.
+#[test]
+fn no_name_touches_the_ends_of_its_slip() {
+    let mut player = play();
+    let names: Vec<&str> = ts_i18n::keys()
+        .map(|key| key.name())
+        .filter(|name| name.starts_with("luogo-"))
+        .collect();
+    assert!(names.len() > 20, "{names:?}");
+    let mut realm = course().0;
+    // So close together that many of them need two lines.
+    let place = |(index, name): (usize, &&'static str)| Landmark {
+        name,
+        center: Vec3::new((index % 5) as f32 * 22.0 - 44.0, 0.0, (index / 5) as f32 * 30.0 - 60.0),
+        radius: 18.0,
+    };
+    realm.places.landmarks = names.iter().enumerate().map(place).collect();
+    player.0.insert_resource(realm);
+    player.0.world_mut().resource_mut::<Game>().0.places_found = names.iter().map(|name| (*name).into()).collect();
+    player.ask_for(Panel::Map);
+    let words: Vec<String> = names
+        .iter()
+        .filter_map(|name| ts_i18n::Key::find(name))
+        .map(|key| ts_i18n::text(key).into_owned())
+        .collect();
+    let world = player.0.world_mut();
+    let mut texts = world.query::<(&Text, &ComputedNode, &TextLayoutInfo, &ChildOf)>();
+    let (mut lines, mut tight) = ([0, 0], Vec::new());
+    for (text, node, letters, slip) in texts.iter(world) {
+        let slip = world.get::<ComputedNode>(slip.parent()).expect("it lies on something");
+        if !words.contains(&text.0) {
+            continue;
+        }
+        let has_two = letters.size.y > 1.8 * 1.2 * 14.0 / node.inverse_scale_factor();
+        lines[usize::from(has_two)] += 1;
+        let left = 0.5 * (slip.size.x - letters.size.x) * node.inverse_scale_factor();
+        if left < 3.5 {
+            tight.push(format!("{} has {left:.1} pixels", text.0));
+        }
+    }
+    println!("{lines:?} names in one line and in two, tight: {tight:?}");
+    assert!(lines[0] + lines[1] >= words.len() && lines[1] > 2, "{lines:?}");
+    assert!(tight.is_empty(), "{tight:?}");
 }
 
 #[test]

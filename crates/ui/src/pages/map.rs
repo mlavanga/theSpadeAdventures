@@ -87,7 +87,8 @@ impl Default for View {
 const MOST: f32 = 2.6;
 
 fn least(frame: Vec2) -> f32 {
-    frame.max_element()
+    // In a window of a few pixels nothing is left between the edges.
+    frame.max_element().max(1.0)
 }
 
 impl View {
@@ -554,6 +555,8 @@ impl Written {
                 Node {
                     border: UiRect::all(px(1)),
                     border_radius: BorderRadius::all(px(4)),
+                    // Otherwise a word more goes into the first line, and the name reaches from one end to the other.
+                    padding: UiRect::horizontal(px(3)),
                     ..place(center, size)
                 },
                 BackgroundColor(paper().lighter(0.08).with_alpha(0.9)),

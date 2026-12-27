@@ -94,6 +94,8 @@ pub struct Pages {
     open: Vec<(Page, usize)>,
     /// What opens instead of the menu when the next pause begins: the page whose key was pressed.
     asked: Option<Page>,
+    /// Another device has saved a game, and the player has not said yet which one counts.
+    is_undecided: bool,
     /// The page on top has to be drawn again, because it shows something that has changed.
     pub is_stale: bool,
 }
@@ -120,6 +122,10 @@ impl Pages {
     /// Whether there is a page to go back to.
     pub fn is_over_another(&self) -> bool {
         self.open.len() > 1
+    }
+
+    fn has(&self, wanted: Page) -> bool {
+        self.open.iter().any(|(page, _)| *page == wanted)
     }
 
     /// Back to the page below. The last one stays.
@@ -199,27 +205,31 @@ pub fn pause(
 }
 
 /// Another device has saved a game: the player has to decide, once per conflict and with the game at rest. The first answer replaces
-/// nothing.
+/// nothing. Until he has given one nothing is saved, so the question comes back whenever something else clears the pages, such as the end of a
+/// pause or the way to the menu.
 pub fn ask_about_conflict(
     saving: Res<Saving>,
+    curtain: Res<Curtain>,
     phase: Option<Res<State<Phase>>>,
     mut next: ResMut<NextState<Phase>>,
     mut pages: ResMut<Pages>,
     mut before: Local<Saving>,
-    mut is_waiting: Local<bool>,
 ) {
     if *before != *saving {
         *before = *saving;
-        *is_waiting = *saving == Saving::Conflict;
+        pages.is_undecided = *saving == Saving::Conflict;
     }
-    if !*is_waiting {
+    // While it gets dark, nobody could read it to the end.
+    if !pages.is_undecided || pages.has(Page::Conflict) || curtain.is_closing() {
         return;
     }
     if phase.is_some_and(|phase| *phase.get() == Phase::Running) {
-        next.set(Phase::Paused);
+        // A defeat or a talk that begins in this very frame comes first. And a hero who has just got up needs some steps of the game.
+        if curtain.is_open() && matches!(*next, NextState::Unchanged) {
+            next.set(Phase::Paused);
+        }
     } else if pages.top().is_some() {
         pages.open(Page::Conflict, 0);
-        *is_waiting = false;
     }
 }
 
@@ -339,11 +349,16 @@ impl Reach<'_> {
             Action::Rise => self.curtain.close(Behind::Altar),
             Action::Overwrite => {
                 self.overwrite.write(Overwrite);
+                self.pages.is_undecided = false;
                 self.pages.close();
             }
-            Action::Yield if self.phase.is_some() => self.curtain.close(Behind::Screen(AppState::MainMenu)),
             Action::Yield => {
-                self.pages.close();
+                self.pages.is_undecided = false;
+                if self.phase.is_some() {
+                    self.curtain.close(Behind::Screen(AppState::MainMenu));
+                } else {
+                    self.pages.close();
+                }
             }
             Action::Quit => {
                 self.exit.write(AppExit::Success);

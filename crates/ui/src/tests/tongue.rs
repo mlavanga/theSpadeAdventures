@@ -70,6 +70,7 @@ fn every_page_fits_in_every_language() {
     let tests = [
         "tests::everything_fits_on_every_screen",
         "tests::the_pages_of_the_game_fit_on_every_screen",
+        "tests::no_name_touches_the_ends_of_its_slip",
         "tests::touch::every_page_fits_a_small_phone",
         "tests::touch::every_page_fits_a_phone",
         "tests::touch::every_page_fits_a_tablet",
