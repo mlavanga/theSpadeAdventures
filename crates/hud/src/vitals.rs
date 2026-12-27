@@ -199,6 +199,9 @@ pub fn show(
     mut ghost: Local<f32>,
     mut level: Local<Option<u32>>,
 ) {
+    if vitals.is_changed() {
+        *level = None;
+    }
     if let Some(game) = game
         && let game = &game.0
     {

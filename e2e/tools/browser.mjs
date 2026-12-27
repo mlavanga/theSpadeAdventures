@@ -47,10 +47,12 @@ export function serveFolder(folder) {
 /**
  * Opens an installed browser, with one empty page and a new profile. Nobody hears it. `isSoundFree`: a page may start its sound before
  * anybody has touched it. `density`: so many times as many pixels as this screen has for each one of the page, so that 1920 x 1080 with 2 is a
- * window that fills a screen of 4K at 200 %.
+ * window that fills a screen of 4K at 200 %. `locale`: what the browser asks for. The game speaks it, and the scripts look for Italian words.
  * @returns `page` (Playwright, or puppeteer for Firefox), `isFirefox`, `version` and `close()`
  */
-export async function openBrowser(name, { width = 1280, height = 720, density = null, isFullscreen = false, isSoundFree = true, flags = [] } = {}) {
+export async function openBrowser(name, {
+  width = 1280, height = 720, density = null, isFullscreen = false, isSoundFree = true, locale = 'it-IT', flags = [],
+} = {}) {
   if (!BROWSERS.includes(name)) throw new Error(`unknown browser ${name}; known: ${BROWSERS.join(', ')}`)
   const executablePath = PROGRAMS[name]?.find(existsSync)
   if (PROGRAMS[name] && !executablePath) throw new Error(`${name} is not installed in any of its usual places`)
@@ -59,7 +61,9 @@ export async function openBrowser(name, { width = 1280, height = 720, density = 
   const browser = isFirefox
     ? await puppeteer.launch({
         browser: 'firefox', executablePath, headless: false, defaultViewport: null,
-        extraPrefsFirefox: { 'media.volume_scale': '0.0', ...(density ? { 'layout.css.devPixelsPerPx': String(density) } : {}) },
+        extraPrefsFirefox: {
+          'media.volume_scale': '0.0', 'intl.accept_languages': locale, ...(density ? { 'layout.css.devPixelsPerPx': String(density) } : {}),
+        },
         args: [`--width=${width}`, `--height=${height}`, ...(isFullscreen ? ['--kiosk'] : []), ...flags],
       })
     : await chromium.launch({
@@ -77,7 +81,7 @@ export async function openBrowser(name, { width = 1280, height = 720, density = 
     await browser.close()
   }
   try {
-    const context = isFirefox ? browser : await browser.newContext({ viewport: null, ignoreHTTPSErrors: true })
+    const context = isFirefox ? browser : await browser.newContext({ viewport: null, ignoreHTTPSErrors: true, locale })
     page = await context.newPage()
     if (isFullscreen && !isFirefox) {
       const cdp = await context.newCDPSession(page)

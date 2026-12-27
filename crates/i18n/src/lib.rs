@@ -1,18 +1,27 @@
-//! `ts_i18n` (pure, no engine dependency): every text that the player reads, in Italian, and the letters it is written with.
+//! `ts_i18n` (pure, no engine dependency): every text that the player reads, in Italian, English and Spanish, and the letters it is written
+//! with.
 //!
-//! The texts are in `assets/i18n/it/*.ftl` (Fluent): one file per crate that shows text, and `gioco.ftl` for names that several need.
+//! The texts are in `assets/i18n/<language>/*.ftl` (Fluent): one file per crate that shows text, and `gioco.ftl` for names that several need.
+//! Italian is the original. One name for one thing in all three: `docs/design/terms.md`.
 //!
-//! - The next text: an entry there and `key!("its-name")` in the code. A name without an entry does not compile.
+//! - The next text: an entry in every language and `key!("its-name")` in the code. A name without an Italian entry does not compile, and the
+//!   tests name what the other languages lack.
 //! - The next hero, weapon, power, enemy or difficulty: its entries in `gioco.ftl`. The tests say which ones are missing.
-//! - The next file: one line in [`FILES`]. The next language: a folder beside `it` and a choice between two lists of files.
+//! - The next file: one line in [`files`].
+//! - The next language: a value in [`Language`], its folder, one line beside [`FILES`] and in [`TEXTS`], and how it writes numbers in [`read`].
+//! - [`speak`] changes the language of everything that is asked for from then on. Whoever has written something on the screen compares
+//!   [`language`] with the one in which he wrote it.
 
 pub mod names;
 
+#[cfg(test)]
+mod languages;
 #[cfg(test)]
 mod lint;
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
@@ -20,16 +29,27 @@ use unic_langid::LanguageIdentifier;
 
 /// A number or a word that is put into a text.
 pub use fluent_bundle::FluentValue as Value;
+pub use ts_core::Language;
 
-const FILES: [&str; 5] = [
-    include_str!("../../../assets/i18n/it/gioco.ftl"),
-    include_str!("../../../assets/i18n/it/ui.ftl"),
-    include_str!("../../../assets/i18n/it/hud.ftl"),
-    include_str!("../../../assets/i18n/it/story.ftl"),
-    include_str!("../../../assets/i18n/it/dialoghi.ftl"),
-];
+/// All texts of one language.
+macro_rules! files {
+    ($language:literal) => {
+        [
+            include_str!(concat!("../../../assets/i18n/", $language, "/gioco.ftl")),
+            include_str!(concat!("../../../assets/i18n/", $language, "/ui.ftl")),
+            include_str!(concat!("../../../assets/i18n/", $language, "/hud.ftl")),
+            include_str!(concat!("../../../assets/i18n/", $language, "/story.ftl")),
+            include_str!(concat!("../../../assets/i18n/", $language, "/dialoghi.ftl")),
+        ]
+    };
+}
 
-/// The font of the interface, Cantarell. It has every Italian letter.
+/// The original. Its names are those that every language has.
+const FILES: [&str; 5] = files!("it");
+const ENGLISH: [&str; 5] = files!("en");
+const SPANISH: [&str; 5] = files!("es");
+
+/// The font of the interface, Cantarell. It has every letter of the three languages.
 pub static FONT_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Cantarell-Regular.otf");
 pub static FONT_BOLD: &[u8] = include_bytes!("../../../assets/fonts/Cantarell-Bold.otf");
 
@@ -101,50 +121,86 @@ static NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     names
 });
 
-static TEXTS: LazyLock<FluentBundle<FluentResource>> = LazyLock::new(|| {
-    let italian_language: LanguageIdentifier = "it".parse().unwrap_or_default();
-    let mut bundle = FluentBundle::new_concurrent(vec![italian_language]);
-    // The font has no picture for the invisible marks around values, and Italian needs none.
+/// Every text that there is.
+pub fn keys() -> impl Iterator<Item = Key> {
+    NAMES.iter().map(|name| Key(name))
+}
+
+type Texts = FluentBundle<FluentResource>;
+
+/// Each language is read when somebody asks for its first text. In the order of [`Language`].
+static TEXTS: [LazyLock<Texts>; 3] = [
+    LazyLock::new(|| read(Language::It, FILES)),
+    LazyLock::new(|| read(Language::En, ENGLISH)),
+    LazyLock::new(|| read(Language::Es, SPANISH)),
+];
+
+/// Place of the present language in [`Language::ALL`].
+static NOW: AtomicU8 = AtomicU8::new(0);
+
+/// From now on every text comes in this language.
+pub fn speak(language: Language) {
+    NOW.store(language as u8, Ordering::Relaxed);
+}
+
+/// The language in which texts come now. Italian, until somebody has chosen another one.
+pub fn language() -> Language {
+    Language::ALL[usize::from(NOW.load(Ordering::Relaxed))]
+}
+
+fn read(language: Language, files: [&str; 5]) -> Texts {
+    let name = language.key();
+    let mut bundle = FluentBundle::new_concurrent(vec![name.parse::<LanguageIdentifier>().unwrap_or_default()]);
+    // The font has no picture for the invisible marks around values, and none of these languages needs them.
     bundle.set_use_isolating(false);
-    bundle.set_formatter(Some(|value, _| match value {
-        Value::Number(number) => Some(italian(number.value)),
-        _ => None,
+    bundle.set_formatter(Some(match language {
+        Language::En => |value, _| written(value, "."),
+        Language::It | Language::Es => |value, _| written(value, ","),
     }));
-    for file in FILES {
+    for file in files {
         let texts = match FluentResource::try_new(file.to_owned()) {
             Ok(texts) => texts,
-            Err((_, errors)) => panic!("assets/i18n/it: {errors:?}"),
+            Err((_, errors)) => panic!("assets/i18n/{name}: {errors:?}"),
         };
         if let Err(errors) = bundle.add_resource(texts) {
-            panic!("assets/i18n/it: {errors:?}");
+            panic!("assets/i18n/{name}: {errors:?}");
         }
     }
     bundle
-});
+}
 
-/// At most one decimal, after a comma.
-fn italian(number: f64) -> String {
-    let tenths = (number * 10.0).round() / 10.0;
-    tenths.to_string().replace('.', ",")
+/// A number with at most one decimal, which stands after this sign.
+fn written(value: &Value<'_>, sign: &str) -> Option<String> {
+    let Value::Number(number) = value else {
+        return None;
+    };
+    let tenths = (number.value * 10.0).round() / 10.0;
+    Some(tenths.to_string().replace('.', sign))
 }
 
 /// A text without values.
 pub fn text(key: Key) -> Cow<'static, str> {
-    format(key, None)
+    format(language(), key, None)
 }
 
 /// A text with its values, for example `fill(key!("partita-livello"), &[("livello", 3.into())])`.
 pub fn fill(key: Key, values: &[(&'static str, Value<'_>)]) -> String {
-    let args: FluentArgs = values.iter().map(|(name, value)| (*name, value.clone())).collect();
-    format(key, Some(&args)).into_owned()
+    fill_in(language(), key, values)
 }
 
-fn format(key: Key, args: Option<&FluentArgs<'_>>) -> Cow<'static, str> {
-    let Some(pattern) = TEXTS.get_message(key.0).and_then(|message| message.value()) else {
+/// The same in one certain language, whatever the player reads now.
+pub fn fill_in(language: Language, key: Key, values: &[(&'static str, Value<'_>)]) -> String {
+    let args: FluentArgs = values.iter().map(|(name, value)| (*name, value.clone())).collect();
+    format(language, key, Some(&args)).into_owned()
+}
+
+fn format(language: Language, key: Key, args: Option<&FluentArgs<'_>>) -> Cow<'static, str> {
+    let texts: &'static Texts = &TEXTS[language as usize];
+    let Some(pattern) = texts.get_message(key.0).and_then(|message| message.value()) else {
         return Cow::Borrowed(key.0);
     };
     // A missing value leaves its name in the text. The tests of whoever fills a text look for that.
-    match TEXTS.format_pattern(pattern, args, &mut Vec::new()) {
+    match texts.format_pattern(pattern, args, &mut Vec::new()) {
         Cow::Borrowed(text) => Cow::Owned(text.to_owned()),
         Cow::Owned(text) => Cow::Owned(text),
     }
@@ -170,7 +226,7 @@ mod tests {
             assert_ne!(pair[0], pair[1], "this name is there twice");
         }
         for name in NAMES.iter() {
-            let message = TEXTS.get_message(name);
+            let message = TEXTS[0].get_message(name);
             assert!(message.is_some_and(|message| message.value().is_some()), "{name}");
         }
     }

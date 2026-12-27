@@ -127,7 +127,7 @@ pub fn show(
 ) {
     let lord = fight.0.and_then(|lord| Some((lord, enemies.get(lord).ok()?)));
     let lord = lord.filter(|(_, (_, life))| life.now > 0.0);
-    let is_new = rival.set_if_neq(Rival(lord.map(|(lord, _)| lord)));
+    let is_new = rival.set_if_neq(Rival(lord.map(|(lord, _)| lord))) || plate.is_changed();
     brush.show(plate.ground, lord.is_some());
     let Some((_, (enemy, life))) = lord else { return };
     if is_new {

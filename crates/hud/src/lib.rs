@@ -6,6 +6,9 @@
 //!
 //! There are two displays, for keys and for fingers (`ts_contracts::Means`), and the player may change at any moment: see `form`.
 //!
+//! After a change of language everything is hung up anew. Each part keeps its nodes in a resource, and whoever remembers what he has written on
+//! them forgets it as soon as that resource is a new one.
+//!
 //! - The next thing to show: its nodes in one of the modules, hung up in [`hang`], their places for both displays in its `arrange`, and its
 //!   system registered below.
 //! - The next enemy, power, weapon, place or quest appears by itself. The next goal: `goal::Goal`. The next hint: `hints::Hint`.
@@ -37,7 +40,7 @@ mod tests;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use ts_contracts::{AppState, Loading, Phase, SaveTrouble, ShowSet};
-use ts_i18n::Value;
+use ts_i18n::{Language, Value, language};
 
 /// The name under which this part reports to [`Loading`], and the frames in which it shows itself behind the loading screen.
 const PART: &str = "hud";
@@ -50,6 +53,10 @@ pub struct HudPlugin;
 /// Everything that belongs to the display.
 #[derive(Component)]
 struct Display;
+
+/// The top of whatever hangs on the screen, and the language in which it was written.
+#[derive(Component)]
+struct Hung(Language);
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
@@ -103,6 +110,7 @@ impl Plugin for HudPlugin {
             .add_systems(
                 Update,
                 (
+                    translate,
                     arrange(),
                     notes::place_saving,
                     appear,
@@ -127,7 +135,8 @@ fn hang(mut commands: Commands) {
         height: percent(100),
         ..default()
     };
-    let root = commands.spawn((Display, root, GlobalZIndex(10), Pickable::IGNORE)).id();
+    let display = (Display, Hung(language()), root, GlobalZIndex(10), Pickable::IGNORE);
+    let root = commands.spawn(display).id();
     vitals::hang(&mut commands, root);
     hands::hang(&mut commands, root);
     pads::hang(&mut commands, root);
@@ -137,6 +146,19 @@ fn hang(mut commands: Commands) {
     notes::hang(&mut commands, root);
     task::hang(&mut commands, root);
     hints::hang(&mut commands, root);
+}
+
+/// The player has chosen another language.
+fn translate(mut commands: Commands, all: Query<(Entity, &Hung)>, mut form: ResMut<form::Form>) {
+    if all.iter().all(|(_, hung)| hung.0 == language()) {
+        return;
+    }
+    for (old, _) in &all {
+        commands.entity(old).despawn();
+    }
+    hang(commands);
+    // Now it is all in one heap: whoever arranges it waits for this.
+    form.set_changed();
 }
 
 /// For the texts about the altars: whether they save the game. Not if a newer version of the game has written what is there.

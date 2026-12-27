@@ -14,7 +14,7 @@ use crate::fingers::{SOFT, Slider, list};
 use crate::flow::Action;
 use crate::items::{COLUMN, Item, Press, Shine, hand};
 use crate::look::{GOLD, IVORY, MIST, NIGHT, blank_cap, strong, words};
-use crate::options::{Change, Choice, STEPS, Section, steps};
+use crate::options::{Change, Choice, STEPS, Section, language, steps};
 use crate::screen::Form;
 
 /// Height of the page with the section of the keys, and of one line there.
@@ -36,6 +36,7 @@ fn name(section: Section) -> Key {
         Section::Picture => key!("opzioni-immagine"),
         Section::Sound => key!("opzioni-suono"),
         Section::Keys => key!("opzioni-tasti"),
+        Section::Language => key!("opzioni-lingua"),
     }
 }
 
@@ -47,6 +48,11 @@ fn describe(form: Form, choice: Choice, settings: &Settings, is_full: bool) -> (
             key!("opzione-difficolta"),
             key!("opzione-difficolta-nota"),
             Value::Word(names::difficulty(settings.difficulty)),
+        ),
+        Choice::Language => (
+            key!("opzione-lingua"),
+            key!("opzione-lingua-nota"),
+            Value::Word(names::language(language(settings))),
         ),
         Choice::Calm => (
             key!("opzione-calma"),

@@ -11,9 +11,10 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use ts_contracts::{Banner, Body, Enemy, Game, Hero, Journey, Phase, SaveTrouble, Saving, Target};
 use ts_core::Errand;
-use ts_i18n::{Key, fill, key, names, text};
+use ts_i18n::{Key, fill, key, language, names, text};
 use ts_quests::{LESSON, lords};
 
+use crate::Hung;
 use crate::brush::Brush;
 use crate::eye::{Eye, place};
 use crate::form::{Form, Shapes};
@@ -155,6 +156,7 @@ pub fn hang(commands: &mut Commands, root: Entity) {
             BackgroundColor(NIGHT.with_alpha(0.86)),
             // It belongs to the pause and to the menu as well, and lies above them.
             GlobalZIndex(60),
+            Hung(language()),
             Pickable::IGNORE,
         ))
         .id();
@@ -258,7 +260,7 @@ pub fn place_saving(
     mut before: Local<Option<bool>>,
 ) {
     let is_below = form.is_touch() && phase.is_some_and(|phase| *phase.get() == Phase::Running);
-    if before.replace(is_below) == Some(is_below) {
+    if before.replace(is_below) == Some(is_below) && !board.is_changed() {
         return;
     }
     let (top, right) = if is_below { (82.0, 17.0) } else { (24.0, 28.0) };
@@ -363,6 +365,10 @@ pub fn show_banners(
     mut notes: ResMut<Notes>,
     mut brush: Brush,
 ) {
+    if board.is_changed() {
+        // They speak another language.
+        (notes.story, notes.level) = default();
+    }
     for banner in banners.read() {
         let (Some(key), Some(game)) = (Key::find(banner.text), &game) else {
             warn!("no text {}", banner.text);
@@ -509,6 +515,9 @@ pub fn show_saving(
     mut before: Local<Option<Saving>>,
     mut left: Local<f32>,
 ) {
+    if board.is_changed() {
+        *before = None;
+    }
     let last = before.replace(*saving);
     if last != Some(*saving) {
         let note = match (*saving, last) {

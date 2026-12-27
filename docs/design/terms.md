@@ -48,7 +48,7 @@ Ambra, Toro, Iara, Zeno and Mirta keep their names.
 | Italian | English | Spanish |
 |---|---|---|
 | Arco di Ossidiana | Obsidian Bow | Arco de Obsidiana |
-| Lame Gemelle | Twin Blades | Hojas Gemelas |
+| Lame Gemelle | Twin Blades | Dagas Gemelas |
 | Martello Sismico | Seismic Hammer | Martillo Sísmico |
 | Ascia Bipenne | Double Axe | Hacha Doble |
 | Bastone delle Maree | Staff of Tides | Bastón de las Mareas |
@@ -97,7 +97,7 @@ Ambra, Toro, Iara, Zeno and Mirta keep their names.
 | La Grande Ceiba | The Great Ceiba | La Gran Ceiba |
 | Lo Stagno delle Ninfee | The Water Lily Pond | El Estanque de los Nenúfares |
 | Il Cerchio dei Funghi | The Mushroom Ring | El Círculo de los Hongos |
-| Le Palafitte dei Giunchi | The Reed Stilts | Los Palafitos de los Juncos |
+| Le Palafitte dei Giunchi | The Stilt Huts | Los Palafitos de los Juncos |
 | L'Isola Sommersa | The Sunken Island | La Isla Hundida |
 | Il Trono di Fango | The Mud Throne | El Trono de Barro |
 | Il Bosco Sommerso | The Drowned Wood | El Bosque Sumergido |
@@ -108,7 +108,7 @@ Ambra, Toro, Iara, Zeno and Mirta keep their names.
 | L'Arco delle Radici | The Root Arch | El Arco de las Raíces |
 | Il Nido | The Nest | El Nido |
 | La Radura delle Ossa | The Glade of Bones | El Claro de los Huesos |
-| La Galleria dei Bozzoli | The Cocoon Gallery | La Galería de los Capullos |
+| La Galleria dei Bozzoli | The Cocoon Gallery | La Galería de Seda |
 | Il Cerchio delle Pietre | The Stone Circle | El Círculo de Piedras |
 | La Sorgente Nascosta | The Hidden Spring | El Manantial Oculto |
 | Il Guado | The Ford | El Vado |
@@ -129,14 +129,14 @@ Ambra, Toro, Iara, Zeno and Mirta keep their names.
 | I tre Signori | The Three Lords | Los tres Señores |
 | Piuma di Falco | Falcon Feather | Pluma de Halcón |
 | Nodo di Quercia | Oak Knot | Nudo de Roble |
-| Conchiglia del Fiume | River Shell | Concha del Río |
+| Conchiglia del Fiume | River Shell | Caracola del Río |
 | Cuore di Rame | Copper Heart | Corazón de Cobre |
 
 ## Keys, as they stand on the keyboards
 
 | Italian | English | Spanish |
 |---|---|---|
-| Invio, Tab, Maiusc, Esc, Spazio | Enter, Tab, Shift, Esc, Space | Intro, Tab, Mayús, Esc, Espacio |
+| Invio, Tab, Maiusc, Esc, Spazio | Enter, Tab, Shift, Esc, Space | Enter, Tab, Mayús, Esc, Espacio |
 | Freccia su, giù, sinistra, destra | Up, Down, Left, Right arrow | Flecha arriba, abajo, izquierda, derecha |
 | Backspace, Canc, Ins | Backspace, Del, Ins | Retroceso, Supr, Insert |
 | Inizio, Fine, Pag su, Pag giù | Home, End, PgUp, PgDn | Inicio, Fin, Re Pág, Av Pág |

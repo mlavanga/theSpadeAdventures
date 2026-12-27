@@ -223,6 +223,7 @@ fn on_top(now: &Settings, start: &Settings, stored: &Settings) -> Settings {
         camera_shake: newer(&now.camera_shake, &start.camera_shake, &stored.camera_shake),
         is_calm: newer(&now.is_calm, &start.is_calm, &stored.is_calm),
         has_large_texts: newer(&now.has_large_texts, &start.has_large_texts, &stored.has_large_texts),
+        language: newer(&now.language, &start.language, &stored.language),
         keys: newer(&now.keys, &start.keys, &stored.keys),
         learnt,
     }

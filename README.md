@@ -1,15 +1,16 @@
 # TheSpade Adventures
 
 A third-person adventure across the canopy of a giant forest: swing from vine to vine, wade through the flooded wood, fight spiders, jaguars, robots
-and trolls, defeat the three lords of the forest, and bring three ancient seeds back to its heart. The game speaks Italian. It is written in Rust with
-[Bevy](https://bevy.org) and runs in the browser, on every device of the home network, as a desktop program, and as an app on phones and tablets
-with Android.
+and trolls, defeat the three lords of the forest, and bring three ancient seeds back to its heart. The game speaks Italian, English and Spanish. It is
+written in Rust with [Bevy](https://bevy.org) and runs in the browser, on every device of the home network, as a desktop program, and as an app on
+phones and tablets with Android.
 
 How to play is in [GUIDA.md](GUIDA.md) (Italian).
 
 | You want to | Go to |
 |---|---|
-| play, without building anything | [Just play](#just-play-copy-a-package): copy one file to the laptop and unpack it |
+| play on a phone or tablet with Android | [Download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. Free, no advertising, no account |
+| play on a laptop, without building anything | [Just play](#just-play-copy-a-package): copy one file to the laptop and unpack it |
 | build the game yourself | [Build it](#build-it-yourself): what to install, and three commands |
 
 ## Just play: copy a package
@@ -24,8 +25,9 @@ A package holds the whole game. The laptop on which you play needs **neither Rus
    | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
    | macOS | `TheSpade-macos.tar.gz` |
 
-   A phone or tablet with Android gets the app `TheSpade-android.apk` instead: [docs/PHONE.md](docs/PHONE.md) shows how to install it, by cable with
-   `adb` or without a cable. The rest of this list is for laptops.
+   A phone or tablet with Android gets the app instead. It is on GitHub: open the [latest release](https://github.com/mlavanga/theSpadeAdventures/releases/latest)
+   on the device, tap `TheSpade-android.apk`, allow the browser to install apps, install. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by
+   cable with `adb`. The rest of this list is for laptops.
 
 2. Copy it there: with a USB stick, a cloud folder or over the network. It has about 95 MB.
 3. Unpack it. Windows: right click, *Extract All*. macOS: double click. Linux: *Extract*, or `tar -xf TheSpade-linux.tar.gz`.
@@ -125,6 +127,10 @@ cargo xtask android        # the first time about half an hour, then a quarter o
 
 If something is missing, the command names it, with the line that installs it. `ANDROID_HOME` names another folder of the SDK. [docs/PHONE.md](docs/PHONE.md) says how
 the app gets onto the phone. `cargo xtask android --emulator` makes one for the virtual phone of the SDK.
+
+**For Google Play**, `cargo xtask android --bundle` makes `dist/TheSpade-android.aab` as well. The variable `BUNDLETOOL` names the file of Google's
+[bundletool](https://github.com/google/bundletool/releases), `THESPADE_KEY` the key with which the game is signed, and `THESPADE_KEY_PASSWORD_FILE` a file with its
+password. Without a key the app gets one for trials, which every store refuses. Texts and answers for the stores are in [store/](store/ANSWERS.md).
 
 ### Useful, but not required
 

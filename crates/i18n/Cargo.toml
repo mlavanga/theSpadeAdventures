@@ -14,3 +14,6 @@ workspace = true
 fluent-bundle.workspace = true
 ts_core.workspace = true
 unic-langid.workspace = true
+
+[dev-dependencies]
+fluent-syntax.workspace = true

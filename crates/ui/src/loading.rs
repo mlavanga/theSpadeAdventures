@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use ts_contracts::{AppState, Loading, Options};
-use ts_i18n::{Key, fill, key, text};
+use ts_i18n::{Key, Language, fill, key, language, text};
 
 use crate::look::{GOLD, IVORY, MIST, NIGHT, Symbol, approach, keyboard, strong, symbol, words};
 use crate::screen::Form;
@@ -32,9 +32,9 @@ fn tip(form: Form, options: &Options, number: usize) -> String {
     fill(tip, &keyboard::values(&options.0))
 }
 
-/// The form that it was laid out in.
+/// The form that it was laid out in, and the language.
 #[derive(Component)]
-pub struct Cover(Form);
+pub struct Cover(Form, Language);
 #[derive(Component)]
 pub struct Inside;
 #[derive(Component)]
@@ -92,7 +92,7 @@ fn lay(commands: &mut Commands, form: Form, options: &Options, number: usize) {
         )],
     );
     commands.spawn((
-        Cover(form),
+        Cover(form, language()),
         full.clone(),
         BackgroundColor(NIGHT),
         GlobalZIndex(100),
@@ -148,8 +148,8 @@ pub fn draw(
     };
     let delta = time.delta_secs();
     let is_loading = *state.get() == AppState::Loading;
-    if is_loading && laid.0 != *form {
-        // The first picture of all is laid out before anybody knows the screen, and later somebody may touch it.
+    if is_loading && (laid.0 != *form || laid.1 != language()) {
+        // The first picture of all is laid out before anybody knows the screen and the stored options, and later somebody may touch it.
         commands.entity(cover).despawn();
         lay(&mut commands, *form, &options, (*seconds / TIP_SECONDS) as usize);
         return;

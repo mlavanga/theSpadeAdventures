@@ -54,7 +54,7 @@ The display is laid out for `TOUCH_DESIGN` (900 x 420); `ts_ui` sets the scale w
   letting go; 16 from the edges, because glass is round there. On a tablet the group sits 60 higher.
 - The stick is drawn only while a thumb is on it, faint rings in ivory. A pressed button shines at once and grows a little.
 - Hints of the first lesson in words for fingers, with the picture of the button or of a hand in front: "Trascina il pollice a sinistra per correre", "Tocca una
-  liana fiorita per afferrarla", "Tocca per attaccare", "Trascina a destra per girare la visuale". One key of the hint in `Options.learnt` for both.
+  liana fiorita per afferrarla", "Tocca per attaccare", "Gira la visuale con il pollice destro". One key of the hint in `Options.learnt` for both.
 - Nothing covers the hero. Draw calls stay below the limit of the display.
 
 ## 3. The pages (T3, `crates/ui`)
