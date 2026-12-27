@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: 'The number of a run of CI, to try the packages that it has made. Empty: those of the latest release'
+        description: 'The number of a run of CI, to try the packages that it has made. Empty: those of a release'
+        type: string
+        default: ''
+      release:
+        description: 'The tag of the release, for example of one that is still marked as a pre-release. Empty: the latest one'
         type: string
         default: ''
       system:
@@ -47,14 +51,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
+          TAG: ${{ inputs.release }}
           ARCHIVE: TheSpade-${{ matrix.system }}.${{ matrix.system == 'windows' && 'zip' || 'tar.gz' }}
           SYSTEM: ${{ matrix.system }}
         run: |
           mkdir package
           if [ -n "$RUN" ]; then
             gh run download "$RUN" --name "TheSpade-$SYSTEM" --dir package
-          elif gh release view --json assets --jq '.assets[].name' | grep -qx "$ARCHIVE"; then
-            gh release download --pattern "$ARCHIVE" --dir package
+          elif gh release view ${TAG:+"$TAG"} --json assets --jq '.assets[].name' | grep -qx "$ARCHIVE"; then
+            gh release download ${TAG:+"$TAG"} --pattern "$ARCHIVE" --dir package
           else
             echo "::notice::The latest release has no $ARCHIVE"
             exit 0
