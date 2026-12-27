@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import {
   DONE, brief, failureOf, flatDistance, foundPlaces, isNewer, lostBetween, nearestLadder, nextVine, plus, taskOf, times,
 } from './helpers.mjs'
+import { roundFrom, textsIn, wordsLeft } from './language.mjs'
 import { SEEN_FRAMES } from './player.mjs'
 
 const isIn = (screen, phase) => state => state.screen === screen && (!phase || state.phase === phase)
@@ -275,6 +276,30 @@ export const STEPS = [
         await player.pressUntil('KeyJ', 'a flask less', ({ game }) => game.sap < sap)
       }
       return change('KeyH', false)
+    },
+  },
+  {
+    name: 'lingua', about: 'a click on the language changes every word at once, on the page and in the forest, once around all of them', screen: isRunning,
+    async play(player, { language, picture }) {
+      for (const next of roundFrom(language)) {
+        await player.pressUntil('Escape', 'the pause', state => state.phase === 'Paused' && player.find(state, 'pausa-salva'))
+        await player.openPage('menu-opzioni', 'opzioni-titolo')
+        await player.choose('opzioni-lingua', 'the section of the language', state => player.find(state, 'opzione-lingua-nota'))
+        // The line below its name belongs to the row as well. In English section and row have the same name.
+        await player.choose('opzione-lingua-nota', `the options to say ${next}`, state => state.settings.language === next)
+        const before = player.texts
+        player.texts = textsIn(next)
+        for (const place of ['page', 'forest']) {
+          if (place === 'forest') await player.closePages()
+          await player.frames(SEEN_FRAMES)
+          await picture(`${next}-${place}`)
+          const { texts } = await player.look()
+          const left = wordsLeft(texts, before, player.texts)
+          if (left.length) throw new Error(`the ${place} still says ${left.join(', ')} after the change to ${next}`)
+          if (place === 'page' && !player.find(player.state, 'opzioni-titolo')) throw new Error(`the page has no title in ${next}`)
+        }
+      }
+      return player.state
     },
   },
   {

@@ -147,7 +147,7 @@ async function play(name) {
       player.notes = entry.notes
       const picture = name => driver.picture(`${file}-${name}.png`).catch(error => entry.notes.push(`no picture ${name}: ${error.message}`))
       try {
-        await step.play(player, { hero, folder, picture, placeOf, saveElsewhere: opened.saveElsewhere })
+        await step.play(player, { hero, language, folder, picture, placeOf, saveElsewhere: opened.saveElsewhere })
         entry.result = 'passed'
       } catch (error) {
         entry.result = 'failed'

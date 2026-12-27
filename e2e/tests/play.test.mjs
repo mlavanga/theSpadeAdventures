@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { DONE, foundPlaces, landmark, lostBetween, taskOf } from '../play/helpers.mjs'
-import { LOCALES, textsIn } from '../play/language.mjs'
+import { LOCALES, roundFrom, textsIn, wordsLeft } from '../play/language.mjs'
 import { Player } from '../play/player.mjs'
 import { STEPS } from '../play/steps.mjs'
 
@@ -204,8 +204,17 @@ test('every step has a name of its own, and those that others play as well keep 
   assert.equal(new Set(names).size, names.length)
   const usual = ['title', 'menu', 'new-game', 'hero', 'run', 'climb', 'swing', 'fight', 'seed', 'save', 'continue']
   assert.deepEqual(names.filter(name => usual.includes(name)), usual)
-  for (const name of ['villaggio', 'scheda', 'mappa', 'viaggio', 'tasti', 'signore', 'ripresa']) assert.ok(names.includes(name), `no step ${name}`)
+  for (const name of ['villaggio', 'scheda', 'mappa', 'viaggio', 'tasti', 'lingua', 'signore', 'ripresa']) assert.ok(names.includes(name), `no step ${name}`)
   assert.ok(names.indexOf('villaggio') === names.indexOf('hero') + 1, 'the village comes right after the choice of the hero')
+})
+
+test('a click on the language leads once around all of them, and a word of the one before is noticed', () => {
+  assert.deepEqual(roundFrom('it'), ['en', 'es', 'it'])
+  assert.deepEqual(roundFrom('es'), ['it', 'en', 'es'])
+  const [it, en] = [textsIn('it'), textsIn('en')]
+  const shown = names => names.map(name => ({ text: name }))
+  assert.deepEqual(wordsLeft(shown([en['opzioni-titolo'], en['eroe-ambra'], '12 m']), it, en), [])
+  assert.deepEqual(wordsLeft(shown([en['opzioni-titolo'], it['opzioni-suono']]), it, en), [it['opzioni-suono']])
 })
 
 test('every text and every quest that a step looks for exists in the game, in every language', () => {
