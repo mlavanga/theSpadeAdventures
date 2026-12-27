@@ -1,7 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Gioca nel browser
-Comment=Avvia il server di TheSpade Adventures e apre il gioco nel browser
+Name=Play in the browser
+Name[it]=Gioca nel browser
+Name[es]=Jugar en el navegador
+Comment=Starts the server of TheSpade Adventures and opens the game in the browser
+Comment[it]=Avvia il server di TheSpade Adventures e apre il gioco nel browser
+Comment[es]=Pone en marcha el servidor de TheSpade Adventures y abre el juego en el navegador
 Icon=applications-games
 Exec=sh -c "exec \\"\\$(dirname \\"\\$(readlink -f \\"\\$1\\")\\")/thespade-server\\" --window" sh %k
 Terminal=true

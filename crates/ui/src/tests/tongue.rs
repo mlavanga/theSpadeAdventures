@@ -83,6 +83,15 @@ fn every_page_fits_in_every_language() {
     run(&tests, &[Language::En, Language::Es]);
 }
 
+#[test]
+fn the_guides_say_what_the_game_says() {
+    let tests = [
+        "tests::the_guide_calls_everything_by_its_name",
+        "pages::powers::tests::the_guide_lists_every_superpower",
+    ];
+    run(&tests, &[Language::En, Language::Es]);
+}
+
 impl Player {
     /// The page does nothing by itself: `ts_app` follows the options.
     fn who_understands(saved: Option<Progress>) -> Self {

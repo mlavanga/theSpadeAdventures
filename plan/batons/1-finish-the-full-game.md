@@ -29,7 +29,7 @@ judged by independent agents, repaired, measured, packed for every system, tagge
 6. **Evidence:** page and desktop program with hooks from one commit, then `collect.sh` (17 jobs, two at a time, about an hour). Look at every picture sheet yourself. Fill in
    `artifacts/full/evidence/INDEX.draft.md`; the model for it is `/home/mea/Documents/amazing_game/artifacts/B/round-2/INDEX.md`.
 7. **Judges:** `Workflow({scriptPath: "docs/workflow/thespade-milestone.js", args: {milestone: "M7", integrated: true, evidence: {dir, report}, maxParallel: 4, maxVerifyRounds: 2,
-   lenses: ["functional-spec", "player-experience", "platforms", "phone-and-tablet", "performance", "visual-realism", "italian-language", "code-architecture",
+   lenses: ["functional-spec", "player-experience", "platforms", "phone-and-tablet", "performance", "visual-realism", "three-languages", "code-architecture",
    "robustness-security", "originality-licensing"], note}})`. The owner has allowed workflows for this project. Take the script as it is: every `agent()` has effort max.
 8. **Repair** blockers and majors, at most two rounds. Everything else goes to `docs/BACKLOG.md`.
 9. **Speed**, alone on the real screen, on mains power and a cooled laptop (15 minutes without a build): `cargo xtask bench`. Limits: Chrome ≥ 55 pictures a second, 95 % ≤ 22 ms,

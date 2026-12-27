@@ -91,34 +91,66 @@ fn wrap(text: &mut String, sentence: &str, hanging: usize) {
 mod tests {
     use super::*;
 
-    const GUIDE: &str = include_str!("../../GUIDA.md");
+    /// With the beginning of each.
+    const GUIDES: [(&str, &str); 3] = [
+        (include_str!("../../GUIDA.md"), "GUIDA DEL GIOCATORE"),
+        (include_str!("../../GUIDE.md"), "PLAYER'S GUIDE"),
+        (include_str!("../../GUIA.md"), "GUÍA DEL JUGADOR"),
+    ];
 
     #[test]
     fn nobody_sees_a_mark_of_markdown() {
-        let text = plain(GUIDE);
-        assert!(
-            text.starts_with("THESPADE ADVENTURES: GUIDA DEL GIOCATORE\n\n"),
-            "{text}"
-        );
-        for mark in ["**", "`", "|", "#", "---"] {
-            assert!(!text.contains(mark), "{mark}");
-        }
-        for line in text.lines() {
-            assert!(line.chars().count() <= 100, "too long for a small window: {line}");
-            assert_eq!(line, line.trim_end());
+        for (guide, title) in GUIDES {
+            let text = plain(guide);
+            let begin = format!("THESPADE ADVENTURES: {title}\n\n");
+            assert!(text.starts_with(&begin), "{text}");
+            for mark in ["**", "`", "|", "#", "---"] {
+                assert!(!text.contains(mark), "{title}: {mark}");
+            }
+            for line in text.lines() {
+                assert!(line.chars().count() <= 100, "too long for a small window: {line}");
+                assert_eq!(line, line.trim_end());
+            }
         }
     }
 
     #[test]
     fn no_word_is_lost() {
-        let text = plain(GUIDE).to_lowercase();
-        let known: std::collections::BTreeSet<&str> = text.split(|letter: char| !letter.is_alphanumeric()).collect();
-        for word in GUIDE.to_lowercase().split(|letter: char| !letter.is_alphanumeric()) {
+        for (guide, title) in GUIDES {
+            let text = plain(guide).to_lowercase();
+            let known: std::collections::BTreeSet<&str> =
+                text.split(|letter: char| !letter.is_alphanumeric()).collect();
             // The two columns of a short list need no names.
-            assert!(
-                known.contains(word) || ["tastiera", "fa", "chi"].contains(&word),
-                "{word}"
-            );
+            let heads: std::collections::BTreeSet<String> = guide
+                .lines()
+                .filter(|line| line.starts_with('|') && cells(line).len() == 2)
+                .flat_map(|line| line.split(|letter: char| !letter.is_alphanumeric()))
+                .map(str::to_lowercase)
+                .collect();
+            for word in guide.to_lowercase().split(|letter: char| !letter.is_alphanumeric()) {
+                assert!(known.contains(word) || heads.contains(word), "{title}: {word}");
+            }
+        }
+    }
+
+    /// A chapter, a list or a row that is missing in one of them.
+    #[test]
+    fn the_guides_have_the_same_form() {
+        let form = |guide: &str| -> Vec<(usize, usize, usize)> {
+            let chapters = guide.split("\n#");
+            let count = |chapter: &str| {
+                let rows = chapter.lines().filter(|line| line.starts_with('|'));
+                let entries = chapter.lines().filter(|line| mark(line) > 0);
+                (
+                    rows.clone().count(),
+                    rows.map(|row| cells(row).len()).sum(),
+                    entries.count(),
+                )
+            };
+            chapters.map(count).collect()
+        };
+        for (guide, title) in GUIDES {
+            assert_eq!(form(guide), form(GUIDES[0].0), "{title}");
         }
     }
 

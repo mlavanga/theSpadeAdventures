@@ -1,0 +1,54 @@
+# Todo lo que el servidor le dice al jugador. Los nombres entre llaves se convierten en valores.
+
+ready = "TheSpade Adventures está listo. ¡Buena aventura!"
+this-computer = "  En este equipo:         {address}"
+other-devices = "  En otros dispositivos:  {address}"
+only-here = "  Solo se puede jugar en este equipo. Para jugar también en los demás escribe bind = \"0.0.0.0\" en {file}"
+firewall = "  (Si otro equipo no encuentra el juego, casi siempre lo bloquea el firewall de este.)"
+no-network = "  Este equipo no está en ninguna red: por ahora solo se puede jugar aquí."
+folders = "La partida guardada está en {folder}"
+how-to-stop = "Deja abierta esta ventana mientras juegas. Para apagar el servidor ciérrala o pulsa Ctrl+C."
+goodbye = "El servidor se ha apagado. ¡Hasta pronto!"
+
+config-made = "He creado el archivo de configuración {file}"
+config-not-made = "No puedo crear el archivo de configuración {file} ({cause}). Uso los valores predeterminados."
+unknown-entry = "La entrada {entry} de {file} no existe, quizá es un error al escribir. No la tengo en cuenta."
+port-taken = "El puerto {port} está ocupado por otro programa. Uso el puerto {next}."
+runs-already = "El servidor ya está en marcha: {address}"
+no-window = "Hace falta la ventana de una terminal, pero no encuentro ninguna. Abre tú una terminal en esta carpeta y escribe ./thespade-server"
+browser-not-opened = "No puedo abrir el navegador. Ábrelo tú y escribe la dirección {address}"
+restored = "Los datos de {slot} estaban dañados: he recuperado la copia de seguridad. Detalle técnico: {cause}"
+lost = "Los datos de {slot} están dañados y no hay copia de seguridad. Detalle técnico: {cause}"
+storage-failed = "No puedo leer o escribir las partidas guardadas: {cause}"
+
+failed = "El servidor no ha arrancado."
+press-enter = "Pulsa Enter para cerrar."
+no-game = """
+No encuentro el juego: falta {file}.
+- Si el programa todavía está dentro de un archivo ZIP, extrae primero todo el archivo y luego arráncalo desde la carpeta que aparece.
+- Si has copiado solo el programa, copia toda la carpeta del juego: junto al programa tiene que estar la carpeta "web".
+- Si tienes el código fuente, usa "cargo xtask play". Para indicar otra carpeta usa --web CARPETA."""
+config-unreadable = "No puedo leer {file}: {cause}"
+config-wrong = "Hay un error en {file}:\n{cause}"
+variable-wrong = "El valor de {name} no sirve: {value}"
+no-port = "No puedo abrir el puerto {port} para la dirección {bind}: {cause}"
+unknown-option = "No conozco la opción {option}. Con --help las ves todas."
+missing-value = "Falta el valor después de {option}."
+wrong-port = "{value} no es un puerto. Hace falta un número de 0 a 65535."
+
+usage = """
+thespade-server: ofrece TheSpade Adventures a los dispositivos de la red de casa y guarda la partida.
+
+Uso: thespade-server [opciones]
+
+  --config ARCHIVO  archivo de configuración (si no, config/thespade.toml; si no existe, se crea)
+  --web CARPETA     carpeta del juego (si no, "web" junto al programa, o dist/web)
+  --data CARPETA    carpeta de la partida guardada (si no, la de la configuración)
+  --port PUERTO     puerto (si no, el de la configuración; 0: cualquier puerto libre)
+  --open            abre el juego en el navegador
+  --window          como un doble clic: abre el navegador y, si algo va mal, espera antes de cerrar la ventana
+  --help            muestra esta ayuda
+  --version         muestra la versión
+
+Sin opciones, como con un doble clic, el servidor también abre el juego en el navegador.
+"""

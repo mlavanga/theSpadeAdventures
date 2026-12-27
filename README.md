@@ -5,7 +5,7 @@ and trolls, defeat the three lords of the forest, and bring three ancient seeds 
 written in Rust with [Bevy](https://bevy.org) and runs in the browser, on every device of the home network, as a desktop program, and as an app on
 phones and tablets with Android.
 
-How to play is in [GUIDA.md](GUIDA.md) (Italian).
+How to play is in [GUIDE.md](GUIDE.md), in Italian in [GUIDA.md](GUIDA.md), in Spanish in [GUIA.md](GUIA.md).
 
 | You want to | Go to |
 |---|---|
@@ -37,7 +37,7 @@ A package holds the whole game. The laptop on which you play needs **neither Rus
    - `thespade-server` for the game in the browser (on Linux *Gioca nel browser*). While its window is open, every other computer at home can play as well: it shows
      the address to type there.
 
-Windows and macOS warn at the first start, because no registered developer has signed the programs. `LEGGIMI.txt` in the folder says where to click.
+Windows and macOS warn at the first start, because no registered developer has signed the programs. `README.txt` in the folder says where to click.
 
 **No file in `dist/`?** They are not on GitHub, because they are large and can be made at any time: `cargo xtask dist --archive` makes the one for the
 computer on which it runs, and on Linux also the one for Windows (see [Packages](#packages-for-players)). Only a Mac can make the one for macOS.
@@ -217,6 +217,8 @@ There is no password: whoever is in the network can play, and replace the saved 
 `config/thespade.toml` appears at the first start as a copy of [config/thespade.example.toml](config/thespade.example.toml), which explains every
 entry: address, port, where and how the game is saved, first values of the options.
 
+The server speaks Italian, English or Spanish, whichever the computer speaks. `THESPADE_LANGUAGE=it` (or `en`, `es`) chooses another one.
+
 There is one saved game for the browser and one for the desktop program:
 
 | Played | Saved in |
@@ -236,7 +238,7 @@ cargo xtask dist --archive --target x86_64-pc-windows-gnu     # for Windows, on 
 ```
 
 This makes `dist/TheSpade-<system>/`, with the desktop program, the server, the website, an example of the configuration, a readme
-(`LEGGIMI.txt`), the guide and all licences. With `--archive` the same also lies beside it as one file of about 95 MB: `TheSpade-linux.tar.gz`,
+and the player's guide in three languages (`README.txt`, `LEGGIMI.txt`, `LEEME.txt`), and all licences. With `--archive` the same also lies beside it as one file of about 95 MB: `TheSpade-linux.tar.gz`,
 `TheSpade-macos.tar.gz` or `TheSpade-windows.zip`. **Pass on that file, not the folder.** It remembers which files are programs, which a mail, a
 cloud or a USB stick forgets. And it holds nothing of a player, neither a saved game nor settings, even if somebody has played from the folder.
 
@@ -259,7 +261,7 @@ seconds as well, on a screen that nobody sees. If one of them ends too early or 
 For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu`, MinGW and `zip` (Fedora: `sudo dnf install mingw64-gcc zip`, Ubuntu:
 `sudo apt install gcc-mingw-w64-x86-64 zip`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
 
-No registered developer has signed the programs. Windows and macOS warn at the first start; `LEGGIMI.txt` says where to click. A Windows with *Smart
+No registered developer has signed the programs. Windows and macOS warn at the first start; `README.txt` says where to click. A Windows with *Smart
 App Control* does not start them at all: play in the browser there, with the server on another computer. A package for Linux (x86-64) starts on
 every system with glibc 2.35 or newer, for example Ubuntu 22.04, Debian 12 and Fedora 36: `cargo xtask dist` looks at the finished programs and
 fails if they ask for more.
@@ -315,8 +317,7 @@ Nothing has to be installed on the Mac. Any computer at home runs the server, fr
 | `cargo xtask bench` | Measures how fast the game loads and runs, against the limits of the plan. With `--desktop` the desktop program. It needs the real screen, so leave the computer alone meanwhile. The result only counts on a quiet computer on mains power. On Linux it also shows how long the processor and the graphics card work for one picture. That can be compared on a busy computer as well, if the clock beside it was about the same: a hot laptop lowers it. |
 
 `.github/workflows/ci.yml` runs the quick checks on Windows, macOS and Linux and makes the three packages, each as one file to pass on; GitHub wraps
-it in one more ZIP file for the download. It starts only by hand, on GitHub under *Actions*, *CI*, *Run workflow*, because it uses up the free minutes
-of the account. It has not run yet.
+it in one more ZIP file for the download. It starts only by hand, on GitHub under *Actions*, *CI*, *Run workflow*. It has not run yet.
 
 ### What has been tried on which system
 
@@ -330,7 +331,7 @@ seed to the saved game, and found the same place, level and seeds after a restar
 | macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
 
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
-systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDA.md` says where to change that.
+systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDE.md` says where to change that.
 
 Edge has not been tried either; it is built on the same engine as Chrome.
 

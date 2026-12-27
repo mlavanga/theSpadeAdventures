@@ -103,8 +103,19 @@ const LICENCES: &str = "licenze";
 const APP: &str = "TheSpade Adventures.app";
 /// Bundle for WebGPU, which only the gate G5 builds so far: the page does not know it yet.
 const UNUSED: [&str; 1] = ["gpu"];
-/// Texts of the package: how to start (Italian; lines for one system only begin with its name), and what macOS wants to know.
-const README: &str = include_str!("../package/leggimi.txt");
+/// How to start, in each language of the game. Lines for one system only begin with its name.
+const READMES: [(&str, &str); 3] = [
+    ("LEGGIMI.txt", include_str!("../package/leggimi.txt")),
+    ("README.txt", include_str!("../package/readme.txt")),
+    ("LEEME.txt", include_str!("../package/leeme.txt")),
+];
+/// The guides for the player, and the files from which they are made.
+const GUIDES: [(&str, &str); 3] = [
+    ("GUIDA.txt", "GUIDA.md"),
+    ("GUIDE.txt", "GUIDE.md"),
+    ("GUIA.txt", "GUIA.md"),
+];
+/// What macOS wants to know.
 const INFO: &str = include_str!("../package/Info.plist");
 /// Linux gives no window to a program that is started with a double click. This file asks for one.
 const STARTER: (&str, &str) = (
@@ -116,14 +127,9 @@ const STARTER: (&str, &str) = (
 /// game, and is nobody else's business.
 fn parts(system: System) -> Vec<String> {
     let server = system.program(SERVER);
-    let mut parts = vec![
-        server.as_str(),
-        "web",
-        "config/thespade.example.toml",
-        "LEGGIMI.txt",
-        "GUIDA.txt",
-        LICENCES,
-    ];
+    let mut parts = vec![server.as_str(), "web", "config/thespade.example.toml", LICENCES];
+    parts.extend(READMES.map(|(name, _)| name));
+    parts.extend(GUIDES.map(|(name, _)| name));
     let game = system.program(GAME);
     match system {
         System::Linux => parts.extend([&game, "assets", STARTER.0]),
@@ -172,11 +178,15 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     files::create_folder(&folder.join("config"))?;
     files::copy(&root.join(&example), &folder.join(&example))?;
 
-    files::write(&folder.join("LEGGIMI.txt"), readme(system))?;
-    let guide = root.join("GUIDA.md");
-    let guide = std::fs::read_to_string(&guide).with_context(|| guide.display().to_string())?;
-    let guide = text_for(system, guide::plain(&guide).lines().map(str::to_owned));
-    files::write(&folder.join("GUIDA.txt"), guide)?;
+    for (name, text) in READMES {
+        files::write(&folder.join(name), readme(system, text))?;
+    }
+    for (name, source) in GUIDES {
+        let guide = root.join(source);
+        let guide = std::fs::read_to_string(&guide).with_context(|| guide.display().to_string())?;
+        let guide = text_for(system, guide::plain(&guide).lines().map(str::to_owned));
+        files::write(&folder.join(name), guide)?;
+    }
     let licences = folder.join(LICENCES);
     files::create_folder(&licences)?;
     files::copy(&root.join("LICENSE-NOTICE.md"), &licences.join("thespade.md"))?;
@@ -218,7 +228,7 @@ fn signature(app: &Path) -> Command {
 }
 
 /// The lines for all systems and those for this one.
-fn readme(system: System) -> String {
+fn readme(system: System, text: &str) -> String {
     let own = |line: &str| match line.strip_prefix('[').and_then(|line| line.split_once("] ")) {
         Some((systems, line)) => systems
             .split(' ')
@@ -226,7 +236,7 @@ fn readme(system: System) -> String {
             .then(|| line.to_owned()),
         None => Some(line.to_owned()),
     };
-    text_for(system, README.lines().filter_map(own))
+    text_for(system, text.lines().filter_map(own))
 }
 
 /// Lines with the ends that the plainest editor of this system knows.
@@ -245,6 +255,8 @@ mod tests {
     fn project(root: &Path) -> Built {
         for file in [
             "GUIDA.md",
+            "GUIDE.md",
+            "GUIA.md",
             "LICENSE-NOTICE.md",
             "assets/LICENSES.md",
             "assets/characters/ambra.glb",
@@ -303,8 +315,6 @@ mod tests {
                 "web/index.html".into(),
                 "web/gl/thespade.js".into(),
                 "config/thespade.example.toml".into(),
-                "LEGGIMI.txt".into(),
-                "GUIDA.txt".into(),
                 "licenze/risorse.md".into(),
                 "licenze/thespade.md".into(),
             ] {
@@ -323,20 +333,27 @@ mod tests {
                 system == System::Macos
             );
             assert_eq!(has(STARTER.0), system == System::Linux, "{system:?}");
-            // What the readme sends the player to. File managers hide these endings.
-            let text = readme(system);
-            let clicks = text.split("Fai doppio clic su \"").skip(1);
-            let names: Vec<_> = clicks.filter_map(|rest| rest.split('"').next()).collect();
-            assert_eq!(names.len(), 2, "{system:?}: the game and the server");
-            for name in names {
-                let is_there = ["", ".exe", ".app", ".desktop"].map(|end| has(&format!("{name}{end}")));
-                assert!(is_there.contains(&true), "{system:?}: the readme names {name}");
+            let words = ["Fai doppio clic su \"", "Double-click \"", "Haz doble clic en \""];
+            for (((readme_name, text), (guide, _)), double_click) in READMES.into_iter().zip(GUIDES).zip(words) {
+                assert!(has(readme_name), "{system:?}: {readme_name} is missing");
+                // What the readme sends the player to. File managers hide these endings.
+                let text = readme(system, text);
+                let clicks = text.split(double_click).skip(1);
+                let names: Vec<_> = clicks.filter_map(|rest| rest.split('"').next()).collect();
+                assert_eq!(names.len(), 2, "{system:?}, {readme_name}: the game and the server");
+                for name in names {
+                    let is_there = ["", ".exe", ".app", ".desktop"].map(|end| has(&format!("{name}{end}")));
+                    assert!(is_there.contains(&true), "{system:?}: {readme_name} names {name}");
+                }
+                // Whatever else it names lies there as well, or appears at the first start.
+                for name in [guide, "web", "licenze"] {
+                    assert!(
+                        text.contains(&format!("\"{name}\"")) && has(name),
+                        "{system:?}, {readme_name}: {name}"
+                    );
+                }
+                assert!(text.contains("\"config/thespade.toml\"") && has("config"));
             }
-            // Whatever else it names lies there as well, or appears at the first start.
-            for name in ["GUIDA.txt", "web", "licenze"] {
-                assert!(text.contains(&format!("\"{name}\"")) && has(name), "{system:?}: {name}");
-            }
-            assert!(text.contains("\"config/thespade.toml\"") && has("config"));
         }
     }
 
@@ -473,19 +490,26 @@ mod tests {
 
     #[test]
     fn the_readme_speaks_only_of_the_system_at_hand() {
-        for system in SYSTEMS {
-            let text = readme(system);
-            for other in SYSTEMS {
-                let tag = format!("[{}", other.name());
-                assert!(!text.contains(&tag), "{system:?} shows a mark");
-            }
-            assert_eq!(text.contains("thespade.exe"), system == System::Windows);
-            assert_eq!(text.contains("chmod"), system == System::Linux);
-            assert_eq!(text.contains("Privacy e sicurezza"), system == System::Macos);
-            assert_eq!(text.contains("Estrai tutto"), system == System::Windows);
-            assert_eq!(text.contains("\r\n"), system == System::Windows);
-            for line in text.lines() {
-                assert!(line.chars().count() <= 100, "too long for a small window: {line}");
+        let words = [
+            ["Privacy e sicurezza", "Estrai tutto"],
+            ["Privacy & Security", "Extract All"],
+            ["Privacidad y seguridad", "Extraer todo"],
+        ];
+        for ((name, text), [privacy, extract]) in READMES.into_iter().zip(words) {
+            for system in SYSTEMS {
+                let text = readme(system, text);
+                for other in SYSTEMS {
+                    let tag = format!("[{}", other.name());
+                    assert!(!text.contains(&tag), "{name}, {system:?} shows a mark");
+                }
+                assert_eq!(text.contains("thespade.exe"), system == System::Windows, "{name}");
+                assert_eq!(text.contains("chmod"), system == System::Linux, "{name}");
+                assert_eq!(text.contains(privacy), system == System::Macos, "{name}");
+                assert_eq!(text.contains(extract), system == System::Windows, "{name}");
+                assert_eq!(text.contains("\r\n"), system == System::Windows, "{name}");
+                for line in text.lines() {
+                    assert!(line.chars().count() <= 100, "too long for a small window: {line}");
+                }
             }
         }
     }
@@ -498,28 +522,71 @@ mod tests {
     /// The questions that somebody asks who has never seen this folder.
     #[test]
     fn the_readme_helps_with_the_first_start_the_other_computers_and_when_nothing_happens() {
-        for system in SYSTEMS {
-            let text = readme(system);
-            let titles = [
+        let titles = [
+            [
                 "PRIMA DI COMINCIARE",
                 "COME SI GIOCA",
                 "LA PRIMA VOLTA",
                 "DA UN ALTRO COMPUTER DI CASA",
                 "SE QUALCOSA NON VA",
                 "LA PARTITA SALVATA",
-            ];
-            let places = titles.map(|title| text.find(title).unwrap_or_else(|| panic!("{system:?}: {title}")));
-            assert!(places.is_sorted(), "{system:?}: {places:?}");
-            for answer in [
-                "http://192.168.1.20:8080",
-                "Non succede niente",
-                "più grande dello schermo: premi F",
-                "driver",
-            ] {
-                assert!(text.contains(answer), "{system:?}: {answer}");
+            ],
+            [
+                "BEFORE YOU START",
+                "HOW TO PLAY",
+                "THE FIRST TIME",
+                "FROM ANOTHER COMPUTER AT HOME",
+                "IF SOMETHING GOES WRONG",
+                "YOUR SAVED GAME",
+            ],
+            [
+                "ANTES DE EMPEZAR",
+                "CÓMO SE JUEGA",
+                "LA PRIMERA VEZ",
+                "DESDE OTRO EQUIPO DE CASA",
+                "SI ALGO VA MAL",
+                "LA PARTIDA GUARDADA",
+            ],
+        ];
+        let answers = [
+            ["Non succede niente", "più grande dello schermo: premi F", "driver"],
+            ["Nothing happens", "larger than the screen: press F", "driver"],
+            ["No pasa nada", "más grande que la pantalla: pulsa F", "controlador"],
+        ];
+        // The guides name the same key.
+        let keys = [
+            (include_str!("../../GUIDA.md"), "| F | Schermo intero |"),
+            (include_str!("../../GUIDE.md"), "| F | Full screen |"),
+            (include_str!("../../GUIA.md"), "| F | Pantalla completa |"),
+        ];
+        for (((name, text), titles), (answers, (guide, key))) in
+            READMES.into_iter().zip(titles).zip(answers.into_iter().zip(keys))
+        {
+            for system in SYSTEMS {
+                let text = readme(system, text);
+                let places = titles.map(|title| text.find(title).unwrap_or_else(|| panic!("{name}: {title}")));
+                assert!(places.is_sorted(), "{name}, {system:?}: {places:?}");
+                for answer in answers.into_iter().chain(["http://192.168.1.20:8080"]) {
+                    assert!(text.contains(answer), "{name}, {system:?}: {answer}");
+                }
             }
+            assert!(guide.contains(key), "{key}");
         }
-        // The guide names the same key.
-        assert!(include_str!("../../GUIDA.md").contains("| F | Schermo intero |"));
+    }
+
+    /// Whoever starts the server reads the same words in its window.
+    #[test]
+    fn the_readme_quotes_the_server() {
+        let texts = [
+            include_str!("../../bins/thespade-server/texts/it.toml"),
+            include_str!("../../bins/thespade-server/texts/en.toml"),
+            include_str!("../../bins/thespade-server/texts/es.toml"),
+        ];
+        for ((name, readme), texts) in READMES.into_iter().zip(texts) {
+            let line = texts.lines().find_map(|line| line.strip_prefix("other-devices = \""));
+            let line = line.unwrap().trim_matches('"').trim();
+            let line = line.replace("{address}", "http://192.168.1.20:8080");
+            assert!(readme.contains(&line), "{name} has no line {line}");
+        }
     }
 }

@@ -43,6 +43,7 @@ impl Place {
     fn command(&self, backend: &str) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_thespade-server"));
         command
+            .env("THESPADE_LANGUAGE", "it")
             .env("THESPADE_STORAGE_BACKEND", backend)
             .arg("--config")
             .arg(self.path("config/thespade.toml"))
@@ -575,6 +576,7 @@ fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
     // An argument, because without one the program behaves as after a double click and opens a window.
     let mut start = Command::new(&program);
     let output = start
+        .env("THESPADE_LANGUAGE", "it")
         .args(["--port", "0"])
         .current_dir(place.path("elsewhere"))
         .output()
@@ -587,6 +589,35 @@ fn the_first_start_makes_the_configuration_and_a_missing_game_is_explained() {
     }
     let files = fs::read_dir(place.path("elsewhere")).unwrap();
     assert_eq!(files.count(), 1, "it leaves nothing behind");
+}
+
+#[test]
+fn the_server_speaks_the_language_of_the_computer() {
+    let help = |variables: &[(&str, &str)]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_thespade-server"));
+        for name in ["THESPADE_LANGUAGE", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
+            command.env_remove(name);
+        }
+        command.arg("--help").envs(variables.iter().copied());
+        String::from_utf8(command.output().unwrap().stdout).unwrap()
+    };
+    let words = [("it", "[opzioni]"), ("en", "[options]"), ("es", "[opciones]")];
+    for (language, word) in words {
+        assert!(help(&[("THESPADE_LANGUAGE", language)]).contains(word), "{language}");
+    }
+    // The other systems keep it somewhere else.
+    if cfg!(target_os = "linux") {
+        let of_the_system = [
+            ("it_IT.UTF-8", words[0].1),
+            ("de_CH.UTF-8", words[1].1),
+            ("es_MX.UTF-8", words[2].1),
+        ];
+        for (language, word) in of_the_system {
+            assert!(help(&[("LANG", language)]).contains(word), "{language}");
+        }
+        let both = [("LANG", "en_US.UTF-8"), ("THESPADE_LANGUAGE", "it")];
+        assert!(help(&both).contains(words[0].1), "one variable wins over the system");
+    }
 }
 
 #[test]
@@ -655,7 +686,7 @@ fn nobody_gets_a_server_without_a_window() {
     let start = |words: &[&str]| {
         let mut command = Command::new(&server);
         command.args(words).env("PATH", place.0.path()).stdin(Stdio::null());
-        command.output().unwrap()
+        command.env("THESPADE_LANGUAGE", "it").output().unwrap()
     };
     assert!(start(&[]).status.success());
     let begin = std::time::Instant::now();

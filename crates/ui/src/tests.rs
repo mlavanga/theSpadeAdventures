@@ -990,6 +990,66 @@ fn the_controls_and_the_guide_say_how_to_climb() {
     assert!(rows.any(|row| row.contains("scala di liane") && row.contains("sali")));
 }
 
+/// The guide in the language of this process.
+pub fn guide() -> &'static str {
+    tongue::begin();
+    match ts_i18n::language() {
+        ts_i18n::Language::It => include_str!("../../../GUIDA.md"),
+        ts_i18n::Language::En => include_str!("../../../GUIDE.md"),
+        ts_i18n::Language::Es => include_str!("../../../GUIA.md"),
+    }
+}
+
+/// Word for word, so that nobody looks for a page or an enemy that has another name in the game. `tongue` runs this in every language.
+#[test]
+fn the_guide_calls_everything_by_its_name() {
+    let guide = guide();
+    let is_named = |key: ts_i18n::Key| {
+        let name = ts_i18n::text(key);
+        assert!(guide.contains(name.trim_end_matches('.')), "{}: {name}", key.name());
+    };
+    let mut count = 0;
+    for key in ts_i18n::keys() {
+        let name = key.name();
+        let is_in_the_guide = match name.split('-').collect::<Vec<_>>()[..] {
+            ["eroe" | "persona", _] | ["eroe" | "persona", _, "ruolo"] | ["arma" | "dono", _] => true,
+            // These three have no body yet.
+            ["nemico", enemy] => !["pianta_carnivora", "torretta_laser", "troll_di_pietra"].contains(&enemy),
+            ["difficolta", _] | ["difficolta", _, "nota"] => true,
+            _ => false,
+        };
+        if is_in_the_guide {
+            is_named(key);
+            count += 1;
+        }
+    }
+    assert!(count > 30, "{count}");
+    for name in [
+        "luogo-tana",
+        "luogo-cantiere",
+        "luogo-fangaia",
+        "luogo-radura",
+        "luogo-piazzale",
+        "luogo-trono",
+        "menu-nuova",
+        "menu-continua",
+        "menu-superpoteri",
+        "menu-comandi",
+        "opzioni-titolo",
+        "opzioni-tasti",
+        "opzioni-lingua",
+        "opzione-calma",
+        "opzione-consigli",
+        "opzione-consigli-ancora",
+        "opzione-ritmo",
+        "opzione-fluidita",
+        "opzione-qualita",
+        "invio-afferra",
+    ] {
+        is_named(ts_i18n::Key::find(name).unwrap_or_else(|| panic!("{name}")));
+    }
+}
+
 /// Another source of pictures, sounds or letters has to be named as soon as one of its files is listed.
 #[test]
 fn the_credits_name_everybody_whose_files_are_used() {

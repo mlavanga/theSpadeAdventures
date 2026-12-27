@@ -34,6 +34,8 @@ Ci sono due modi. Il gioco è lo stesso.
    già acceso, un altro doppio clic apre soltanto il gioco nel browser.
    Vanno bene Chrome, Edge, Brave, Firefox e Safari 16.4, o versioni più recenti.
 
+Il gioco parla italiano, inglese e spagnolo. All'inizio usa la lingua del tuo sistema: per cambiarla
+apri Opzioni, poi Lingua.
 I comandi, gli eroi e i superpoteri sono spiegati nel menu del gioco e in "GUIDA.txt".
 [macos] Dove il gioco dice Alt, premi il tasto Opzione (⌥).
 

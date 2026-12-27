@@ -25,7 +25,7 @@ game once around all three (`node e2e/play.mjs --language en`, step `lingua`). A
 
 Left over:
 
-- The window of the server, the entry *Gioca nel browser*, `LEGGIMI.txt` and `GUIDA.md` are Italian only.
+- Since 27 December the window of the server, the instructions in the packages and the guide of the player speak all three as well (`GUIDE.md`, `GUIDA.md`, `GUIA.md`). Only the comments in the configuration and the name of the starter file are still Italian.
 - The app for Android could name its languages to the system (`res/xml/locales_config.xml`), so that they can be chosen there as well: goes with target API 36, baton 3.
 
 ## Design
@@ -63,7 +63,7 @@ Left over:
 - **The scripts read the Italian texts.** Playwright's Chrome says `en-US` unless told otherwise. `openBrowser` (`e2e/tools/browser.mjs`) has to ask for `it-IT`, the emulator for `it`, or every play-through breaks.
 - `crates/i18n/src/lint.rs` looks for texts that nobody uses in the Italian files. The other two must not need a list of their own.
 - `ts_core` belongs to the integrator: one field, no other change there.
-- `GUIDA.md` and `LEGGIMI.txt` stay Italian for now. Short versions in English and Spanish only if time is left.
+- Whoever changes `GUIDA.md` or `leggimi.txt` changes their two neighbours as well: tests compare form, names and numbers.
 
 ## Done when
 

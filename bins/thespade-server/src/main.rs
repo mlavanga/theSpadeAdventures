@@ -1,7 +1,8 @@
 //! `thespade-server`: serves the game to every device of the home network and keeps the one saved game (plan 6.6 and 6.7).
 //!
 //! `site` gives out the files, `api` the saved game and the settings. One more request: a route in `api::router` and a line in the table of its
-//! head comment. One more entry of the configuration: `config`. What the player reads on the console: `texts/it.toml`.
+//! head comment. One more entry of the configuration: `config`. What the player reads on the console, in three languages:
+//! `texts/`.
 
 mod api;
 mod arguments;

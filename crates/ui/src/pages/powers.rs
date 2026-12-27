@@ -307,10 +307,10 @@ mod tests {
         }
     }
 
-    /// The guide has the same list as the game.
+    /// The guide has the same list as the game. `tests::tongue` runs this in every language.
     #[test]
     fn the_guide_lists_every_superpower() {
-        let guide = include_str!("../../../../GUIDA.md");
+        let guide = crate::tests::guide();
         let settings = ts_core::Settings::default();
         for hero in HeroId::ALL {
             for (control, id) in CONTROLS.into_iter().zip(hero.powers()) {
@@ -324,7 +324,7 @@ mod tests {
                     data.energy,
                     data.recharge,
                 );
-                assert!(guide.contains(&line), "GUIDA.md has no line\n{line}");
+                assert!(guide.contains(&line), "the guide has no line\n{line}");
             }
         }
     }
