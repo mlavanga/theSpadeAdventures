@@ -252,6 +252,23 @@ mod tests {
         }
     }
 
+    /// The petals on a vine take their colour from one place of its picture (`SMOOTH` in `ts_flora`): there it is brighter than elsewhere.
+    #[test]
+    fn the_picture_of_the_vine_has_a_bright_place_for_petals() {
+        let vine = vine();
+        let texels = vine.data.as_ref().unwrap()[..4 * 256 * 256].as_chunks::<4>().0;
+        let light = |x: usize, y: usize| f32::from(texels[y * 256 + x][1]) / 255.0;
+        let mean = (0..256 * 256).map(|i| light(i % 256, i / 256)).sum::<f32>() / 65536.0;
+        let (x, y) = ((0.872 * 256.0) as usize, (0.690 * 256.0) as usize);
+        for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let here = light(x + i, y + j);
+            assert!(
+                here > 0.77 && here > 1.18 * mean,
+                "{here} at {x} {y}, {mean} on average"
+            );
+        }
+    }
+
     #[test]
     fn moss_has_cushions_with_dark_cracks_between_them() {
         let patterns = patterns(&photos::tests::photo("moss")).unwrap();

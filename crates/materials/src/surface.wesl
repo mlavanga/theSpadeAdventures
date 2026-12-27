@@ -677,8 +677,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let air = air_before(in, far);
     @if(GLOW) {
         let pulse = 0.8 + 0.2 * sin(globals.time * 2.2 - in.world.y * 1.4);
+        // Leaves and fibres glow green, and a petal in its own colour: with green light on it, red looks like dry wood.
+        let petal = saturate(6.0 * (in.tint.r - in.tint.g) - 1.2);
+        let own = in.tint.rgb * (dot(light.glow.rgb, vec3(1.0)) / max(dot(in.tint.rgb, vec3(1.0)), 0.1));
         // It reaches through the haze.
-        lit += light.glow.rgb * ((0.35 + 0.65 * base.a) * pulse * (0.6 + 0.8 * edge)) * (2.5 - 1.5 * air.a);
+        lit += mix(light.glow.rgb, own, petal) * ((0.35 + 0.65 * base.a) * pulse * (0.6 + 0.8 * edge)) * (2.5 - 1.5 * air.a);
     }
     return finish(lit, in.position, air);
 }

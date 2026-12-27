@@ -21,9 +21,14 @@ const GREEN: Vec3 = vec3(0.50, 0.72, 0.22);
 /// Leaves in the shade and in the light.
 const LEAF: Vec3 = vec3(0.30, 0.62, 0.12);
 const FRESH: Vec3 = vec3(0.62, 0.98, 0.20);
-const PETAL: Vec3 = vec3(1.0, 0.17, 0.05);
-const EDGE: Vec3 = vec3(1.0, 0.38, 0.12);
-const HEART: Vec3 = vec3(1.0, 0.86, 0.20);
+/// A petal at its sides and at its tip, and the middle of the flower. In bright light the picture loses its colours, so they are deeper than they
+/// look. The shader finds them by how much more red than green they are, and lets them glow in their own colour.
+const PETAL: Vec3 = vec3(0.56, 0.035, 0.008);
+const EDGE: Vec3 = vec3(0.86, 0.15, 0.025);
+const HEART: Vec3 = vec3(1.0, 0.56, 0.06);
+/// Where the picture of the vine is brightest and has no fibres, or a petal would look like a piece of wood. `ts_materials` paints it, and a test
+/// there looks at this place.
+const SMOOTH: Vec2 = vec2(0.872, 0.690);
 /// Freshly peeled wood, and what ties it.
 const RUNG: Vec3 = vec3(1.0, 0.84, 0.58);
 const LASHING: Vec3 = vec3(0.60, 0.48, 0.28);
@@ -313,41 +318,62 @@ impl GrabVine {
         self.blade(corners, normal, half(6, 7));
     }
 
-    /// Six rounded petals around a yellow middle.
+    /// Five rounded petals around a yellow middle, each hollow like a spoon.
     fn flower(&mut self, center: Vec3, facing: Vec3, size: f32) {
+        const PETALS: usize = 5;
         let (side, other) = crate::geometry::across(facing);
-        for i in 0..6 {
+        // One looks at its front, and light also comes through a petal. Only of the one that hangs down one sees the back.
+        let front = if facing.y < -0.5 { -facing } else { facing };
+        for i in 0..PETALS {
+            // `turn` goes across a petal, whose sides are at -0.5 and 0.5.
             let place = |turn: f32, away: f32, up: f32| {
-                let angle = TAU * (i as f32 + turn) / 6.0;
+                let angle = TAU * (i as f32 + turn) / PETALS as f32;
                 let out = side * libm::cosf(angle) + other * libm::sinf(angle);
-                center + (out * away + facing * up) * size
+                (out * away + facing * up) * size
+            };
+            let hollow = place(0.0, 0.55, 0.13);
+            let mut petal = |corners: &[(Vec3, Vec3)], faces: &[[u32; 3]]| {
+                let first = self.geometry.positions.len() as u32;
+                for (corner, color) in corners {
+                    // Its rim leans towards its middle, and all petals lean towards the middle of the flower.
+                    let lean = (hollow - *corner) * (0.9 / size) - hollow * (0.35 / size);
+                    let normal = (front + lean - facing * lean.dot(facing) + Vec3::Y * 0.4).normalize_or(Vec3::Y);
+                    self.geometry
+                        .vertex(center + *corner, normal, SMOOTH, tint(*color, 1.0));
+                }
+                for [a, b, c] in faces.iter().map(|face| face.map(|corner| first + corner)) {
+                    self.geometry.indices.extend([a, b, c, a, c, b]);
+                }
             };
             if self.is_plain {
-                let edge = PETAL.lerp(EDGE, 0.5);
+                let edge = PETAL.lerp(EDGE, 0.6);
                 let corners = [
-                    (place(0.0, 0.05, 0.06), HEART),
-                    (place(-0.36, 1.0, 0.28), edge),
-                    (place(0.36, 1.0, 0.28), edge),
+                    (place(0.0, 0.05, 0.05), HEART),
+                    (place(-0.37, 1.0, 0.28), edge),
+                    (place(0.37, 1.0, 0.28), edge),
                 ];
-                self.blade(corners, facing, [[0, 1, 2]]);
+                petal(&corners, &[[0, 1, 2]]);
                 continue;
             }
             let corners = [
-                (place(0.0, 0.05, 0.06), HEART),
-                (place(-0.44, 0.62, 0.32), PETAL),
-                (place(-0.18, 0.98, 0.24), EDGE),
-                (place(0.18, 0.98, 0.24), EDGE),
-                (place(0.44, 0.62, 0.32), PETAL),
+                (place(0.0, 0.05, 0.05), HEART),
+                (place(-0.42, 0.50, 0.27), PETAL),
+                (place(-0.30, 0.90, 0.31), EDGE),
+                (place(0.0, 1.08, 0.18), EDGE),
+                (place(0.30, 0.90, 0.31), EDGE),
+                (place(0.42, 0.50, 0.27), PETAL),
             ];
-            self.blade(corners, facing, [[0, 1, 2], [0, 2, 3], [0, 3, 4]]);
+            petal(&corners, &[[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]]);
         }
+        let first = self.geometry.uvs.len();
         self.geometry.disc(
-            center + facing * (0.17 * size),
+            center + facing * (0.15 * size),
             facing,
             0.19 * size,
             if self.is_plain { 4 } else { 6 },
             tint(HEART, 1.0),
         );
+        self.geometry.uvs[first..].fill(SMOOTH.to_array());
     }
 
     /// Bends the vine so that its lower end is at `tip`.
@@ -542,7 +568,7 @@ mod tests {
             let green = |color: &&crate::Tint| color[1] > color[0] && color[1] > color[2];
             let greens = mesh.colors.iter().filter(green).count() as f32 / mesh.colors.len() as f32;
             assert!((0.15..0.75).contains(&greens), "{greens} of it is green");
-            let is_petal = |color: &crate::Tint| color[0] > 240 && color[1] < 160 && color[2] < 80;
+            let is_petal = |color: &crate::Tint| color[0] > 130 && color[1] < color[0] / 4 && color[2] < 20;
             let petals = mesh
                 .colors
                 .iter()
