@@ -265,10 +265,15 @@ impl Plate {
     }
 }
 
-/// The words of every hint for somebody who plays with his fingers.
+/// The words of every hint for somebody who plays like this.
 #[cfg(test)]
-pub fn for_fingers(hero: &Hero) -> Vec<String> {
-    let words = ALL.map(|hint| hint.by_finger(hero).map_or(hint.about().text, |(_, words)| words));
+pub fn told(hero: &Hero, means: ts_contracts::Means) -> Vec<String> {
+    let by_finger = |hint: Hint| {
+        (means == ts_contracts::Means::Touch)
+            .then(|| hint.by_finger(hero))
+            .flatten()
+    };
+    let words = ALL.map(|hint| by_finger(hint).map_or(hint.about().text, |(_, words)| words));
     words.map(|words| text(words).into_owned()).into()
 }
 
@@ -371,7 +376,8 @@ pub fn arrange(form: Res<Form>, plate: Res<Plate>, mut shapes: Shapes) {
     shapes.node(
         plate.text,
         Node {
-            max_width: px(form.pick(390.0, 280.0)),
+            // Some more than the longest of them needs: the engine rounds the box to whole pixels after it has measured the words.
+            max_width: px(form.pick(390.0, 292.0)),
             ..default()
         },
     );

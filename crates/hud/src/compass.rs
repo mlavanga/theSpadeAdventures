@@ -62,7 +62,7 @@ pub struct Compass {
     seeds: [Entity; SEEDS as usize],
 }
 
-/// Gives back its ground, for whatever hangs below it.
+/// Gives back its place, for whatever stands there instead of it.
 pub fn hang(commands: &mut Commands, root: Entity) -> Entity {
     let place = commands.spawn((Node::default(), Pickable::IGNORE, ChildOf(root))).id();
     let ground = dark(Dark::Middle, 0.88);
@@ -220,7 +220,7 @@ pub fn hang(commands: &mut Commands, root: Entity) -> Entity {
         row,
         seeds,
     });
-    board
+    place
 }
 
 fn width(form: Form) -> f32 {
@@ -491,6 +491,8 @@ pub fn show(
     for (letter, at) in compass.letters {
         brush.show(letter, (at + turned).abs() < half - 11.0);
     }
+    // Nobody looks for the way while a lord is there, and the tallest one had his head behind it.
+    brush.show(compass.board, rival.0.is_none());
     let place = at.0;
     brush.show(compass.marker, place.is_some());
     brush.show(compass.press, place.is_some());
@@ -633,11 +635,10 @@ pub fn show_target(
             let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
             let part = |node: Entity| nodes.get(node).map(|(node, _)| size(node)).unwrap_or_default();
             // Hidden ones have a size as well.
-            let below = match rival.0 {
-                Some(_) => part(plate.ground()),
-                None => part(compass.target),
+            let [board, below] = match rival.0 {
+                Some(_) => [Vec2::ZERO, part(plate.ground())],
+                None => [compass.board, compass.target].map(part),
             };
-            let board = part(compass.board);
             let middle = Vec2::new(0.5 * board.x.max(below.x), form.pick(28.0, 13.0) + board.y + below.y);
             let taken = Taken::by(*form, line.room(*form, &task, &nodes), middle);
             let waist = eye.see(transform.translation + Vec3::Y * 0.5 * height);

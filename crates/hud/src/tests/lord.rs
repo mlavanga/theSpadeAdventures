@@ -70,9 +70,13 @@ fn a_lord_has_a_wide_bar_with_his_name_and_the_small_one_gives_way() {
         let small = test.0.world().resource::<compass::Compass>().target();
         assert!(test.is_seen(small) && !test.is_seen(test.plate().ground()));
 
+        let compass = test.0.world().resource::<compass::Compass>().ground();
+        assert!(test.is_seen(compass));
+
         let lord = test.rise(EnemyKind::Mapinguari, 9.0);
         assert!(test.shows("Mapinguari") && test.is_seen(test.plate().ground()));
         assert!(!test.is_seen(small), "{means:?}: one bar is enough");
+        assert!(!test.is_seen(compass), "{means:?}: it would cover his head");
         // It needs the place of the task, and he knows what to do.
         assert!(!test.shows(&task), "{means:?}");
         test.play(1.0);
@@ -93,7 +97,7 @@ fn a_lord_has_a_wide_bar_with_his_name_and_the_small_one_gives_way() {
         // Without him the spider has its own bar, and there is a task again.
         test.set(BossFight(None));
         assert!(test.is_seen(small) && !test.is_seen(test.plate().ground()));
-        assert!(test.shows(&task));
+        assert!(test.shows(&task) && test.is_seen(compass));
     }
 }
 

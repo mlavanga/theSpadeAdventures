@@ -1,7 +1,7 @@
-//! The lord of a zone, as long as the hero fights him: his name and his life below the compass, as wide as nobody else's, with a mark where he
-//! changes the way he fights.
+//! The lord of a zone, as long as the hero fights him: his name and his life at the top in the middle, as wide as nobody else's, with a mark
+//! where he changes the way he fights.
 //!
-//! What stands there otherwise gives way to him: the bar of whoever the hero aims at, the journey and the task.
+//! What stands there otherwise gives way to him: the compass, the bar of whoever the hero aims at, the journey and the task.
 
 use bevy::prelude::*;
 use ts_contracts::{BossFight, Enemy, Life};
@@ -40,10 +40,10 @@ impl Plate {
     }
 }
 
-/// `board` is the ground of the compass: whatever that has to say, he comes below it.
-pub fn hang(commands: &mut Commands, board: Entity) {
+/// `place` is that of the compass, which is gone as long as he is there.
+pub fn hang(commands: &mut Commands, place: Entity) {
     let ground = (Node::default(), dark(Dark::Middle, 0.88), Pickable::IGNORE);
-    let ground = commands.spawn((ground, ChildOf(board))).id();
+    let ground = commands.spawn((ground, ChildOf(place))).id();
     // From below, so that the name comes last and the engine draws the rest at once.
     let (track, [ghost, life]) = bar(commands, ground, [BEHIND, LIFE]);
     let marks = std::array::from_fn(|_| {
@@ -74,17 +74,18 @@ fn mark(share: f32) -> Node {
     }
 }
 
-/// Between the compass and the notes, which stand at 162 with keys and go down to 132 with fingers.
+/// Above the notes, which stand at 162 with keys and go down to 132 with fingers.
 pub fn arrange(form: Res<Form>, plate: Res<Plate>, mut shapes: Shapes) {
-    let width = form.pick(600.0, 330.0);
-    let beside = form.pick(60.0, 26.0);
+    // On a small phone the bars of the hero end 174 to the left of the middle.
+    let width = form.pick(600.0, 312.0);
+    let beside = form.pick(60.0, 14.0);
     shapes.node(
         plate.ground,
         Node {
             position_type: PositionType::Absolute,
-            top: percent(100),
+            top: px(0),
             left: percent(50),
-            margin: UiRect::new(px(-0.5 * width - beside), px(0), px(form.pick(7.0, 3.0)), px(0)),
+            margin: UiRect::left(px(-0.5 * width - beside)),
             padding: UiRect::axes(px(beside), px(form.pick(5.0, 3.0))),
             flex_direction: FlexDirection::ColumnReverse,
             align_items: AlignItems::Center,

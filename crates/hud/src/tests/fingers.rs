@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 use bevy::audio::AudioPlugin;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::WgpuSettings;
+use bevy::text::TextLayoutInfo;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{ExitCondition, WindowResolution};
 use bevy::winit::WinitPlugin;
@@ -249,6 +250,9 @@ fn the_bar_of_a_lord_has_its_place_on_every_screen() {
         let (ground, track) = (ground.expect("it is there"), track.expect("it is there"));
         let share = track.width() / glass.size.x;
         assert!(share > 0.33, "a wide bar: {share} of {}", glass.size);
+        // He is so tall that his head comes near to it.
+        let deep = ground.max.y / glass.size.y;
+        assert!(deep < 0.17, "{deep} of the height of {}", glass.size);
         assert!((track.center().x - 0.5 * glass.size.x).abs() < 1.0, "{track:?}");
         // No other bar and no word lies on its ground, and none of its own is beside it.
         let own = glass.test.0.world().resource::<crate::lord::Plate>().name();
@@ -776,7 +780,7 @@ fn every_hint_has_words_for_fingers_without_any_key() {
         id: HeroId::Ambra,
         held: 0,
     };
-    for words in hints::for_fingers(&hero) {
+    for words in hints::told(&hero, Means::Touch) {
         let words = words.to_lowercase();
         for key in ["clic", "invio", "tasto", "tab", "maiusc", "alt ", "premi"] {
             assert!(!words.contains(key), "{words}");
@@ -789,6 +793,45 @@ fn every_hint_has_words_for_fingers_without_any_key() {
                 || words.starts_with("la luce"),
             "{words}"
         );
+    }
+}
+
+/// The engine measures the words first and then rounds their box to whole pixels. Words that fit it to a part of a pixel are broken once more
+/// after that, and the last one hangs below: "Tocca in volo per afferrare un'altra liana" did so on a phone.
+#[test]
+fn the_box_of_a_hint_is_as_high_as_its_words() {
+    let screens = SCREENS.map(|screen| (screen, Means::Touch));
+    let desks = [
+        (1280, 720, 1.0),
+        (1366, 768, 1.0),
+        (1920, 1080, 1.0),
+        (2560, 1440, 1.25),
+    ];
+    let heroes: Vec<_> = HeroId::ALL
+        .iter()
+        .flat_map(|id| [0, 1].map(|held| Hero { id: *id, held }))
+        .collect();
+    for (screen, means) in screens.into_iter().chain(desks.map(|desk| (desk, Means::Keys))) {
+        let mut glass = Glass::new(screen);
+        if means == Means::Keys {
+            let scale = (glass.size / Vec2::new(1280.0, 720.0)).min_element();
+            glass.test.set(UiScale(scale));
+            glass.test.set(means);
+        }
+        glass.test.play(0.2);
+        let (_, _, node) = glass.test.0.world().resource::<hints::Plate>().parts();
+        for words in heroes.iter().flat_map(|hero| hints::told(hero, means)) {
+            let mut text = glass.test.0.world_mut().get_mut::<Text>(node).expect("it has words");
+            text.0.clone_from(&words);
+            glass.test.0.update();
+            let world = glass.test.0.world();
+            let has = world.get::<ComputedNode>(node).expect("it has a box").size.y;
+            let needs = world.get::<TextLayoutInfo>(node).expect("it is laid out").size.y;
+            assert!(
+                has > 1.0 && needs < has + 2.0,
+                "\"{words}\" has {has} of {needs} pixels on {screen:?}"
+            );
+        }
     }
 }
 

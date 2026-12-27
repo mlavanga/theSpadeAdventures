@@ -65,6 +65,7 @@ fn everything_has_its_place_in_every_language() {
         "tests::fingers::the_story_leaves_the_line_of_the_quest_free",
         "tests::fingers::a_hint_leaves_the_story_free_while_an_enemy_is_there",
         "tests::fingers::the_arrow_of_an_enemy_leaves_the_compass_and_his_name_free",
+        "tests::fingers::the_box_of_a_hint_is_as_high_as_its_words",
     ];
     run(&tests, &[Language::En, Language::Es]);
 }
@@ -125,7 +126,8 @@ fn the_display_changes_its_language_as_a_whole() {
             let italian = begin(Language::It).words();
             for language in [Language::En, Language::Es] {
                 let words = begin(language).words();
-                assert!(words.len() > 4 && words != italian, "{name}: {words:?}");
+                // A lord has the place of the compass, with its words: that leaves his name, what to do, and the level of the hero.
+                assert!(words.len() >= 3 && words != italian, "{name}: {words:?}");
                 let mut glass = begin(Language::It);
                 let before = nodes(&mut glass);
                 for (language, words) in [(language, &words), (Language::It, &italian)] {
