@@ -5,7 +5,9 @@ It asks for no permissions and keeps its saved game on the device.
 
 **The simplest way** needs neither a cable nor this project: open the [latest release](https://github.com/mlavanga/theSpadeAdventures/releases/latest) on the
 phone or tablet, tap `TheSpade-android.apk`, allow the browser to install apps (*Installa app sconosciute*), install. If an app that was built on a laptop with
-the test key is still there, remove it first: Android replaces an app only by one with the same signature.
+the test key is still there, remove it first: Android replaces an app only by one with the same signature. The app from Google Play has a signature of its own
+as well (version 1.0.1 is there for review since 27 December 2026). Take one of the two and stay with it: whoever changes has to remove the first one, and the saved
+game goes with it.
 
 The rest of this page is for the app that you have built yourself, `dist/TheSpade-android.apk`.
 
@@ -44,7 +46,7 @@ adb shell am start -n thespade.adventures/android.app.NativeActivity
 
 | `adb install` says | What to do |
 |---|---|
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The older version was made on another computer: `adb uninstall thespade.adventures` (its saved game goes too), then install again |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The older version was made on another computer or comes from Google Play: `adb uninstall thespade.adventures` (its saved game goes too), then install again |
 | `INSTALL_FAILED_VERSION_DOWNGRADE` | The phone already has a newer version, and Android never goes back: keep that one |
 | `INSTALL_FAILED_USER_RESTRICTED` | Xiaomi: switch on *Install via USB* in the developer options (*Installa tramite USB*), or take the way without a cable below |
 | It waits | The phone shows a question of *Play Protect*: *More details → Install anyway* |
