@@ -1,8 +1,8 @@
 # The quality gates and the package for players on Windows, macOS and Linux. All work is done by `cargo xtask`, so whatever happens here
 # can be repeated on any computer with the same commands.
 #
-# Starts only by hand (Actions, CI, "Run workflow"): in a private repository every run uses up the free minutes of the account, and Windows and
-# macOS cost several times as much as Linux. To check every change without being asked, add `push:` and `pull_request:` below.
+# Starts only by hand (Actions, CI, "Run workflow"): a run keeps six computers busy for up to two hours. They cost nothing as long as the
+# repository is public. To check every change without being asked, add `push:` and `pull_request:` below.
 name: CI
 
 on:
@@ -48,6 +48,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
           key: crates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      # For the tests of the scripts that play on a phone. No browser is downloaded. Without it these tests are left out, and the gates say so.
+      - run: npm --prefix e2e ci
+        if: runner.os == 'Linux'
       - run: cargo xtask ci --quick
 
   package:
