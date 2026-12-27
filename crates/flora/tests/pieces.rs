@@ -261,13 +261,22 @@ fn nobody_gets_caught_among_the_bones() {
     let is_bone = |thing: &&Thing| matches!(thing.kind, Kind::Ribs | Kind::Skull);
     let bones: Vec<&Thing> = things(&forest).filter(is_bone).collect();
     assert_eq!(bones.len(), 5);
-    let mut wrong = Vec::new();
-    for bone in bones {
+    let (mut wrong, mut runs) = (Vec::new(), 0);
+    for bone in &bones {
         let (at, kind) = (flat(bone.at), bone.kind);
         for i in 0..24 {
             let way = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 24.0);
             let ahead = vec3(way.x, 0.0, way.y) * 6.0;
-            let mut hero = Mover::at(Shape::HERO, forest.land.on(at - way * 5.0) + Vec3::Y * 0.05);
+            let start = at - way * 5.0;
+            // Nobody begins inside of the next chest.
+            if bones
+                .iter()
+                .any(|other| flat(other.at).distance(start) < other.footprint())
+            {
+                continue;
+            }
+            runs += 1;
+            let mut hero = Mover::at(Shape::HERO, forest.land.on(start) + Vec3::Y * 0.05);
             (0..70).for_each(|_| hero.walk(&solids, &mut nearby, ahead));
             let near = flat(hero.feet);
             let past = (near - at).dot(way);
@@ -285,5 +294,48 @@ fn nobody_gets_caught_among_the_bones() {
             }
         }
     }
+    assert!(runs > 100, "{runs} runs");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A leap or a vine may end on top of a chest. From there he falls between the ribs or stands on something, and gets away with the keys alone.
+#[test]
+fn nobody_who_falls_into_a_chest_stays_there() {
+    let forest = Forest::grow(WorldData::of_the_game());
+    let solids = forest.solids();
+    let mut nearby = Nearby::default();
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    for bone in things(&forest).filter(|thing| matches!(thing.kind, Kind::Ribs | Kind::Skull)) {
+        let ahead = flat(bone.ahead).normalize();
+        for (along, across) in (-7..=7).flat_map(|along| (-6..=6).map(move |across| (along, across))) {
+            let place = ahead * (along as f32 / 12.0 * bone.length.max(bone.size * 2.0))
+                + ahead.perp() * (across as f32 / 10.0 * bone.size);
+            let from = forest.land.on(flat(bone.at) + place) + Vec3::Y * (bone.size + 0.8);
+            let mut hero = Mover::at(
+                Shape {
+                    gravity: 14.0,
+                    ..Shape::HERO
+                },
+                from,
+            );
+            (0..90).for_each(|_| hero.walk(&solids, &mut nearby, Vec3::ZERO));
+            tried += 1;
+            let far = (0..16).map(|i| {
+                let way = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 16.0) * 6.0;
+                let mut other = hero.clone();
+                (0..90).for_each(|_| other.walk(&solids, &mut nearby, vec3(way.x, 0.0, way.y)));
+                flat(other.feet - hero.feet).length()
+            });
+            let far = far.fold(0.0, f32::max);
+            if far < 2.0 {
+                let up = hero.feet.y - forest.land.on(flat(hero.feet)).y;
+                wrong.push(format!(
+                    "{:?} of {:.2} m: {along} along, {across} across, {up:.2} m up, {far:.2} m",
+                    bone.kind, bone.size
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
 }

@@ -22,6 +22,12 @@ const ROOM: f32 = 0.15;
 pub(crate) const LEAST_ROOM: f32 = 0.02;
 /// The room grows from the least to the usual one over this distance from both ends of a way.
 const NARROW: f32 = 0.8;
+/// Out of a place that is too narrow, such as the start beside a trunk, every way leads so far.
+const CLOSE: f32 = 0.7;
+/// Whoever stands on a stone or a fallen trunk goes at most so far on top of it before he gets down, and rather a shorter way: one up there
+/// counts for so much more.
+const ON_TOP: f32 = 4.0;
+const BALANCE: f32 = 1.5;
 
 /// Where a way ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +46,8 @@ pub struct Ways {
     search: u32,
     open: BinaryHeap<(Reverse<u32>, u32)>,
     path: Vec<Vec3>,
+    /// How far somebody leaps down from a stone or a trunk where his way begins.
+    drop: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -52,6 +60,8 @@ struct Cell {
     from: u8,
     is_free: bool,
     is_done: bool,
+    /// Whoever comes from the stone or the trunk on which the way begins passes on top of it, and nobody else.
+    is_on_top: bool,
 }
 
 const NEIGHBOURS: [(i32, i32, u32); 8] = [
@@ -74,7 +84,14 @@ impl Ways {
             search: 0,
             open: BinaryHeap::with_capacity(4096),
             path: Vec::with_capacity(512),
+            drop: 0.0,
         }
+    }
+
+    /// For somebody who gets down by himself from a stone or a fallen trunk on which he has landed, if the ground is at most `drop` metres
+    /// below him. Without this his ways begin only where the ground goes on. A platform nobody leaves, however low it is.
+    pub fn with_drop(self, drop: f32) -> Self {
+        Self { drop, ..self }
     }
 
     /// Height of the ground or of the platform at `place` for somebody who comes from `apart` metres away and from the height
@@ -83,8 +100,37 @@ impl Ways {
         self.ground.level(solids, place, apart)
     }
 
-    /// Whether a body can run straight from one place to another. Both are places for its soles.
+    /// Whether somebody who stands at `from` gets on to a place right beside it without leaving what carries him: over the ground or a
+    /// platform, but not over its rim. From a stone or a trunk he may also leap down there.
+    pub fn leads_on(&self, solids: &Solids, from: Vec3, to: Vec3) -> bool {
+        let (place, apart) = (to.with_y(from.y), flat(to - from).length());
+        self.height(solids, place, apart, false).is_some()
+            || self.is_perch(solids, from) && self.height(solids, place, apart, true).is_some()
+    }
+
+    /// Whether somebody with his soles there has to get down from a stone or a trunk before he gets anywhere, and does.
+    pub(crate) fn is_perch(&self, solids: &Solids, soles: Vec3) -> bool {
+        self.ground.is_perch(solids, soles, self.drop)
+    }
+
+    /// The same as [`Self::level`], but whoever is still on top of a stone or a trunk may leap down.
+    fn height(&self, solids: &Solids, place: Vec3, apart: f32, is_on_top: bool) -> Option<f32> {
+        let level = self.ground.level(solids, place, apart);
+        if is_on_top {
+            level.or_else(|| self.ground.below(solids, place, self.drop))
+        } else {
+            level
+        }
+    }
+
+    /// Whether a body can run straight from one place to another. Both are places for its soles. On a stone or a trunk the way may begin
+    /// with a leap down.
     pub fn is_clear(&self, solids: &Solids, from: Vec3, to: Vec3) -> bool {
+        self.is_straight(solids, from, to, false)
+            || self.is_perch(solids, from) && self.is_straight(solids, from, to, true)
+    }
+
+    fn is_straight(&self, solids: &Solids, from: Vec3, to: Vec3, mut is_on_top: bool) -> bool {
         const PIECE: f32 = 0.25;
         let way = flat(to - from);
         let length = way.length();
@@ -93,11 +139,17 @@ impl Ways {
         let arrives = (1..=pieces as u32).all(|piece| {
             let gone = length * piece as f32 / pieces;
             let place = (from + way * (piece as f32 / pieces)).with_y(level);
-            let Some(height) = self.ground.level(solids, place, length / pieces) else {
+            let Some(height) = self.height(solids, place, length / pieces, is_on_top) else {
                 return false;
             };
-            level = height;
-            self.ground.is_free(place.with_y(level), room(gone.min(length - gone)))
+            let room = room(gone.min(length - gone));
+            let is_free = self.ground.is_free(place.with_y(height), room);
+            if is_on_top && !is_free {
+                // What he stands on is still below him.
+                return gone < ON_TOP && self.ground.is_free(place, room);
+            }
+            (level, is_on_top) = (height, false);
+            is_free
         });
         // The goal lies on what the way leads to, not above or below it.
         arrives && (level - to.y).abs() < 1.0
@@ -188,6 +240,7 @@ impl Ways {
             search: self.search,
             level: from.y,
             is_free: true,
+            is_on_top: self.is_perch(solids, from),
             ..Cell::default()
         };
         self.open.push((Reverse(left(start)), start as u32));
@@ -217,30 +270,43 @@ impl Ways {
                     continue;
                 }
                 let next = number(nx, nz);
-                if self.cells[next].search != self.search {
+                let known = self.cells[next];
+                // Where nobody gets through on the ground he still may on top of it.
+                let is_above = here.is_on_top && !(known.is_free || known.is_on_top || known.is_done);
+                if known.search != self.search || is_above {
                     let middle = place(nx, nz).with_y(here.level);
-                    let Some(level) = self.ground.level(solids, middle, *length as f32 / 1000.0) else {
+                    let Some(level) = self.height(solids, middle, *length as f32 / 1000.0, here.is_on_top) else {
                         continue;
                     };
-                    let ends = flat(middle - from).length().min(flat(middle - goal).length());
+                    let gone = flat(middle - from).length();
+                    let ends = gone.min(flat(middle - goal).length());
                     let room = if is_narrow { LEAST_ROOM } else { room(ends) };
+                    let is_free = self.ground.is_free(middle.with_y(level), room);
+                    let is_on_top = here.is_on_top
+                        && !is_free
+                        && (gone < CLOSE || gone < ON_TOP && self.ground.is_free(middle, room));
                     self.cells[next] = Cell {
                         search: self.search,
                         cost: u32::MAX,
-                        level,
-                        is_free: self.ground.is_free(middle.with_y(level), room),
+                        level: if is_on_top { here.level } else { level },
+                        is_free,
+                        is_on_top,
                         ..Cell::default()
                     };
                 }
                 let neighbour = self.cells[next];
-                // Out of a place that is too narrow, such as the start beside a trunk, every way leads.
-                is_open[index] = neighbour.is_free || flat(place(nx, nz) - from).length() < 0.7;
+                is_open[index] = if neighbour.is_on_top {
+                    here.is_on_top
+                } else {
+                    neighbour.is_free || flat(place(nx, nz) - from).length() < CLOSE
+                };
                 // No short cut across a corner that is not free.
                 let is_across = index >= 4 && !(is_open[index - 4] && is_open[(index - 3) % 4]);
                 if !is_open[index] || is_across || neighbour.is_done {
                     continue;
                 }
-                let toil = 1.0 + (neighbour.level - here.level).abs();
+                let least = if neighbour.is_on_top { BALANCE } else { 1.0 };
+                let toil = least + (neighbour.level - here.level).abs();
                 let cost = here.cost + (*length as f32 * toil) as u32;
                 if cost < neighbour.cost {
                     self.cells[next].cost = cost;

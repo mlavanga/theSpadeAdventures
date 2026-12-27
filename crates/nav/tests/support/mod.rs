@@ -13,6 +13,8 @@ pub const RATES: Rates = Rates {
     water: 1.5,
     deep: 0.35,
 };
+/// From stones and trunks that are not higher than this the hero gets down by himself.
+pub const DROP: f32 = 2.5;
 
 pub fn flat(way: Vec3) -> Vec3 {
     way.with_y(0.0)
@@ -150,7 +152,7 @@ impl Plan {
     pub fn grow_with_water(self, water: impl Fn(f32, f32) -> Option<f32>) -> Wood {
         let samples = self.side as usize + 1;
         let solids = Solids::new(self.side, samples, self.height, self.capsules, self.floors).with_water(water);
-        let ways = Ways::new(&solids, Shape::HERO);
+        let ways = Ways::new(&solids, Shape::HERO).with_drop(DROP);
         Wood {
             solids,
             ways,

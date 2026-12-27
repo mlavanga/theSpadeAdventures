@@ -183,6 +183,7 @@ pub struct Help {
 pub struct Fall {
     pub free: f32,
     pub damage: f32,
+    pub down: f32,
 }
 
 #[derive(Debug, Deserialize)]

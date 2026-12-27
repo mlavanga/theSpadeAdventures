@@ -17,6 +17,7 @@ mod chase;
 mod feel;
 mod journey;
 mod people;
+mod stones;
 mod waking;
 mod water;
 

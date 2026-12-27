@@ -31,7 +31,7 @@ pub struct Paths {
 }
 
 pub fn know_the_ways(mut commands: Commands, realm: Res<Realm>, vines: Res<Vines>) {
-    let ways = Ways::new(&realm.solids, crate::hero::shape());
+    let ways = Ways::new(&realm.solids, crate::hero::shape()).with_drop(tuning().fall.down);
     let far = Far::new(&ways, &realm, &vines);
     commands.insert_resource(Paths { ways, far });
 }
@@ -2265,13 +2265,8 @@ impl Step<'_, '_> {
         let before = self.body.mover.velocity;
         if is_dodge {
             let next = self.soles() + velocity * STEP_SECONDS * 2.0;
-            // Nobody rolls off a platform.
-            if self.is_on_ground()
-                && self
-                    .ways
-                    .level(self.solids, next, velocity.length() * STEP_SECONDS * 2.0)
-                    .is_none()
-            {
+            // Nobody rolls off a platform, but off a stone.
+            if self.is_on_ground() && !self.ways.leads_on(self.solids, self.soles(), next) {
                 velocity = Vec3::ZERO;
             }
             self.body.mover.walk(self.solids, self.nearby, velocity);

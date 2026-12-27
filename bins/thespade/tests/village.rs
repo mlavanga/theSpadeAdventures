@@ -90,6 +90,22 @@ impl Play {
         self.hero::<Body>().mover.feet
     }
 
+    /// Whether something solid reaches into his body.
+    fn is_inside_of_something(&mut self) -> bool {
+        let Body { mover, .. } = self.hero::<Body>();
+        let (feet, shape) = (mover.feet, mover.shape);
+        let solids = &self.app.world().resource::<Realm>().solids;
+        let mut near = solids.capsules_in(feet - Vec3::ONE, feet + Vec3::new(1.0, shape.height, 1.0));
+        near.any(|solid| {
+            let (a, way) = (solid.segment.a, solid.segment.b - solid.segment.a);
+            (0..=20).any(|part| {
+                let body = feet + Vec3::Y * (shape.radius + (shape.height - 2.0 * shape.radius) * part as f32 / 20.0);
+                let along = ((body - a).dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                (a + way * along).distance(body) < solid.radius + shape.radius - 0.05
+            })
+        })
+    }
+
     fn stands(&mut self) -> bool {
         self.hero::<Body>().mover.ground.is_some()
     }
@@ -359,7 +375,6 @@ fn what_the_guardians_ask_for_can_be_done_in_this_forest() {
 
 /// A leap or a roll may end on top of a stone or of a fallen trunk.
 #[test]
-#[ignore = "fails: crates/nav finds no way down from more than half a metre. Neither pointer nor roll nor journey leads away, only the keys"]
 fn whoever_stands_on_a_stone_gets_down_with_one_click() {
     let mut play = Play::new(HeroId::Ambra);
     let low: Vec<Vec3> = {
@@ -381,12 +396,13 @@ fn whoever_stands_on_a_stone_gets_down_with_one_click() {
         play.wait(SECOND);
         let from = play.feet();
         let height = from.y - play.ground(from);
-        // Whoever has slid down does not need any help.
-        if !play.stands() || height < 0.3 {
+        // Whoever has slid down does not need any help, and into a tree or between the bars of something nobody gets but by this test.
+        if !play.stands() || height < 0.3 || play.is_inside_of_something() {
             continue;
         }
         tried += 1;
-        let ahead = from + Vec3::X * 6.0;
+        // Towards the middle of the world: its rim is too steep for everybody.
+        let ahead = from - flat(from).normalize() * 6.0;
         play.click(ahead.with_y(play.ground(ahead)));
         play.wait(3 * SECOND);
         if flat(play.feet() - from).length() < 1.0 {

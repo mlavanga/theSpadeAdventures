@@ -13,6 +13,9 @@ pub(crate) const TRACK: f32 = 0.045;
 /// Points from one end of a rib or a tusk to the other.
 pub(crate) const BENDS: usize = 7;
 
+/// Ribs on each side of a chest.
+const PAIRS: usize = 6;
+
 /// A bent bone: where its middle is and how thick it is there, relative to the thing.
 pub(crate) type Bend = (Vec3, f32);
 
@@ -128,22 +131,20 @@ impl Thing {
 
     /// The ribs of a chest that lies on its back, from the spine in the ground to their tips, left and right in turn. Some have broken off.
     pub(crate) fn ribs(&self) -> impl Iterator<Item = [Bend; BENDS]> + use<> {
-        const PAIRS: usize = 6;
         /// Directions in the round of a rib at which it begins, below the ground, and at which it ends.
         const ROUND: (f32, f32) = (-1.35, 1.15);
         let mut rng = Rng::new(self.seed, "ribs");
         let (thing, aside) = (*self, self.aside());
         (0..2 * PAIRS).map(move |index| {
-            let share = ((index / 2) as f32 + 0.5) / PAIRS as f32;
+            let (foot, high) = thing.pair(index / 2);
             let side = if index % 2 == 0 { 1.0 } else { -1.0 };
-            let high = thing.size * libm::sinf(PI * (0.2 + 0.62 * share)) * rng.range(0.88, 1.0);
+            let high = high * rng.range(0.88, 1.0);
             let end = if rng.chance(0.25) {
                 rng.range(-0.3, 0.3)
             } else {
                 ROUND.1
             };
             let lean = rng.range(0.16, 0.32);
-            let foot = thing.ahead * ((0.5 - share) * thing.length);
             std::array::from_fn(|bend| {
                 let way = bend as f32 / (BENDS - 1) as f32;
                 let (sin, cos) = libm::sincosf(ROUND.0 + (end - ROUND.0) * way);
@@ -151,6 +152,23 @@ impl Thing {
                 let place = foot + aside * (side * 0.42 * high * cos) + Vec3::Y * up - thing.ahead * (lean * up);
                 (place, high * (0.052 - 0.027 * way))
             })
+        })
+    }
+
+    /// Where a pair of ribs begins at the spine, and how high it can be: the middle ones are the highest.
+    fn pair(&self, index: usize) -> (Vec3, f32) {
+        let share = (index as f32 + 0.5) / PAIRS as f32;
+        let high = self.size * libm::sinf(PI * (0.2 + 0.62 * share));
+        (self.ahead * ((0.5 - share) * self.length), high)
+    }
+
+    /// The room between two pairs of ribs, up to their tips: a round body in the middle of each, inside of the ribs, and how thick it is.
+    fn chest(&self) -> [(Vec3, f32); PAIRS] {
+        std::array::from_fn(|index| {
+            let (foot, high) = self.pair(index);
+            let (middle, radius) = (0.54 * high, 0.34 * high);
+            // The ribs lean back by a quarter of their height.
+            (foot + Vec3::Y * middle - self.ahead * (0.24 * middle), radius)
         })
     }
 
@@ -241,6 +259,11 @@ impl Thing {
                     let [from, middle, to] = [0, BENDS / 2, BENDS - 1].map(|bend| rib[bend]);
                     add(from.0, middle.0, 1.6 * middle.1);
                     add(middle.0, to.0, 1.6 * middle.1);
+                }
+                // Nobody is slim enough to walk through it. Whoever leaps onto it must not fall in between either: he would never get out.
+                for pairs in self.chest().windows(2) {
+                    let [(from, one), (to, other)] = [pairs[0], pairs[1]];
+                    add(from, to, one.min(other));
                 }
             }
             Kind::Skull => {
