@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { inflateSync } from 'node:zlib'
 import { lookInto, startWitness } from '../tools/witness.mjs'
 
 /** A server with a page and one file, and a witness in front of it. */
@@ -59,15 +60,18 @@ test('a page answers orders, and one that is on its way out is not asked any mor
   await assert.rejects(order('fails'), /not here/)
 }))
 
-test('as long as the game cannot be seen, it is tried with other canvases', () => between(async ({ witness, results }) => {
+test('it looks at words and plain canvases, goes the way of the game by keys, and tries other canvases as long as the game cannot be seen', () => between(async ({ witness, results }) => {
   const isOpaque = page => decodeURIComponent(page).includes('"alpha":false')
+  const isPlain = page => page === 'first' || page.startsWith('/plain')
   let shown = 'first'
-  const helped = []
+  const [helped, pressed] = [[], []]
+  // Two pixels, the lower one first: blue below red
+  const pixels = Buffer.from([0, 0, 255, 255, 255, 0, 0, 255]).toString('base64')
   pageAt(witness.address, (name, page, word) => {
     shown = page
     if (name === 'help') helped.push(word)
-    if (name === 'state') return { value: page === 'first' ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: {} } }
-    return { value: { presents: 5, canvas: [8, 8], colours: [[1, 0, 0, 1]], picture: 'data:image/jpeg;base64,QUJD' } }
+    if (name === 'state') return { value: isPlain(page) ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: {} } }
+    return { value: { presents: 5, canvas: [1, 2], colours: [[1, 0, 0, 1]], pixels } }
   })
   const picture = file => {
     const data = Buffer.alloc(isOpaque(shown) ? 9000 : 900)
@@ -75,9 +79,18 @@ test('as long as the game cannot be seen, it is tried with other canvases', () =
     writeFileSync(file, data)
   }
   const said = []
-  const unseen = await lookInto({ name: 'test', open: () => {}, picture, witness, results, patience: 0.001, say: text => said.push(text) })
+  const way = [{ name: 'title', after: 1, key: 'Enter' }, { name: 'forest', after: 1 }]
+  const unseen = await lookInto({
+    name: 'test', open: () => {}, picture, press: key => async () => { pressed.push(key) }, way, witness, results, patience: 0.001, say: text => said.push(text),
+  })
   assert.deepEqual(unseen, ['game'], said.join('\n'))
-  assert.deepEqual(helped, ['lifted', 'alone', 'copied'])
-  assert.equal(readFileSync(join(results, 'test-opaque-canvas.jpg'), 'utf8'), 'ABC')
-  assert.ok(['test-plain.json', 'test-game.json', 'test-opaque-screen.png'].every(name => readdirSync(results).includes(name)))
+  assert.deepEqual([helped, pressed], [['lifted', 'alone', 'copied'], ['Enter']])
+  const files = readdirSync(results)
+  for (const name of ['words-screen', 'canvas-screen', 'plain-screen', 'game-screen', 'game-canvas', 'way-01-title', 'way-02-forest', 'opaque-screen']) assert.ok(files.includes(`test-${name}.png`), `${name} of ${files}`)
+  assert.ok(['test-plain.json', 'test-game.json'].every(name => files.includes(name)))
+  assert.ok(said.includes('test: closed, the server has the game'), said.join('\n'))
+  // The canvas gives its lowest row first, and a picture begins at the top.
+  const drawn = readFileSync(join(results, 'test-way-02-forest.png'))
+  const at = drawn.indexOf('IDAT')
+  assert.deepEqual([...inflateSync(drawn.subarray(at + 4, at + 4 + drawn.readUInt32BE(at - 4)))], [0, 255, 0, 0, 0, 0, 0, 255])
 }))

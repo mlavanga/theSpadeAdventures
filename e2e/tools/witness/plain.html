@@ -2,20 +2,25 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Canvases</title>
-<!-- Plain canvases of every kind, to learn which of them a browser really shows. Behind them the page is purple, so whatever is not shown is purple. -->
+<!-- Plain canvases of every kind, to learn which of them a browser really shows. Behind them the page is purple, so whatever is not shown is purple.
+     ?only=^2d shows those whose name begins like that, and ?only=^$ none at all: words without any canvas. -->
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #a0f; color: #fff; font: 700 15px sans-serif; }
   #whole { position: fixed; inset: 0; width: 100%; height: 100%; }
+  h1 { position: relative; margin: 14px 14px 0; font-size: 26px; }
   main { position: relative; display: flex; flex-wrap: wrap; gap: 14px; padding: 14px; }
   figure { margin: 0; } figure canvas { display: block; width: 200px; height: 110px; } figcaption { background: #000; padding: 2px 6px; max-width: 188px; }
 </style>
-<canvas id="whole"></canvas>
+<h1>These words are plain text</h1>
 <main></main>
 <script>
   const main = document.querySelector('main')
   const kinds = []
+  const only = new RegExp(new URLSearchParams(location.search).get('only') ?? '')
   const add = (name, canvas, start) => {
-    if (!canvas) {
+    if (!only.test(name)) return
+    if (canvas) document.body.prepend(canvas)
+    else {
       const figure = main.appendChild(document.createElement('figure'))
       canvas = figure.appendChild(document.createElement('canvas'))
       figure.appendChild(document.createElement('figcaption')).textContent = name
@@ -60,8 +65,7 @@
       },
     }
   }
-  const whole = document.getElementById('whole')
-  Object.assign(whole, { width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })
+  const whole = Object.assign(document.createElement('canvas'), { id: 'whole', width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio })
   add('whole page, webgl2, blue', whole, clear('webgl2', { antialias: false }, [0, 0.2, 0.7, 1]))
   add('2d, green', null, canvas => { const pen = canvas.getContext('2d'); return { draw() { pen.fillStyle = '#0a0'; pen.fillRect(0, 0, 200, 110) } } })
   add('webgl, red', null, clear('webgl', {}, [1, 0, 0, 1]))

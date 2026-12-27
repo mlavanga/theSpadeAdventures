@@ -65,17 +65,29 @@
 
   const finished = use => new Promise(done => { waiting = () => done(use()) })
 
-  /** Colours of a few places of what is bound for reading: middle, bottom left, top right, from 0 to 1 with alpha. */
-  function colours(isFloat, [, , width, height]) {
+  /** Pixels of what is bound for reading, the lowest row first. */
+  function read(x, y, width, height, isFloat = false) {
     const pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-    const found = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.8]].map(([x, y]) => {
-      const pixel = isFloat ? new Float32Array(4) : new Uint8Array(4)
-      gl.readPixels(Math.floor(x * width), Math.floor(y * height), 1, 1, gl.RGBA, isFloat ? gl.FLOAT : gl.UNSIGNED_BYTE, pixel)
-      return [...pixel].map(part => Number((isFloat ? part : part / 255).toFixed(3)))
-    })
+    const pixels = new (isFloat ? Float32Array : Uint8Array)(width * height * 4)
+    gl.readPixels(x, y, width, height, gl.RGBA, isFloat ? gl.FLOAT : gl.UNSIGNED_BYTE, pixels)
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack)
-    return found
+    return pixels
+  }
+
+  /** Colours of a few places of it: middle, bottom left, top right, from 0 to 1 with alpha. */
+  const colours = (isFloat, [, , width, height]) => [[0.5, 0.5], [0.2, 0.2], [0.8, 0.8]]
+    .map(([x, y]) => [...read(Math.floor(x * width), Math.floor(y * height), 1, 1, isFloat)].map(part => Number((isFloat ? part : part / 255).toFixed(3))))
+
+  /** Everything on the canvas, as text. `toDataURL` would be shorter, but Safari on the Macs of GitHub has nothing to say there, although the pixels are there. */
+  function whole() {
+    const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+    const pixels = read(0, 0, canvas.width, canvas.height)
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before)
+    let text = ''
+    for (let at = 0; at < pixels.length; at += 0x8000) text += String.fromCharCode(...pixels.subarray(at, at + 0x8000))
+    return btoa(text)
   }
 
   /** Looks at a framebuffer without leaving a trace. */
@@ -149,7 +161,7 @@
   const orders = {
     go: address => { location.href = address },
     /** The last picture on the canvas, with the colours that it really has there. */
-    see: () => finished(() => ({ ...about(), ...look(null, [0, 0, canvas.width, canvas.height]), picture: canvas.toDataURL('image/jpeg', 0.85) })),
+    see: () => finished(() => ({ ...about(), ...look(null, [0, 0, canvas.width, canvas.height]), asImage: `${canvas.toDataURL('image/jpeg').length} letters`, pixels: whole() })),
     trace: () => finished(() => { beginTrace(); return { presents } }),
     state: () => ({ presents, hasCanvas: Boolean(canvas), ...window.__thespade?.state(), plain: window.plain?.() }),
     help: name => helps[name](),

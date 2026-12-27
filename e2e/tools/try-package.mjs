@@ -141,27 +141,28 @@ export function isRich(file) {
   return picture.length > 24 && picture.length / (picture.readUInt32BE(16) * picture.readUInt32BE(20)) > LITTLE
 }
 
-/** Does what the hands name. Whatever fails is said and does not end the trial: the pictures and the saved game tell whether it mattered. */
-function act(command, what, say) {
-  const { status, stdout, stderr, error } = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 60_000 })
+/** Does what the hands name, a command with its words or a function. Whatever fails is said and does not end the trial: the pictures and the saved game tell whether it mattered. */
+async function act(deed, what, say) {
+  if (typeof deed === 'function') return deed().catch(error => say(`  ${what} failed: ${error.message}`))
+  const { status, stdout, stderr, error } = spawnSync(deed[0], deed.slice(1), { encoding: 'utf8', timeout: 60_000 })
   if (stdout?.trim()) say(`  ${stdout.trim()}`)
   if (status !== 0) say(`  ${what} failed: ${String(error?.message ?? stderr).trim().slice(0, 300)}`)
 }
 
 /** Goes the way by the clock: waits, takes a picture, presses the key. Stops as soon as the game has ended by itself. Gives what was wrong with the pictures. */
-async function follow({ way, name: who, id, hands: { picture, press }, results, patience, say, hasEnded = () => false }) {
+export async function follow({ way, name: who, id, hands: { picture, press }, results, patience, say, hasEnded = () => false }) {
   const begin = Date.now()
   const wrong = []
   for (const [i, { name, after, key, hold = 0.09 }] of way.entries()) {
     for (const until = Date.now() + after * 1000 * patience; !hasEnded() && Date.now() < until;) await sleep(Math.min(200, after * 100))
     const file = join(results, `${who}-${String(i + 1).padStart(2, '0')}-${name}.png`)
-    act(picture(file), 'the picture', say)
+    await act(picture(file), 'the picture', say)
     const isSeen = existsSync(file) && isRich(file)
     say(`${who}: ${name} after ${Math.round((Date.now() - begin) / 1000)} s${hasEnded() ? ', but it has ended' : isSeen ? '' : ', there is little to see'}`)
     if (hasEnded()) return wrong
     // It may be played, heard and saved behind a black page.
     if (name === 'forest' && !isSeen) wrong.push(`the forest cannot be seen (${who})`)
-    if (key) act(press(key, hold, id), key, say)
+    if (key) await act(press(key, hold, id), key, say)
   }
   return wrong
 }
@@ -187,7 +188,7 @@ export async function tryGame({ hands, results, patience, say, way = WAY, port =
   const told = ({ code, signal }) => code === null ? `by ${signal}` : `with exit code ${code}`
   const wrong = await follow({ way, name: 'game', id: game.pid, hands, results, patience, say, hasEnded: () => Boolean(end) })
   if (end) return [`the game ended by itself after ${end.after} s ${told(end)}`]
-  act(hands.close(game.pid), 'closing the window', say)
+  await act(hands.close(game.pid), 'closing the window', say)
   for (const until = Date.now() + 30_000 * patience; !end && Date.now() < until;) await sleep(200)
   if (!end) {
     wrong.push('the game does not end when its window is closed')
@@ -227,7 +228,7 @@ export async function tryBrowser({ hands, results, patience, say, way = WAY_IN_A
     await sleep(100)
     if (missing || !id) return [`the browser does not start${missing ? `: ${missing}` : ''}`]
     const wrong = await follow({ way, name: 'browser', id, hands, results, patience, say })
-    act(hands.close(id), 'closing the browser', say)
+    await act(hands.close(id), 'closing the browser', say)
     // A page that is closed hands its game over in the last moment.
     let isSaved = await hasGame(port)
     for (const end = Date.now() + 30_000 * patience; !isSaved && Date.now() < end; isSaved = await hasGame(port)) await sleep(300)
