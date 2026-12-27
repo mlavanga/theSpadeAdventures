@@ -6,6 +6,7 @@ use ts_contracts::course;
 use super::crowd::{View, over};
 use super::*;
 
+mod fight;
 mod flight;
 mod lord;
 mod platform;
@@ -50,6 +51,7 @@ fn standing(soles: Vec3) -> Seen {
         way: Way::Free,
         is_over: false,
         lord: None,
+        rival: None,
     }
 }
 

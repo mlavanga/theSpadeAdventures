@@ -1,24 +1,26 @@
 //! `ts_camera` (engine): the eye of the player. It creates the [`MainCamera`] and moves it, nothing else does.
 //!
-//! [`rig`] follows the hero, [`crowd`] knows how to look over the enemies around him, [`scenes`] holds the views of the title and of the
-//! choice of a hero, [`talk`] the one of a conversation. The next view, for example of a boss or a place, is one more function there and one
-//! more line in [`look`].
+//! [`rig`] follows the hero, [`crowd`] knows how to look over the enemies around him, [`fight`] whom of them he fights, [`scenes`] holds the
+//! views of the title and of the choice of a hero, [`talk`] the one of a conversation. The next view, for example of a boss or a place, is one
+//! more function there and one more line in [`look`].
 //! All numbers are in `assets/data/camera.ron`.
 
 use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
 use serde::Deserialize;
 use ts_contracts::{
-    AppState, Body, BossFight, Enemy, FrameInput, Hero, Intent, Loading, MainCamera, Options, Person, Phase, Realm,
-    Shake, ShowSet, Talk, Vines, Way,
+    Act, AppState, Body, BossFight, Deed, Enemy, FrameInput, Hero, Hunted, Intent, Journey, Loading, MainCamera,
+    Options, Person, Phase, Realm, Shake, ShowSet, Talk, Target, Vines, Way,
 };
 
 mod crowd;
+mod fight;
 mod rig;
 mod scenes;
 mod talk;
 
 use crowd::{Crowd, Foe};
+use fight::{Fight, Quarrel, Rival};
 use rig::{Calm, Duel, Follow, Rig, Seen, Swing};
 use scenes::Scenes;
 use talk::{TalkTuning, over_the_shoulder};
@@ -64,6 +66,7 @@ struct Tuning {
     follow: Follow,
     crowd: Crowd,
     lord: Duel,
+    fight: Fight,
     swing: Swing,
     calm: Calm,
     talk: TalkTuning,
@@ -156,10 +159,12 @@ fn stand_still(
 #[derive(Resource, Default)]
 struct Rush(f32);
 
-type ShownHero = (Entity, &'static Transform, &'static Body, &'static Way);
+type ShownHero = (Entity, &'static Transform, &'static Body, &'static Way, &'static Act);
 /// Whoever is defeated is no `Enemy` any longer: it lies on the ground and hides nobody.
 type IsEnemy = (With<Enemy>, Without<Hero>, Without<MainCamera>);
 type IsPerson = (Without<Hero>, Without<MainCamera>);
+/// Whom the hero fights.
+type Fights<'w> = (Res<'w, BossFight>, Res<'w, Target>, Res<'w, Hunted>);
 
 fn look(
     time: Res<Time>,
@@ -168,13 +173,14 @@ fn look(
     (scenes, beams, talk): (Res<Scenes>, Res<Beams>, Res<Talk>),
     realm: Res<Realm>,
     (tuning, options): (Res<Tuning>, Res<Options>),
-    (input, intent, fight): (Res<FrameInput>, Res<Intent>, Res<BossFight>),
+    (input, intent, journey): (Res<FrameInput>, Res<Intent>, Res<Journey>),
+    (fight, target, hunted): Fights,
     mut rush: ResMut<Rush>,
     heroes: Query<ShownHero, (With<Hero>, Without<MainCamera>)>,
     enemies: Query<(&Transform, &Body), IsEnemy>,
     people: Query<(Entity, &Person, &Transform), IsPerson>,
     mut cameras: Query<&mut Transform, With<MainCamera>>,
-    mut rig: Local<Option<(Entity, Rig)>>,
+    (mut rig, mut quarrel): (Local<Option<(Entity, Rig)>>, Local<Quarrel>),
     mut heard: Local<Option<(Entity, Transform)>>,
     mut flown: Local<f32>,
 ) {
@@ -189,10 +195,19 @@ fn look(
         }
         AppState::CharacterSelect => scenes.stand,
         AppState::InGame => {
-            let Ok((entity, shown, body, way)) = heroes.single() else {
+            let Ok((entity, shown, body, way, act)) = heroes.single() else {
                 return;
             };
             let lord = fight.0.and_then(|lord| enemies.get(lord).ok());
+            // The lord goes before everybody else, and whoever travels by himself looks where he goes.
+            let is_running = phase.as_ref().is_some_and(|phase| *phase.get() == Phase::Running);
+            let target = target
+                .0
+                .filter(|_| fight.0.is_none() && journey.to.is_none() && is_running);
+            let foe = target.and_then(|target| Some((target, enemies.get(target).ok()?)));
+            let far = foe.map(|(target, (_, enemy))| (target, enemy.mover.feet.distance(body.mover.feet)));
+            let strikes = matches!(act.deed, Some(Deed::Windup | Deed::Attack(_) | Deed::Cast(_)));
+            let quarrel = quarrel.step(far, hunted.0, strikes, seconds, &tuning.fight);
             let seen = Seen {
                 soles: shown.translation,
                 yaw: body.yaw,
@@ -205,6 +220,12 @@ fn look(
                     .as_ref()
                     .is_some_and(|phase| matches!(phase.get(), Phase::Fallen | Phase::Won)),
                 lord: lord.map(|(shown, body)| (shown.translation, body.mover.velocity)),
+                rival: quarrel.zip(foe).map(|((since, idle), (_, (shown, enemy)))| Rival {
+                    place: shown.translation,
+                    velocity: enemy.mover.velocity,
+                    since,
+                    idle,
+                }),
             };
             let (known, rig) = rig.get_or_insert_with(|| (entity, Rig::behind(&realm.solids, &seen, &tuning.follow)));
             // A new hero, or one that has been put somewhere else

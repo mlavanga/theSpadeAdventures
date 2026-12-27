@@ -10,6 +10,7 @@ use ts_contracts::{FrameInput, Way};
 
 use super::Tuning;
 use super::crowd::{Crowd, Foe, View, over};
+use super::fight::{Fight, Rival};
 
 #[derive(Deserialize, Clone, Copy, Debug)]
 pub struct Follow {
@@ -96,6 +97,8 @@ pub struct Seen {
     pub is_over: bool,
     /// The lord of the zone while the hero fights him: where he stands and how fast he goes.
     pub lord: Option<(Vec3, Vec3)>,
+    /// Anybody else whom he fights
+    pub rival: Option<Rival>,
 }
 
 /// Speed at which the camera turns as fast as it may.
@@ -137,13 +140,23 @@ pub struct Rig {
     /// Side on which it passes what is in the way: -1, 1 or 0. And whether that is an enemy
     side: f32,
     is_around_foe: bool,
-    /// The sides on which it did not get past the enemy who hides him now: -1 and 1
+    /// The sides on which it did not get past the enemy who hides him now, or past a trunk without losing the one whom he fights: -1 and 1
     closed: [bool; 2],
     /// From 0 on the ground to 1 on a vine
     swing: f32,
-    /// From 0 to 1 while the hero fights the lord of a zone, and the seconds for which he still counts as running away from him
+    /// From 0 to 1 while the hero fights the lord of a zone, and the seconds for which he still counts as running away from him, or from
+    /// anybody else whom he fights
     duel: f32,
     flight: f32,
+    /// From 0 to 1 while anybody else whom he fights stands about where it looks
+    facing: f32,
+    /// From 0 to 1 while it may turn after that one, and the side to which it does: -1, 1 or 0
+    heed: f32,
+    towards: f32,
+    /// The way to that one as a yaw, and how far beside it the view may look
+    keeps: Option<(f32, f32)>,
+    /// Metres over the ground from the hero to the last place of the camera
+    behind: f32,
     /// How much it looks down from above for want of room, from 0 to 1
     pub steep: f32,
     /// How much farther it looks down than the player wants, to see him over the enemies, and how fast that changes
@@ -221,6 +234,11 @@ impl Rig {
             swing: 0.0,
             duel: 0.0,
             flight: 0.0,
+            facing: 0.0,
+            heed: 0.0,
+            towards: 0.0,
+            keeps: None,
+            behind: free * pitch.cos(),
             steep: (1.0 - free * pitch.cos() / follow.tight).clamp(0.0, 1.0),
             rise: 0.0,
             rising: 0.0,
@@ -262,8 +280,12 @@ impl Rig {
             self.swing += (goal - self.swing) * ease(seconds, swing.blend);
         }
         // Whoever swings away from him has to see where he flies.
-        let lord = hero.lord.filter(|_| !is_swinging && self.swing < 0.5);
-        let hero = &Seen { lord, ..*hero };
+        let is_on_foot = !is_swinging && self.swing < 0.5;
+        let lord = hero.lord.filter(|_| is_on_foot);
+        let rival = hero
+            .rival
+            .filter(|_| is_on_foot && hero.lord.is_none() && matches!(hero.way, Way::Free | Way::Dash));
+        let hero = &Seen { lord, rival, ..*hero };
         let goal = f32::from(u8::from(lord.is_some()));
         self.duel += (goal - self.duel) * ease(seconds, tuning.lord.blend);
         let before = (self.yaw, self.pitch);
@@ -271,6 +293,7 @@ impl Rig {
         self.obey(input, seconds, follow, rest);
         let hand = Vec2::new(wrap(self.yaw - before.0), self.pitch - before.1);
         self.flee(hero, hand.x, seconds, &tuning.lord);
+        self.leave(hero, hand.x, seconds, &tuning.fight);
         self.turn(hero, seconds, tuning, calm);
         // Around whoever leaves it would bend his way, because the keys lead where it looks, and in the calm view it would take too long. It
         // looks over the lord then, as over others.
@@ -290,7 +313,7 @@ impl Rig {
         let wanted = self.wanted * 1.0_f32.lerp(swing.wider, self.swing) * 1.0_f32.lerp(tuning.lord.farther, self.duel);
         self.distance += (wanted - self.distance) * ease(seconds, 0.2);
         let is_blocked = self.look_over(solids, hero, seconds, follow, crowd);
-        let (mut from, mut pitch) = self.aim(solids, follow);
+        let (mut from, mut pitch) = self.aim(solids, follow, &tuning.fight);
         let mut arm = arm(self.yaw, pitch);
         // Under a platform the arm ends below it, unless the hero is on the way through.
         let below = |from: Vec3, arm: Vec3| {
@@ -329,6 +352,7 @@ impl Rig {
             // It has to come closer now. Rather than into the neck of the hero it jumps to a place beside the trunk. Not when it circles at the
             // end: the nearest place lies behind it, and it would come back to the same trunk for ever.
             let is_tight = is_hidden && free < follow.nearest && self.rest <= 0.0 && !hero.is_over;
+            let is_tight = is_tight && self.towards == 0.0;
             if let Some((aside, room)) = is_tight.then(|| self.beside(solids, from, pitch, follow)).flatten() {
                 self.yaw = wrap(self.yaw + aside);
                 arm = arm_beside(self.yaw, pitch, 0.0);
@@ -358,7 +382,7 @@ impl Rig {
             let steep = 1.0 - away / follow.tight;
             if steep > self.steep && (is_jump || self.is_chosen) {
                 self.steep = steep;
-                (from, pitch) = self.aim(solids, follow);
+                (from, pitch) = self.aim(solids, follow, &tuning.fight);
                 arm = arm_beside(self.yaw, pitch, 0.0);
                 let room = self.probe(solids, from, arm * away / pitch.cos(), follow.radius);
                 self.reach = room.min(below(from, arm));
@@ -386,9 +410,11 @@ impl Rig {
         }
         // Beyond the border of the forest nothing solid is left to stop it.
         eye.y = eye.y.max(solids.ground(eye.x, eye.z) + follow.radius);
+        self.behind = (eye - hero.soles).with_y(0.0).length();
         // Not `looking_at`: right over his head it still looks where the player has turned it.
         let away = (eye - looks_at).dot(Vec3::new(self.yaw.sin(), 0.0, self.yaw.cos()));
         let down = (eye.y - looks_at.y).atan2(away) - lower;
+        let down = self.look_up(hero, eye, down, &tuning.fight);
         let view = Transform::from_translation(eye).with_rotation(looking(self.yaw, down));
         let Some(calm) = calm else {
             self.calm = None;
@@ -471,12 +497,32 @@ impl Rig {
     }
 
     /// The upper end of the arm, and how far down it leads. With no room behind the hero it looks over his head from above.
-    fn aim(&mut self, solids: &Solids, follow: &Follow) -> (Vec3, f32) {
+    fn aim(&mut self, solids: &Solids, follow: &Follow, fight: &Fight) -> (Vec3, f32) {
         let steep = smooth(self.steep);
         let pitch = self.pitch + self.rise;
-        let lift = Vec3::Y * follow.lift * steep;
+        let lift = Vec3::Y * follow.lift.lerp(fight.lift, self.facing) * steep;
         let from = self.focus + lift.normalize_or_zero() * self.probe(solids, self.focus, lift, follow.radius);
         (from, pitch.lerp(follow.steep.to_radians().max(pitch), steep))
+    }
+
+    /// How far down it looks from there. The enemy whom the hero fights would stand above the upper edge otherwise. The head of the hero stays in the
+    /// picture.
+    fn look_up(&self, hero: &Seen, eye: Vec3, down: f32, fight: &Fight) -> f32 {
+        /// Above the soles: about the middle of an enemy, and the head of the hero.
+        const MIDDLE: f32 = 0.7;
+        const HEAD: f32 = 1.6;
+        let Some(rival) = hero.rival else { return down };
+        let ahead = -arm(self.yaw, 0.0);
+        let below = |place: Vec3| (eye.y - place.y).atan2((place - eye).dot(ahead));
+        let least = below(hero.soles + Vec3::Y * HEAD) - fight.lower.to_radians();
+        let most = (below(rival.place + Vec3::Y * MIDDLE) + fight.upper.to_radians()).max(least);
+        down.lerp(down.min(most), self.facing * (2.0 * self.steep).min(1.0))
+    }
+
+    /// Whether the enemy whom the hero fights is about to leave the picture if it turns on to this side by such an angle.
+    fn loses_him(&self, side: f32, turn: f32) -> bool {
+        self.keeps
+            .is_some_and(|(there, free)| wrap(there - self.yaw - turn) * side < -free)
     }
 
     /// Whether it waits until the trunk that hides the hero has passed by.
@@ -522,6 +568,8 @@ impl Rig {
     /// Turns behind a hero who is on his way. Most when he runs across the picture, not at all when he runs towards the camera:
     /// then he wants to see what is there.
     fn turn(&mut self, hero: &Seen, seconds: f32, tuning: &Tuning, calm: Option<&Calm>) {
+        /// Cosine of the angle beside the way that it looks, seen from the hero, up to which somebody close by is in a wide picture.
+        const AHEAD: f32 = 0.6;
         let Tuning { follow, swing, .. } = tuning;
         let way = hero.velocity.with_y(0.0);
         // A lord who hides the hero does not wait until the hand has rested for long, unless it has just turned the view away from him and the
@@ -542,6 +590,21 @@ impl Rig {
             self.pushed = 0.0;
         }
         let mut rate = 0.0;
+        let rival = hero.rival.filter(|rival| self.heeds(hero, rival, &tuning.fight));
+        let step = seconds / tuning.fight.eases;
+        // Whoever stands beside the picture is not lost because it looks down too far.
+        let look = -arm(self.yaw, 0.0);
+        let is_ahead = hero.rival.is_some_and(|rival| {
+            let way = (rival.place - hero.soles).with_y(0.0);
+            way.dot(look) > AHEAD * way.length()
+        });
+        self.facing = (self.facing + if is_ahead { step } else { -step }).clamp(0.0, 1.0);
+        // Whatever keeps it from turning after him for a moment does not let it begin anew.
+        let fading = (self.heed - step).max(0.0);
+        self.heed = rival.map_or(fading, |rival| {
+            (self.heed + step).min(rival.since / tuning.fight.eases).min(1.0)
+        });
+        (self.towards, self.keeps) = (0.0, None);
         if hero.is_over {
             rate = 0.12;
         } else if self.rest <= 0.0 {
@@ -551,9 +614,13 @@ impl Rig {
                 let soon = (velocity - hero.velocity) * tuning.lord.soon;
                 rate = self.face(lord - hero.soles + soon, &tuning.lord);
             }
+            if let Some(rival) = rival {
+                let soon = (rival.velocity - hero.velocity) * tuning.fight.soon;
+                rate = self.heed * self.keep(rival.place - hero.soles + soon, &tuning.fight);
+            }
             // Turning after him would keep the trunk that hides him between the two for longer.
             if speed > 0.08 && self.hidden == 0.0 {
-                if faced.is_none() {
+                if faced.is_none() && rival.is_none() {
                     let aside = wrap((-way.x).atan2(-way.z) - self.yaw);
                     rate = follow.turn * aside.sin() * speed;
                     if self.swing > 0.5 {
@@ -565,7 +632,15 @@ impl Rig {
                 self.pitch += (level - self.pitch) * ease(seconds, follow.level) * speed.min(1.0);
             }
             // The longer it has not seen him, the faster it goes around.
-            rate += self.side * follow.around * (1.0 + (self.hidden / follow.patience).min(1.0));
+            let around = self.side * follow.around * (1.0 + (self.hidden / follow.patience).min(1.0));
+            rate = if rival.is_none() {
+                rate + around
+            } else if around == 0.0 || (rate * around > 0.0 && rate.abs() > around.abs()) {
+                rate
+            } else {
+                // What hides the hero goes before an enemy, and both together would be too fast.
+                around
+            };
         }
         if let Some(calm) = calm {
             rate = rate.clamp(-calm.turn, calm.turn);
@@ -590,7 +665,9 @@ impl Rig {
         const BACK: f32 = 0.2;
         const AHEAD: f32 = 0.5;
         let Some((lord, _)) = hero.lord else {
-            self.flight = 0.0;
+            if hero.rival.is_none() {
+                self.flight = 0.0;
+            }
             return;
         };
         let apart = (lord - hero.soles).with_y(0.0);
@@ -628,19 +705,102 @@ impl Rig {
     /// How fast it turns, so that the lord whom the hero fights stays ahead of him: then he never stands between the two. Beside the middle of
     /// the picture he may be as far as he likes up to a point.
     fn face(&self, way: Vec3, duel: &Duel) -> f32 {
-        /// From so far beside the middle on both ways round are about as long, and it goes on the way it goes already.
-        const BEHIND: f32 = 2.4;
         let aside = wrap((-way.x).atan2(-way.z) - self.yaw);
         let beyond = (aside.abs() - duel.free.to_radians()).max(0.0);
+        self.side_to(aside) * (duel.haste * beyond).min(duel.turn)
+    }
+
+    /// The side to which it turns after somebody who stands by this angle beside the way that it looks, seen from the hero.
+    fn side_to(&self, aside: f32) -> f32 {
+        /// From so far beside the middle on both ways round are about as long, and it goes on the way it goes already.
+        const BEHIND: f32 = 2.4;
         // Where he hides the hero it has chosen a side already, and one on which no trunk stands.
-        let side = if self.is_around_foe && self.side != 0.0 {
+        if self.is_around_foe && self.side != 0.0 {
             self.side
         } else if aside.abs() > BEHIND && self.turning.abs() > 0.3 {
             self.turning.signum()
         } else {
             aside.signum()
+        }
+    }
+
+    /// How fast it turns after any other enemy. He stays small and may stand anywhere in the picture, so what counts is the angle that the
+    /// camera sees and not that of the hero: whoever is close to him is in the picture long before he stands ahead of him.
+    fn keep(&mut self, way: Vec3, fight: &Fight) -> f32 {
+        /// Less than this it may be too much where a trunk needs the room.
+        const NEARLY: f32 = 0.15;
+        let there = (-way.x).atan2(-way.z);
+        let aside = wrap(there - self.yaw);
+        let free = fight.free.to_radians();
+        let more = self.behind * free.sin() / way.with_y(0.0).length().max(0.01);
+        let free = free + more.min(1.0).asin();
+        let beyond = (aside.abs() - free).max(0.0);
+        let side = self.side_to(aside);
+        self.keeps = Some((there, free + NEARLY));
+        if beyond > NEARLY {
+            // From now on it looks where the enemy is, and not where the hand has turned it.
+            (self.towards, self.is_chosen) = (side, false);
+        }
+        side * (fight.haste * beyond).min(fight.turn)
+    }
+
+    /// Whether it may turn after the enemy whom the hero fights now. Whoever stands sees who comes. Whoever runs steers by what he sees: only if he
+    /// has just struck the view keeps his enemy. Whoever goes by himself, after a click, has to be on his way to him or strike on his way. In
+    /// the air he leaps to somewhere.
+    fn heeds(&self, hero: &Seen, rival: &Rival, fight: &Fight) -> bool {
+        /// Cosines of the angle between the way of a hero who goes by himself and the one to the enemy: he makes for him, or away from him.
+        const THERE: f32 = 0.5;
+        const AWAY: f32 = 0.0;
+        /// Seconds between two blows
+        const PAUSE: f32 = 0.5;
+        if self.is_fleeing() || self.rest > 0.0 {
+            return false;
+        }
+        let has_struck = rival.idle <= fight.strikes;
+        if hero.way == Way::Dash {
+            return has_struck || self.heed > 0.0;
+        }
+        let way = hero.velocity.with_y(0.0);
+        if !hero.is_on_ground {
+            return false;
+        }
+        if way.length() < STANDS {
+            return true;
+        }
+        let to_him = (rival.place - hero.soles).with_y(0.0).normalize_or_zero();
+        let there = way.normalize().dot(to_him);
+        if hero.wish != Vec3::ZERO {
+            has_struck
+        } else {
+            rival.idle <= PAUSE || there > if has_struck { AWAY } else { THERE }
+        }
+    }
+
+    /// The same as [`Self::flee`] for whoever runs away from any other enemy: he does as soon as a key leads him to where the camera looks and away
+    /// from that one. It ends when he goes back to him, when the hand shows him again, when the hero stands and strikes at him, or when he has not
+    /// run on for `halts` seconds.
+    fn leave(&mut self, hero: &Seen, hand: f32, seconds: f32, fight: &Fight) {
+        /// Cosines, as in [`Self::flee`].
+        const SHOWN: f32 = 0.5;
+        const BACK: f32 = 0.2;
+        const AHEAD: f32 = 0.5;
+        // A roll says nothing about where he wants to go.
+        let Some(rival) = hero.rival.filter(|_| hero.way != Way::Dash) else {
+            return;
         };
-        side * (duel.haste * beyond).min(duel.turn)
+        let to_him = (rival.place - hero.soles).with_y(0.0).normalize_or_zero();
+        let look = -arm(self.yaw, 0.0);
+        let wish = hero.wish.with_y(0.0).normalize_or_zero();
+        self.flight = if wish.dot(to_him) < 0.0 && wish.dot(look) > AHEAD {
+            fight.halts
+        } else if wish.dot(to_him) > BACK
+            || (hand != 0.0 && look.dot(to_him) > SHOWN)
+            || (rival.idle <= 0.0 && wish == Vec3::ZERO)
+        {
+            0.0
+        } else {
+            (self.flight - seconds).max(0.0)
+        };
     }
 
     /// On a vine and in the air it looks a little ahead to where the hero flies, and sees more at high speed.
@@ -723,18 +883,25 @@ impl Rig {
         hit.map_or(f32::MAX, |hit| hit.time * self.distance)
     }
 
-    /// The player turns it towards a trunk that will hide the hero for longer than a glimpse: how far it sees the hero there. It comes
-    /// closer now, because later it would have to jump over the trunk, and stays so until the trunk is behind it.
+    /// The player or an enemy turns it towards a trunk that will hide the hero for longer than a glimpse: how far it sees the hero there. It
+    /// comes closer now, because later it would have to jump over the trunk, and stays so until the trunk is behind it.
     fn turned_into(&mut self, solids: &Solids, from: Vec3, pitch: f32, hero: &Seen, follow: &Follow) -> f32 {
         /// In radians per second. Slower than this it stands.
         const SLOW: f32 = 0.05;
         const LOOKS: u8 = 4;
-        if self.rest <= 0.0 || self.hand.abs() < SLOW {
+        let pace = if self.towards != 0.0 {
+            self.turning
+        } else if self.rest > 0.0 {
+            self.hand
+        } else {
+            0.0
+        };
+        if pace.abs() < SLOW {
             self.is_passing = false;
             return f32::MAX;
         }
         let (way, soon) = (hero.velocity.with_y(0.0), follow.soon * self.farness(follow));
-        let long = if self.is_chosen {
+        let long = if self.is_chosen || self.towards != 0.0 {
             follow.glimpse
         } else {
             follow.patience
@@ -742,7 +909,7 @@ impl Rig {
         let room = self.probe(solids, from, way * (soon + long), follow.radius);
         let mut see = |seconds: f32| {
             let from = from + (way * seconds).clamp_length_max(room);
-            let arm = arm(self.yaw + self.hand * seconds, pitch) * self.distance;
+            let arm = arm(self.yaw + pace * seconds, pitch) * self.distance;
             let hit = solids.cast(&mut self.nearby, from, arm, follow.radius);
             hit.filter(|hit| hit.capsule.is_some())
                 .map(|hit| hit.time * self.distance)
@@ -826,12 +993,19 @@ impl Rig {
             self.side = self.side_of_foes(solids, hero, pitch, follow, crowd);
             return;
         }
-        // The player looks where he likes.
-        if self.is_chosen {
+        // The player looks where he likes. And on its way to an enemy no trunk turns it back: it lets a thin one pass and comes closer before
+        // the others.
+        if self.is_chosen || self.towards != 0.0 {
             self.side = 0.0;
             return;
         }
-        let is_running = hero.velocity.with_y(0.0).length() > 1.0;
+        let is_running = hero.velocity.with_y(0.0).length() > STANDS;
+        if is_running || self.keeps.is_none() {
+            self.closed = [false; 2];
+        } else if self.side != 0.0 && self.loses_him(self.side, 0.0) {
+            self.closed[usize::from(self.side > 0.0)] = true;
+            self.side = 0.0;
+        }
         // A hero who stands still is only left alone as long as he can be seen well.
         let least = if self.duel > 0.5 && self.hidden > glimpse {
             // From so far away it would be a long jump over a trunk that stands close before it, and the lord strikes meanwhile.
@@ -852,8 +1026,14 @@ impl Rig {
             let steepest = crowd.steepest.to_radians().max(self.pitch);
             let mut seconds = |side: f32| {
                 let rate = follow.around + side * passing;
+                if self.closed[usize::from(side > 0.0)] {
+                    return f32::MAX;
+                }
                 let is_free = |angle: &&f32| {
                     let turn = side * **angle;
+                    if self.loses_him(side, turn) {
+                        return false;
+                    }
                     let view = self.view(hero, self.yaw + turn, crowd);
                     let arm = arm_beside(self.yaw, pitch, turn) * self.distance;
                     over(&self.foes, &view, self.pitch, crowd.room, follow.soon) <= steepest

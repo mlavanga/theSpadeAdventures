@@ -98,6 +98,22 @@
         // lord. That holds until he has stood for `halts` seconds or wants to go back: a blow stuns him for up to 0.8, a roll takes 0.4.
         leaves: 12.0, halts: 1.0,
     ),
+    // The fight with anybody else. It stays as near as usual and only turns, and more gently than after a lord.
+    fight: (
+        // Somebody counts as soon as the hero strikes at him and for `strikes` seconds after that. Whoever has noticed the hero and is nearer
+        // than `near` counts as well. If the hero runs without striking, it looks where he runs.
+        near: 14.0, strikes: 2.0,
+        // It turns after him when he is about to leave the picture: more than `free` degrees beside its middle. The edge is at 45 degrees, in
+        // a narrow window at 39. `haste` times what is too much in every second, and never by more than `turn` radians. It takes `eases`
+        // seconds until it turns so fast, and that begins anew with every enemy. What counts is where he will be in `soon` seconds.
+        free: 30.0, haste: 3.0, turn: 1.6, eases: 0.5, soon: 0.25,
+        // Whoever runs away from him sees where he runs, until he has stood for `halts` seconds, strikes at him or wants to go back.
+        halts: 1.0,
+        // Where it is `tight` behind the hero it rises by `lift` metres only and looks no farther down than that the enemy stands `upper`
+        // degrees above the middle of the picture, as long as the head of the hero is not more than `lower` degrees below it. The edges are at
+        // 29 degrees. From right above the hero one saw nobody who was farther away than five metres.
+        lift: 0.6, upper: 24.0, lower: 28.0,
+    ),
     // On a vine and in the air: wider and calmer. `blend` seconds from one to the other.
     swing: (
         wider: 1.25, lag: 0.12, lag_up: 0.3, turn: 0.8, blend: 0.45,
