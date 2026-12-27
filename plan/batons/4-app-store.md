@@ -7,7 +7,7 @@
 
 ## State
 
-**27 December: everything that can be done on Linux is done** (part A below), on the branch `ios`. No Mac has seen it yet: nothing has been linked, started or drawn on iOS.
+**27 December: everything that can be done on Linux is done** (part A below) and joined with the three languages. No Mac has seen it yet: nothing has been linked, started or drawn on iOS.
 Next: the owner's yes, then the first run on GitHub.
 
 Known since 26 December:
@@ -107,10 +107,12 @@ Later a second workflow can do this with *secrets* that the owner enters on GitH
 10. A real device through TestFlight: pictures a second, heat, sound with the switch for silence, a call, the hole of the camera on both sides.
 11. Repairs. Plan for one or two rounds.
 
-### C. The store page (after baton 2)
+### C. The store page
 
-`store/apple/{it,en,es}/`: name (30), subtitle (30), description (4 000), keywords (100), what is new; pictures: iPhone 2622 × 1206 or 2556 × 1179, iPad 2752 × 2064, no transparency; answers for age rating, privacy
-(*no data collected*), encryption (none), trader in the EU (the owner decides), notes for the reviewer (no login, how to start a fight). Privacy text: `store/PRIVACY.md` of baton 3.
+Written: `store/apple/{it,en-US,es-ES}/` holds name (30), subtitle (30), description (4 000), keywords (100) and what is new, and `python3 -I store/check.py` counts the letters. `store/ANSWERS.md` has the answers for
+age rating, privacy (*no data collected*), encryption (none) and the notes for the reviewer; whether the developer is a trader in the EU is the owner's decision. The page about privacy is `store/PRIVACY.md`.
+
+Pictures: iPhone 2622 × 1206 or 2556 × 1179, iPad 2752 × 2064, no transparency. `store/README.md` says how `store/pictures.mjs` makes them.
 
 ## What only the owner can do
 
