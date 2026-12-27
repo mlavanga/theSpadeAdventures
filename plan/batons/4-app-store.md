@@ -13,7 +13,7 @@ free. Run [52127578840](https://github.com/mlavanga/theSpadeAdventures/actions/r
 | Job | Result |
 |---|---|
 | *Played in the simulator* | **passed at the first attempt on a Mac**, 71 minutes: the app made in 19, an iPhone 17 Pro in 34, an iPad Pro 13" in 16, both with iOS 26.5. Sixteen steps by touch on each: title, menu, new game, hero, view, running, a tap far ahead, second weapon, rolling, climbing, swinging, map, options, home key, saving, *Continua* at the same place. Nothing was reported as a fault. The pictures were looked at: sharp, nothing under the camera or the round corners |
-| *Packed for devices* | [[DEVICES]] |
+| *Packed for devices* | not yet: from 16:20 to 18:05 GitHub had no free Mac for it, five times in a row. The same program without a signature, for the way that only Apple can check |
 
 The other steps of `e2e/touch/steps.mjs` (talk, fights, flask, sheet, journey, defeat) have run on Android only: leave the field *steps* empty to play all of them, which takes much longer. Speed, sound and heat say nothing in a
 simulator: it draws on a virtual chip.
