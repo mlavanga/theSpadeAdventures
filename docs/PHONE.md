@@ -149,16 +149,19 @@ Two things had to be repaired for it:
 `adb devices` can also show the phone without a cable, over Wi-Fi. Then `adb -e` means the phone and not the virtual one: scripts always name the device
 (`-s emulator-5554`).
 
-## 5. Version 0.9.0 on virtual devices
+## 5. Version 1.0.0 on virtual devices
 
 27 December 2026, on the laptop, with the app of the release built for its processor. No real phone has seen this version yet.
 
 | | Result |
 |---|---|
-| Android 16 and 15, size of a phone; Android 15, size of a tablet (3200 x 2136) | start, menu, heroes, new game, running by touch, home key and return, back key, Android ends the app, *Continua* at the same place: everything passed. No sound in the background |
-| First start | an English device gets English, one from Mexico Spanish, one from Switzerland with Italian Italian, a German one English. *Opzioni → Lingua* changes it at any time |
-| A tablet that stands upright | the game lies in the middle and keeps its shape, with black above and below, until somebody turns the tablet |
-| Google Play | the bundle passes Google's own check. A phone would load 48 MB and get the same files as from GitHub |
+| Android 15, phones of 1440 x 3120 and 720 x 1480 and a tablet of 3200 x 2136; Android 16, a phone of 1080 x 2400 | start, menu, heroes, new game, running by touch. Home key and return, a dark screen, the back key: the pause and the same place each time, and the saved game is up to date. Android ends the app: *Continua* at the same place. No sound in the background |
+| All pages and ways by touch: the large phone as Ambra, the tablet as Toro, the small phone as Iara | moving, looking, a tap on the ground, both weapons, the leap aside, the talk with Mirta, climbing, four vines, a flask, a fight, a Seed, map, sheet, options, a journey by one tap, *Salva*, *Continua*, a defeat: all 24 steps passed |
+| A call comes | with the ringer on the game pauses about 3 seconds after the phone begins to ring. On a silent phone it goes on while it rings and pauses 1 to 2.5 seconds after the call is taken. The place stays the same |
+| Version 1.0.0 over 0.9.0 | the app is replaced and the saved game stays: same hero, level, place and forest |
+| First start (0.9.0) | an English device gets English, one from Mexico Spanish, one from Switzerland with Italian Italian, a German one English. *Opzioni → Lingua* changes it at any time |
+| A tablet that stands upright (0.9.0) | the game lies in the middle and keeps its shape, with black above and below, until somebody turns the tablet |
+| Google Play (0.9.0) | the bundle passes Google's own check. A phone would load 48 MB and get the same files as from GitHub |
 
-*Not tried on a real device: a tablet, a phone with another graphics chip, calls and headphones, the game in the browser of a phone. The names in the settings of
+*Not tried on a real device: a tablet, a phone with another graphics chip, a real call, headphones, the game in the browser of a phone. The names in the settings of
 Samsung and Xiaomi are from memory; they may differ a little on your devices.*

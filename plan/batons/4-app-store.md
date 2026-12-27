@@ -8,7 +8,8 @@
 ## State
 
 **27 December: everything that can be done on Linux is done** (part A below) and joined with the three languages. No Mac has seen it yet: nothing has been linked, started or drawn on iOS.
-Next: the owner's yes, then the first run on GitHub.
+**The owner said yes to GitHub's Macs on 27 December, 16:05, as long as they are free.** The first run (number 52127578840, 16:07) ended after 15 minutes without having begun: "The job was not acquired by Runner of type hosted",
+because GitHub had no free Mac. `artifacts/full/ios/github/again.py <run>` waits for a run and asks again until GitHub has a free one.
 
 Known since 26 December:
 
@@ -55,7 +56,7 @@ Decided, with the reasons in the comments there:
 
 ### The first run on GitHub
 
-1. The owner has said yes (look in `docs/STATUS.md`). GitHub offers *Run workflow* only for a file on the branch `main`.
+1. GitHub offers *Run workflow* only for a file on the branch `main`.
 2. Actions, iOS, *Run workflow*, or `gh workflow run ios.yml`. Two jobs run side by side and do not need each other. How long they take is not known; the limit is 200 minutes, and a
    second run finds the engine in the cache.
 3. The page of the run shows every step that was played. *Pictures and logs* has a folder for each device: `NN-step.png` is what the game draws, `NN-step-screen.png` what the device shows (lying on its side),

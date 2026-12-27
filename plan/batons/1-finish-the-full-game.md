@@ -7,14 +7,8 @@ judged by independent agents, repaired, measured, packed for every system, tagge
 
 ## State
 
-| Part | State, 27 December, early morning |
-|---|---|
-| Everything that was promised for the full game | built, reviewed, repaired, joined on the branch `full-game`; the run `wf_dd389d01-e29` ended at 00:47 |
-| Step 1, joining Q1 | done. Its reviewer found five small things, all repaired. The script plays 20 steps from the lesson in the village to a lord and a lost graphics card (`tools/invisible.sh node e2e/play.mjs --help`) |
-| What Q1 has found | whoever landed on a high stone did not get down again by click, roll or journey: repaired (`fall.down` in `assets/data/hero.ron`), and so is a trap between the ribs of the smallest chest in the Radura |
-| Batons 2 and 3 (languages, bundle) | joined on `full-game` as version 0.9.0 |
-| `main` | look with `git log`: it moves only to states that have passed the gates |
-| `dist/` of this laptop | the packages of 26 December, noon, until step 4 has been done |
+**Done on 27 December 2026.** Version 1.0.0, tag `v1.0.0-rc1`. The result with all numbers, and what nobody has tried, is in `docs/FINAL_REPORT.md`; the evidence lies in `artifacts/full/evidence/final/`. What reviewers found
+and nobody has repaired stands in `docs/BACKLOG.md`. The steps below stay for the next version.
 
 ## Steps
 
@@ -49,7 +43,7 @@ judged by independent agents, repaired, measured, packed for every system, tagge
   level 1). Copies: `artifacts/full/node/final/desktop-save-after-trial/`. The causes are repaired.
 - Tips: KDE slows the pointer of a trackpad while somebody types (System Settings → Touchpad); KDE's file indexer uses about 1 GB and a fifth of a processor because of the
   many build files (System Settings → Search: leave out the project folder); on Ubuntu `sudo ufw allow 8080/tcp` lets other devices reach the server.
-- What was changed on this laptop: 38 Fedora packages, rustup in the shell profiles, Android SDK (7.4 GB) in `~/Android`, about 4 GB of crash dumps in `/var/lib/systemd/coredump`
+- What was changed on this laptop: 38 Fedora packages, rustup in the shell profiles, Android SDK (12 GB) in `~/Android`, about 4 GB of crash dumps in `/var/lib/systemd/coredump`
   (`sudo coredumpctl` lists them), the Gmail address in the commits.
 - The file `32839` in the main folder is the output of an `adb pair` of the owner. Nobody touches it.
 

@@ -10,26 +10,26 @@ How to play is in [GUIDE.md](GUIDE.md), in Italian in [GUIDA.md](GUIDA.md), in S
 | You want to | Go to |
 |---|---|
 | play on a phone or tablet with Android | [Download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. Free, no advertising, no account |
-| play on a laptop, without building anything | [Just play](#just-play-copy-a-package): copy one file to the laptop and unpack it |
+| play on a computer with Windows or Linux, without building anything | [Just play](#just-play-download-a-package): download one file and unpack it |
 | build the game yourself | [Build it](#build-it-yourself): what to install, and three commands |
 
-## Just play: copy a package
+## Just play: download a package
 
-A package holds the whole game. The laptop on which you play needs **neither Rust nor this project, and nothing has to be installed**.
+A package holds the whole game. The computer on which you play needs **neither Rust nor this project, and nothing has to be installed**.
 
-1. Take the file for the laptop on which you want to play. The files lie in the folder `dist/` of the computer that has built the game:
+1. Open the [latest release](https://github.com/mlavanga/theSpadeAdventures/releases/latest) and download the file for your system:
 
-   | That laptop has | Copy this file |
+   | You play on | Download this file |
    |---|---|
    | Windows 10 or 11 | `TheSpade-windows.zip` |
    | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
-   | macOS | `TheSpade-macos.tar.gz` |
+   | a phone or tablet with Android | `TheSpade-android.apk` |
+   | macOS, iPhone, iPad | There is no file yet. Play in the browser, with the server on another computer at home, or make the [package for macOS](#packages-for-players) on a Mac |
 
-   A phone or tablet with Android gets the app instead. It is on GitHub: open the [latest release](https://github.com/mlavanga/theSpadeAdventures/releases/latest)
-   on the device, tap `TheSpade-android.apk`, allow the browser to install apps, install. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by
-   cable with `adb`. The rest of this list is for laptops.
+   On the phone or tablet tap the file, allow the browser to install apps, install. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by cable with
+   `adb`. The rest of this list is for computers.
 
-2. Copy it there: with a USB stick, a cloud folder or over the network. It has about 95 MB.
+2. A computer without internet gets the file with a USB stick or over the network at home. It has about 95 MB.
 3. Unpack it. Windows: right click, *Extract All*. macOS: double click. Linux: *Extract*, or `tar -xf TheSpade-linux.tar.gz`.
 4. Open the new folder and double-click
 
@@ -39,8 +39,8 @@ A package holds the whole game. The laptop on which you play needs **neither Rus
 
 Windows and macOS warn at the first start, because no registered developer has signed the programs. `README.txt` in the folder says where to click.
 
-**No file in `dist/`?** They are not on GitHub, because they are large and can be made at any time: `cargo xtask dist --archive` makes the one for the
-computer on which it runs, and on Linux also the one for Windows (see [Packages](#packages-for-players)). Only a Mac can make the one for macOS.
+**A package of your own**, for example with something you have changed: `cargo xtask dist --archive` puts the one for the computer on which it runs into the
+folder `dist/`, and on Linux also the one for Windows (see [Packages](#packages-for-players)). Only a Mac can make the one for macOS.
 
 ## Build it yourself
 
@@ -105,7 +105,7 @@ Without an SSH key at GitHub: `git clone https://github.com/mlavanga/theSpadeAdv
 |---|---|---|
 | **A desktop app** | `cargo xtask desktop` | Builds the game and opens it in a window of its own. This is the fastest way to play on this computer |
 | **The game in the browser**, here and on every other computer at home | `cargo xtask play` | Builds the game and its server, then opens `http://localhost:8080`. The terminal also shows the address for the other computers, for example `http://192.168.1.20:8080`. Ctrl+C ends the server |
-| **A file to copy to another laptop** | `cargo xtask dist --archive` | Makes the file of [Just play](#just-play-copy-a-package) in `dist/` |
+| **A file to copy to another computer** | `cargo xtask dist --archive` | Makes the file of [Just play](#just-play-download-a-package) in `dist/` |
 | **The app for Android** | `cargo xtask android` | Makes `dist/TheSpade-android.apk`. It needs [a few tools of Android](#the-app-for-android) first |
 | **The app for iPhone and iPad** | `cargo xtask ios` | Makes `dist/TheSpade-ios-unsigned.ipa`, [only on a Mac](#the-app-for-iphone-and-ipad). Somebody registered with Apple has to sign it |
 
