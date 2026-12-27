@@ -5,13 +5,14 @@
 // Usually started by `cargo xtask e2e`, which builds what it needs. A picture and the state after every step, and one report.json,
 // go to artifacts/B/play/<browser>/. Assertions look only at the state of the game, never at pixels. A run has not passed either if the
 // game reports an error in its log.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { brief, complaintsOf, failureOf, landmark, readTexts } from './play/helpers.mjs'
+import { brief, complaintsOf, failureOf, landmark } from './play/helpers.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
+import { LOCALES, textsIn } from './play/language.mjs'
 import { Player } from './play/player.mjs'
 import { FILMS } from './play/films.mjs'
 import { GALLERY } from './play/gallery.mjs'
@@ -28,6 +29,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
   --desktop           play the desktop program instead, started with --remote
   --lan               open the page as another device in the home network does: a browser trusts plain http less there
   --hero ID           ambra, toro, iara or zeno (default: another one for every browser)
+  --language CODE     ${Object.keys(LOCALES).join(', ')}: what the browser asks for and the game then speaks (default: it)
   --web FOLDER        website with the test hooks (default: dist/e2e)
   --server PROGRAM    thespade-server; "none": a plain file server, where nothing can be saved (default: the release build)
   --program PROGRAM   desktop program with the feature testhooks (default: target/debug/thespade)
@@ -44,7 +46,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
 const { values: options } = parseArgs({
   options: {
     browser: { type: 'string', default: 'chrome' }, desktop: { type: 'boolean', default: false }, hero: { type: 'string' },
-    lan: { type: 'boolean', default: false },
+    language: { type: 'string', default: 'it' }, lan: { type: 'boolean', default: false },
     web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
@@ -67,8 +69,9 @@ if (!(patience > 0)) throw new Error(`--patience ${options.patience} is not a nu
 const [width, height] = options.size.split('x').map(Number)
 const density = options.density === undefined ? null : Number(options.density)
 if (density !== null && !(density > 0)) throw new Error(`--density ${options.density} is not a number above 0`)
-const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
-  .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
+const { language } = options
+const texts = textsIn(language)
+if (language !== 'it' && (options.desktop || options.browser === 'webkit')) throw new Error('--language is for browsers other than webkit')
 
 const world = readFileSync(join(ROOT, 'assets/data/world.ron'), 'utf8')
 
@@ -94,7 +97,7 @@ async function open(name, folder) {
   if (!existsSync(join(options.web, 'index.html'))) {
     throw new Error(`${options.web} has no website. cargo xtask e2e builds it`)
   }
-  const window = { width, height, density }
+  const window = { width, height, density, locale: LOCALES[language] }
   if (options.server === 'none') {
     const server = await serveFolder(options.web)
     try {
@@ -115,12 +118,12 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), [name, options.lan && 'lan', options.gallery && 'gallery', options.films && 'films'].filter(Boolean).join('-'))
+  const folder = join(resolve(options.out), [name, language !== 'it' && language, options.lan && 'lan', options.gallery && 'gallery', options.films && 'films'].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const hero = options.gallery ? 'all heroes' : options.hero ?? HEROES[name]
-  const report = { player: name, hero, patience, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
-  console.log(`\n${name}, ${hero}${patience === 1 ? '' : `, every limit ${patience} times as long`}`)
+  const report = { player: name, hero, language, patience, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
+  console.log(`\n${name}, ${hero}${language === 'it' ? '' : `, ${language}`}${patience === 1 ? '' : `, every limit ${patience} times as long`}`)
   let opened = null
   try {
     opened = await open(name, folder)

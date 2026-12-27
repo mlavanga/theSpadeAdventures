@@ -1,8 +1,9 @@
 // What the playing script knows and decides, without a game: node --test e2e/tests/play.test.mjs
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { DONE, foundPlaces, landmark, lostBetween, taskOf } from '../play/helpers.mjs'
+import { LOCALES, textsIn } from '../play/language.mjs'
 import { Player } from '../play/player.mjs'
 import { STEPS } from '../play/steps.mjs'
 
@@ -207,14 +208,15 @@ test('every step has a name of its own, and those that others play as well keep 
   assert.ok(names.indexOf('villaggio') === names.indexOf('hero') + 1, 'the village comes right after the choice of the hero')
 })
 
-test('every text and every quest that a step looks for exists in the game', () => {
+test('every text and every quest that a step looks for exists in the game, in every language', () => {
   const steps = read('e2e/play/steps.mjs') + read('e2e/play/player.mjs')
-  const folder = 'assets/i18n/it'
-  const texts = readdirSync(new URL(`../../${folder}`, import.meta.url)).map(file => read(`${folder}/${file}`)).join('\n')
   const groups = 'menu|pausa|opzioni|opzione|tasti|scheda|mappa|risposta|incarico|dono|luogo|capo|conflitto|caduta|salvataggio|prova|titolo'
   const wanted = [...steps.matchAll(new RegExp(`'((?:${groups})-[a-z_-]+)'`, 'g'))].map(([, name]) => name)
   assert.ok(wanted.length > 20, `only ${wanted.length} texts`)
-  assert.deepEqual(wanted.filter(name => !new RegExp(`^${name} =`, 'm').test(texts)), [])
+  for (const language of Object.keys(LOCALES)) {
+    const texts = textsIn(language)
+    assert.deepEqual(wanted.filter(name => !texts[name]), [], language)
+  }
   const quests = read('assets/data/quests.ron')
   for (const name of ['passi', 'campana', 'rami', 'acque', 'ferri']) assert.ok(quests.includes(`name: "${name}"`), name)
 })

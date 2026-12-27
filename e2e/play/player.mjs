@@ -130,7 +130,7 @@ export class Player {
 
   label(name) {
     const label = this.texts[name]
-    if (!label) throw new Error(`assets/i18n/it has no text ${name}`)
+    if (!label) throw new Error(`the game has no text ${name}`)
     return label
   }
 

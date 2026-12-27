@@ -6,11 +6,11 @@
 // Everything it finds goes to artifacts/phone/<time>/: report.txt to read, run.json with all numbers, log.txt, pictures. The parts are in
 // e2e/touch/phone/: steps.mjs what is done and in which order, movers.mjs who moves the hero, faults.mjs what the owner has to do if
 // something is in the way.
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { readTexts } from '../play/helpers.mjs'
+import { textsIn } from '../play/language.mjs'
 import { Phone, usualAdb } from './phone/adb.mjs'
 import { MOVERS } from './phone/movers.mjs'
 import { rowsOf } from './phone/reads.mjs'
@@ -49,7 +49,7 @@ if (unknown.length) stop(`no step ${unknown.join(', ')}; there are ${STEPS.map((
 const folder = resolve(options.out ?? join(ROOT, 'artifacts/phone', new Date().toLocaleString('sv-SE').replace(' ', '_').replaceAll(':', '-')))
 const say = text => console.log(text)
 const read = file => readFileSync(join(ROOT, file), 'utf8')
-const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl')).map(file => read(`assets/i18n/it/${file}`)))
+const texts = textsIn('it')
 
 const phone = new Phone({ program: options.adb, wanted: options.device ?? null, say })
 say('Looking for the phone')

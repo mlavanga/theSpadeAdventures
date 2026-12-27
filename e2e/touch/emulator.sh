@@ -5,9 +5,10 @@
 # runs the command and stops it again. The exit code is that of the command. Its number is emulator-5554. Never leave out `-s emulator-5554` when
 # you call adb yourself: a real phone may be reachable over Wi-Fi, and `adb -e` has already found one.
 #
-# The virtual phone is made once (artifacts/full/android/NOTES.md): Android 16, x86_64, called "phone". It needs 5 GB of memory.
+# The virtual phone is made once (artifacts/full/android/NOTES.md): Android 15, x86_64, called "phone". It needs 5 GB of memory. The one with
+# Android 16 has the same name in a folder of its own: ANDROID_AVD_HOME=$PWD/artifacts/full/android/avd-16 e2e/touch/emulator.sh ...
 set -u
-[ $# -gt 0 ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -gt 0 ] || { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 root=$(dirname "$(realpath "$0")")/../..
 android=$(realpath "$root/artifacts/full/android") || { echo "$root/artifacts/full/android is missing" >&2; exit 2; }
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}

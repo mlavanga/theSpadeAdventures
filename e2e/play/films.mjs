@@ -91,6 +91,11 @@ export const FILMS = [
         await player.choose(button, name, state => state.screen === 'MainMenu' && !player.find(state, 'menu-nuova'))
         await sleep(600)
         await player.driver.picture(join(place, `${name}.jpg`))
+        for (const part of name === 'opzioni' ? ['immagine', 'suono', 'tasti', 'lingua'] : []) {
+          await player.click(player.find(await player.look(), `opzioni-${part}`).at)
+          await sleep(600)
+          await player.driver.picture(join(place, `${name}-${part}.jpg`))
+        }
         await player.pressUntil('Escape', 'the menu', state => player.find(state, 'menu-nuova'))
       }
       await step('new-game').play(player)

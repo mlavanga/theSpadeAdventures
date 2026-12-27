@@ -441,13 +441,13 @@ function countPixelsAsTheDevice() {
   })
 }
 
-/** The game in Chrome, as a device with this screen shows it. `window` is `{ width, height, density }` of the device. */
+/** The game in Chrome, as a device with this screen shows it. `window` is `{ width, height, density, locale }` of the device. */
 export async function playByTouch({ url, window, watch }) {
-  const { width, height } = window
+  const { width, height, locale } = window
   const density = window.density ?? 2
   // Chrome asks the page about every finger only while the screen of the device lies within its own window. So it shows the device smaller if
   // it has to, as its developer tools do.
-  const { page, version, close } = await openBrowser('chrome', { width: 1920, height: 1080, isFullscreen: true, isSoundFree: false })
+  const { page, version, close } = await openBrowser('chrome', { width: 1920, height: 1080, isFullscreen: true, isSoundFree: false, locale })
   const cdp = await page.context().newCDPSession(page)
   const room = await page.evaluate(() => [innerWidth, innerHeight])
   const hold = isUpright => {

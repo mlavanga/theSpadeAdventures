@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { COSTS, clocks, costs } from './play/costs.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
-import { readTexts, summary } from './play/helpers.mjs'
+import { summary } from './play/helpers.mjs'
+import { textsIn } from './play/language.mjs'
 import { Player } from './play/player.mjs'
 import { STEPS } from './play/steps.mjs'
 
@@ -80,8 +81,7 @@ async function lookAround(player) {
 }
 
 const around = await surroundings()
-const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
-  .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
+const texts = textsIn('it')
 const folder = mkdtempSync(join(tmpdir(), 'thespade-speed-'))
 const report = { player: name, version: null, hero: options.hero, started: new Date().toISOString(), ...around, screen: null, title: {}, parts: {}, errors: [] }
 const all = []
