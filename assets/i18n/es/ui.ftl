@@ -256,6 +256,7 @@ riconoscimenti-gioco = El juego
 riconoscimenti-gioco-testo = Historia, selva, enemigos, sonidos y música, creados expresamente para esta aventura.
 riconoscimenti-motore = El motor
 riconoscimenti-motore-testo = Hecho en Rust con Bevy (MIT, Apache 2.0). Todas las licencias: carpeta «licenze».
+riconoscimenti-motore-app = Hecho en Rust con Bevy (MIT, Apache 2.0). Todas las licencias están en el archivo de la aplicación, carpeta «assets/licenze».
 riconoscimenti-superfici = Superficies y hojas de la selva
 riconoscimenti-superfici-testo = Fotografías de Poly Haven (CC0 1.0).
 riconoscimenti-corpi = Cuerpos y movimientos de los héroes

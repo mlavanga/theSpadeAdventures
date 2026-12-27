@@ -256,6 +256,7 @@ riconoscimenti-gioco = The Game
 riconoscimenti-gioco-testo = Story, forest, enemies, sounds, and music were all created just for this adventure.
 riconoscimenti-motore = The Engine
 riconoscimenti-motore-testo = Written in Rust with Bevy (MIT, Apache 2.0). All licenses: “licenze” folder.
+riconoscimenti-motore-app = Written in Rust with Bevy (MIT, Apache 2.0). All licenses are inside the app file: “assets/licenze” folder.
 riconoscimenti-superfici = Surfaces and Leaves of the Forest
 riconoscimenti-superfici-testo = Photographs by Poly Haven (CC0 1.0).
 riconoscimenti-corpi = Bodies and Movements of the Heroes

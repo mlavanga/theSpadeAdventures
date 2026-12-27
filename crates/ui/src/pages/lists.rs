@@ -266,9 +266,15 @@ fn command(half: &mut Parent, width: f32, caps: &[String], about: Key) {
 pub fn credits(sheet: &mut Parent, slide: Slide, facts: &Facts) {
     let form = *facts.form;
     shade(sheet, 0.90);
+    // An app has no folder beside it that somebody could open.
+    let engine = if cfg!(any(target_os = "android", target_os = "ios")) {
+        key!("riconoscimenti-motore-app")
+    } else {
+        key!("riconoscimenti-motore-testo")
+    };
     let thanks = [
         (key!("riconoscimenti-gioco"), key!("riconoscimenti-gioco-testo")),
-        (key!("riconoscimenti-motore"), key!("riconoscimenti-motore-testo")),
+        (key!("riconoscimenti-motore"), engine),
         (key!("riconoscimenti-superfici"), key!("riconoscimenti-superfici-testo")),
         (key!("riconoscimenti-corpi"), key!("riconoscimenti-corpi-testo")),
         (key!("riconoscimenti-lettere"), key!("riconoscimenti-lettere-testo")),

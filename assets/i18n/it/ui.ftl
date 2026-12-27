@@ -256,6 +256,7 @@ riconoscimenti-gioco = Il gioco
 riconoscimenti-gioco-testo = Storia, foresta, nemici, suoni e musica sono stati creati apposta per questa avventura.
 riconoscimenti-motore = Il motore
 riconoscimenti-motore-testo = Scritto in Rust con Bevy (MIT, Apache 2.0). Tutte le licenze: cartella «licenze».
+riconoscimenti-motore-app = Scritto in Rust con Bevy (MIT, Apache 2.0). Tutte le licenze sono nel file dell'app, cartella «assets/licenze».
 riconoscimenti-superfici = Superfici e foglie della foresta
 riconoscimenti-superfici-testo = Fotografie di Poly Haven (CC0 1.0).
 riconoscimenti-corpi = Corpi e movimenti degli eroi

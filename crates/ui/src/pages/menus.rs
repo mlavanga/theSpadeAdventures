@@ -59,14 +59,18 @@ pub fn title(sheet: &mut Parent, form: Form) {
                 }
             ),
             line(220.0),
+            // It stands where the haze between the trunks is brightest.
             (
-                words(
-                    text(key!("titolo-motto")),
-                    form.pick(24.0, 21.0),
-                    IVORY.with_alpha(0.86)
-                ),
-                rim(),
-                TextLayout::justify(Justify::Center)
+                Node {
+                    padding: UiRect::axes(px(form.pick(90.0, 60.0)), px(form.pick(9.0, 6.0))),
+                    ..default()
+                },
+                look::dark(Dark::Middle, 0.62),
+                children![(
+                    words(text(key!("titolo-motto")), form.pick(24.0, 21.0), IVORY),
+                    rim(),
+                    TextLayout::justify(Justify::Center)
+                )],
             ),
             (Pulse, strong(text(begin), 28.0, GOLD), rim(), start),
         ],
