@@ -272,8 +272,8 @@ fails if they ask for more.
 
 ### Five minutes on a computer that nobody has tried
 
-A script has tried Windows, on a computer without a graphics card; nobody has tried macOS and Safari yet (see [the table](#what-has-been-tried-on-which-system)). If you
-have one of them, go through its list.
+A script has tried Windows and macOS on computers of GitHub that have neither a graphics card of their own nor sound; no person has played there yet, and nobody has tried
+Safari (see [the table](#what-has-been-tried-on-which-system)). If you have one of them, go through its list.
 Write down the version of the system or the browser and, for every step, whether it went as described. If something fails, take a photograph of the
 screen: the exact words help most. Then the table can say *played* instead of *not tried yet*, or what does not work.
 
@@ -290,8 +290,8 @@ screen: the exact words help most. Then the table can say *played* instead of *n
 
 **macOS**
 
-There is no package for macOS yet. Make one on a Mac with `cargo xtask dist --archive`, or let the [workflow](.github/workflows/ci.yml) make it, for
-Macs with an Apple processor. Without a package go on with Safari.
+Make the package on a Mac with `cargo xtask dist --archive`, or let the [workflow](.github/workflows/ci.yml) make it, for Macs with an Apple processor. Without a package go
+on with Safari.
 
 1. Double-click `TheSpade-macos.tar.gz` and open the folder that appears.
 2. Double-click *TheSpade Adventures*. macOS blocks it. Close the message, open *System Settings*, *Privacy & Security* and choose *Open Anyway* at
@@ -338,7 +338,7 @@ game with the same place, level and seeds after a restart, and one lord of the f
 |---|---|---|---|
 | Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices, and by touch at the size of a phone and of a tablet. In each of the three the graphics card was taken away once: half a minute later the hero stood at the same place again. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played on to the ending (test commands brought the hero to the arena of the lord, to the last two seeds and to the Ceiba), and one fight against each of the three lords; also started from the same unpacked file. In a small Debian 13 the server starts as well |
 | Windows (Server 2025, at GitHub) | Not tried yet | The one of version 1.0.0, as everybody downloads it: starts and gives out the game | The one of version 1.0.0: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That computer has neither graphics card nor sound: nothing is known about both, and nobody has played there |
-| macOS | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others, up to the lord: the same rules for pages, but other graphics and sound underneath | Only checked that it compiles | Only checked that it compiles |
+| macOS (26, Apple processor, at GitHub) | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others, up to the lord: the same rules for pages, but other graphics and sound underneath | The one of the package from *CI* (1.0.0): starts and gives out the game | The one of the same package: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That Mac is a virtual one: nothing is known about speed and sound, and nobody has played there |
 
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDE.md` says where to change that.
