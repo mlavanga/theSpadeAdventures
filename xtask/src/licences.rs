@@ -238,7 +238,10 @@ mod tests {
             ),
             ("in src/spin/LICENSE", "Mathijs van de Nes"),
             ("in protocols/COPYING", "Kristian Høgsberg"),
-            ("\nRust, la sua libreria standard\n", "The Rust Project Contributors"),
+            (
+                "\nRust, la sua libreria standard\n",
+                "The Rust Project Developers (libc and Rust itself",
+            ),
         ] {
             assert!(
                 page.contains(part) && page.contains(owner),
