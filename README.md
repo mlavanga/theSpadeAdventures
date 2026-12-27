@@ -9,7 +9,7 @@ How to play is in [GUIDE.md](GUIDE.md), in Italian in [GUIDA.md](GUIDA.md), in S
 
 | You want to | Go to |
 |---|---|
-| play on a phone or tablet with Android | [Download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. Free, no advertising, no account |
+| play on a phone or tablet with Android | [Download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. Free, no advertising, no account. |
 | play on a computer with Windows or Linux, without building anything | [Just play](#just-play-download-a-package): download one file and unpack it |
 | build the game yourself | [Build it](#build-it-yourself): what to install, and three commands |
 
@@ -24,7 +24,8 @@ A package holds the whole game. The computer on which you play needs **neither R
    | Windows 10 or 11 | `TheSpade-windows.zip` |
    | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
    | a phone or tablet with Android | `TheSpade-android.apk` |
-   | macOS, iPhone, iPad | There is no file yet. Play in the browser, with the server on another computer at home, or make the [package for macOS](#packages-for-players) on a Mac |
+   | macOS | There is no file yet. Make the [package for macOS](#packages-for-players) on a Mac. **Safari does not work yet** |
+   | iPhone, iPad | Not yet: the app is made, but nobody has signed it, and the browser version does not work in Safari |
 
    On the phone or tablet tap the file, allow the browser to install apps, install. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by cable with
    `adb`. The rest of this list is for computers.
@@ -188,8 +189,10 @@ The commands are the same on all three systems. Run them in the folder of the pr
 
 `play` and `serve` take `--port 9000` for another port and `--no-browser` if you only want the server. Ctrl+C ends it.
 
-**Browsers:** Chrome, Edge, Brave, Firefox, and Safari from version 16.4, each with hardware acceleration. The game needs WebGL 2 and nothing newer.
-On battery many laptops and browsers draw fewer pictures a second, Safari as few as 30 in the low power mode: plug it in.
+**Browsers:** Chrome, Edge, Brave and Firefox, each with hardware acceleration. The game needs WebGL 2 and nothing newer. On battery many laptops and browsers draw fewer pictures a second: plug it in.
+
+**Safari does not work yet.** On a Mac at GitHub (Safari 27.2) the title appeared, and less than three minutes later, while a script pressed its way through the menus into the forest, the program ended. Nobody knows why yet.
+On an iPhone or iPad the other browsers use the engine of Safari too, so do not expect the game to run in any of them.
 
 **Keyboards:** the keys go by their place, so Italian, German and American keyboards are the same to the game. On a French one the letters W, A
 and Q are printed on other keys.
@@ -272,8 +275,8 @@ fails if they ask for more.
 
 ### Five minutes on a computer that nobody has tried
 
-A script has tried Windows and macOS on computers of GitHub that have neither a graphics card of their own nor sound; no person has played there yet, and nobody has tried
-Safari (see [the table](#what-has-been-tried-on-which-system)). If you have one of them, go through its list.
+A script has tried Windows and macOS on computers of GitHub that have neither a graphics card of their own nor sound; no person has played there yet
+(see [the table](#what-has-been-tried-on-which-system)). If you have one of them, go through its list.
 Write down the version of the system or the browser and, for every step, whether it went as described. If something fails, take a photograph of the
 screen: the exact words help most. Then the table can say *played* instead of *not tried yet*, or what does not work.
 
@@ -291,7 +294,7 @@ screen: the exact words help most. Then the table can say *played* instead of *n
 **macOS**
 
 Make the package on a Mac with `cargo xtask dist --archive`, or let the [workflow](.github/workflows/ci.yml) make it, for Macs with an Apple processor. Without a package go
-on with Safari.
+on with the browser.
 
 1. Double-click `TheSpade-macos.tar.gz` and open the folder that appears.
 2. Double-click *TheSpade Adventures*. macOS blocks it. Close the message, open *System Settings*, *Privacy & Security* and choose *Open Anyway* at
@@ -299,14 +302,14 @@ on with Safari.
 3. Steps 3 to 6 of the list for Windows. On a trackpad a click with two fingers is the right button, and two fingers bring the view nearer. For
    `thespade-server` you have to choose *Open Anyway* once more.
 
-**Safari 16.4 or newer**
+**Chrome or Firefox on a Mac** (not Safari, which does not work yet)
 
-Nothing has to be installed on the Mac. Any computer at home runs the server, from a package or with `cargo xtask play`.
+Beside the browser nothing has to be installed on the Mac. Any computer at home runs the server, from a package or with `cargo xtask play`.
 
 1. Type the address for other devices, for example `http://192.168.1.20:8080`, with the `http://`. The title appears within a minute.
 2. Press Enter. From now on there is music: no browser plays any before the first key or click.
-3. Step 3 of the list for Windows. Is the picture smooth? In the low power mode Safari draws 30 pictures a second at most, so plug the Mac in.
-4. Press F, then run with W, A, S and D for ten seconds. Does the hero obey, or does Safari show a message over the game? Leave with Esc.
+3. Step 3 of the list for Windows. Is the picture smooth?
+4. Press F, then run with W, A, S and D for ten seconds. Does the hero obey, or does the browser show a message over the game? Leave with Esc.
 5. Load the page again and choose *Continua*: the same level, nearly the same place. Then switch to another tab and back: the game waits in its
    pause. Choose *Riprendi*. Does the sound return?
 
@@ -339,7 +342,7 @@ game with the same place, level and seeds after a restart, and one lord of the f
 |---|---|---|---|
 | Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices, and by touch at the size of a phone and of a tablet. In each of the three the graphics card was taken away once: half a minute later the hero stood at the same place again. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played on to the ending (test commands brought the hero to the arena of the lord, to the last two seeds and to the Ceiba), and one fight against each of the three lords; also started from the same unpacked file. In a small Debian 13 the server starts as well |
 | Windows (Server 2025, at GitHub) | Edge, with version 1.0.1: title, menu, hero, difficulty, forest, running, pause by a few real keys; the game was saved when the window was closed, and every picture looks right | The one of version 1.0.1, as everybody downloads it: starts and gives out the game | The one of version 1.0.1, three times: the same way, saved and closed, and every picture looks right. That computer has neither graphics card nor sound: nothing is known about both, and nobody has played there |
-| macOS (26, Apple processor, at GitHub) | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others, up to the lord: the same rules for pages, but other graphics and sound underneath | The one of the package from *CI* (1.0.0): starts and gives out the game | The one of the same package: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That Mac is a virtual one: nothing is known about speed and sound, and nobody has played there |
+| macOS (26, Apple processor, at GitHub) | **Safari 27.2: does not work yet.** The title is drawn right, but less than three minutes later, on the way through the menus into the forest, the program ends. The screen of that Mac shows no page at all in Safari, so the picture was read from the game itself. GNOME's browser on Linux with the same engine WebKit was played like the others, up to the lord. Other browsers on a Mac: not tried yet | The one of the package from *CI* (1.0.1): starts and gives out the game | The one of the same package: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That Mac is a virtual one: nothing is known about speed and sound, and nobody has played there |
 
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDE.md` says where to change that.

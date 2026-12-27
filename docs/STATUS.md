@@ -2,10 +2,19 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now (night to 27 December 2026):** every part of the full game that was promised is built and reviewed, and it speaks Italian, English and Spanish. Version **0.9.0** (commit `44c2afa`) has passed the
-gates and is the first release on GitHub. On top of it came the app for iPhone and iPad. `main` moves on only to states that have passed the gates, and goes to
-`git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the app for Android). What is left: the evidence for the judges, their round and its repairs, the
-official measurement of speed, packages for all systems (baton 1).
+**Now (27 December 2026):** the full game is finished, in Italian, English and Spanish: version **1.0.0**, tag `v1.0.0-rc1`, and since the same evening **1.0.1** with what the trials on other systems had shown.
+It has passed the gates, two groups of judges and the trials of its packages. `docs/FINAL_REPORT.md` says how to start it, what was measured, what nobody has tried and what is known. `main` lies at
+`git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the finished packages).
+
+**What is still open:**
+
+| What | State | How it goes on |
+|---|---|---|
+| The app for iPhone and iPad on a real device, then the App Store | The app is made and plays in Apple's simulator, on an iPhone and an iPad; its file for real devices waits in `dist/` for the signature of a registered developer, whose keys the owner enters at GitHub as secrets. **The owner said yes to GitHub's Macs on 27 December, 16:05, as long as they are free.** For a public repository the standard ones are (never use a label with `-large` or `-xlarge`) | baton 4, `.github/workflows/ios.yml` |
+| Google Play | **Version 1.0.1 is published since 27 December**, sent from the owner's own browser at 22:25. Its page needs some hours until everybody can open it; then its address belongs into `README.md` | baton 3, `store/ANSWERS.md` |
+| Safari | the game ends there on the way into the forest. **Left for later by the owner** | `docs/BACKLOG.md`, last row |
+| The same packages on the Ubuntu laptop | waits for the laptop: out of the network since 26 December, 11:52 | baton 5, `artifacts/full/node/final/deliver.sh there` |
+| A real tablet, a hand on the trackpad, an ear for the sound | waits for people | `docs/PHONE.md`, `docs/BACKLOG.md` |
 
 The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is `docs/workflow/full/README.md`. The work happens in the git worktree
 `artifacts/wt` on the branch `full-game`. **Next action:** `plan/batons/README.md`.
@@ -16,9 +25,9 @@ The plan is `docs/design/README.md` with its designs (the plan of the base game:
 |---|---|
 | How the apps are built, why Rust, how to publish: a document that is not in git | `dist/BUILD_AND_PUBLISH.md` of the main folder |
 | Italian, English and Spanish, to be chosen in the menu | built for all platforms: *Opzioni → Lingua*, at the first start the language of the device (`docs/adr/ADR-003-three-languages.md`) |
-| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | the bundle (`cargo xtask android --bundle`), the texts, the answers and the page about privacy (`store/`) are ready, and the app has passed its trial on Android 16 (`docs/PHONE.md`, part 5). The pictures for both stores are in `dist/store/` of the main folder, made by `store/pictures.mjs`. Baton 3 |
-| Releases of the `.apk` on GitHub | version 0.9.0, signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**). `artifacts/full/releases/publish.sh` makes a release |
-| An app for iPhone and iPad | written and joined: the whole game compiles for both, and `cargo xtask ios` packs it on a Mac. Nobody has a Mac: it can only be linked and tried on one. **The owner has not yet said whether the Macs of GitHub may be used** (asked on 26 December, 23:43); until then nothing is started there. Baton 4 |
+| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | version 1.0.1 is published since 27 December; `store/ANSWERS.md` has every answer that was given. The pictures for both stores are in `dist/store/` of the main folder, made by `store/pictures.mjs`. Baton 3 |
+| Releases on GitHub: the `.apk`, since 27 December, 16:09, also the packages for Linux and Windows | version 1.0.1 and 1.0.0 with all three, 0.9.0 before them. The app is signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**). `artifacts/full/releases/publish.sh` makes a release, `add-packages.sh` adds the packages |
+| An app for iPhone and iPad | written and joined: the whole game compiles for both, and `cargo xtask ios` packs it on a Mac. Nobody here has a Mac; GitHub's may be used since 27 December, 16:05. There the app was made and played by touch in the simulator, sixteen steps each on an iPhone and an iPad, all passed. Nobody has signed it yet, so no real device has started it. Baton 4 |
 | Batons for whoever goes on | `plan/batons/` |
 
 ## The full game: 26 December
@@ -39,19 +48,18 @@ four work at the same moment. On 26 December in the morning the owner set this o
 | Round 1 and `last-day-a` to `last-day-h` | Ground, generator, light, heroes, people, quests, dialogue, map, keys, far ways, enemies and powers from files, packages; ways, streaming, waking up, crowns (W3, W5, W6, F2), light of the heroes (M4), display (A8), fingers (T1), voices and music (E15), people talk (A9), murmurs (A2), the app (N1) | done, on `full-game` |
 | `day-26-a.json`, `day-26-b.json` | The two runs planned for this day | the first was paused at 10:45 on the owner's wish, for the app and the second laptop. E9 (minds of the enemies) is finished and reviewed. What the others had written was completed by the integrator, passes all gates and is in `main`, but nobody else has reviewed it |
 | `day-26-c.json` | Both in one: S1 a picture without the needless copy, E5 Giaguaro into the game with all signs, **M5 water**, K2 journeys, **E10 the three lords**, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, W7 last look at all 22 places, N1 review of the app and the hole of the camera, K6 films, T4 trial by touch, A12 the lords' quest, E16 fair fights, Q1 the whole way and the guide. Each part begins with the review of what was completed this morning | done on 27 December at 00:47, begun at 12:37, run `wf_dd389d01-e29` (script `artifacts/full/runs/day-26-c.js`). Every part is finished, reviewed and committed: S1, E5 (14:11), K2 (14:45: one click on compass or map, 275 m in 54 s in the real program), E10 and E6 (15:40), M5 (16:10), E7 (16:20), E14 (17:55), K6 (18:35, and at 19:05 what its report left open: rolls out of a blow and elbows no longer jump), K4 (19:25). All three lords were fought in the real program from the warning to the saved victory without an error message, and a script played the whole game from the title to the ending on the desktop (13 steps, Iara). W7 (20:50: at most 245 draw calls and 585 202 triangles from every platform and vine), T4 (20:50: 21 of 21 steps by touch in Chrome at three sizes, saving and going on in the app at two), A12 (20:35: Mirta sends the hero to the three lords), N1 (21:15: the app fills the whole screen of a phone, around the hole for the camera). The integrator's own changes of the day were reviewed by somebody who has not made them, and what that found is repaired (21:50). E16 (fair fights), Q1 (27 December, 00:48: the script plays the whole way of a new player in Chrome, 20 steps from the lesson to a lord and a lost graphics card; what it found, that whoever lands on a high stone is stuck, is repaired) |
-| End | Judges and repairs, packages for all systems, final report | |
+| End | Evidence, two groups of judges with ten lenses, repairs, speed, packages for all systems, final report | done on 27 December: `docs/FINAL_REPORT.md`, evidence in `artifacts/full/evidence/final` |
 
-**What the packages of noon do** (built from `f1c01b6` with every part compiled anew; app, desktop program and website hold word for word the same texts and data):
+**What the packages of version 1.0.1 do** (all from commit `71ba95e`, in `dist/` of the main folder):
 
 | | Result |
 |---|---|
-| Gates | `cargo xtask ci --quick`: 84 steps passed; the one that failed (a line too long in LEGGIMI) is repaired and its 70 tests pass |
-| App | whole trial on the virtual device, once at the size of a phone and once at that of a tablet (2136 x 3200): new game, moving, home key, back key, process ended, *Continua* at the same place. On the Galaxy S26 Ultra ran the version of 11:12, which has the same files except the program itself |
-| Server | 24 402 answers in 30 s without a failure, 15 MB of memory |
-| Desktop program | 85 s of play by keys, 796 MB from start to end, closes cleanly, asks for nothing above glibc 2.34 |
-| Loading in Chrome | title after 11.9 s with an empty cache, after 6.0 s with a full one (limits 20 and 8) |
-| Speed in Chrome | **met**: 57.9 pictures a second at full screen, 95 % within 19.0 ms, 99 % within 20.8 ms, longest 43 ms, 1280 x 720 (`artifacts/full/S1/speed-cool`; the base game had 59.0 and 18.8 ms). Right after a long build, when heat slows the graphics chip down to 90 %, still 55.0 and 20.2 ms. There is no reserve: in the village the adaptive quality lets the forest end at 0.6 of the usual reach (base game 1.0). Item S1 of the next run saves a needless copy, about 1.4 of 16 ms |
-| Second laptop | went offline at 11:52, before the packages were ready. It still has the app of 11:04 and the Linux package of the base game. `artifacts/full/node/final/deliver.sh there` brings the new files and compares all of them |
+| Gates | `cargo xtask ci --quick`: 93 of 93 steps here, and the same on computers of GitHub with Linux, Windows and macOS (run 52149205712) |
+| App | installs over version 1.0.0 and keeps the saved game: same hero, place, level, difficulty and forest. The trials by touch on a phone, a small phone and a tablet were made with 1.0.0; the app differs from it only by a rule for devices that draw without a graphics chip |
+| Linux | unpacked into an empty folder and played there with keys, in its own window (755 MB) and in Chrome (60 pictures a second in the forest); server: 14 616 answers in 31 s without a failure; nothing above glibc 2.34 |
+| Windows | the file from the release, on three computers of GitHub: started, played by a few real keys, saved and closed, in its window and in Edge, and every picture looks right. They have neither a graphics card nor sound |
+| macOS | started on a Mac at GitHub (macOS 26, Apple processor) in its own window: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, exit code 0, and every picture looks right (run 52161303120). By the owner's decision not in the public release. **Safari does not work yet:** the program ends there on the way into the forest (`docs/BACKLOG.md`, last row) |
+| iPhone, iPad | version 1.0.0, made at GitHub, sixteen steps by touch on each in Apple's simulator; no signature yet |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta
 Carnivora and Torretta Laser (E7, E8), things worth finding and bridges (W8, W9, W10), Mirta's own body (A3), hair and cloth that move (H2), litter, roots and vines (F3,
@@ -65,7 +73,7 @@ T2 and T3 (M6, R3), WebGPU and https (G1, K11).
 | M0 Fondamenta | closed early by the owner's decision (plan §0.6) | `m0` | `cargo xtask ci --quick` green | ADR-001 |
 | **B Il Gioco Base** | **done, 24 December 2026** | `base` | `cargo xtask ci` green | the table below |
 | M1 Scheletro | is part of the base game | | | |
-| M2 to M7 | in work, see above | | | |
+| M2 to M7 The full game | **done, 27 December 2026** | `v1.0.0-rc1` | `cargo xtask ci` green | `docs/FINAL_REPORT.md` |
 
 ## Stages of the base game
 

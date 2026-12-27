@@ -72,7 +72,7 @@ test('it looks at words and plain canvases, goes the way of the game by keys, an
     shown = page
     if (name === 'help') helped.push(word)
     if (name === 'press') { itself.push(word); keys.push(`${word.key} by itself`) }
-    if (name === 'state') return { value: isPlain(page) ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: {}, keys } }
+    if (name === 'state') return { value: isPlain(page) ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: { failure: keys.length > 1 ? 'no memory' : null }, keys, presents: 5, unfinished: 1, memoryMb: 400 } }
     return { value: { presents: 5, canvas: [1, 2], colours: [[1, 0, 0, 1]], pixels } }
   })
   const picture = file => {
@@ -90,6 +90,8 @@ test('it looks at words and plain canvases, goes the way of the game by keys, an
   assert.deepEqual(unseen, ['game'], said.join('\n'))
   assert.deepEqual([helped, pressed, itself], [['lifted', 'alone', 'copied'], ['Enter', 'Enter'], [{ key: 'Enter', hold: 0.09 }]])
   assert.ok(said.includes('test: keys in the page: Enter by itself,Enter'), said.join('\n'))
+  const pulse = '  5 pictures, 1 batches unfinished, the program has 400 MB'
+  assert.deepEqual(said.filter(text => text.startsWith(pulse)), [pulse, pulse, `${pulse}, and it has ended: no memory`], 'beside every picture of the way')
   const files = readdirSync(results)
   for (const name of ['words-screen', 'canvas-screen', 'plain-screen', 'game-screen', 'game-canvas', 'way-01-title', 'way-03-forest', 'opaque-screen']) assert.ok(files.includes(`test-${name}.png`), `${name} of ${files}`)
   assert.ok(['test-plain.json', 'test-game.json'].every(name => files.includes(name)))

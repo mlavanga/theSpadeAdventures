@@ -22,7 +22,7 @@ as contact changes that file.
 | Government app, financial features, health | No, none of them |
 | Pictures made with AI | The icon only: an AI has drawn it. Pictures and banner are photographs of the running game |
 | Google Play Games on PC | Opted out: nobody has tried the app there, and there is a package for Windows. Google opts every game in by itself |
-| Trader (law of the European Union) | Only the owner can answer that. The account says yes, and every app takes that over until somebody changes it |
+| Trader (law of the European Union) | Yes: the owner says that the game is published as part of a business (27 December 2026) |
 | Purchases | None |
 | Signing | Google makes a key of its own (decision of the owner, 27 December 2026). The key of the game only signs what is uploaded. So the app from Google Play cannot replace the one from GitHub: whoever has that has to remove it first, and its saved game goes with it |
 

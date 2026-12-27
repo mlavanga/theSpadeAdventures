@@ -7,7 +7,8 @@
     const original = console[level]
     console[level] = (...words) => { original.apply(console, words); note(level, words.join(' ')) }
   }
-  addEventListener('error', event => note('pageerror', `${event.message} ${event.filename}:${event.lineno}`))
+  // A program that has run out of memory ends without a word. Only the list of its functions tells where.
+  addEventListener('error', event => note('pageerror', `${event.message} ${event.filename}:${event.lineno}\n${event.error?.stack ?? ''}`))
   addEventListener('unhandledrejection', event => note('pageerror', event.reason))
   for (const name of ['thespade:ready', 'thespade:failed']) addEventListener(name, event => note('event', `${name} ${event.detail ?? ''}`))
   /** The keys that have reached the page, wherever they were pressed. */
@@ -20,6 +21,20 @@
   let canvas = null
   let gl = null
   let presents = 0
+  /** Batches of drawing commands that the engine still keeps, because the graphics card has not finished them. */
+  let unfinished = 0
+  /** The memory of the program. */
+  let memory = null
+  for (const name of ['instantiate', 'instantiateStreaming']) {
+    const original = WebAssembly[name]
+    WebAssembly[name] = async (...words) => {
+      const made = await original.apply(WebAssembly, words)
+      memory = (made.instance ?? made).exports.memory ?? memory
+      return made
+    }
+  }
+  const pulse = () => ({ presents, unfinished, memoryMb: memory && Math.round(memory.buffer.byteLength / 2 ** 20) })
+  setInterval(() => { if (canvas) note('pulse', JSON.stringify(pulse())) }, 2000)
   /** What waits for the next finished picture. */
   let waiting = null
   let trace = null
@@ -64,9 +79,17 @@
         wish?.()
       }
     }
+    const { fenceSync, deleteSync } = gl
+    gl.fenceSync = (...words) => { unfinished++; return fenceSync.apply(gl, words) }
+    gl.deleteSync = one => { unfinished--; deleteSync.call(gl, one) }
   }
 
-  const finished = use => new Promise(done => { waiting = () => done(use()) })
+  /** A game that has ended finishes no picture any more. */
+  const LONGEST = 40_000
+  const finished = use => new Promise((done, fail) => {
+    const timer = setTimeout(() => { waiting = null; fail(new Error(`no picture for ${LONGEST / 1000} s: ${JSON.stringify(pulse())}`)) }, LONGEST)
+    waiting = () => { clearTimeout(timer); done(use()) }
+  })
 
   /** Pixels of what is bound for reading, the lowest row first. */
   function read(x, y, width, height, isFloat = false) {
@@ -154,7 +177,7 @@
     const { x, y, width, height } = canvas.getBoundingClientRect()
     const { display, visibility, opacity } = getComputedStyle(canvas)
     return {
-      presents, renderer: gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER), attributes: gl.getContextAttributes(), isLost: gl.isContextLost(),
+      ...pulse(), renderer: gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER), attributes: gl.getContextAttributes(), isLost: gl.isContextLost(),
       canvas: [canvas.width, canvas.height], buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], place: [x, y, width, height], style: [display, visibility, opacity],
       window: [innerWidth, innerHeight, devicePixelRatio], above: document.elementsFromPoint(innerWidth / 2, innerHeight / 2).map(one => one.id || one.localName),
       extensions: gl.getSupportedExtensions(), agent: navigator.userAgent, state: window.__thespade?.state(),
@@ -163,11 +186,10 @@
 
   const orders = {
     go: address => { location.href = address },
-    /** The last picture on the canvas, with the colours that it really has there. */
-    // `toDataURL` comes last: Safari on those Macs cannot do it, and half of the pictures that were read after it were black.
-    see: () => finished(() => ({ pixels: whole(), ...about(), ...look(null, [0, 0, canvas.width, canvas.height]), asImage: `${canvas.toDataURL('image/jpeg').length} letters` })),
+    /** The last picture on the canvas, with the colours that it really has there. Never by `toDataURL`: in Safari on those Macs every picture that is read after it is black. */
+    see: () => finished(() => ({ pixels: whole(), ...about(), ...look(null, [0, 0, canvas.width, canvas.height]) })),
     trace: () => finished(() => { beginTrace(); return { presents } }),
-    state: () => ({ presents, hasCanvas: Boolean(canvas), keys, hasFocus: document.hasFocus(), active: document.activeElement?.id, ...window.__thespade?.state(), plain: window.plain?.() }),
+    state: () => ({ ...pulse(), hasCanvas: Boolean(canvas), keys, hasFocus: document.hasFocus(), active: document.activeElement?.id, ...window.__thespade?.state(), plain: window.plain?.() }),
     help: name => helps[name](),
     /** A key for a page that gets none from outside. */
     press: async ({ key, hold }) => {

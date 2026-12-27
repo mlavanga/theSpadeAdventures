@@ -151,6 +151,13 @@ export async function lookInto({ name: browser, open, picture, press, click, way
     say(`  ${key} does not reach the page (${hasFocus ? 'it has' : 'it does not have'} the focus, in it ${active || 'nothing'}): the page presses it itself`)
     await order('press', { key, hold }, 60_000 * patience)
   }
+  /** Beside every picture of the way: how much waits to be drawn, how much memory the program has, and whether it has given up. */
+  const seeSurely = file => async () => {
+    try { await see(file) } finally {
+      const { presents, unfinished, memoryMb, boot } = await order('state', null, 20_000 * patience)
+      say(`  ${presents} pictures, ${unfinished} batches unfinished, the program has ${memoryMb} MB${boot?.failure ? `, and it has ended: ${boot.failure}` : ''}`)
+    }
+  }
   const unseen = []
   let plain = null
   for (const { name, only } of PLAIN) {
@@ -178,7 +185,7 @@ export async function lookInto({ name: browser, open, picture, press, click, way
         await order('trace', null, 60_000 * patience)
         // The next picture ends it, and every call of it is asked for its error.
         await sleep(15_000 * patience)
-        const hands = { picture: file => () => see(file), press: pressSurely, click }
+        const hands = { picture: seeSurely, press: pressSurely, click }
         for (const fault of await follow({ way, name: `${browser}-way`, hands, results, patience, say })) say(`${browser}: ${fault}`)
         const { keys } = await order('state')
         say(`${browser}: keys in the page: ${keys}`)

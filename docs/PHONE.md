@@ -6,7 +6,7 @@ It asks for no permissions and keeps its saved game on the device.
 **The simplest way** needs neither a cable nor this project: open the [latest release](https://github.com/mlavanga/theSpadeAdventures/releases/latest) on the
 phone or tablet, tap `TheSpade-android.apk`, allow the browser to install apps (*Installa app sconosciute*), install. If an app that was built on a laptop with
 the test key is still there, remove it first: Android replaces an app only by one with the same signature. The app from Google Play has a signature of its own
-as well (version 1.0.1 is there for review since 27 December 2026). Take one of the two and stay with it: whoever changes has to remove the first one, and the saved
+as well (version 1.0.1, published on 27 December 2026). Take one of the two and stay with it: whoever changes has to remove the first one, and the saved
 game goes with it.
 
 The rest of this page is for the app that you have built yourself, `dist/TheSpade-android.apk`.

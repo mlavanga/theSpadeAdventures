@@ -83,6 +83,8 @@ Decided, with the reasons in the comments there:
 
 ### Signing and TestFlight
 
+**Decided by the owner on 27 December 2026: the keys come to GitHub as secrets,** entered by the owner and the developer. Never ask for them, never look at them.
+
 `cargo xtask ios-sign` signs the app for the store (`dist/TheSpade-ios.ipa`), and with `--send` it hands it to Apple. It runs on a Mac of the developer or, as the last job of
 `.github/workflows/ios.yml`, on GitHub's. **Neither has been tried:** nobody has given a key yet. It sends the game to Apple in the name of the developer, so it needs their consent and the owner's yes.
 
@@ -102,6 +104,18 @@ of a stranger gets them, but whoever may write to the repository can use them. T
 Narrower would be an *individual key* of a user whom the developer lets see this app alone (role *Developer*); whether `altool` takes one has to be tried.
 
 Then *Run workflow* with a tick at *Sign the app and send it to App Store Connect*. The job waits until the app has been played in the simulator and packed for devices.
+
+**The certificate without a Mac,** on any Linux computer (tried with throw-away keys up to the finished `.p12`; whether a Mac takes it, the first run shows):
+
+```bash
+mkdir -m 700 ~/apple-keys
+openssl req -new -newkey rsa:2048 -nodes -keyout ~/apple-keys/apple.key -out ~/apple-keys/apple.csr -subj "/CN=TheSpade Adventures/C=IT"
+# Certificates, +, Apple Distribution: hand in apple.csr, put distribution.cer into the same folder
+openssl x509 -inform DER -in ~/apple-keys/distribution.cer -out ~/apple-keys/distribution.pem
+openssl pkcs12 -export -legacy -inkey ~/apple-keys/apple.key -in ~/apple-keys/distribution.pem -out ~/apple-keys/apple.p12   # asks for a new password
+```
+
+`-legacy`, because a Mac does not read what OpenSSL 3 writes otherwise.
 
 **On a Mac of the developer** the certificate already lies in the keychain and nothing has to be uploaded anywhere. The key goes to `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`, the unsigned app from the run or from `cargo xtask ios` to `dist/`:
 
@@ -124,7 +138,7 @@ Without `--send` nothing leaves the Mac; Apple's app *Transporter* (Mac App Stor
 ### C. The store page
 
 Written: `store/apple/{it,en-US,es-ES}/` holds name (30), subtitle (30), description (4 000), keywords (100) and what is new, and `python3 -I store/check.py` counts the letters. `store/ANSWERS.md` has the answers for
-age rating, privacy (*no data collected*), encryption (none) and the notes for the reviewer; whether the developer is a trader in the EU is the owner's decision. The page about privacy is `store/PRIVACY.md`.
+age rating, privacy (*no data collected*), encryption (none) and the notes for the reviewer; trader in the EU: yes, the owner publishes the game as part of a business (27 December). The page about privacy is `store/PRIVACY.md`.
 
 Pictures: six for the iPhone (2868 × 1320, the largest display) and four for the iPad (2752 × 2064) in each language, no transparency. They are made and lie in `dist/store/apple/` of the main folder; `store/README.md`
 says how `store/pictures.mjs` makes them again.

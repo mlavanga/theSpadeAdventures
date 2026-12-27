@@ -19,9 +19,9 @@ manifest with the word about the back key (part A, steps 1 and 2), the texts of 
 
 **27 December:** versions 1.0.0 (afternoon) and 1.0.1 (evening) are releases on GitHub, with the packages for Linux and Windows. The `.aab` of 1.0.1 for the store lies in `dist/` of the main folder (`versionCode` 10001).
 
-**27 December, 22:25: version 1.0.1 is with Google for review.** The owner had left the Play Console open in Chrome and said "publish the android app via chrome dev tools or playwright cli" (16:05), then agreed to all
+**27 December: version 1.0.1 is published on Google Play.** Sent at 22:25; at 22:48 the console called it *Published*, active in 178 countries. The owner had left the Play Console open in Chrome and said "publish the android app via chrome dev tools or playwright cli" (16:05), then agreed to all
 declarations, to a key made by Google, and to "public automatically" after the review (21:30). The account belongs to an organisation, so the test with 12 people falls away. Every answer that was given stands in
-`store/ANSWERS.md`. Google says that a review is usually over within seven days; then the game appears by itself in all 178 countries: <https://play.google.com/store/apps/details?id=thespade.adventures>.
+`store/ANSWERS.md`. The page of the game, <https://play.google.com/store/apps/details?id=thespade.adventures>, still gave *not found* at 22:53: a new one needs some hours.
 
 **How the console was used** (tools in `artifacts/full/store/console`, not in git): the owner ticks *Allow remote debugging for this browser instance* in `chrome://inspect/#remote-debugging`, then `playwright-cli attach
 --cdp=remote-debugging://chrome --session=play`, and the owner clicks *Allow*. Only the tab of the console, nothing else. What it taught:
@@ -31,7 +31,7 @@ declarations, to a key made by Google, and to "public automatically" after the r
 - A file of 47 MB takes the tool longer than its 30 seconds. It arrives all the same: look at the page before sending it again.
 - New questions since the papers were written: sign-in details, trader status, pictures made with AI (the icon is marked). Google opts every game in to *Google Play Games on PC*; that is switched off, because nobody has tried it.
 
-**Left over:** look whether Google has approved it or wants something (*Publishing overview*, *Policy status*). The owner has to say whether the app belongs to a business (*Trader status*, until 1 February 2027). A look at Android 9.
+**Left over:** look whether the page can be opened, then put its address into `README.md`. The answer about the trader (*yes*, by the owner) went for a review of its own at 22:52. A look at Android 9.
 
 Known since 26 December:
 

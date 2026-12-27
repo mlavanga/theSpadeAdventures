@@ -41,7 +41,7 @@ cooled laptop on mains power.
 | Requirement | Answer | State |
 |---|---|---|
 | Italian, English and Spanish, to be chosen in the menu | *Opzioni → Lingua*, in every version; at its first start the game speaks as the device does. S7 asks for Italian: it stays the original. `docs/adr/ADR-003-three-languages.md`; `every_language_has_the_same_texts_with_the_same_values` and its neighbours (`crates/i18n`), the tests of all pages and of the display run in each language | met |
-| Google Play: free of charge, `thespade.adventures` | the bundle that Google asks for (`cargo xtask android --bundle`), a key of its own, texts, answers and pictures for the store page in three languages (`store/`, `store/pictures.mjs`) | version 1.0.1 with Google for review since 27 December, 22:25 |
+| Google Play: free of charge, `thespade.adventures` | the bundle that Google asks for (`cargo xtask android --bundle`), a key of its own, texts, answers and pictures for the store page in three languages (`store/`, `store/pictures.mjs`) | met: version 1.0.1 published on 27 December |
 | Releases of the `.apk` in the public repository | <https://github.com/mlavanga/theSpadeAdventures/releases>: versions 0.9.0, 1.0.0 and 1.0.1 since 27 December, signed with the key of the game, loaded again without an account and compared byte by byte | met |
 | An app for iPhone and iPad | the same program in Rust, made by `cargo xtask ios` on a Mac | made on a Mac of GitHub and played by touch on a simulated iPhone 17 Pro and iPad Pro 13", iOS 26.5, sixteen steps each ([run](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840)). No real device yet |
 
@@ -51,7 +51,7 @@ cooled laptop on mains power.
 |---|---|---|
 | Trials on GitHub's Macs, only if they are free | Standard computers cost nothing for a public repository, and nothing else is used. `.github/workflows/{ci,ios,try}.yml`, each started by hand | met: see P5 and the app for iPhone and iPad |
 | The packages for Linux and Windows on GitHub as well | in the same releases as the app, loaded again without an account and compared byte by byte. Those of 1.0.1 were a pre-release until the one for Windows had passed its trials | met |
-| The app for Android published in the Play Console that is open in the owner's own browser | filled in and sent from there on 27 December, 22:25, after the owner had agreed to the declarations: the page in three languages, age rating, all 178 countries, a key made by Google (`store/ANSWERS.md`) | sent; Google's review is under way |
+| The app for Android published in the Play Console that is open in the owner's own browser | filled in and sent from there on 27 December, 22:25, after the owner had agreed to the declarations: the page in three languages, age rating, all 178 countries, a key made by Google (`store/ANSWERS.md`) | met: *Published*, active in 178 countries |
 
 ## How it was made
 
