@@ -1,18 +1,24 @@
 # The quality gates and the package for players on Windows, macOS and Linux. All work is done by `cargo xtask`, so whatever happens here
 # can be repeated on any computer with the same commands.
 #
-# Starts only by hand (Actions, CI, "Run workflow"): a run keeps six computers busy for up to two hours. They cost nothing as long as the
-# repository is public. To check every change without being asked, add `push:` and `pull_request:` below.
+# Starts only by hand (Actions, CI, "Run workflow"): a run keeps six computers busy for up to two hours, two if only one system is chosen. They cost
+# nothing as long as the repository is public, but free Macs are scarce. To check every change without being asked, add `push:` and `pull_request:` below.
 name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      system:
+        description: 'Only one system, or all three'
+        type: choice
+        options: [all, linux, windows, macos]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.system }}
   cancel-in-progress: true
 
 env:
@@ -27,11 +33,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: linux, runner: ubuntu-latest }
-          - { system: windows, runner: windows-latest }
-          - { system: macos, runner: macos-latest }
-    runs-on: ${{ matrix.runner }}
+        system: ${{ fromJSON((inputs.system || 'all') == 'all' && '["linux", "windows", "macos"]' || format('["{0}"]', inputs.system)) }}
+    runs-on: ${{ fromJSON('{"linux":"ubuntu-latest","windows":"windows-latest","macos":"macos-latest"}')[matrix.system] }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -58,11 +61,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: linux, runner: ubuntu-latest, archive: TheSpade-linux.tar.gz }
-          - { system: windows, runner: windows-latest, archive: TheSpade-windows.zip }
-          - { system: macos, runner: macos-latest, archive: TheSpade-macos.tar.gz }
-    runs-on: ${{ matrix.runner }}
+        system: ${{ fromJSON((inputs.system || 'all') == 'all' && '["linux", "windows", "macos"]' || format('["{0}"]', inputs.system)) }}
+    runs-on: ${{ fromJSON('{"linux":"ubuntu-latest","windows":"windows-latest","macos":"macos-latest"}')[matrix.system] }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TheSpade-${{ matrix.system }}
-          path: dist/${{ matrix.archive }}
+          path: dist/TheSpade-${{ matrix.system }}.${{ matrix.system == 'windows' && 'zip' || 'tar.gz' }}
           if-no-files-found: error
           # It is packed already.
           compression-level: 0

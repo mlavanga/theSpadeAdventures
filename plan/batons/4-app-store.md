@@ -7,9 +7,18 @@
 
 ## State
 
-**27 December: everything that can be done on Linux is done** (part A below) and joined with the three languages. No Mac has seen it yet: nothing has been linked, started or drawn on iOS.
-**The owner said yes to GitHub's Macs on 27 December, 16:05, as long as they are free.** The first run (number 52127578840, 16:07) ended after 15 minutes without having begun: "The job was not acquired by Runner of type hosted",
-because GitHub had no free Mac. `artifacts/full/ios/github/again.py <run>` waits for a run and asks again until GitHub has a free one.
+**27 December: the app exists, and it plays in the simulator.** Everything that can be done on Linux is done (part A below) and joined with the three languages. The owner said yes to GitHub's Macs at 16:05, as long as they are
+free. Run [52127578840](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840), from commit `d17017b`:
+
+| Job | Result |
+|---|---|
+| *Played in the simulator* | **passed at the first attempt on a Mac**, 71 minutes: the app made in 19, an iPhone 17 Pro in 34, an iPad Pro 13" in 16, both with iOS 26.5. Sixteen steps by touch on each: title, menu, new game, hero, view, running, a tap far ahead, second weapon, rolling, climbing, swinging, map, options, home key, saving, *Continua* at the same place. Nothing was reported as a fault. The pictures were looked at: sharp, nothing under the camera or the round corners |
+| *Packed for devices* | [[DEVICES]] |
+
+The other steps of `e2e/touch/steps.mjs` (talk, fights, flask, sheet, journey, defeat) have run on Android only: leave the field *steps* empty to play all of them, which takes much longer. Speed, sound and heat say nothing in a
+simulator: it draws on a virtual chip.
+
+GitHub often has no free Mac. Then a job ends after 15 minutes without having begun ("The job was not acquired by Runner of type hosted"). `artifacts/full/ios/github/again.py <run>` waits for a run and asks again until there is one.
 
 Known since 26 December:
 

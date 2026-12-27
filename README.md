@@ -135,8 +135,11 @@ password. Without a key the app gets one for trials, which every store refuses. 
 
 ### The app for iPhone and iPad
 
-Prepared on Linux, and not yet made on a Mac. It takes a Mac with **Xcode 26** ([developer.apple.com/xcode](https://developer.apple.com/xcode)): an app made with Xcode 27 would
-not start ([why](plan/batons/4-app-store.md)). There is no Xcode project; one command does everything.
+It takes a Mac with **Xcode 26** ([developer.apple.com/xcode](https://developer.apple.com/xcode)): an app made with Xcode 27 would not start
+([why](plan/batons/4-app-store.md)). There is no Xcode project; one command does everything.
+
+On 27 December 2026 a Mac at GitHub (Xcode 26.6) made the app for the first time, and a script played it there by touch on a simulated iPhone 17 Pro and iPad Pro with iOS 26.5: a new game, running, climbing,
+swinging on a vine, map, options, home key, and *Continua* at the same place. No real iPhone or iPad has had it yet.
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim

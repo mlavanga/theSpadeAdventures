@@ -43,7 +43,7 @@ cooled laptop on mains power.
 | Italian, English and Spanish, to be chosen in the menu | *Opzioni → Lingua*, in every version; at its first start the game speaks as the device does. S7 asks for Italian: it stays the original. `docs/adr/ADR-003-three-languages.md`; `every_language_has_the_same_texts_with_the_same_values` and its neighbours (`crates/i18n`), the tests of all pages and of the display run in each language | met |
 | Google Play: free of charge, `thespade.adventures` | the bundle that Google asks for (`cargo xtask android --bundle`), a key of its own, texts, answers and pictures for the store page in three languages (`store/`, `store/pictures.mjs`). The upload is up to whoever owns the account | ready to be uploaded |
 | Releases of the `.apk` in the public repository | <https://github.com/mlavanga/theSpadeAdventures/releases>: versions 0.9.0 and 1.0.0 since 27 December, signed with the key of the game, loaded again without an account and compared byte by byte | met |
-| An app for iPhone and iPad | the same program in Rust, made by `cargo xtask ios` on a Mac | not tried: nobody has a Mac or an iPhone yet |
+| An app for iPhone and iPad | the same program in Rust, made by `cargo xtask ios` on a Mac | made on a Mac of GitHub and played by touch on a simulated iPhone 17 Pro and iPad Pro 13", iOS 26.5, sixteen steps each ([run](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840)). No real device yet |
 
 ## How it was made
 
