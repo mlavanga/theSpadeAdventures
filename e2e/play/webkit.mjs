@@ -43,7 +43,9 @@ function command(address, { width, height }, home) {
 }
 
 /** Runs in the page, before anything of the game. */
-function remote() {
+function remote(locale) {
+  // The sandbox knows no language but English, and the game speaks as the browser does.
+  Object.defineProperties(navigator, { language: { get: () => locale }, languages: { get: () => [locale] } })
   const say = (path, data) => fetch(path, { method: 'POST', body: JSON.stringify(data) }).catch(() => {})
   for (const level of ['log', 'warn', 'error']) {
     const original = console[level]
@@ -103,7 +105,7 @@ export async function playInWebKit({ url, window, watch }) {
   let listener = null
   let count = 0
 
-  const script = `<script>(${watch})();(${remote})()</script>`
+  const script = `<script>(${watch})();(${remote})(${JSON.stringify(window.locale ?? 'it-IT')})</script>`
   const between = createServer((request, response) => {
     const { pathname } = new URL(request.url, game)
     const read = use => {

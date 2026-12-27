@@ -71,7 +71,7 @@ const density = options.density === undefined ? null : Number(options.density)
 if (density !== null && !(density > 0)) throw new Error(`--density ${options.density} is not a number above 0`)
 const { language } = options
 const texts = textsIn(language)
-if (language !== 'it' && (options.desktop || options.browser === 'webkit')) throw new Error('--language is for browsers other than webkit')
+if (language !== 'it' && options.desktop) throw new Error('--language is for browsers')
 
 const world = readFileSync(join(ROOT, 'assets/data/world.ron'), 'utf8')
 
