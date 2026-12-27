@@ -1,7 +1,7 @@
 //! The ancient seeds: kernels that float and shine, and a beam of light that shows them from afar. The same light stands at the foot of
 //! the great Ceiba when all seeds have been found, and a lower one in green at every altar. Zeno's little lamps hang on the ladders.
 //!
-//! All of them share three meshes and three materials, so they cost few draw calls. Only a seed on a platform has a light and a pool of its
+//! Whatever is alike shares its meshes and materials, so all of it costs few draw calls. Only a seed on a platform has a light and a pool of its
 //! own: they also reach down to the ground, where somebody at the foot of the tree sees them.
 
 use std::f32::consts::{PI, TAU};
@@ -9,7 +9,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use ts_contracts::{AppState, Game, Loading, MainCamera, Realm, ShowSet, Vines};
+use ts_contracts::{AppState, Game, Loading, MainCamera, Realm, Rungs, ShowSet, Vine, Vines};
 use ts_core::SEEDS;
 
 use crate::Course;
@@ -23,7 +23,7 @@ const BEAM: f32 = 26.0;
 /// through it, and that of a dozen altars costs draw calls for nothing. The last metres before that make it narrower and narrower.
 const SEEN: f32 = 120.0;
 const LAST: f32 = 30.0;
-/// Metres from the beam of a ladder to the lamp beside it, and from there down to the middle of its light.
+/// Metres from the rope of a ladder to the lamp beside it, and from there down to the middle of its light.
 const ARM: f32 = 0.30;
 const BELOW: f32 = 0.17;
 
@@ -39,8 +39,8 @@ struct Looks {
     pool: Handle<Mesh>,
     /// The same light in the colour of the altars
     altar: Handle<StandardMaterial>,
-    /// A lamp and its light, in the material of the kernels
-    lamp: [Handle<Mesh>; 2],
+    /// A lamp and its flame, in the material of the kernels, and the glow around it, in that of their light
+    lamp: [Handle<Mesh>; 3],
 }
 
 /// The seed with this number, waiting at its place.
@@ -74,7 +74,7 @@ pub struct Lamp;
 
 /// Its light, which flickers.
 #[derive(Component)]
-struct Flame;
+pub struct Flame;
 
 /// Only shown while loading.
 #[derive(Component)]
@@ -117,7 +117,7 @@ impl FromWorld for Looks {
         let altar = light(Color::linear_rgb(0.10, 0.62, 0.42));
         let [kernel_mesh, light_mesh, pool] = [kernel_mesh(), light_mesh(None), pool_mesh(None)]
             .map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
-        let lamp = [lamp_mesh(), flame_mesh()].map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
+        let lamp = [lamp_mesh(), flame_mesh(), halo_mesh()].map(|mesh| world.resource_mut::<Assets<Mesh>>().add(mesh));
         let [kernel, light, altar] =
             [kernel, gold, altar].map(|material| world.resource_mut::<Assets<StandardMaterial>>().add(material));
         Self {
@@ -271,10 +271,18 @@ fn scatter(
     }
 }
 
-/// A lamp beside the upper end of every ladder. Nobody sees them before Zeno has lit them.
+/// Where the lamp of a ladder is fixed: at the end of a rung over the heads of those who stand before it.
+fn hook(ladder: &Vine, rungs: &Rungs) -> Vec3 {
+    let rung = ((ladder.length - TALE.village.lamps.high) / rungs.step)
+        .floor()
+        .max(1.0);
+    ladder.anchor + rungs.aside * rungs.half - Vec3::Y * (rung * rungs.step)
+}
+
+/// Nobody sees the lamps before Zeno has lit them.
 fn hang_lamps(commands: &mut Commands, looks: &Looks, vines: &Vines) {
     let ladders = vines.0.iter().filter(|vine| vine.is_ladder);
-    for ([end, _], rungs) in ladders.filter_map(|ladder| ladder.beam.zip(ladder.rungs)) {
+    for (ladder, rungs) in ladders.filter_map(|ladder| Some((ladder, ladder.rungs?))) {
         let turn = Quat::from_rotation_y(f32::atan2(-rungs.aside.z, rungs.aside.x));
         let part = |mesh: &Handle<Mesh>| {
             let material = MeshMaterial3d(looks.kernel.1.clone());
@@ -282,11 +290,20 @@ fn hang_lamps(commands: &mut Commands, looks: &Looks, vines: &Vines) {
         };
         commands.spawn((
             Lamp,
-            Transform::from_translation(end).with_rotation(turn),
+            Transform {
+                translation: hook(ladder, &rungs),
+                rotation: turn,
+                scale: Vec3::splat(TALE.village.lamps.size),
+            },
             Visibility::Hidden,
             DespawnOnExit(AppState::InGame),
             part(&looks.lamp[0]),
-            children![(Flame, Transform::from_xyz(ARM, -BELOW, 0.0), part(&looks.lamp[1]))],
+            children![(
+                Flame,
+                Transform::from_xyz(ARM, -BELOW, 0.0),
+                part(&looks.lamp[1]),
+                children![glow(&looks.lamp[2], &looks.light.1, Vec3::ONE)],
+            )],
         ));
     }
 }
@@ -297,7 +314,7 @@ fn light_lamps(
     game: Option<Res<Game>>,
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     mut lamps: Query<(&mut Visibility, &Transform), (With<Lamp>, Without<Flame>)>,
-    mut flames: Query<(&mut Transform, &InheritedVisibility, &GlobalTransform), With<Flame>>,
+    mut flames: Query<(&mut Transform, &InheritedVisibility, &ChildOf), With<Flame>>,
 ) {
     let (Some(game), Some(camera)) = (game, cameras.iter().next()) else {
         return;
@@ -312,10 +329,15 @@ fn light_lamps(
             Visibility::Hidden
         });
     }
-    for (mut flame, is_seen, place) in &mut flames {
-        if is_seen.get() {
-            let place = place.translation();
+    for (mut flame, is_seen, lamp) in &mut flames {
+        if is_seen.get()
+            && let Ok((_, lamp)) = lamps.get(lamp.parent())
+        {
+            let place = lamp.translation;
             flame.scale = Vec3::splat(flicker(time.elapsed_secs() + 0.7 * place.x + 1.3 * place.z));
+            // The glow around it is flat.
+            let way = camera.translation() - place;
+            flame.rotation = lamp.rotation.inverse() * Quat::from_rotation_y(f32::atan2(way.x, way.z));
         }
     }
 }
@@ -510,7 +532,7 @@ fn turned(
     }
 }
 
-/// A cap of copper on a thin arm. The beam of the ladder ends at the origin, and the arm goes along +X.
+/// A cap of copper on a thin arm. The arm begins at the origin and goes along +X.
 fn lamp_mesh() -> Mesh {
     const COPPER: [f32; 4] = [0.075, 0.055, 0.075, 1.0];
     const EDGE: [f32; 4] = [0.16, 0.12, 0.14, 1.0];
@@ -560,6 +582,14 @@ fn flame_mesh() -> Mesh {
     ];
     turned(Vec3::ZERO, &rings, &mut positions, &mut colors, &mut indices);
     mesh(positions, colors, indices).with_computed_smooth_normals()
+}
+
+/// The glow around it, for somebody who looks along -Z. It is wide enough to be seen from the middle of the village.
+fn halo_mesh() -> Mesh {
+    let (mut positions, mut colors, mut indices) = default();
+    let rings = [(0.0, 0.55), (0.07, 0.42), (0.16, 0.20), (0.30, 0.06), (0.50, 0.0)];
+    disc(&mut positions, &mut colors, &mut indices, Vec3::ZERO, Vec3::Y, &rings);
+    mesh(positions, colors, indices)
 }
 
 fn paint(strength: f32) -> [f32; 4] {

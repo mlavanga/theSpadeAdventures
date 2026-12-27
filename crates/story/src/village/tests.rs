@@ -7,6 +7,7 @@ use ts_quests::{Event, Quest};
 
 use super::*;
 use crate::deeds::Deeds;
+use crate::glow::{Flame, Lamp};
 use crate::tests::Test;
 
 fn finished(name: &str) -> Errand {
@@ -511,41 +512,56 @@ fn the_lamps_of_zeno_hang_on_every_ladder_near_the_camera() {
     let lamps = |errands: Vec<Errand>, far: f32| {
         let mut progress = Progress::new(HeroId::Ambra, Difficulty::Facile, 1);
         progress.errands = errands;
-        let beam = [Vec3::new(3.0, 9.0, 0.0), Vec3::new(1.0, 9.5, 0.0)];
         let mut test = Test::at(progress, |_, vines| {
             for vine in vines.0.iter_mut().filter(|vine| vine.is_ladder) {
-                let rungs = ts_contracts::Rungs {
+                *vine = vine.with_rungs(ts_contracts::Rungs {
                     aside: Vec3::Z,
                     step: 0.42,
                     half: 0.21,
-                };
-                *vine = vine.with_beam(beam).with_rungs(rungs);
+                });
             }
         });
         let world = test.0.world_mut();
-        let ladders = world.resource::<Vines>().0.iter().filter(|vine| vine.is_ladder).count();
-        world.spawn((
-            ts_contracts::MainCamera,
-            GlobalTransform::from(Transform::from_translation(beam[0] + Vec3::X * far)),
-        ));
+        let vines = world.resource::<Vines>().0.iter();
+        let ladders: Vec<Vine> = vines.filter(|vine| vine.is_ladder).copied().collect();
+        let camera = Transform::from_translation(ladders[0].tip + Vec3::X * far);
+        world.spawn((ts_contracts::MainCamera, GlobalTransform::from(camera)));
         test.play(0.1);
         let world = test.0.world_mut();
-        let mut lamps = world.query_filtered::<(&Visibility, &Transform), With<crate::glow::Lamp>>();
-        let lit: Vec<bool> = lamps
+        let mut lamps = world.query_filtered::<(&Visibility, &Transform), With<Lamp>>();
+        let lamps: Vec<_> = lamps
             .iter(world)
-            .map(|(lamp, place)| {
-                assert_eq!(place.translation, beam[0], "it hangs at the free end of the beam");
-                *lamp != Visibility::Hidden
-            })
+            .map(|(lamp, place)| (*lamp, place.translation))
             .collect();
-        assert!(ladders > 0 && lit.len() == ladders, "{ladders} ladders, {lit:?}");
-        lit
+        assert_eq!(lamps.len(), ladders.len());
+        for ((_, place), ladder) in lamps.iter().zip(&ladders) {
+            let (up, aside) = (place.y - ladder.tip.y, (place - ladder.tip).with_y(0.0));
+            assert!((2.4..3.0).contains(&up), "over the heads and before the eyes: {up}");
+            assert!((aside.length() - 0.21).abs() < 0.01, "at the end of a rung: {aside}");
+        }
+        let is_lit = lamps[0].0 != Visibility::Hidden;
+        // Its glow is a flat disc that turns towards whoever looks. Here nobody draws, so nobody says that it is seen.
+        let mut flames = world.query_filtered::<Entity, With<Flame>>();
+        for flame in flames.iter(world).collect::<Vec<_>>() {
+            world.entity_mut(flame).insert(InheritedVisibility::VISIBLE);
+        }
+        test.play(0.1);
+        let world = test.0.world_mut();
+        let mut flames = world.query_filtered::<(&Transform, &ChildOf), With<Flame>>();
+        for (flame, lamp) in flames.iter(world) {
+            let lamp = world.entity(lamp.parent()).get::<Transform>().unwrap();
+            let way = (camera.translation - lamp.translation).with_y(0.0).normalize();
+            assert!(
+                (lamp.rotation * flame.rotation).mul_vec3(Vec3::Z).dot(way) > 0.99,
+                "{way}"
+            );
+        }
+        is_lit
     };
-    assert!(lamps(vec![], 5.0).iter().all(|lit| !lit), "nobody has asked him yet");
-    let done = || vec![finished("ferri")];
-    assert!(lamps(done(), 5.0).iter().all(|lit| *lit));
+    assert!(!lamps(vec![], 5.0), "nobody has helped him yet");
+    assert!(lamps(vec![finished("ferri")], 5.0));
     assert!(
-        lamps(done(), 70.0).iter().all(|lit| !lit),
+        !lamps(vec![finished("ferri")], 70.0),
         "from afar they would only cost time"
     );
 }

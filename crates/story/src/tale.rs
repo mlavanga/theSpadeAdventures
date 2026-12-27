@@ -69,6 +69,10 @@ pub struct Bell {
 pub struct Lamps {
     /// The quest that lights them
     pub after: String,
+    /// Above the lower end of the ladder
+    pub high: f32,
+    /// Times as large as a lamp for one hand
+    pub size: f32,
     pub seen: f32,
 }
 
