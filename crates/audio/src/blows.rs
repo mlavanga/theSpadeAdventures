@@ -220,7 +220,11 @@ mod tests {
     fn an_arrow_is_still_an_arrow_when_the_hero_strikes_with_something_else_meanwhile() {
         let entry = |id| WeaponId::ALL.iter().position(|other| *other == id);
         let (bow, blades) = (entry(WeaponId::ArcoDiOssidiana), entry(WeaponId::LameGemelle));
-        let (arrow, cut) = (strike(Harm::Arrow, 9.5), strike(Harm::Blade, 7.5));
+        let first = |id, harm| strike(harm, weapon(id).blow(0).damage);
+        let (arrow, cut) = (
+            first(WeaponId::ArcoDiOssidiana, Harm::Arrow),
+            first(WeaponId::LameGemelle, Harm::Blade),
+        );
         let mut weapons = weapons();
         assert_eq!(weapons.behind(&arrow, 0.0), None, "nobody has shot");
         weapons.hear(WeaponId::ArcoDiOssidiana, 1.0);
