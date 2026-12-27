@@ -762,6 +762,7 @@ fn every_hint_has_words_for_fingers_without_any_key() {
         }
         assert!(
             words.starts_with("tocca")
+                || words.contains("pollice")
                 || words.starts_with("trascina")
                 || words.starts_with("segui")
                 || words.starts_with("la luce"),

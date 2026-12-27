@@ -110,7 +110,7 @@ export const STEPS = [
       // Out of the village, on the way that the compass shows, and down to the ground: from a platform he strikes nobody below, and falls.
       const from = player.state.hero.at
       const isBelow = ({ hero }) => hero.is_on_ground && hero.height < 1 && flatDistance(hero.at, from) > 30
-      await player.journey('the ground on the way to the enemies', () => player.press('KeyG'), isBelow, { seconds: 120 })
+      await player.journey('the ground on the way to the enemies', () => player.press('KeyG'), isBelow)
       await defeat(player, enemy, count, state => taskOf(state, quest) > 0)
       await picture('enemies')
       if (chain > 0) {
