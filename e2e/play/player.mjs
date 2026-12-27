@@ -466,7 +466,9 @@ export class Player {
    */
   async journey(what, setOut, isThere, { seconds = 300 } = {}) {
     const isTime = this.nowAndThen({ milliseconds: 2500 })
-    const isAttacked = state => state.enemies.some(({ life, distance }) => life[0] > 0 && distance < NEAR_ENEMY)
+    // Whoever is up in the trees travels on, whatever may shoot at him from the ground.
+    const isFarBelow = (state, at) => this.isHigh(state) && at[1] < state.hero.at[1] - 5
+    const isAttacked = state => state.enemies.some(({ at, life, distance }) => life[0] > 0 && distance < NEAR_ENEMY && !isFarBelow(state, at))
     let refused = 0
     return this.until(what, state => Boolean(state.hero) && isThere(state), {
       seconds,
@@ -511,6 +513,11 @@ export class Player {
         if (enemy.distance < 12) near = Date.now()
         const isWaiting = this.isHigh(state) && Date.now() < near + 10_000
         const isClose = enemy.distance < 3 || isWaiting
+        // For an enemy the hero leaps off no platform, but he does for a click on the ground down there.
+        if (this.isHigh(state) && !isWaiting) {
+          const isDown = state => state.phase !== 'Running' || !this.isHigh(state) || isOver(state)
+          return this.runTo(enemy.at, { near: 3, seconds: 20, isEnough: isDown })
+        }
         const pointed = await this.placesOf([plus(enemy.at, [0, 0.8, 0])])
         if (pointed[0]) await this.pointAt(pointed[0])
         else await this.pointAhead(heading(hero.at, enemy.at), Math.min(6, Math.max(1, enemy.distance)))

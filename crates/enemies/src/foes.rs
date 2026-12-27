@@ -21,6 +21,8 @@ const LORD_LIES: f32 = 4.0;
 const STAGGERS: f32 = 0.45;
 /// Companions within this distance hear an alarm, in metres.
 const CALL: f32 = 16.0;
+/// Whoever is this many metres above the ground, on a platform or a vine, is out of reach for everybody who is as far below him.
+pub const ABOVE: f32 = 5.0;
 /// Share of a push that is left after a second.
 const PUSH_LEFT: f32 = 0.004;
 /// Armour is put on anew in every step. `ts_combat` counts it down once before it looks, so it holds for one step and not for a second one.
@@ -260,6 +262,7 @@ fn think(
     let gaze = prey.map_or(Vec3::NEG_Z, Body::forward);
     let prey = prey.map(|body| &body.mover);
     let is_at_altar = prey.is_some_and(|prey| is_at_altar(prey.feet, &realm.places.altars));
+    let is_up = prey.is_some_and(|prey| prey.feet.y - realm.solids.ground(prey.feet.x, prey.feet.z) > ABOVE);
     let mut call = None;
     let mut nearest = f32::INFINITY;
     for (mut foe, body, mut conditions, life, mut act) in &mut foes {
@@ -300,7 +303,11 @@ fn think(
             call = Some(body.mover.feet);
         }
         if let Some(prey) = prey.filter(|_| foe.brain.is_alert()) {
-            nearest = nearest.min(body.mover.feet.distance(prey.feet));
+            // A spider on the ground shoots at a hero on a platform, but it does not keep him from travelling on.
+            let is_far_below = is_up && prey.feet.y - body.mover.feet.y > ABOVE;
+            if !is_far_below {
+                nearest = nearest.min(body.mover.feet.distance(prey.feet));
+            }
         }
         show(&foe.brain, &mut act);
         if foe.plan.notices || matches!(foe.plan.begins, Some((Mood::Windup(_), _))) {

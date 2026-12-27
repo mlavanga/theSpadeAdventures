@@ -28,8 +28,8 @@ impl Life {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BossFight(pub Option<Entity>);
 
-/// Metres to the nearest enemy that knows where the hero is. Written by `ts_enemies`, read by `ts_player`: nobody walks on by himself past an
-/// enemy that hunts him.
+/// Metres to the nearest enemy that knows where the hero is and may get at him. Written by `ts_enemies`, read by `ts_player`: nobody walks on by
+/// himself past an enemy that hunts him. Whoever stands on the ground does not count for a hero up on a platform or a vine.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hunted(pub Option<f32>);
 

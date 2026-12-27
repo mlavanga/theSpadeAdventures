@@ -25,7 +25,7 @@ use ts_contracts::{
 use ts_contracts::{Burst, Phase, PlaySound, Sound};
 use ts_core::{Difficulty, EnemyKind, HeroId, Progress, Rng};
 
-use crate::foes::Foe;
+use crate::foes::{ABOVE, Foe};
 use crate::kinds::{self, BODIES, Ready};
 use crate::rig::{Model, Motion, Now, Signs};
 use crate::shape::{Hold, Look, Shape};
@@ -259,6 +259,44 @@ fn it_is_known_how_near_the_nearest_hunter_is() {
     app.world_mut().despawn(foe);
     app.update();
     assert_eq!(hunted(&app), None);
+}
+
+#[test]
+fn nobody_far_below_holds_a_hero_who_is_up_in_the_trees() {
+    let mut app = game(Difficulty::Facile);
+    let top = app.world().resource::<Realm>().solids.floors()[1].center;
+    let prey = hero(&mut app, top + Vec3::new(1.9, 0.05, 0.0), 1e5);
+    let from = ground(&app, top.x + 9.0, top.z);
+    assert!(
+        top.y - from.y > ABOVE + 1.0,
+        "the platform is only {} m high",
+        top.y - from.y
+    );
+    let foe = crate::summon(app.world_mut(), EnemyKind::RagnoTessitore, from, Vec3::NEG_X);
+    let mut hunted = |hero: Vec3, enemy: Vec3| {
+        app.world_mut()
+            .get_mut::<Body>(prey)
+            .expect("he is there")
+            .teleport(hero, 0.0);
+        app.world_mut()
+            .get_mut::<Body>(foe)
+            .expect("it is there")
+            .teleport(enemy, 0.0);
+        let mut hunter = app.world_mut().get_mut::<Foe>(foe).expect("it is there");
+        hunter.brain.alarm(hero);
+        app.update();
+        app.world().resource::<Hunted>().0.is_some()
+    };
+    let up_here = top + Vec3::new(1.9, 0.05, 0.0);
+    assert!(
+        !hunted(up_here, from),
+        "held by a spider that only shoots at him from the ground"
+    );
+    assert!(hunted(from + Vec3::X * 6.0, from), "both of them on the ground");
+    assert!(
+        hunted(up_here, up_here + Vec3::new(3.0, 1.5, 0.0)),
+        "somebody who flies has come up to him"
+    );
 }
 
 #[test]

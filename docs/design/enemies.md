@@ -42,7 +42,7 @@ At level 5 and 10 both superpowers become larger and stronger.
 | Where | What | Writes | Reads |
 |---|---|---|---|
 | `battle.rs` | `#[derive(Resource, Default)] pub struct BossFight(pub Option<Entity>)`: the boss that the hero fights now | `ts_enemies` | `ts_hud` (bar), `ts_audio` (music), `ts_camera` (distance) |
-| `battle.rs` | `#[derive(Resource, Default)] pub struct Hunted(pub Option<f32>)`: metres to the nearest enemy that knows of the hero, from `Brain::is_alert` | `ts_enemies`, in `think` | `ts_player` (ends a journey, `movement-and-shipping.md`) |
+| `battle.rs` | `#[derive(Resource, Default)] pub struct Hunted(pub Option<f32>)`: metres to the nearest enemy that knows of the hero, from `Brain::is_alert`; not one on the ground while he is up on a platform or a vine | `ts_enemies`, in `think` | `ts_player` (ends a journey, `movement-and-shipping.md`) |
 | `show.rs`, `Sound` | `Voice(EnemyKind)` instead of `SpiderHiss`, `DroneSaw`, `TrollRoar` | `ts_enemies` | `ts_audio` |
 | `battle.rs`, `Conditions` | No new field. Its comment says that `ts_enemies` raises `exposed` and `guarded` of enemies, and `healing` of a boss that is left alone | `ts_enemies` | `ts_combat` |
 | `session.rs`, `Keep` | Comment only: also written by `ts_enemies` when a boss has fallen | `ts_enemies` | `ts_player`, which asks for `SaveNow` |
