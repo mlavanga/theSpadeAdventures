@@ -54,7 +54,7 @@ pub static TEXTS: LazyLock<Texts> = LazyLock::new(|| {
     texts(Language::preferred(wishes.iter().map(String::as_str)))
 });
 
-fn texts(language: Language) -> Texts {
+pub fn texts(language: Language) -> Texts {
     toml::from_str(file(language)).unwrap_or_else(|error| panic!("texts/{}.toml: {error}", language.key()))
 }
 

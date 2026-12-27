@@ -1,12 +1,13 @@
 //! An SQLite database with one table per slot and one row per table. The backup copy is a database of its own, so that a damaged file never
 //! takes both.
 
-use std::fs::File;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, Error, ErrorCode, OptionalExtension, params};
 
-use crate::file::{is_unreadable, put_aside};
+use crate::file::{is_empty, is_unreadable, put_aside, take_name};
 use crate::store::{Copy, Medium, StoreError};
 use crate::{Document, Slot};
 
@@ -31,7 +32,7 @@ impl Database {
 impl Medium for Database {
     fn read(&self, slot: Slot, copy: Copy) -> Result<Option<Document>, StoreError> {
         let path = self.path(copy);
-        if !path.exists() {
+        if is_empty(&path) {
             return Ok(None);
         }
         let row = open(&path).and_then(|connection| {
@@ -57,9 +58,10 @@ impl Medium for Database {
 
     fn write(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError> {
         let path = self.path(copy);
-        std::fs::create_dir_all(&self.folder)
-            .map_err(|error| StoreError::Unavailable(format!("{}: {error}", self.folder.display())))?;
-        let mut result = insert(&path, slot, document);
+        if is_empty(&path) {
+            return self.renew(slot, copy, document);
+        }
+        let result = insert(&path, slot, document);
         let is_damaged = match &result {
             // A damaged database may take a row and not find it again.
             Ok(()) => match self.read(slot, copy) {
@@ -69,10 +71,33 @@ impl Medium for Database {
             Err(error) => is_damaged(&path, error),
         };
         if is_damaged {
-            put_aside(&path);
-            result = insert(&path, slot, document);
+            return self.renew(slot, copy, document);
         }
         result.map_err(|error| explain(&path, &error))
+    }
+
+    /// A new database with this document and with everything that is still good in the old one. It gets the name when it is complete.
+    fn renew(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError> {
+        let path = self.path(copy);
+        let new = path.with_extension("new");
+        let unavailable = |error: io::Error| StoreError::Unavailable(format!("{}: {error}", new.display()));
+        let insert = |slot, document: &Document| insert(&new, slot, document).map_err(|error| explain(&new, &error));
+        fs::create_dir_all(&self.folder).map_err(unavailable)?;
+        // What an attempt has left that was interrupted.
+        fs::remove_file(&new).or_else(|error| match error.kind() {
+            ErrorKind::NotFound => Ok(()),
+            _ => Err(unavailable(error)),
+        })?;
+        for other in Slot::ALL.into_iter().filter(|other| *other != slot) {
+            match self.read(other, copy) {
+                Ok(Some(kept)) => insert(other, &kept)?,
+                Ok(None) | Err(StoreError::Damaged(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        insert(slot, document)?;
+        put_aside(&path);
+        take_name(&new, &path).map_err(unavailable)
     }
 }
 

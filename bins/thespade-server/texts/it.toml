@@ -23,7 +23,7 @@ storage-failed = "Non riesco a leggere o scrivere i salvataggi: {cause}"
 foreign-name = """
 TheSpade Adventures non risponde al nome "{name}". È una protezione: con un nome così un sito estraneo potrebbe arrivare alla partita salvata.
 - Per giocare apri l'indirizzo che vedi nella finestra del server.
-- Se questo nome l'hai dato tu al computer del server, scrivi names = ["{name}"] sotto [server] in config/thespade.toml e riavvia il server.
+- Se questo nome l'hai dato tu al computer del server, metti names = ["{name}"] al posto di names = [] sotto [server] in config/thespade.toml e riavvia il server.
 """
 
 failed = "Il server non è partito."

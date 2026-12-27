@@ -26,6 +26,10 @@ pub trait Medium: Send + Sync {
     /// `None` if nothing has been written there yet.
     fn read(&self, slot: Slot, copy: Copy) -> Result<Option<Document>, StoreError>;
     fn write(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError>;
+    /// Writes in place of something that nobody can use. That is put aside, and what is still good in the same file stays.
+    fn renew(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError> {
+        self.write(slot, copy, document)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +102,9 @@ impl Store {
         if based_on.is_some_and(|seen| seen != current.revision) {
             return Ok(Written::Stale(current));
         }
-        if let Some(old) = &current.document {
+        // After a restoration the backup copy has it already. It keeps its number: whoever has to try again finds the same one.
+        let is_restored = matches!(current.trouble, Some(Trouble::Restored(_)));
+        if let Some(old) = current.document.as_ref().filter(|_| !is_restored) {
             self.medium.write(slot, Copy::Backup, old)?;
         }
         let revision = current.revision + 1;
@@ -141,13 +147,19 @@ impl Store {
         };
         match self.medium.read(slot, Copy::Backup) {
             Ok(Some(backup)) => {
+                // The disk may have come to itself meanwhile. Nothing is given up before it has been asked again.
+                match self.medium.read(slot, Copy::Current) {
+                    Ok(Some(document)) => return Ok(Reading::intact(document, None)),
+                    Ok(None) | Err(StoreError::Damaged(_)) => {}
+                    Err(error) => return Err(error),
+                }
                 // The lost document was one step further, and whoever has seen that one may go on.
                 let document = Document {
                     revision: backup.revision + 1,
                     ..backup
                 };
                 // If nothing can be written, that is no reason to keep it back. The next change says what is wrong.
-                let _ = self.medium.write(slot, Copy::Current, &document);
+                let _ = self.medium.renew(slot, Copy::Current, &document);
                 let cause = cause.unwrap_or_else(|| "the current copy is missing".into());
                 Ok(Reading::intact(document, Some(Trouble::Restored(cause))))
             }
@@ -171,4 +183,65 @@ fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+
+    /// A disk that does not find the current copy for a while.
+    struct Moody {
+        kept: Memory,
+        failures: AtomicU32,
+    }
+
+    impl Medium for Moody {
+        fn read(&self, slot: Slot, copy: Copy) -> Result<Option<Document>, StoreError> {
+            let left = self.failures.load(Ordering::Relaxed);
+            if copy == Copy::Current && left > 0 {
+                self.failures.store(left - 1, Ordering::Relaxed);
+                return Err(StoreError::Damaged("no answer".into()));
+            }
+            self.kept.read(slot, copy)
+        }
+
+        fn write(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError> {
+            self.kept.write(slot, copy, document)
+        }
+    }
+
+    #[test]
+    fn a_disk_that_comes_to_itself_costs_nothing() {
+        let content = |number: u32| Document::new(1, format!("[{number}]"));
+        for failures in 0..=2 {
+            let medium = Moody {
+                kept: Memory::default(),
+                failures: AtomicU32::new(0),
+            };
+            for (copy, revision) in [(Copy::Backup, 1), (Copy::Current, 2)] {
+                let document = Document {
+                    revision,
+                    ..content(revision as u32)
+                };
+                medium.write(Slot::Save, copy, &document).expect("it can be written");
+            }
+            medium.failures.store(failures, Ordering::Relaxed);
+            let store = Store {
+                medium: Box::new(medium),
+                folder: None,
+                turn: Mutex::new(()),
+            };
+            let reading = store.read(Slot::Save).expect("there is something to read");
+            let is_back = failures < 2;
+            assert_eq!(reading.trouble.is_none(), is_back, "{failures} failures: {reading:?}");
+            let expected = content(if is_back { 2 } else { 1 }).content;
+            assert_eq!(
+                reading.document.map(|document| document.content),
+                Some(expected),
+                "{failures} failures"
+            );
+        }
+    }
 }

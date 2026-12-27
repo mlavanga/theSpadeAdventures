@@ -2,9 +2,9 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::file::{is_unreadable, put_aside};
+use crate::file::{is_unreadable, put_aside, take_name};
 use crate::store::{Copy, Medium, StoreError};
 use crate::{Damage, Document, Slot};
 
@@ -24,6 +24,18 @@ impl JsonFiles {
         };
         self.folder.join(format!("{}{kind}.json", slot.name()))
     }
+
+    /// A new file, which takes the name of the old one.
+    fn put(&self, path: &Path, document: &Document) -> io::Result<()> {
+        let new = path.with_extension("new");
+        fs::create_dir_all(&self.folder)?;
+        let mut file = File::create(&new)?;
+        file.write_all(document.to_text().as_bytes())?;
+        // It has to be on the disk before.
+        file.sync_all()?;
+        drop(file);
+        take_name(&new, path)
+    }
 }
 
 impl Medium for JsonFiles {
@@ -38,30 +50,25 @@ impl Medium for JsonFiles {
             }
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) if is_unreadable(&path) => Err(damaged(error.to_string())),
-            Err(error) => Err(StoreError::Unavailable(format!("{}: {error}", path.display()))),
+            Err(error) => Err(explain(&path, &error)),
         }
     }
 
     fn write(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError> {
+        if matches!(self.read(slot, copy), Err(StoreError::Damaged(_))) {
+            return self.renew(slot, copy, document);
+        }
         let path = self.path(slot, copy);
-        let new = path.with_extension("new");
-        let write = || -> io::Result<()> {
-            fs::create_dir_all(&self.folder)?;
-            let mut file = File::create(&new)?;
-            file.write_all(document.to_text().as_bytes())?;
-            // The new file has to be on the disk before it gets the name of the old one.
-            file.sync_all()?;
-            drop(file);
-            if matches!(self.read(slot, copy), Err(StoreError::Damaged(_))) {
-                put_aside(&path);
-            }
-            fs::rename(&new, &path)?;
-            // So does the name. Windows does it by itself and does not open folders.
-            if let Ok(folder) = File::open(&self.folder) {
-                let _ = folder.sync_all();
-            }
-            Ok(())
-        };
-        write().map_err(|error| StoreError::Unavailable(format!("{}: {error}", path.display())))
+        self.put(&path, document).map_err(|error| explain(&path, &error))
     }
+
+    fn renew(&self, slot: Slot, copy: Copy, document: &Document) -> Result<(), StoreError> {
+        let path = self.path(slot, copy);
+        put_aside(&path);
+        self.put(&path, document).map_err(|error| explain(&path, &error))
+    }
+}
+
+fn explain(path: &Path, error: &io::Error) -> StoreError {
+    StoreError::Unavailable(format!("{}: {error}", path.display()))
 }

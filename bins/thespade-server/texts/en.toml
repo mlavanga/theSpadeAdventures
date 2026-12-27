@@ -23,7 +23,7 @@ storage-failed = "I can't read or write the saved games: {cause}"
 foreign-name = """
 TheSpade Adventures doesn't answer to the name "{name}". This is a safeguard: with a name like this, a website could get at your saved game.
 - To play, open the address that you see in the server window.
-- If you chose this name for the server's computer yourself, write names = ["{name}"] under [server] in config/thespade.toml and restart the server.
+- If you chose this name for the server's computer yourself, put names = ["{name}"] in place of names = [] under [server] in config/thespade.toml and restart the server.
 """
 
 failed = "The server didn't start."

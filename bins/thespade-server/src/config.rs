@@ -136,9 +136,10 @@ fn unknown(table: &Table, known: &Table) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use ts_core::{Difficulty, Quality};
+    use ts_core::{Difficulty, Language, Quality};
 
     use super::*;
+    use crate::texts::texts;
 
     fn read(text: &str, variables: &[(&str, &str)]) -> (Result<Config>, Vec<String>) {
         let folder = tempfile::tempdir().unwrap();
@@ -165,6 +166,22 @@ mod tests {
             ["settings.keys", "settings.learnt"],
             "the example has every other entry"
         );
+    }
+
+    /// The page for a foreign name says which line to change. Whoever does just that has a server that starts and knows the name.
+    #[test]
+    fn the_advice_about_a_name_fits_the_file() {
+        const OLD: &str = "names = []";
+        const NEW: &str = r#"names = ["gioco.example.com"]"#;
+        let (config, said) = read(&EXAMPLE.replace(&format!("\n{OLD}\n"), &format!("\n{NEW}\n")), &[]);
+        assert_eq!(config.unwrap().server.names.len(), 1);
+        assert_eq!(said, Vec::<String>::new());
+        for &language in Language::ALL {
+            let advice = fill(&texts(language).foreign_name, &[("name", &"gioco.example.com")]);
+            for line in [OLD, NEW] {
+                assert!(advice.contains(line), "{language:?} does not say {line}");
+            }
+        }
     }
 
     #[test]

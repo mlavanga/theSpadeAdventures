@@ -12,7 +12,7 @@ bind = "0.0.0.0"
 port = 8080
 # Il server risponde solo agli indirizzi e ai nomi che valgono nella rete di casa, come "salotto", "salotto.local" o "salotto.fritz.box":
 # così nessun sito estraneo arriva alla partita salvata. Se hai dato a questo computer un altro nome, per esempio gioco.example.com,
-# aggiungilo qui: names = ["gioco.example.com"]
+# mettilo fra le parentesi: names = ["gioco.example.com"]
 names = []
 
 [storage]

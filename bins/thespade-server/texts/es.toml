@@ -23,7 +23,7 @@ storage-failed = "No puedo leer ni escribir las partidas guardadas: {cause}"
 foreign-name = """
 TheSpade Adventures no responde al nombre "{name}". Es una protección: con un nombre así, un sitio web ajeno podría llegar a la partida guardada.
 - Para jugar, abre la dirección que ves en la ventana del servidor.
-- Si este nombre se lo has dado tú al equipo del servidor, escribe names = ["{name}"] debajo de [server] en config/thespade.toml y reinicia el servidor.
+- Si este nombre se lo has dado tú al equipo del servidor, pon names = ["{name}"] en lugar de names = [] debajo de [server] en config/thespade.toml y reinicia el servidor.
 """
 
 failed = "El servidor no ha arrancado."

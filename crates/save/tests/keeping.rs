@@ -244,6 +244,7 @@ fn no_single_bit_stops_reading_or_saving() {
     with_both(|backend, folder| {
         let store = Store::new(backend, folder);
         for level in [2, 3] {
+            stored(store.replace(Slot::Settings, None, &Document::new(1, format!("[{level}]"))));
             stored(store.replace(Slot::Save, None, &game(level)));
         }
         let files = [file(backend, folder), backup(backend, folder)];
@@ -264,6 +265,10 @@ fn no_single_bit_stops_reading_or_saving() {
                 Some(Trouble::Restored(_)) => assert_eq!(level(&reading), Some(2), "{name}"),
                 Some(Trouble::Lost(cause)) => panic!("{name}: {cause}"),
             }
+            // The settings may lie in the same file. Whatever becomes of them, the game stays what it was.
+            let _ = store.read(Slot::Settings);
+            stored(store.replace(Slot::Settings, None, &Document::new(1, "[4]".into())));
+            assert_eq!(level(&store.read(Slot::Save).unwrap()), level(&reading), "{name}");
             stored(store.replace(Slot::Save, None, &game(4)));
             assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(4), "{name}");
         }
@@ -282,25 +287,119 @@ fn the_backup_copy_is_handed_out_even_if_nothing_can_be_written() {
         for level in [2, 3] {
             stored(store.replace(Slot::Save, None, &game(level)));
         }
-        fs::write(file(backend, folder), "???").unwrap();
-        let files = [file(backend, folder), backup(backend, folder)];
-        for file in &files {
-            allow(file, 0o444);
+        // An empty file is what remains of one for which there was no room.
+        for left in ["???", ""] {
+            let files = [file(backend, folder), backup(backend, folder)];
+            allow(&files[0], 0o644);
+            fs::write(&files[0], left).unwrap();
+            for file in &files {
+                allow(file, 0o444);
+            }
+            allow(folder, 0o555);
+            // Whoever may do everything, such as `root`, notices nothing.
+            let is_locked = fs::write(folder.join("trial"), "").is_err();
+            let (reading, written) = (store.read(Slot::Save), store.replace(Slot::Save, None, &game(4)));
+            allow(folder, 0o755);
+            let name = format!("{backend:?}, {left:?} is left");
+            let reading = reading.unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(level(&reading), Some(2), "{name}");
+            assert!(matches!(reading.trouble, Some(Trouble::Restored(_))), "{name}");
+            assert_eq!(written.is_err(), is_locked, "{name}: nobody says that it is stored");
         }
-        allow(folder, 0o555);
-        // Whoever may do everything, such as `root`, notices nothing.
-        let is_locked = fs::write(folder.join("trial"), "").is_err();
-        let (reading, written) = (store.read(Slot::Save), store.replace(Slot::Save, None, &game(4)));
-        allow(folder, 0o755);
-        let reading = reading.unwrap();
-        assert_eq!(level(&reading), Some(2), "{backend:?}");
-        assert!(matches!(reading.trouble, Some(Trouble::Restored(_))), "{backend:?}");
-        assert_eq!(
-            written.is_err(),
-            is_locked,
-            "{backend:?}: nobody says that it is stored"
-        );
     });
+}
+
+/// The damaged copy cannot be replaced for a while, for example because another program holds it. The player saves again and again, and is never
+/// asked about the game of another device.
+#[test]
+fn whoever_tries_again_is_no_second_device() {
+    with_both(|backend, folder| {
+        let store = Store::new(backend, folder);
+        for level in [2, 3] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        let current = file(backend, folder);
+        fs::write(&current, "???").unwrap();
+        // Nothing can be written where the new file begins.
+        let obstacle = current.with_extension("new");
+        fs::create_dir_all(obstacle.join("full")).unwrap();
+        for attempt in 1..=4 {
+            let written = store.replace(Slot::Save, Some(2), &game(4));
+            assert!(
+                matches!(written, Err(StoreError::Unavailable(_))),
+                "{backend:?}, attempt {attempt}: {written:?}"
+            );
+        }
+        fs::remove_dir_all(obstacle).unwrap();
+        assert_eq!(stored(store.replace(Slot::Save, Some(2), &game(4))), 3, "{backend:?}");
+        assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(4), "{backend:?}");
+    });
+}
+
+/// Game and settings lie in one database. Whatever has happened to the settings: the newest game is not given up with them, and neither is its
+/// backup copy.
+#[test]
+fn damaged_settings_do_not_take_the_game_with_them() {
+    let volume = |volume: &str| Document::new(1, format!(r#"{{"volume":{volume}}}"#));
+    let damage: [(&str, fn(&rusqlite::Connection, &Path)); 4] = [
+        ("a worn out page", |database, file| {
+            let number =
+                |question: &str| database.query_row(question, [], |row| row.get::<_, u32>(0)).unwrap() as usize;
+            let size = number("PRAGMA page_size");
+            let page = number("SELECT rootpage FROM sqlite_schema WHERE name = 'settings_slot'");
+            let mut bytes = fs::read(file).unwrap();
+            bytes[(page - 1) * size..page * size].fill(0xAA);
+            fs::write(file, bytes).unwrap();
+        }),
+        ("another name", |database, _| {
+            let order = "ALTER TABLE settings_slot RENAME COLUMN payload TO content";
+            database.execute_batch(order).unwrap();
+        }),
+        ("one more column", |database, _| {
+            let order = "ALTER TABLE settings_slot ADD COLUMN device TEXT NOT NULL DEFAULT ''";
+            database.execute_batch(order).unwrap();
+        }),
+        ("a table of a later version", |database, _| {
+            let order = "DROP TABLE settings_slot;
+                         CREATE TABLE settings_slot (id INTEGER PRIMARY KEY, content TEXT NOT NULL, device TEXT NOT NULL)";
+            database.execute_batch(order).unwrap();
+        }),
+    ];
+    for (what, damage) in damage {
+        for is_changed in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let store = Store::new(Backend::Sqlite, folder.path());
+            for level in [2, 3] {
+                stored(store.replace(Slot::Settings, None, &volume(&format!("0.{level}"))));
+                stored(store.replace(Slot::Save, None, &game(level)));
+            }
+            let files = [file, backup].map(|which| which(Backend::Sqlite, folder.path()));
+            for file in &files {
+                damage(&rusqlite::Connection::open(file).unwrap(), file);
+            }
+            let name = format!("{what}, settings changed: {is_changed}");
+            // As at the start of the game: first one, then the other.
+            assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(3), "{name}");
+            store
+                .read(Slot::Settings)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            if is_changed {
+                for loudness in ["0.7", "0.8"] {
+                    stored(store.replace(Slot::Settings, None, &volume(loudness)));
+                }
+                let settings = store.read(Slot::Settings).unwrap().document.unwrap();
+                assert_eq!(settings.content, r#"{"volume":0.8}"#, "{name}");
+            }
+            let reading = store.read(Slot::Save).unwrap();
+            assert_eq!((level(&reading), &reading.trouble), (Some(3), &None), "{name}");
+            fs::remove_file(&files[0]).unwrap();
+            assert_eq!(
+                level(&store.read(Slot::Save).unwrap()),
+                Some(2),
+                "{name}: the backup copy"
+            );
+        }
+    }
 }
 
 /// The current copy is gone, and the backup copy cannot be used. That was a game, and whoever played it is told.
@@ -452,15 +551,30 @@ fn a_medium_that_does_not_work_is_an_error_and_no_crash() {
 
 #[test]
 fn a_write_that_was_interrupted_leaves_the_old_game() {
-    let folder = tempfile::tempdir().unwrap();
-    let store = Store::new(Backend::Json, folder.path());
-    stored(store.replace(Slot::Save, None, &game(2)));
-    // The power went out before the new file got its name.
-    fs::write(folder.path().join("save.new"), "{\"version\": 1, ").unwrap();
-    assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(2));
-    stored(store.replace(Slot::Save, Some(1), &game(3)));
-    assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(3));
-    assert!(!folder.path().join("save.new").exists());
+    with_both(|backend, folder| {
+        let store = Store::new(backend, folder);
+        stored(store.replace(Slot::Save, None, &game(2)));
+        // The power went out before the new file got its name.
+        let current = file(backend, folder);
+        let new = current.with_extension("new");
+        for begun in ["{\"version\": 1, ".into(), fs::read(&current).unwrap()] {
+            fs::write(&new, begun).unwrap();
+            assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(2), "{backend:?}");
+        }
+        for (seen, level) in [(1, 3), (2, 4)] {
+            stored(store.replace(Slot::Save, Some(seen), &game(level)));
+        }
+        assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(4), "{backend:?}");
+        // The next new file has nothing of what was begun then.
+        fs::write(&current, "???").unwrap();
+        stored(store.replace(Slot::Settings, None, &Document::new(1, "[1]".into())));
+        assert_eq!(
+            level(&store.read(Slot::Save).unwrap()),
+            Some(3),
+            "{backend:?}: the backup copy"
+        );
+        assert!(!new.exists(), "{backend:?}");
+    });
 }
 
 #[test]
