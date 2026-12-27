@@ -39,6 +39,7 @@ test('only the largest page of a browser counts, with everything that it holds',
   }
 })
 
-test('the clock is a part of the highest one, or nobody says it', () => {
-  for (const [name, share] of Object.entries(clocks())) assert.ok(share === null || (share > 0 && share < 130), `${name}: ${share} %`)
+test('the clock is measured by the highest one, or nobody says it', () => {
+  // With a boost that the system does not count it may be far above that, but a wrong unit would be a factor of a thousand.
+  for (const [name, share] of Object.entries(clocks())) assert.ok(share === null || (share > 0 && share < 300), `${name}: ${share} %`)
 })

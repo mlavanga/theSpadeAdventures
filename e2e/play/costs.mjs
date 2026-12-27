@@ -43,7 +43,10 @@ function ofCard(pids) {
 /** The columns of a table. */
 export const COSTS = ['processor', 'game', 'drawing', 'card']
 
-/** How fast the processor and the graphics card (of Intel) run at this moment, in hundredths of their highest clock. `null` if nobody says. */
+/**
+ * How fast the processor and the graphics card (of Intel) run at this moment, in hundredths of the clock that Linux names as their highest one. `null` if nobody says.
+ * Some computers leave the boost out of that: a processor in the cloud ran at 148 %.
+ */
 export function clocks() {
   const share = (now, highest) => (now > 0 && highest > 0 ? 100 * now / highest : null)
   const cores = list('/sys/devices/system/cpu').filter(name => /^cpu\d+$/.test(name)).map(name => `/sys/devices/system/cpu/${name}/cpufreq`)
