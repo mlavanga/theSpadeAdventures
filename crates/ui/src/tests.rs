@@ -151,15 +151,21 @@ impl Player {
         }
     }
 
-    /// Places of the text in the window, in logical pixels.
+    /// Place of the text in the window, in logical pixels.
     fn find(&mut self, words: &str) -> Option<Vec2> {
+        self.places(words).first().copied()
+    }
+
+    /// Every place where this text stands, in no order.
+    fn places(&mut self, words: &str) -> Vec<Vec2> {
         let words = tongue::now(words);
         let world = self.0.world_mut();
         let mut texts = world.query::<(&Text, &ComputedNode, &UiGlobalTransform, &InheritedVisibility)>();
-        let found = texts
+        let seen = texts
             .iter(world)
-            .find(|(text, .., visibility)| visibility.get() && words.contains(&text.0));
-        found.map(|(_, node, transform, _)| transform.translation * node.inverse_scale_factor())
+            .filter(|(text, .., visibility)| visibility.get() && words.contains(&text.0));
+        seen.map(|(_, node, transform, _)| transform.translation * node.inverse_scale_factor())
+            .collect()
     }
 
     fn point(&mut self, place: Vec2) {

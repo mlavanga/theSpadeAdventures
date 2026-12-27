@@ -28,6 +28,15 @@ impl Player {
     fn sees(&mut self, words: &str) -> bool {
         self.find(words).is_some()
     }
+
+    /// Clicks the button at the lower edge that leaves the page. The key for walking backwards has the same name.
+    fn click_back(&mut self) {
+        let places = self.places("Indietro");
+        assert_eq!(places.len(), 2, "the key and the button");
+        let button = places.into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+        self.point(button);
+        self.click_here();
+    }
 }
 
 #[test]
@@ -96,7 +105,7 @@ fn a_key_is_changed_with_the_pointer_alone_and_a_taken_one_swaps() {
     player.click("Ripristina i tasti");
     assert_eq!(player.settings().code_of(Control::Schiva), "Space");
     assert!(player.sees("Scegli un comando, poi premi il suo nuovo tasto."));
-    player.click("Indietro");
+    player.click_back();
     assert_eq!(player.page(), Some(flow::Page::Menu));
 }
 
