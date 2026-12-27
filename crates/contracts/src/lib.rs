@@ -40,7 +40,7 @@ pub use session::{
     Saving, SeedFound,
 };
 pub use show::{Banner, Burst, Effect, MainCamera, PlaySound, SHADE_LAYER, Shake, Shine, Sound};
-pub use story::{Answer, Does, Follow, GoalAt, Person, Speech, Talk};
+pub use story::{Answer, Does, Finale, Follow, GoalAt, Person, Speech, Talk};
 pub use touch::{Fingers, IS_HANDHELD, Means, Pad, TOUCH_DESIGN};
 #[cfg(not(target_arch = "wasm32"))]
 pub use {
@@ -69,6 +69,7 @@ impl Plugin for ContractsPlugin {
             .init_resource::<Hunted>()
             .init_resource::<Talk>()
             .init_resource::<GoalAt>()
+            .init_resource::<Finale>()
             .init_resource::<Listening>()
             .init_resource::<Means>()
             .init_resource::<Fingers>()

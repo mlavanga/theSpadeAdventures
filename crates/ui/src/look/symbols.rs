@@ -34,6 +34,8 @@ pub enum Symbol {
     Arrow,
     /// Down at an enemy
     Aim,
+    /// Somebody whom nobody sees is about to strike.
+    Star,
     /// Part of a ring, to be turned
     Busy,
     Done,
@@ -63,7 +65,7 @@ pub enum Symbol {
     Swipe,
 }
 
-const LAST: [Symbol; 23] = [
+const LAST: [Symbol; 24] = [
     Symbol::Seed,
     Symbol::Emblem,
     Symbol::Marker,
@@ -71,6 +73,7 @@ const LAST: [Symbol; 23] = [
     Symbol::Chevron,
     Symbol::Arrow,
     Symbol::Aim,
+    Symbol::Star,
     Symbol::Busy,
     Symbol::Done,
     Symbol::Failed,
@@ -116,7 +119,11 @@ impl Symbol {
 
     /// Units of the rim around it, which stays dark in every colour. Whatever has a dark ground of its own needs none.
     fn rim(self) -> f32 {
-        if self == Self::Aim { 1.7 } else { 0.0 }
+        match self {
+            Self::Aim => 1.7,
+            Self::Star => 1.4,
+            _ => 0.0,
+        }
     }
 }
 
@@ -536,6 +543,25 @@ fn strokes(symbol: Symbol) -> &'static [Stroke] {
             Add(Line(&[(12.0, 11.0), (12.0, 20.0)], 5.4)),
         ],
         Symbol::Aim => &[Add(Line(&[(4.8, 7.4), (12.0, 15.6), (19.2, 7.4)], 5.2))],
+        // Four long and four short rays, as in the forest
+        Symbol::Star => &[Add(Area(&[
+            (12.0, 2.4),
+            (13.1, 9.3),
+            (15.5, 8.5),
+            (14.7, 10.9),
+            (21.6, 12.0),
+            (14.7, 13.1),
+            (15.5, 15.5),
+            (13.1, 14.7),
+            (12.0, 21.6),
+            (10.9, 14.7),
+            (8.5, 15.5),
+            (9.3, 13.1),
+            (2.4, 12.0),
+            (9.3, 10.9),
+            (8.5, 8.5),
+            (10.9, 9.3),
+        ]))],
         Symbol::Busy => &[
             Add(Ring((12.0, 12.0), 9.0, 2.6)),
             Cut(Area(&[(12.0, 12.0), (12.0, -4.0), (30.0, -4.0), (30.0, 12.0)]), 0.0),

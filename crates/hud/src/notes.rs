@@ -148,6 +148,13 @@ pub struct Board {
     saving_text: Entity,
 }
 
+impl Board {
+    /// The ground of the note about a new level, as long as it is there.
+    pub fn level(&self, notes: &Notes) -> Option<Entity> {
+        (notes.level.share > 0.0).then_some(self.level.ground)
+    }
+}
+
 pub fn build(app: &mut App) {
     app.init_resource::<Notes>();
 }
@@ -454,7 +461,7 @@ pub fn show_banners(
     let shift = Vec2::new(FAR * notes.beside, BELOW_A_NAME * notes.aside).round();
     brush.shift(board.place, shift.x, shift.y);
     notes.story.show(board.story, moment, delta, &mut brush);
-    // Nothing is in its way there.
+    // Only the signs of enemies come there, and they make way.
     notes.level.show(board.level, Moment::Calm, delta, &mut brush);
 }
 

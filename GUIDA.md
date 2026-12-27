@@ -130,8 +130,9 @@ fa ogni incarico concluso.
 
 ## I nemici
 
-Prima di colpire, un nemico si prepara, e sopra di lui brilla una **stella gialla**: è il momento di schivare. Una **stella azzurra** ti dice
-che è senza difese: per un attimo ogni tuo colpo vale il doppio.
+Prima di colpire, un nemico si prepara, e sopra di lui brilla una **stella gialla**: è il momento di schivare. Se un tronco lo nasconde, o se è
+fuori dallo schermo, la stella gialla compare lo stesso: davanti al tronco, oppure al bordo, dalla parte da cui arriva il colpo. La **freccia
+rossa** indica il nemico che stai affrontando. Una **stella azzurra** ti dice che è senza difese: per un attimo ogni tuo colpo vale il doppio.
 
 | Nemico | Dove vive | Che cosa devi sapere |
 |---|---|---|

@@ -374,6 +374,106 @@ fn the_arrow_of_an_enemy_leaves_the_compass_and_his_name_free() {
     }
 }
 
+/// A new level comes when an enemy falls, just when the next one attacks. The note about it covered the arrow for three seconds.
+#[test]
+fn the_arrow_of_an_enemy_makes_way_for_the_note_about_a_new_level() {
+    for means in [Means::Keys, Means::Touch] {
+        for screen in SCREENS {
+            let mut glass = Glass::new(screen);
+            glass.test.set(means);
+            glass.turn_to(EnemyKind::DroneSegatore, 0.0);
+            glass.test.banner("avviso-livello");
+            glass.test.play(1.0);
+            let mut has_moved = false;
+            for step in 0..48 {
+                glass.turn_to(EnemyKind::DroneSegatore, step as f32 / 48.0 * std::f32::consts::TAU);
+                let world = glass.test.0.world();
+                let (board, notes) = (
+                    world.resource::<crate::notes::Board>(),
+                    world.resource::<crate::notes::Notes>(),
+                );
+                let Some(note) = board.level(notes) else { break };
+                let words = glass.place(note).expect("it is there");
+                let Some(arrow) = glass.arrow() else { continue };
+                let both = words.intersect(arrow);
+                // The ground of the note is empty at its left end, and there the arrow turns.
+                let is_apart = both.is_empty() || both.width().min(both.height()) < 9.0 * glass.scale;
+                assert!(is_apart, "{means:?} on {screen:?}, step {step}: {arrow:?} on {words:?}");
+                has_moved |= arrow.max.x > words.min.x && arrow.max.y > words.min.y - 2.0 * arrow.height();
+            }
+            assert!(has_moved, "{means:?} on {screen:?}: it never came near");
+        }
+    }
+}
+
+/// An ambush comes from where nobody looks. A blow from there had no sign at all, and the wound came from nowhere.
+#[test]
+fn a_blow_from_outside_the_picture_has_its_star_at_the_edge() {
+    for means in [Means::Keys, Means::Touch] {
+        for screen in SCREENS {
+            let mut glass = Glass::new(screen);
+            glass.test.set(means);
+            for step in 0..24 {
+                let turn = step as f32 / 24.0 * std::f32::consts::TAU;
+                glass.turn_to(EnemyKind::DroneSegatore, turn);
+                assert_eq!(glass.stars(), [], "he does not strike yet");
+                glass.warn();
+                let stars = glass.stars();
+                // He hangs higher than the picture reaches, so his own star is never seen.
+                assert_eq!(stars.len(), 1, "{means:?} on {screen:?}, step {step}");
+                let (star, glasses) = (stars[0].center(), Rect::from_corners(Vec2::ZERO, glass.size));
+                assert!(glasses.contains(star), "{star} on {glasses:?}");
+                let arrow = glass.arrow().expect("nobody sees him").center();
+                assert!(
+                    star.distance(arrow) < 20.0 * glass.scale,
+                    "{star} and {arrow}: both mean him"
+                );
+                if means == Means::Touch {
+                    for (control, pad) in glass.pads() {
+                        let apart = pad.center().distance(star) - 0.5 * pad.width();
+                        assert!(apart > 0.0, "{control:?} on {screen:?}, step {step}: {star}");
+                    }
+                }
+                glass.calm();
+            }
+        }
+    }
+}
+
+/// In plain view he has a star of his own, and a second one would only hide it. A trunk before him hides that one.
+#[test]
+fn a_blow_from_behind_a_trunk_has_its_star_there() {
+    let mut glass = Glass::new(SCREENS[1]);
+    glass.turn_to(EnemyKind::DroneSegatore, 0.0);
+    let world = glass.test.0.world_mut();
+    let mut cameras = world.query_filtered::<&Transform, With<MainCamera>>();
+    let camera = cameras.single(world).expect("there is a camera").translation;
+    let target = world.resource::<Target>().0.expect("there is one");
+    let place = camera + Vec3::new(1.5, -0.6, -12.0);
+    let mut enemy = world.entity_mut(target);
+    enemy.get_mut::<Transform>().expect("he is somewhere").translation = place;
+    enemy.get_mut::<Body>().expect("he has one").teleport(place, 0.0);
+    let trunk = |x: f32| {
+        let foot = camera + Vec3::new(x, -30.0, -6.0);
+        let trunk = ts_collision::Capsule::new(foot, foot + Vec3::Y * 60.0, 0.6);
+        ts_collision::Solids::new(400.0, 2, |_, _| -50.0, vec![trunk], vec![])
+    };
+    world.resource_mut::<Realm>().solids = trunk(-4.0);
+    glass.warn();
+    assert_eq!(glass.stars(), [], "everybody sees him");
+    glass.test.0.world_mut().resource_mut::<Realm>().solids = trunk(0.75);
+    glass.test.play(0.05);
+    let stars = glass.stars();
+    assert_eq!(stars.len(), 1, "nobody sees him");
+    let world = glass.test.0.world_mut();
+    let mut cameras = world.query_filtered::<(&Camera, &Transform), With<MainCamera>>();
+    let (camera, eye) = cameras.single(world).expect("there is a camera");
+    let eyes = camera.world_to_viewport(&GlobalTransform::from(*eye), place + Vec3::Y * 0.64);
+    let eyes = eyes.expect("he is before it");
+    let apart = stars[0].center().distance(eyes);
+    assert!(apart < 30.0 * glass.scale, "{:?} and {eyes}", stars[0]);
+}
+
 impl Glass {
     /// An enemy of this kind stands before the hero, higher than the picture if he is small, and the camera looks so far beside him.
     fn turn_to(&mut self, kind: EnemyKind, aside: f32) {
@@ -401,6 +501,32 @@ impl Glass {
             .insert((life, Transform::from_translation(place), Body::new(shape, place, 0.0)));
         self.test.set(Target(Some(target)));
         self.test.play(0.1);
+    }
+
+    /// The enemy at whom the hero aims raises his arm.
+    fn warn(&mut self) {
+        self.act(Some(Deed::Windup));
+    }
+
+    fn calm(&mut self) {
+        self.act(None);
+    }
+
+    fn act(&mut self, deed: Option<Deed>) {
+        let world = self.test.0.world_mut();
+        let target = world.resource::<Target>().0.expect("there is one");
+        let act = Act {
+            deed,
+            seconds: 0.4,
+            lasts: 0.8,
+        };
+        world.entity_mut(target).insert(act);
+        self.test.play(0.05);
+    }
+
+    fn stars(&mut self) -> Vec<Rect> {
+        let stars = self.test.0.world().resource::<crate::warnings::Warnings>().stars();
+        stars.into_iter().filter_map(|star| self.place(star)).collect()
     }
 
     fn arrow(&mut self) -> Option<Rect> {

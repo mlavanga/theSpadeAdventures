@@ -49,6 +49,10 @@ impl Answer {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Follow(pub &'static str);
 
+/// The seeds are planted and the light climbs the great tree. Until the epilogue comes nothing is left to do. Written by `ts_story`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Finale(pub bool);
+
 /// Where the golden marker stands. Written by `ts_hud`, for the map and for whoever leads the hero there.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct GoalAt(pub Option<Vec3>);

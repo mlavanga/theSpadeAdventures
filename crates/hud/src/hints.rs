@@ -12,6 +12,7 @@
 
 use bevy::prelude::*;
 use ts_arsenal::Spell;
+use ts_collision::Nearby;
 use ts_contracts::{
     Act, Body, Conditions, Deed, Enemy, Energy, FrameInput, Game, GoalAt, Hero, Life, MainAction, MainCamera, Options,
     Panel, Realm, Recharge, SaveTrouble, Target, Vine, Vines, Way,
@@ -22,11 +23,12 @@ use ts_quests::{LESSON, What};
 
 use crate::brush::Brush;
 use crate::caps::{Cap, letters};
-use crate::compass;
+use crate::eye::Eye;
 use crate::form::{Form, Shapes};
 use crate::goal::Goal;
 use crate::look::{GOLD, IVORY, KEY, KEY_EDGE, NIGHT, Symbol, approach, blank_cap, cap_node, keys, symbol, words};
 use crate::notes::Notes;
+use crate::{compass, warnings};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hint {
@@ -642,12 +644,14 @@ pub fn show(
         &Way,
         &Act,
     )>,
-    enemies: Query<(&Transform, &Life, Option<&Act>, Option<&Conditions>), With<Enemy>>,
+    enemies: Query<(&Transform, &Life, Option<&Act>, Option<&Conditions>, Option<&Body>), With<Enemy>>,
     mut options: ResMut<Options>,
     mut hints: ResMut<Hints>,
     mut brush: Brush,
     mut shapes: Shapes,
     mut caps: Query<&mut Cap>,
+    eye: Eye,
+    mut nearby: Local<Nearby>,
 ) {
     let (Some(game), Some(realm), Some(hero)) = (game, realm, heroes.iter().next()) else {
         brush.show(plate.plate, false);
@@ -664,10 +668,13 @@ pub fn show(
     let powers = [0, 1].map(|slot| ts_arsenal::power(hero.power(slot)));
     let lesson = ts_quests::open(game).find(|open| open.quest.name == LESSON);
     let [mut enemy, mut striker, mut opening] = [f32::INFINITY; 3];
-    for (at, _, act, conditions) in enemies.iter().filter(|(_, life, ..)| life.now > 0.0) {
+    for (at, _, act, conditions, foe) in enemies.iter().filter(|(_, life, ..)| life.now > 0.0) {
         let away = at.translation.distance(soles);
         enemy = enemy.min(away);
-        if act.is_some_and(|act| act.deed == Some(Deed::Windup)) {
+        // Whoever learns to dodge has to see the star on the enemy.
+        let mut shows_it =
+            |foe| warnings::is_seen(warnings::eyes(at.translation, foe), &eye, Some(&realm), &mut nearby);
+        if act.is_some_and(|act| act.deed == Some(Deed::Windup)) && foe.is_none_or(&mut shows_it) {
             striker = striker.min(away);
         }
         if conditions.is_some_and(|conditions| conditions.exposed > 0.0) {

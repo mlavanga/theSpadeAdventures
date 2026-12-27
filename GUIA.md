@@ -131,8 +131,9 @@ también cada misión cumplida.
 
 ## Los enemigos
 
-Antes de golpear, un enemigo se prepara, y sobre él brilla una **estrella amarilla**: es el momento de esquivar. Una **estrella azul** te dice
-que está indefenso: por un instante cada golpe tuyo vale el doble.
+Antes de golpear, un enemigo se prepara, y sobre él brilla una **estrella amarilla**: es el momento de esquivar. Si lo tapa un tronco, o si está
+fuera de la pantalla, la estrella amarilla aparece igual: delante del tronco, o en el borde, por el lado del que viene el golpe. La **flecha
+roja** señala al enemigo con el que luchas. Una **estrella azul** te dice que está indefenso: por un instante cada golpe tuyo vale el doble.
 
 | Enemigo | Dónde vive | Qué tienes que saber |
 |---|---|---|

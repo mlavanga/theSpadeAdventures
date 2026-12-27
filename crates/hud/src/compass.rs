@@ -4,6 +4,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
@@ -12,11 +13,11 @@ use ts_core::SEEDS;
 use ts_i18n::{Key, fill, key, names, text};
 
 use crate::brush::Brush;
-use crate::eye::{Eye, size};
+use crate::eye::{Eye, place, size};
 use crate::form::{Form, Shapes};
 use crate::goal::Goal;
 use crate::look::{Dark, GOLD, IVORY, LIFE, NIGHT, Symbol, dark, rim, strong, symbol, words};
-use crate::{lord, pads, task, vitals};
+use crate::{lord, notes, pads, task, vitals};
 
 /// Width of the compass. It shows a little more than half a turn, so that east and west are there while the camera looks north. With fingers
 /// the life stands beside it, and it shows less.
@@ -543,7 +544,46 @@ pub fn show(
     }
 }
 
-/// What the arrow of an enemy must not lie on.
+/// The parts of the display, for the signs that point at enemies.
+#[derive(SystemParam)]
+pub struct Room<'w, 's> {
+    compass: Res<'w, Compass>,
+    plate: Res<'w, lord::Plate>,
+    rival: Res<'w, lord::Rival>,
+    form: Res<'w, Form>,
+    line: Res<'w, task::Line>,
+    task: Res<'w, task::Shown>,
+    board: Res<'w, notes::Board>,
+    notes: Res<'w, notes::Notes>,
+    nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+}
+
+impl Room<'_, '_> {
+    fn taken(&self) -> Taken {
+        let part = |node: Entity| self.nodes.get(node).map(|(node, _)| size(node)).unwrap_or_default();
+        // Hidden ones have a size as well.
+        let [board, below] = match self.rival.0 {
+            Some(_) => [Vec2::ZERO, part(self.plate.ground())],
+            None => [self.compass.board, self.compass.target].map(part),
+        };
+        let top = self.form.pick(28.0, 13.0);
+        let middle = Vec2::new(0.5 * board.x.max(below.x), top + board.y + below.y);
+        let note = self.board.level(&self.notes);
+        Taken {
+            note: note
+                .and_then(|note| self.nodes.get(note).ok())
+                .map_or_else(Rect::default, place),
+            ..Taken::by(*self.form, self.line.room(*self.form, &self.task, &self.nodes), middle)
+        }
+    }
+
+    /// Where a sign for somebody stands who is seen here, or who is so far `aside` of where the camera looks if he is behind it.
+    pub fn hold(&self, at: Option<Vec2>, aside: f32, screen: Vec2) -> Vec2 {
+        held(at, at, aside, screen, self.taken()).0
+    }
+}
+
+/// What the sign of an enemy must not lie on.
 #[derive(Clone, Copy)]
 struct Taken {
     /// Pixels at the lower edge: the hero, his bars, his weapons and his powers come first.
@@ -555,6 +595,8 @@ struct Taken {
     /// And so far from these two corners the buttons for fingers.
     upper_right: Vec2,
     lower_right: Vec2,
+    /// Empty as long as no new level is announced
+    note: Rect,
 }
 
 impl Taken {
@@ -566,6 +608,7 @@ impl Taken {
             upper_middle,
             upper_right,
             lower_right,
+            note: Rect::default(),
         }
     }
 }
@@ -598,27 +641,41 @@ fn held(head: Option<Vec2>, waist: Option<Vec2>, aside: f32, screen: Vec2, taken
     if from_right < free.x && place.y > free.y {
         place.y = free.y;
     }
+    let note = Rect::from_corners(taken.note.min - near.with_y(0.0), taken.note.max + near);
+    if !taken.note.is_empty() && note.contains(place) {
+        // Above it, or below it, or beside it where the buttons leave no room for that.
+        let places = [
+            place.with_y(note.min.y),
+            place.with_y(note.max.y),
+            place.with_x(note.min.x),
+        ];
+        let is_free = |at: &Vec2| {
+            let from_right = screen.x - at.x;
+            let is_below = from_right >= taken.upper_right.x + near.x || at.y >= taken.upper_right.y + near.y;
+            is_below && (from_right >= free.x || at.y <= free.y)
+        };
+        place = places.into_iter().find(is_free).unwrap_or(places[2]);
+    }
     let way = waist.unwrap_or(head) - place;
     let turn = if head == place { 0.0 } else { f32::atan2(-way.x, way.y) };
     (place, turn)
 }
 
 /// Size of the arrow above the enemy, by how much it goes up and down, and its distance from the head in metres.
-const POINTER: f32 = 36.0;
+pub const POINTER: f32 = 36.0;
 const BOBS: f32 = 4.0;
 const ABOVE: f32 = 0.35;
 
 pub fn show_target(
     time: Res<Time>,
-    (compass, plate): (Res<Compass>, Res<lord::Plate>),
-    (target, rival): (Res<Target>, Res<lord::Rival>),
+    target: Res<Target>,
     enemies: Query<(&Enemy, &Life, Option<&Body>, Option<&Transform>)>,
-    (form, line, task): (Res<Form>, Res<task::Line>, Res<task::Shown>),
-    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
+    room: Room,
     eye: Eye,
     mut brush: Brush,
     mut shown: Local<Option<Entity>>,
 ) {
+    let (compass, rival) = (&room.compass, &room.rival);
     let aimed = target.0.and_then(|entity| Some((entity, enemies.get(entity).ok()?)));
     // Beside the bar of a lord nobody else has one.
     let is_named = aimed.is_some() && rival.0.is_none();
@@ -633,14 +690,6 @@ pub fn show_target(
             let height = body.mover.shape.height;
             let head = transform.translation + Vec3::Y * (height + ABOVE);
             let aside = eye.way(head).map(|(way, forward)| aside(way, forward));
-            let part = |node: Entity| nodes.get(node).map(|(node, _)| size(node)).unwrap_or_default();
-            // Hidden ones have a size as well.
-            let [board, below] = match rival.0 {
-                Some(_) => [Vec2::ZERO, part(plate.ground())],
-                None => [compass.board, compass.target].map(part),
-            };
-            let middle = Vec2::new(0.5 * board.x.max(below.x), form.pick(28.0, 13.0) + board.y + below.y);
-            let taken = Taken::by(*form, line.room(*form, &task, &nodes), middle);
             let waist = eye.see(transform.translation + Vec3::Y * 0.5 * height);
             // A lord is as large as a tree and has his name above him: who sees him needs no arrow.
             let is_plain = |screen: Vec2| {
@@ -649,7 +698,7 @@ pub fn show_target(
             };
             place = aside
                 .zip(eye.screen().filter(|screen| !is_plain(*screen)))
-                .map(|(aside, screen)| held(eye.see(head), waist, aside, screen, taken));
+                .map(|(aside, screen)| held(eye.see(head), waist, aside, screen, room.taken()));
         }
     }
     brush.show(compass.pointer, place.is_some());

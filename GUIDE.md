@@ -132,8 +132,9 @@ does every quest you complete.
 
 ## The enemies
 
-Every enemy winds up before it strikes, and a **yellow star** flashes above it: that's the moment to dodge. A **blue star** tells you that
-the enemy is defenseless: for an instant each of your hits counts double.
+Every enemy winds up before it strikes, and a **yellow star** flashes above it: that's the moment to dodge. If a trunk hides the enemy, or if it's
+off the screen, you still get the yellow star: in front of the trunk, or at the edge, on the side the blow is coming from. The **red arrow**
+points at the enemy you're fighting. A **blue star** tells you that the enemy is defenseless: for an instant each of your hits counts double.
 
 | Enemy | Where it lives | What you need to know |
 |---|---|---|

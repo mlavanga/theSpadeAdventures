@@ -33,13 +33,14 @@ mod pads;
 mod ranks;
 mod task;
 mod vitals;
+mod warnings;
 
 #[cfg(test)]
 mod tests;
 
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
-use ts_contracts::{AppState, Loading, Phase, SaveTrouble, ShowSet};
+use ts_contracts::{AppState, Finale, Loading, Phase, SaveTrouble, ShowSet};
 use ts_i18n::{Language, Value, language};
 
 /// The name under which this part reports to [`Loading`], and the frames in which it shows itself behind the loading screen.
@@ -53,6 +54,10 @@ pub struct HudPlugin;
 /// Everything that belongs to the display.
 #[derive(Component)]
 struct Display;
+
+/// All of it but the notes. When the great tree begins to shine, this is gone, and only the words of the story are left.
+#[derive(Component)]
+struct Business;
 
 /// The top of whatever hangs on the screen, and the language in which it was written.
 #[derive(Component)]
@@ -97,7 +102,14 @@ impl Plugin for HudPlugin {
                 .chain()
                 .run_if(not(form::is_touch)),
             (pads::show, pads::show_stick).chain().run_if(form::is_touch),
-            (compass::show, compass::show_target, compass::show_seeds, task::show).chain(),
+            (
+                compass::show,
+                compass::show_target,
+                warnings::show,
+                compass::show_seeds,
+                task::show,
+            )
+                .chain(),
             (notes::name_places, notes::name_quests, notes::show_banners).chain(),
             hints::show,
         );
@@ -129,23 +141,37 @@ impl Plugin for HudPlugin {
 }
 
 fn hang(mut commands: Commands) {
-    let root = Node {
+    let whole = || Node {
         position_type: PositionType::Absolute,
         width: percent(100),
         height: percent(100),
         ..default()
     };
-    let display = (Display, Hung(language()), root, GlobalZIndex(10), Pickable::IGNORE);
+    let display = (Display, Hung(language()), whole(), GlobalZIndex(10), Pickable::IGNORE);
     let root = commands.spawn(display).id();
-    vitals::hang(&mut commands, root);
-    hands::hang(&mut commands, root);
-    pads::hang(&mut commands, root);
-    let compass = compass::hang(&mut commands, root);
+    let business = |commands: &mut Commands| {
+        let layer = (
+            Business,
+            whole(),
+            Visibility::Inherited,
+            Pickable::IGNORE,
+            ChildOf(root),
+        );
+        commands.spawn(layer).id()
+    };
+    let below = business(&mut commands);
+    vitals::hang(&mut commands, below);
+    hands::hang(&mut commands, below);
+    pads::hang(&mut commands, below);
+    // The arrow of the enemy at whom the hero aims lies on his star.
+    warnings::hang(&mut commands, below);
+    let compass = compass::hang(&mut commands, below);
     lord::hang(&mut commands, compass);
     // The dark ground of the story is wider than its words, and goes on below the line of the quest.
     notes::hang(&mut commands, root);
-    task::hang(&mut commands, root);
-    hints::hang(&mut commands, root);
+    let above = business(&mut commands);
+    task::hang(&mut commands, above);
+    hints::hang(&mut commands, above);
 }
 
 /// The player has chosen another language.
@@ -173,7 +199,9 @@ fn appear(
     phase: Option<Res<State<Phase>>>,
     mut loading: ResMut<Loading>,
     mut frames: Local<u32>,
+    finale: Res<Finale>,
     mut displays: Query<&mut Visibility, With<Display>>,
+    mut business: Query<&mut Visibility, (With<Business>, Without<Display>)>,
 ) {
     let is_loading = *state.get() == AppState::Loading;
     if is_loading {
@@ -183,6 +211,13 @@ fn appear(
         }
     }
     let is_running = phase.is_some_and(|phase| *phase.get() == Phase::Running);
+    for mut visibility in &mut business {
+        visibility.set_if_neq(if finale.0 {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
     for mut visibility in &mut displays {
         visibility.set_if_neq(if is_running || is_loading {
             Visibility::Inherited

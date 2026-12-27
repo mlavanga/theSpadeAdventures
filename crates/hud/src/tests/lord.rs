@@ -247,3 +247,27 @@ fn the_red_edge_does_not_beat_in_the_calm_view() {
     assert!(beats(false) > 0.1);
     assert_eq!(beats(true), 0.0);
 }
+
+/// While the light climbed the great tree, the display still asked to plant the seeds and offered to attack.
+#[test]
+fn the_end_belongs_to_the_picture() {
+    let mut test = Test::new();
+    test.banner("storia-cuore");
+    test.play(1.0);
+    let compass = test.0.world().resource::<compass::Compass>().ground();
+    let (line, _) = test.0.world().resource::<crate::task::Line>().parts();
+    assert!(test.is_seen(compass) && test.is_seen(line));
+    test.set(ts_contracts::Finale(true));
+    assert!(!test.is_seen(compass) && !test.is_seen(line), "nothing is left to do");
+    let world = test.0.world_mut();
+    let mut texts = world.query::<(Entity, &Text)>();
+    let words = text(key!("storia-cuore"));
+    let (story, _) = texts
+        .iter(world)
+        .find(|(_, text)| text.0 == words)
+        .expect("the story goes on");
+    assert!(test.is_seen(story));
+    // Whoever stays in the forest sees it all again.
+    test.set(ts_contracts::Finale(false));
+    assert!(test.is_seen(compass) && test.is_seen(line));
+}

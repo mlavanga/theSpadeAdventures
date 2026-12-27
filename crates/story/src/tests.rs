@@ -184,6 +184,8 @@ fn three_seeds_wake_the_heart_and_end_the_story() {
     // Impatient players press it again.
     test.press(MainAction::Rekindle);
     assert_eq!(test.phase(), Phase::Running, "first the heart burns");
+    let finale = |test: &Test| test.0.world().resource::<Finale>().0;
+    assert!(finale(&test), "the display leaves the picture alone");
     assert_eq!(test.heard().keeps, keeps, "whoever leaves now has not seen the end");
     test.play(TALE.ending.seconds);
     assert_eq!(test.phase(), Phase::Won);

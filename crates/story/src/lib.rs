@@ -21,8 +21,8 @@ mod tests;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use ts_contracts::{
-    AppState, Banner, Body, Burst, Conditions, Defeat, Effect, Game, Hero, Intent, Keep, Landmark, MainAction, Phase,
-    PlaySound, Realm, Respawn, SeedFound, SimSet, Sound,
+    AppState, Banner, Body, Burst, Conditions, Defeat, Effect, Finale, Game, Hero, Intent, Keep, Landmark, MainAction,
+    Phase, PlaySound, Realm, Respawn, SeedFound, SimSet, Sound,
 };
 use ts_core::{Progress, SEEDS};
 use ts_quests::{Event, News};
@@ -334,10 +334,12 @@ fn rekindle(
     mut action: ResMut<MainAction>,
     realm: Option<Res<Realm>>,
     mut course: ResMut<Course>,
+    mut finale: ResMut<Finale>,
     mut next: ResMut<NextState<Phase>>,
     mut reward: Reward,
 ) {
     let Some(realm) = realm else { return };
+    finale.set_if_neq(Finale(course.ending.is_some()));
     if let Some(seconds) = &mut course.ending {
         *seconds += time.delta_secs();
         // The seeds are planted: nobody offers that again.
