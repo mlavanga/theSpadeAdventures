@@ -2,6 +2,7 @@
 
 For whoever creates the app in the Play Console or in App Store Connect. The texts to paste are in `google/<language>/` and `apple/<language>/` beside this file, the
 pictures are made by the baton for the store (`dist/store/`, not in git). Everything here was looked up in the game on 27 December 2026; if the game changes, look again.
+**These are the answers given in the Play Console that evening**, in its own words.
 
 **Address of the privacy page, for both stores:** <https://github.com/mlavanga/theSpadeAdventures/blob/main/store/PRIVACY.md>. Whoever wants another address or an e-mail
 as contact changes that file.
@@ -13,24 +14,30 @@ as contact changes that file.
 | Name of the package | `thespade.adventures`, for ever |
 | App or game, free or paid | Game, free. A free app can never be made a paid one |
 | Category | Adventure |
-| App access | All functionality is available without special access |
+| Sign-in details | No: nothing in the app is restricted |
 | Ads | No, my app does not contain ads |
-| Data safety: does your app collect or share any of the required user data types? | No |
-| Target age groups | 13–15, 16–17, 18 and over. With younger ones the rules for families come on top |
-| Government app, financial features, health, news | No, none of them |
+| Data safety: does your app collect or share any of the required user data types? | No. The app has no permission at all, not even for the internet |
+| Advertising ID | No |
+| Target age groups | 13–15, 16–17, 18 and over. Younger ones cannot be chosen: the game is rated *Teen* in North America |
+| Government app, financial features, health | No, none of them |
+| Pictures made with AI | The icon only: an AI has drawn it. Pictures and banner are photographs of the running game |
+| Google Play Games on PC | Opted out: nobody has tried the app there, and there is a package for Windows. Google opts every game in by itself |
+| Trader (law of the European Union) | Only the owner can answer that. The account says yes, and every app takes that over until somebody changes it |
 | Purchases | None |
-| Signing | *Use a different key* → *Export and upload a key from Java keystore*: the key of the owner, the same as for the `.apk` on GitHub |
+| Signing | Google makes a key of its own (decision of the owner, 27 December 2026). The key of the game only signs what is uploaded. So the app from Google Play cannot replace the one from GitHub: whoever has that has to remove it first, and its saved game goes with it |
 
 **Rating of the content (IARC), category "Game":**
 
 | Question | Answer |
 |---|---|
-| Violence | Yes: the hero fights fantasy creatures, animals and machines with fantasy weapons and magic |
-| Blood | No creature bleeds. The edge of the picture turns red while the hero is hurt |
-| Violence against people | No. The hero falls and gets up again at an altar |
-| Fear | Large spiders and trolls; nothing is meant to frighten |
-| Sex, nudity, coarse language, drugs, alcohol, tobacco, gambling | None |
-| Do players talk with each other, share where they are, buy anything? | No |
+| Violence against people | Yes, for Google means everybody who looks like a human, and the heroes are struck. In a fantastical setting, not childlike, reactions unrealistic, often seen from close up, no blood, no war, nobody innocent, fierce sounds |
+| Violence against anything else | Yes: creatures, animals (jaguars of shadow, spiders) and machines, with fantasy weapons and magic. The other answers are the same, and they do not behave like humans |
+| Gory images, blood without violence | No. No creature bleeds. The edge of the picture turns red while the hero is hurt |
+| Fear | Scary elements, often: large spiders and trolls that roar. No horrifying ones |
+| Sexuality, gambling, language, controlled substances, crude humour | None. The vials hold the sap of a tree |
+| Purchases, prizes, NFTs; do players talk with each other or share where they are? | No |
+
+What came out: 12 in Europe (PEGI, USK), in Brazil, South Korea and the rest of the world, *Teen* in North America, 15 in Indonesia, 16 in Saudi Arabia, *Mature* in Australia.
 
 ## App Store
 
