@@ -992,38 +992,40 @@ mod tests {
     /// With the engine's sound it depends on the computer whether there is a device, and it has to go well in both cases.
     #[test]
     fn the_game_plays_on_with_and_without_sound() {
-        for has_sound in [false, true] {
-            let mut app = App::new();
-            app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default(), ContractsPlugin));
-            if has_sound {
-                app.add_plugins(bevy::audio::AudioPlugin::default());
-            }
-            app.add_plugins(AudioPlugin);
-            app.world_mut().resource_mut::<Options>().0.volume = 0.0;
-            assert_eq!(app.world().contains_resource::<Studio>(), has_sound);
-            let has_begun = (0..2000).any(|_| {
-                app.update();
-                *app.world().resource::<State<AppState>>().get() == AppState::Title
-            });
-            assert!(has_begun, "it loads for ever");
-            let is_complete = |app: &App| app.world().get_resource::<Studio>().is_none_or(Studio::is_complete);
-            assert_eq!(is_complete(&app), !has_sound, "the title has waited for everything");
-            let is_soon_complete = (0..5000).any(|_| {
-                app.update();
-                is_complete(&app)
-            });
-            assert!(is_soon_complete, "what comes late never comes");
-            app.world_mut()
-                .resource_mut::<NextState<AppState>>()
-                .set(AppState::InGame);
-            for (sound, _) in names(&library()) {
-                app.world_mut().write_message(PlaySound {
-                    sound,
-                    at: Some(Vec3::X),
+        crate::platform::on_the_thread_for_devices(|| {
+            for has_sound in [false, true] {
+                let mut app = App::new();
+                app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default(), ContractsPlugin));
+                if has_sound {
+                    app.add_plugins(bevy::audio::AudioPlugin::default());
+                }
+                app.add_plugins(AudioPlugin);
+                app.world_mut().resource_mut::<Options>().0.volume = 0.0;
+                assert_eq!(app.world().contains_resource::<Studio>(), has_sound);
+                let has_begun = (0..2000).any(|_| {
+                    app.update();
+                    *app.world().resource::<State<AppState>>().get() == AppState::Title
                 });
-                app.update();
+                assert!(has_begun, "it loads for ever");
+                let is_complete = |app: &App| app.world().get_resource::<Studio>().is_none_or(Studio::is_complete);
+                assert_eq!(is_complete(&app), !has_sound, "the title has waited for everything");
+                let is_soon_complete = (0..5000).any(|_| {
+                    app.update();
+                    is_complete(&app)
+                });
+                assert!(is_soon_complete, "what comes late never comes");
+                app.world_mut()
+                    .resource_mut::<NextState<AppState>>()
+                    .set(AppState::InGame);
+                for (sound, _) in names(&library()) {
+                    app.world_mut().write_message(PlaySound {
+                        sound,
+                        at: Some(Vec3::X),
+                    });
+                    app.update();
+                }
             }
-        }
+        });
     }
 
     /// S3: the key that wakes the output of a browser was never heard, because the clock of the output runs only some frames later.

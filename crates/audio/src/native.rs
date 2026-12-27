@@ -43,6 +43,10 @@ pub struct Speaker {
 }
 
 /// Lends the mixer to the engine of the game first, and to a small app that has nothing but the sound of the engine if that falls silent.
+///
+/// The main thread opens every device, and that has to stay so. On Windows the library for sound (cpal 0.17) keeps one connection to the system
+/// for the whole program, which belongs to the thread that opened the first device and is gone with it. After that every other thread crashes
+/// that looks for a device (issue 1302 of RustAudio/cpal). An `App` cannot go to another thread, and so this cannot either.
 struct Device {
     loan: Endless,
     spare: Option<App>,
@@ -284,6 +288,30 @@ impl Stream {
     }
 }
 
+/// Runs a test that opens a real device. All of them share one thread that lives until the end, like the main thread of the game ([`Device`]).
+#[cfg(test)]
+pub fn on_the_thread_for_devices(test: fn()) {
+    use std::sync::LazyLock;
+    use std::thread;
+
+    type Answer = Sender<thread::Result<()>>;
+    static TESTS: LazyLock<Sender<(fn(), Answer)>> = LazyLock::new(|| {
+        let (tests, inbox) = channel::<(fn(), Answer)>();
+        thread::spawn(move || {
+            for (test, answer) in inbox {
+                // Whoever has asked is waiting for it.
+                let _ = answer.send(std::panic::catch_unwind(test));
+            }
+        });
+        tests
+    });
+    let (answer, result) = channel();
+    TESTS.send((test, answer)).expect("the thread lives until the end");
+    if let Err(fault) = result.recv().expect("every test gets its answer") {
+        std::panic::resume_unwind(fault);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,17 +353,19 @@ mod tests {
     /// first samples (2048 at once, 43 ms). It must not be closed for the next one in the picture after.
     #[test]
     fn whoever_comes_back_with_other_headphones_opens_one_device_and_waits_for_it() {
-        let library = Library::read().expect("the sounds are in the program");
-        let (mut speaker, stream) = Speaker::open(&library.mix);
-        let mut device = Device::new(stream);
-        device.spare = Some(App::new());
-        let turns = device.loan.turns.clone();
-        speaker.device = Some(device);
-        speaker.rest(true);
-        speaker.rest(false);
-        for _ in 0..5 {
-            speaker.now();
-        }
-        assert_eq!(turns.load(Ordering::Relaxed), 1, "devices opened in five pictures");
+        on_the_thread_for_devices(|| {
+            let library = Library::read().expect("the sounds are in the program");
+            let (mut speaker, stream) = Speaker::open(&library.mix);
+            let mut device = Device::new(stream);
+            device.spare = Some(App::new());
+            let turns = device.loan.turns.clone();
+            speaker.device = Some(device);
+            speaker.rest(true);
+            speaker.rest(false);
+            for _ in 0..5 {
+                speaker.now();
+            }
+            assert_eq!(turns.load(Ordering::Relaxed), 1, "devices opened in five pictures");
+        });
     }
 }

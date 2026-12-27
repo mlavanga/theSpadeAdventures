@@ -366,10 +366,12 @@ fn zip(stage: &Path, ipa: &Path) -> Command {
 mod tests {
     use super::*;
 
+    /// With the strokes that a Mac puts between folders: these tests also run on Windows, the commands never do.
     fn words(command: &Command) -> String {
         let program = command.get_program().to_string_lossy().into_owned();
         let words = command.get_args().map(|word| word.to_string_lossy().into_owned());
-        std::iter::once(program).chain(words).collect::<Vec<_>>().join(" ")
+        let words = std::iter::once(program).chain(words).collect::<Vec<_>>().join(" ");
+        words.replace(std::path::MAIN_SEPARATOR, "/")
     }
 
     fn args() -> Args {
