@@ -97,7 +97,8 @@ the game. You'll find the same list in the game, under **Controls**.
 | Buttons around the big one | Your two superpowers, the dodge, the other weapon, and the Sap |
 | Buttons at the top right | The hero sheet, the map, and the pause menu |
 
-The Back button opens the pause menu. If you leave the game or a call comes in, the game pauses and saves on its own.
+The Back button opens the pause menu. If you leave the game or answer a call, the game pauses and saves on its own. While the phone is only
+ringing, the game goes on: tap the pause button first if you don't want to answer right away.
 
 ## Journeys
 

@@ -97,7 +97,8 @@ equipo de la casa ofrece el juego. La misma lista está en el juego, en **Contro
 | Botones alrededor del grande | Los dos superpoderes, esquivar, la otra arma y la Savia |
 | Botones de arriba a la derecha | La ficha del héroe, el mapa y la pausa |
 
-El botón Atrás abre la pausa. Si sales del juego o entra una llamada, la partida se detiene y se guarda sola.
+El botón Atrás abre la pausa. Si sales del juego o respondes a una llamada, la partida se detiene y se guarda sola. Mientras el teléfono solo
+suena, en cambio, el juego sigue: si no quieres responder enseguida, toca antes el botón de pausa.
 
 ## Los viajes
 

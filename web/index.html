@@ -61,10 +61,13 @@
     .panel ul { padding-left: 1.3rem; }
     .panel code { overflow-wrap: anywhere; color: var(--mist); user-select: text; -webkit-user-select: text; }
     .panel a { color: var(--gold); }
-    .panel button { font: inherit; font-weight: 700; margin-right: .6rem; padding: .5rem 1.4rem; color: var(--night); background: var(--gold);
-      border: 0; border-radius: .4rem; cursor: pointer; }
+    .panel button { font: inherit; font-weight: 700; margin: .2rem .6rem .2rem 0; padding: .5rem 1.4rem; min-height: 2.75rem; color: var(--night);
+      background: var(--gold); border: 0; border-radius: .4rem; cursor: pointer; }
     .panel button + button { color: var(--ivory); background: rgb(245 240 224 / .14); }
     .panel button:focus-visible { outline: 3px solid var(--ivory); outline-offset: 2px; }
+    /* What helps on a computer, and what helps on a phone or a tablet. */
+    .panel .glass { display: none; }
+    @media (pointer: coarse) { .panel .desk { display: none; } .panel .glass { display: block; } }
     /* A phone or a tablet that is held upright. It covers everything, and the game notices that it is there (crates/input) and waits. */
     #upright { display: none; position: fixed; inset: 0; z-index: 1; box-sizing: border-box; padding: 2rem; flex-direction: column;
       align-items: center; justify-content: center; text-align: center; font-size: 1.5rem; line-height: 1.35;
@@ -108,7 +111,7 @@
   <div id="messages">
     <section id="message-old" data-text="old" class="panel" role="alertdialog" aria-labelledby="title-old" hidden>
       <h1 id="title-old">Questo browser è troppo vecchio per il gioco</h1>
-      <p>Aggiorna il browser e riapri questa pagina. Va bene ognuno di questi, su Windows, macOS o Linux:</p>
+      <p>Aggiorna il browser e riapri questa pagina. Va bene ognuno di questi, su computer, telefono o tablet:</p>
       <ul>
         <li><strong>Chrome, Edge o Brave</strong> dalla versione 96</li>
         <li><strong>Firefox</strong> dalla versione 101</li>
@@ -125,31 +128,33 @@
 
     <section id="message-webgl" data-text="webgl" class="panel" role="alertdialog" aria-labelledby="title-webgl" hidden>
       <h1 id="title-webgl">Questo browser non può mostrare il gioco</h1>
-      <p>Per giocare serve WebGL 2, che qui non è disponibile. Quasi sempre basta attivare l’accelerazione grafica:</p>
-      <ul>
+      <p class="desk">Per giocare serve WebGL 2, che qui non è disponibile. Quasi sempre basta attivare l’accelerazione grafica:</p>
+      <ul class="desk">
         <li><strong>Chrome e Brave:</strong> apri <em>Impostazioni → Sistema</em>, attiva <em>Usa l’accelerazione grafica quando disponibile</em> e riavvia il browser.</li>
         <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
         <li><strong>Edge e altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
       </ul>
-      <p>Se è già attiva, aggiorna il browser e il driver della scheda grafica, poi riavvia il computer. Se non basta, questo computer non ha una scheda grafica adatta: apri il gioco da un altro computer di casa.</p>
+      <p class="desk">Se è già attiva, aggiorna il browser e il driver della scheda grafica, poi riavvia il computer. Se non basta, questo computer non ha una scheda grafica adatta: apri il gioco da un altro computer di casa.</p>
+      <p class="glass">Per giocare serve WebGL 2, che qui non è disponibile. Aggiorna il browser e il sistema, poi riavvia il dispositivo. Se non basta, questo dispositivo è troppo vecchio per il gioco: aprilo da un altro.</p>
       <p><button type="button" data-action="reload">Riprova</button></p>
     </section>
 
     <section id="message-software" data-text="software" class="panel" role="alertdialog" aria-labelledby="title-software" hidden>
       <h1 id="title-software">L’accelerazione grafica è disattivata</h1>
-      <p>In questo momento il browser disegna con il processore invece che con la scheda grafica, e il gioco sarebbe lentissimo. Per attivare l’accelerazione grafica:</p>
-      <ul>
+      <p class="desk">In questo momento il browser disegna con il processore invece che con la scheda grafica, e il gioco sarebbe lentissimo. Per attivare l’accelerazione grafica:</p>
+      <ul class="desk">
         <li><strong>Chrome e Brave:</strong> apri <em>Impostazioni → Sistema</em>, attiva <em>Usa l’accelerazione grafica quando disponibile</em> e riavvia il browser.</li>
         <li><strong>Firefox:</strong> apri <em>Impostazioni → Generale → Prestazioni</em>, togli la spunta da <em>Utilizza le impostazioni predefinite</em>, metti la spunta a <em>Utilizza l’accelerazione hardware quando disponibile</em> e riavvia il browser.</li>
         <li><strong>Edge e altri browser:</strong> cerca <em>accelerazione</em> nelle impostazioni, attivala e riavvia il browser.</li>
       </ul>
-      <p>Se è già attiva, aggiorna il driver della scheda grafica. Se non basta, questo computer non ha una scheda grafica adatta: apri il gioco da un altro computer di casa.</p>
+      <p class="desk">Se è già attiva, aggiorna il driver della scheda grafica. Se non basta, questo computer non ha una scheda grafica adatta: apri il gioco da un altro computer di casa.</p>
+      <p class="glass">In questo momento il browser disegna senza il chip grafico, e il gioco sarebbe lentissimo. Aggiorna il browser e il sistema, poi riavvia il dispositivo.</p>
       <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="continue">Gioca comunque</button></p>
     </section>
 
     <section id="message-late" data-text="late" class="panel" role="alertdialog" aria-labelledby="title-late" hidden>
       <h1 id="title-late">Il gioco ci mette più del previsto</h1>
-      <p>Su un computer lento la prima volta può servire un po’ di pazienza. Se non succede nulla, chiudi gli altri programmi e riprova.</p>
+      <p>La prima volta può servire un po’ di pazienza, soprattutto su un dispositivo lento. Se non succede nulla, chiudi gli altri programmi e riprova.</p>
       <p><button type="button" data-action="reload">Riprova</button><button type="button" data-action="wait">Aspetta ancora</button></p>
     </section>
 
@@ -191,7 +196,7 @@
     <p data-text="start">The forest is waking up…</p>
     <section data-text="old">
       <h1 id="title-old">This browser is too old for the game</h1>
-      <p>Update your browser and open this page again. Any of these will do, on Windows, macOS, or Linux:</p>
+      <p>Update your browser and open this page again. Any of these will do, on a computer, a phone, or a tablet:</p>
       <ul>
         <li><strong>Chrome, Edge, or Brave</strong> version 96 or later</li>
         <li><strong>Firefox</strong> version 101 or later</li>
@@ -206,29 +211,31 @@
     </section>
     <section data-text="webgl">
       <h1 id="title-webgl">This browser can’t show the game</h1>
-      <p>The game needs WebGL 2, which isn’t available here. Turning on graphics acceleration almost always helps:</p>
-      <ul>
+      <p class="desk">The game needs WebGL 2, which isn’t available here. Turning on graphics acceleration almost always helps:</p>
+      <ul class="desk">
         <li><strong>Chrome and Brave:</strong> open <em>Settings → System</em>, turn on <em>Use graphics acceleration when available</em>, and restart the browser.</li>
         <li><strong>Firefox:</strong> open <em>Settings → General → Performance</em>, uncheck <em>Use recommended performance settings</em>, check <em>Use hardware acceleration when available</em>, and restart the browser.</li>
         <li><strong>Edge and other browsers:</strong> search the settings for <em>acceleration</em>, turn it on, and restart the browser.</li>
       </ul>
-      <p>If it’s already on, update the browser and the graphics card driver, then restart the computer. If that doesn’t help, this computer has no suitable graphics card: open the game from another computer at home.</p>
+      <p class="desk">If it’s already on, update the browser and the graphics card driver, then restart the computer. If that doesn’t help, this computer has no suitable graphics card: open the game from another computer at home.</p>
+      <p class="glass">The game needs WebGL 2, which isn’t available here. Update the browser and the system, then restart the device. If that doesn’t help, this device is too old for the game: open it on another one.</p>
       <p><button type="button" data-action="reload">Try again</button></p>
     </section>
     <section data-text="software">
       <h1 id="title-software">Graphics acceleration is turned off</h1>
-      <p>Right now the browser is drawing with the processor instead of the graphics card, so the game would be extremely slow. To turn on graphics acceleration:</p>
-      <ul>
+      <p class="desk">Right now the browser is drawing with the processor instead of the graphics card, so the game would be extremely slow. To turn on graphics acceleration:</p>
+      <ul class="desk">
         <li><strong>Chrome and Brave:</strong> open <em>Settings → System</em>, turn on <em>Use graphics acceleration when available</em>, and restart the browser.</li>
         <li><strong>Firefox:</strong> open <em>Settings → General → Performance</em>, uncheck <em>Use recommended performance settings</em>, check <em>Use hardware acceleration when available</em>, and restart the browser.</li>
         <li><strong>Edge and other browsers:</strong> search the settings for <em>acceleration</em>, turn it on, and restart the browser.</li>
       </ul>
-      <p>If it’s already on, update the graphics card driver. If that doesn’t help, this computer has no suitable graphics card: open the game from another computer at home.</p>
+      <p class="desk">If it’s already on, update the graphics card driver. If that doesn’t help, this computer has no suitable graphics card: open the game from another computer at home.</p>
+      <p class="glass">Right now the browser is drawing without the graphics chip, so the game would be extremely slow. Update the browser and the system, then restart the device.</p>
       <p><button type="button" data-action="reload">Try again</button><button type="button" data-action="continue">Play anyway</button></p>
     </section>
     <section data-text="late">
       <h1 id="title-late">The game is taking longer than expected</h1>
-      <p>On a slow computer, the first time can take a little patience. If nothing happens, close your other programs and try again.</p>
+      <p>The first time can take a little patience, especially on a slow device. If nothing happens, close your other programs and try again.</p>
       <p><button type="button" data-action="reload">Try again</button><button type="button" data-action="wait">Keep waiting</button></p>
     </section>
     <section data-text="failure">
@@ -252,7 +259,7 @@
     <p data-text="start">La selva despierta…</p>
     <section data-text="old">
       <h1 id="title-old">Este navegador es demasiado antiguo para el juego</h1>
-      <p>Actualiza el navegador y vuelve a abrir esta página. Sirve cualquiera de estos, en Windows, macOS o Linux:</p>
+      <p>Actualiza el navegador y vuelve a abrir esta página. Sirve cualquiera de estos, en un ordenador, un teléfono o una tableta:</p>
       <ul>
         <li><strong>Chrome, Edge o Brave</strong> a partir de la versión 96</li>
         <li><strong>Firefox</strong> a partir de la versión 101</li>
@@ -267,29 +274,31 @@
     </section>
     <section data-text="webgl">
       <h1 id="title-webgl">Este navegador no puede mostrar el juego</h1>
-      <p>Para jugar hace falta WebGL 2, que aquí no está disponible. Casi siempre basta con activar la aceleración gráfica:</p>
-      <ul>
+      <p class="desk">Para jugar hace falta WebGL 2, que aquí no está disponible. Casi siempre basta con activar la aceleración gráfica:</p>
+      <ul class="desk">
         <li><strong>Chrome y Brave:</strong> abre <em>Configuración → Sistema</em>, activa <em>Usar la aceleración de gráficos cuando esté disponible</em> y reinicia el navegador.</li>
         <li><strong>Firefox:</strong> abre <em>Ajustes → General → Rendimiento</em>, desmarca <em>Usar configuración de rendimiento recomendada</em>, marca <em>Usar aceleración de hardware cuando esté disponible</em> y reinicia el navegador.</li>
         <li><strong>Edge y otros navegadores:</strong> busca <em>aceleración</em> en la configuración, actívala y reinicia el navegador.</li>
       </ul>
-      <p>Si ya está activada, actualiza el navegador y el controlador de la tarjeta gráfica, y luego reinicia el equipo. Si no basta, este equipo no tiene una tarjeta gráfica adecuada: abre el juego desde otro equipo de casa.</p>
+      <p class="desk">Si ya está activada, actualiza el navegador y el controlador de la tarjeta gráfica, y luego reinicia el equipo. Si no basta, este equipo no tiene una tarjeta gráfica adecuada: abre el juego desde otro equipo de casa.</p>
+      <p class="glass">Para jugar hace falta WebGL 2, que aquí no está disponible. Actualiza el navegador y el sistema, y luego reinicia el dispositivo. Si no basta, este dispositivo es demasiado antiguo para el juego: ábrelo en otro.</p>
       <p><button type="button" data-action="reload">Reintentar</button></p>
     </section>
     <section data-text="software">
       <h1 id="title-software">La aceleración gráfica está desactivada</h1>
-      <p>Ahora mismo, el navegador dibuja con el procesador y no con la tarjeta gráfica, así que el juego iría lentísimo. Para activar la aceleración gráfica:</p>
-      <ul>
+      <p class="desk">Ahora mismo, el navegador dibuja con el procesador y no con la tarjeta gráfica, así que el juego iría lentísimo. Para activar la aceleración gráfica:</p>
+      <ul class="desk">
         <li><strong>Chrome y Brave:</strong> abre <em>Configuración → Sistema</em>, activa <em>Usar la aceleración de gráficos cuando esté disponible</em> y reinicia el navegador.</li>
         <li><strong>Firefox:</strong> abre <em>Ajustes → General → Rendimiento</em>, desmarca <em>Usar configuración de rendimiento recomendada</em>, marca <em>Usar aceleración de hardware cuando esté disponible</em> y reinicia el navegador.</li>
         <li><strong>Edge y otros navegadores:</strong> busca <em>aceleración</em> en la configuración, actívala y reinicia el navegador.</li>
       </ul>
-      <p>Si ya está activada, actualiza el controlador de la tarjeta gráfica. Si no basta, este equipo no tiene una tarjeta gráfica adecuada: abre el juego desde otro equipo de casa.</p>
+      <p class="desk">Si ya está activada, actualiza el controlador de la tarjeta gráfica. Si no basta, este equipo no tiene una tarjeta gráfica adecuada: abre el juego desde otro equipo de casa.</p>
+      <p class="glass">Ahora mismo, el navegador dibuja sin el chip gráfico, así que el juego iría lentísimo. Actualiza el navegador y el sistema, y luego reinicia el dispositivo.</p>
       <p><button type="button" data-action="reload">Reintentar</button><button type="button" data-action="continue">Jugar de todos modos</button></p>
     </section>
     <section data-text="late">
       <h1 id="title-late">El juego tarda más de lo previsto</h1>
-      <p>En un equipo lento, la primera vez puede hacer falta un poco de paciencia. Si no ocurre nada, cierra los demás programas y vuelve a intentarlo.</p>
+      <p>La primera vez puede hacer falta un poco de paciencia, sobre todo en un dispositivo lento. Si no ocurre nada, cierra los demás programas y vuelve a intentarlo.</p>
       <p><button type="button" data-action="reload">Reintentar</button><button type="button" data-action="wait">Esperar un poco más</button></p>
     </section>
     <section data-text="failure">
