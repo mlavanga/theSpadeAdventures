@@ -26,7 +26,7 @@ En los menús bastan las flechas, **Enter** y **Esc**. Si lo prefieres, usa solo
 | Ambra | la Cazadora | 100 | 100 | **Arco de Obsidiana**: ataca de lejos. Mantén pulsado Enter para tensarlo: el tiro cargado atraviesa enemigos. | **Dagas Gemelas**: tres golpes en un suspiro. Ideales cuerpo a cuerpo. |
 | Toro | el Guardián | 150 | 80 | **Martillo Sísmico**: lento y devastador. Golpea de frente y a los lados, empuja y aturde. | **Hacha Doble**: dos hachazos amplios, ideales contra varios enemigos a la vez. |
 | Iara | la Chamana de las Aguas | 90 | 130 | **Bastón de las Mareas**: lanza esferas de agua que persiguen a su objetivo y empapan a quien esté al lado. | **Hoz de Luna**: golpes amplios a media distancia. El tercero es un giro completo. |
-| Zeno | el Inventor | 110 | 110 | **Guante Voltaico**: puños eléctricos. La descarga salta a otro enemigo. | **Ballesta de Garfio**: un dardo potente, con un garfio que arrastra hacia ti a los enemigos ligeros. |
+| Zeno | el Inventor | 110 | 110 | **Guante Voltaico**: puños eléctricos. La descarga salta al enemigo más cercano. | **Ballesta de Garfio**: un dardo potente, con un garfio que arrastra hacia ti a los enemigos ligeros. |
 
 Los héroes que no eliges no desaparecen: los encuentras en la aldea, y cada uno tiene un favor que pedirte.
 
@@ -41,7 +41,7 @@ principio. En el juego, en **Superpoderes**, dentro del menú y de la pausa, enc
 | Ambra | Tab | **Lluvia de Espinas** | Una ráfaga de espinas cae en un radio de 6 m: hiere a los enemigos y los ralentiza. | 30 | 12 s |
 | Ambra | Mayús | **Salto del Jaguar** | Saltas 12 m a través de los enemigos, intocable. Tu siguiente golpe es crítico. | 20 | 8 s |
 | Toro | Tab | **Sacudida Telúrica** | Una onda de choque en un radio de 7 m: hiere a los enemigos y los aturde 1,5 s. | 35 | 14 s |
-| Toro | Mayús | **Corteza de Hierro** | Durante 8 s recibes un 60% menos de daño y atraes a los enemigos cercanos. | 30 | 20 s |
+| Toro | Mayús | **Escudo de Corteza** | Durante 8 s recibes un 60% menos de daño y atraes a los enemigos cercanos. | 30 | 20 s |
 | Iara | Tab | **Marea Curativa** | Recuperas el 35% de la Vida en 5 s y desaparece todo efecto nocivo. | 40 | 18 s |
 | Iara | Mayús | **Espíritu de la Anaconda** | Una serpiente de agua avanza 15 m en línea recta: hiere y empuja a los enemigos. | 35 | 12 s |
 | Zeno | Tab | **Pulso EMP** | Una descarga en un radio de 8 m: bloquea a los Robots 3 s y duplica el daño que reciben. Los demás se llevan un chispazo. | 35 | 15 s |

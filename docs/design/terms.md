@@ -62,9 +62,9 @@ Ambra, Toro, Iara, Zeno and Mirta keep their names.
 |---|---|---|
 | Pioggia di Spine | Rain of Thorns | Lluvia de Espinas |
 | Balzo del Giaguaro | Jaguar Leap | Salto del Jaguar |
-| Scossa Tellurica | Earth Shock | Sacudida Telúrica |
-| Corteccia di Ferro | Iron Bark | Corteza de Hierro |
-| Marea Curativa | Healing Tide | Marea Curativa |
+| Scossa Tellurica | Telluric Shock | Sacudida Telúrica |
+| Corteccia di Ferro | Shield of Bark | Escudo de Corteza |
+| Marea Curativa | Restoring Waters | Marea Curativa |
 | Spirito dell'Anaconda | Anaconda Spirit | Espíritu de la Anaconda |
 | Impulso EMP | EMP Pulse | Pulso EMP |
 | Sciame di Lucciole | Firefly Swarm | Enjambre de Luciérnagas |

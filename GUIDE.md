@@ -40,9 +40,9 @@ are at the start. In the game, **Superpowers** in the main menu and in the pause
 |---|---|---|---|---|---|
 | Ambra | Tab | **Rain of Thorns** | A hail of thorns falls within 6 m, wounding enemies and slowing them down. | 30 | 12 s |
 | Ambra | Shift | **Jaguar Leap** | Dash 12 m straight through your enemies, untouchable. Your next hit is critical. | 20 | 8 s |
-| Toro | Tab | **Earth Shock** | A shock wave wounds every enemy within 7 m and stuns them for 1.5 s. | 35 | 14 s |
-| Toro | Shift | **Iron Bark** | For 8 s you take 60% less damage, and every nearby enemy comes after you. | 30 | 20 s |
-| Iara | Tab | **Healing Tide** | Restores 35% of your Health in 5 s and washes away every harmful effect. | 40 | 18 s |
+| Toro | Tab | **Telluric Shock** | A shock wave wounds every enemy within 7 m and stuns them for 1.5 s. | 35 | 14 s |
+| Toro | Shift | **Shield of Bark** | For 8 s you take 60% less damage, and every nearby enemy comes after you. | 30 | 20 s |
+| Iara | Tab | **Restoring Waters** | Restores 35% of your Health in 5 s and washes away every harmful effect. | 40 | 18 s |
 | Iara | Shift | **Anaconda Spirit** | A serpent of water surges 15 m straight ahead, wounding enemies and pushing them back. | 35 | 12 s |
 | Zeno | Tab | **EMP Pulse** | Robots within 8 m shut down for 3 s and take double damage. Everyone else gets a shock. | 35 | 15 s |
 | Zeno | Shift | **Firefly Swarm** | For 10 s a swarm of mechanical fireflies distracts enemies and wears them down. | 30 | 20 s |

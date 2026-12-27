@@ -41,7 +41,7 @@ arma-bastone_delle_maree-uso = Lanza esferas de agua que persiguen a su objetivo
 arma-falce_di_luna = Hoz de Luna
 arma-falce_di_luna-uso = Golpes amplios a media distancia. El tercero es un giro completo.
 arma-guanto_voltaico = Guante Voltaico
-arma-guanto_voltaico-uso = Puños eléctricos: la descarga salta a otro enemigo.
+arma-guanto_voltaico-uso = Puños eléctricos: la descarga salta al enemigo más cercano.
 arma-balestra_a_rampino = Ballesta de Garfio
 arma-balestra_a_rampino-uso = Un dardo potente, con un garfio que arrastra hacia ti a los enemigos ligeros.
 
@@ -54,7 +54,7 @@ potere-balzo_del_giaguaro = Salto del Jaguar
 potere-balzo_del_giaguaro-effetto = Saltas { $lunghezza } m a través de los enemigos, intocable. Tu siguiente golpe es crítico.
 potere-scossa_tellurica = Sacudida Telúrica
 potere-scossa_tellurica-effetto = Una onda de choque en un radio de { $raggio } m: hiere a los enemigos y los aturde { $stordimento } s.
-potere-corteccia_di_ferro = Corteza de Hierro
+potere-corteccia_di_ferro = Escudo de Corteza
 potere-corteccia_di_ferro-effetto = Durante { $durata } s recibes un { $riparo }% menos de daño y atraes a los enemigos cercanos.
 potere-marea_curativa = Marea Curativa
 potere-marea_curativa-effetto = Recuperas el { $cura }% de la Vida en { $durata } s y desaparece todo efecto nocivo.

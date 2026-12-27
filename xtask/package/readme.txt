@@ -75,7 +75,7 @@ FROM ANOTHER COMPUTER AT HOME
 
 If the other computer does not find the game:
 
-- Both computers have to be in the same network. A guest network is a separate one.
+- Both computers have to be on the same network. A guest network is a separate one.
 - This computer has to stay on, and must not go to sleep.
 [windows] - Windows keeps a network closed if it takes it for a public one. Open Settings, then Network &
 [windows]   internet, then the properties of your home network, and choose "Private network".
