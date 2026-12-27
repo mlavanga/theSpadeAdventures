@@ -517,6 +517,10 @@ mod tests {
             app.world_mut().spawn(Camera2d);
             app.finish();
             app.cleanup();
+            // Words that name no font get the one of the game. The engine has none of its own, and without a font words have no width.
+            let letters = Font::from_bytes(ts_i18n::FONT_REGULAR.to_vec());
+            let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
+            fonts.insert(&Handle::default(), letters).unwrap();
             let mut phone = Self(app);
             phone.pace(1.0 / 60.0);
             phone
