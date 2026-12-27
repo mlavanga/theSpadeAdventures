@@ -92,10 +92,30 @@ pub fn begin() -> bool {
 }
 
 pub fn prepare(app: &mut App) {
+    #[cfg(windows)]
+    app.add_systems(Startup, show_icon);
     #[cfg(not(feature = "testhooks"))]
     app.add_systems(Startup, warn_of_slowness);
     #[cfg(feature = "testhooks")]
     crate::hooks::listen_to_stdin(app);
+}
+
+/// Windows shows a blank sheet in the corner of a window and in the bar of all programs unless the window brings an icon. The program has one
+/// inside: `bins/windows_icon.rs`.
+#[cfg(windows)]
+fn show_icon(windows: Query<Entity, With<bevy::window::PrimaryWindow>>, _: bevy::ecs::system::NonSendMarker) {
+    use winit::dpi::PhysicalSize;
+    use winit::platform::windows::{IconExtWindows, WindowExtWindows};
+    use winit::window::Icon;
+
+    // The small one stands in the corner. The other one is the largest that the program has: Windows makes it fit.
+    let icon = |size| Icon::from_resource(1, size).ok();
+    bevy::winit::WINIT_WINDOWS.with_borrow(|open| {
+        for window in windows.iter().filter_map(|window| open.get_window(window)) {
+            window.set_window_icon(icon(None));
+            window.set_taskbar_icon(icon(Some(PhysicalSize::new(256, 256))));
+        }
+    });
 }
 
 /// Without a driver for its graphics card a computer lets the processor draw. The player may try it, but has to know why it is so slow.

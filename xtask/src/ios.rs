@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(unexplained("_statistics\n_my_stat\n", ""), Vec::<&str>::new());
     }
 
-    /// `tools/ios_pictures.py` makes them. The store refuses an icon of another size, and one that knows transparency.
+    /// `tools/icons.py` makes them. The store refuses an icon of another size, and one that knows transparency.
     #[test]
     fn icon_and_start_picture_are_there_under_the_names_that_the_app_uses() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("package/ios/Assets.xcassets");

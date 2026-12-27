@@ -38,6 +38,9 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+winit.workspace = true
+
 [target.'cfg(target_os = "ios")'.dependencies]
 cpal.workspace = true
 objc2-foundation.workspace = true

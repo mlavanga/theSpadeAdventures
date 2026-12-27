@@ -1,4 +1,4 @@
-//! Looks into a finished program for Windows: which libraries has the computer to provide, and does a console window open?
+//! Looks into a finished program for Windows: which libraries has the computer to provide, does a console window open, and is there an icon?
 //! It reads the file itself, so it works on every system and says the same everywhere.
 
 use std::path::Path;
@@ -56,11 +56,13 @@ const SYSTEM: [&str; 44] = [
 #[derive(Debug, PartialEq, Eq)]
 struct Program {
     has_console: bool,
+    /// Without one it looks in every folder like a file that nobody knows.
+    has_icon: bool,
     /// In lower case, without `.dll`.
     libraries: Vec<String>,
 }
 
-/// Fails if a program needs more than Windows has, or opens a console window although it should not. Says what it needs.
+/// Fails if a program needs more than Windows has, has no icon, or opens a console window although it should not. Says what it needs.
 pub fn check(program: &Path, may_have_console: bool) -> Result<String> {
     let bytes = std::fs::read(program).with_context(|| program.display().to_string())?;
     let found = read(&bytes).with_context(|| format!("{} is no program for Windows", program.display()))?;
@@ -75,6 +77,9 @@ pub fn check(program: &Path, may_have_console: bool) -> Result<String> {
     if found.has_console && !may_have_console {
         bail!("{} opens a console window", program.display());
     }
+    if !found.has_icon {
+        bail!("{} has no icon", program.display());
+    }
     Ok(found.libraries.join(" "))
 }
 
@@ -84,7 +89,7 @@ fn foreign(program: &Program) -> Vec<&str> {
     names.filter(|name| !is_known(name)).collect()
 }
 
-/// The headers, sections and imports of the "portable executable" format.
+/// The headers, sections, imports and resources of the "portable executable" format.
 fn read(bytes: &[u8]) -> Option<Program> {
     /// `IMAGE_SUBSYSTEM_WINDOWS_CUI`.
     const CONSOLE: usize = 3;
@@ -94,7 +99,7 @@ fn read(bytes: &[u8]) -> Option<Program> {
     }
     let (sections, optional) = (u16(bytes, header + 6)?, header + 24);
     let table = optional + u16(bytes, header + 20)?;
-    // 64-bit programs have longer addresses in front of the list of directories. The second directory lists the imports.
+    // 64-bit programs have longer addresses in front of the list of directories. The second directory lists the imports, the third the resources.
     let directories = optional + if u16(bytes, optional)? == 0x20b { 112 } else { 96 };
     let in_file = |address: usize| {
         (0..sections).map(|section| table + 40 * section).find_map(|section| {
@@ -120,8 +125,20 @@ fn read(bytes: &[u8]) -> Option<Program> {
     libraries.dedup();
     Some(Program {
         has_console: u16(bytes, optional + 68)? == CONSOLE,
+        has_icon: u32(bytes, directories + 16)
+            .and_then(in_file)
+            .and_then(|resources| has_icon(bytes, resources))
+            .unwrap_or_default(),
         libraries,
     })
+}
+
+/// The first level of the resources tells their kinds: first those with a name, then those with a number.
+fn has_icon(bytes: &[u8], resources: usize) -> Option<bool> {
+    /// `RT_GROUP_ICON`.
+    const ICON: usize = 14;
+    let kinds = u16(bytes, resources + 12)? + u16(bytes, resources + 14)?;
+    Some((0..kinds).any(|kind| u32(bytes, resources + 16 + 8 * kind) == Some(ICON)))
 }
 
 fn u16(bytes: &[u8], at: usize) -> Option<usize> {
@@ -138,8 +155,9 @@ fn u32(bytes: &[u8], at: usize) -> Option<usize> {
 mod tests {
     use super::*;
 
-    /// The smallest file with everything that is read here. Its only section begins at 0x200 in the file and at 0x1000 in memory.
-    fn program(subsystem: u8, libraries: &[&str]) -> Vec<u8> {
+    /// The smallest file with everything that is read here. Its only section begins at 0x200 in the file and at 0x1000 in memory. It has two
+    /// kinds of resources: 24 is the description that some linkers add.
+    fn program(subsystem: u8, libraries: &[&str], second_kind: u8) -> Vec<u8> {
         let mut bytes = vec![0; 0x400];
         let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
         put(0x3c, &[0x80]);
@@ -158,16 +176,26 @@ mod tests {
             put(0x200 + 20 * index + 12, &(0x1000 + place as u32).to_le_bytes());
             put(0x200 + place, name.as_bytes());
         }
+        put(0x98 + 128, &0x1180_u32.to_le_bytes());
+        put(0x380 + 14, &[2]);
+        put(0x390, &[24]);
+        put(0x398, &[second_kind]);
         bytes
     }
 
     #[test]
-    fn imports_and_the_console_are_found() {
-        let game = read(&program(2, &["USER32.dll", "KERNEL32.dll"])).unwrap();
+    fn imports_the_console_and_the_icon_are_found() {
+        let game = read(&program(2, &["USER32.dll", "KERNEL32.dll"], 14)).unwrap();
         assert_eq!(game.libraries, ["kernel32", "user32"]);
         assert!(!game.has_console && foreign(&game).is_empty());
-        let server = read(&program(3, &["api-ms-win-crt-heap-l1-1-0.dll", "libgcc_s_seh-1.dll"])).unwrap();
-        assert!(server.has_console);
+        assert!(game.has_icon);
+        let server = read(&program(
+            3,
+            &["api-ms-win-crt-heap-l1-1-0.dll", "libgcc_s_seh-1.dll"],
+            16,
+        ))
+        .unwrap();
+        assert!(server.has_console && !server.has_icon);
         assert_eq!(foreign(&server), ["libgcc_s_seh-1"]);
     }
 
@@ -175,7 +203,7 @@ mod tests {
     fn other_files_are_refused() {
         assert_eq!(read(b"\x7fELF"), None);
         assert_eq!(read(&[0; 200]), None);
-        let whole = program(2, &["KERNEL32.dll"]);
+        let whole = program(2, &["KERNEL32.dll"], 14);
         assert_eq!(read(&whole[..0x208]), None, "cut off");
     }
 
@@ -187,13 +215,15 @@ mod tests {
             std::fs::write(&file, bytes).unwrap();
             check(&file, may_have_console).map_err(|error| error.to_string())
         };
-        assert_eq!(check(program(3, &["KERNEL32.dll"]), true).unwrap(), "kernel32");
+        assert_eq!(check(program(3, &["KERNEL32.dll"], 14), true).unwrap(), "kernel32");
         assert!(
-            check(program(3, &["KERNEL32.dll"]), false)
+            check(program(3, &["KERNEL32.dll"], 14), false)
                 .unwrap_err()
                 .ends_with("opens a console window")
         );
-        let error = check(program(2, &["VCRUNTIME140.dll"]), false).unwrap_err();
+        let error = check(program(2, &["VCRUNTIME140.dll"], 14), false).unwrap_err();
         assert!(error.contains("game.exe needs vcruntime140,"), "{error}");
+        let error = check(program(2, &["KERNEL32.dll"], 16), false).unwrap_err();
+        assert!(error.ends_with("game.exe has no icon"), "{error}");
     }
 }

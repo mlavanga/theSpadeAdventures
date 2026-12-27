@@ -84,6 +84,9 @@ objc2-ui-kit = { version = "0.2.2", features = [
     "UIAlertController", "UIApplication", "UIResponder", "UIView", "UIViewController", "UIWindow", "block2",
 ] }
 
+# Windows. The version with which the engine opens its window: only the icon of that window needs it.
+winit = { version = "0.30.13", default-features = false }
+
 # Tooling (xtask) and tests
 cargo_metadata = "0.23.1"
 clap = { version = "4.6.10", features = ["derive"] }

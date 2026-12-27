@@ -119,8 +119,9 @@ const GUIDES: [(&str, &str); 3] = [
     ("GUIDE.txt", "GUIDE.md"),
     ("GUIA.txt", "GUIA.md"),
 ];
-/// What macOS wants to know.
+/// What macOS wants to know, and the icon that it shows. `tools/icons.py` draws it.
 const INFO: &str = include_str!("../package/Info.plist");
+const ICON: (&str, &[u8]) = ("icon.icns", include_bytes!("../package/icon.icns"));
 /// Linux gives no window to a program that is started with a double click. This file asks for one.
 const STARTER: (&str, &str) = (
     "Gioca nel browser.desktop",
@@ -164,6 +165,7 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     if system == System::Macos {
         let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION"));
         files::write(&game.with_file_name("Info.plist"), info)?;
+        files::write(&assets.with_file_name(ICON.0), ICON.1)?;
     }
 
     let server = folder.join(system.program(SERVER));
@@ -338,10 +340,10 @@ mod tests {
                 link_assets(&folder.join(APP)).unwrap();
                 assert!(has(&format!("{game}assets/characters/ambra.glb")), "beside the program");
             }
-            assert_eq!(
-                has("TheSpade Adventures.app/Contents/Info.plist"),
-                system == System::Macos
-            );
+            for file in ["Info.plist", "Resources/icon.icns"] {
+                let file = format!("TheSpade Adventures.app/Contents/{file}");
+                assert_eq!(has(&file), system == System::Macos, "{system:?}: {file}");
+            }
             assert_eq!(has(STARTER.0), system == System::Linux, "{system:?}");
             let words = ["Fai doppio clic su \"", "Double-click \"", "Haz doble clic en \""];
             for (((readme_name, text), (guide, _)), double_click) in READMES.into_iter().zip(GUIDES).zip(words) {
@@ -549,8 +551,21 @@ mod tests {
     }
 
     #[test]
-    fn macos_finds_the_program_that_the_description_names() {
-        assert!(INFO.contains(&format!("<key>CFBundleExecutable</key>\n  <string>{GAME}</string>")));
+    fn macos_finds_the_program_and_the_icon_that_the_description_names() {
+        let icon = ICON.0.strip_suffix(".icns").unwrap();
+        for (key, value) in [("Executable", GAME), ("IconFile", icon)] {
+            let line = format!("<key>CFBundle{key}</key>\n  <string>{value}</string>");
+            assert!(INFO.contains(&line), "{line}");
+        }
+    }
+
+    /// Under this name Apple knows the game on every device.
+    #[test]
+    fn a_mac_and_an_iphone_know_the_game_by_the_same_name() {
+        let name = "<key>CFBundleIdentifier</key>\n  <string>thespade.adventures</string>";
+        for description in [INFO, include_str!("../package/ios/Info.plist")] {
+            assert!(description.contains(name));
+        }
     }
 
     /// The questions that somebody asks who has never seen this folder.

@@ -48,7 +48,7 @@ Apps built with the iOS **27** SDK do not start at all unless they use the *UISc
 | The program, with the same parts as the app for Android. `cargo xtask platforms` checks it on Linux | `bins/thespade-ios` |
 | "Is this a phone or a tablet?" has one answer for all parts: `ts_contracts::IS_HANDHELD` | `crates/contracts/src/touch.rs` |
 | Graphics, window, safe area, pause, a message if the game cannot go on, the display stays on | `crates/app/src/ios.rs`, `chip.rs` (the limits of phones, shared with Android) |
-| Description of the app, icon, start picture, privacy | `xtask/package/ios`; `tools/ios_pictures.py` draws the pictures again |
+| Description of the app, icon, start picture, privacy | `xtask/package/ios`; `tools/icons.py` draws the pictures again |
 | Building and packing, `cargo xtask ios [--simulator] [--fast] [--number N]` | `xtask/src/ios.rs` |
 | Playing by touch in the simulator, `node e2e/touch/play.mjs --app dist/ios-simulator/TheSpade.app` | `e2e/touch/simulator.mjs` |
 | Signing it for the store and sending it there, `cargo xtask ios-sign` | `xtask/src/ios_sign.rs` |
