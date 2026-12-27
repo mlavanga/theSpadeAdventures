@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { WAY, handsOf, tryBrowser, tryGame, trySignatures } from '../tools/try-package.mjs'
+import { WAY, WAY_IN_A_BROWSER, handsOf, tryBrowser, tryGame, trySignatures } from '../tools/try-package.mjs'
 
 const skip = process.platform === 'win32'
 
@@ -163,7 +163,7 @@ test('a package that has changed after it was signed is named', { skip }, () => 
 test('Windows and macOS have hands for every key of the way, and Linux says what it has instead', () => {
   for (const platform of ['win32', 'darwin']) {
     const { press, picture, close, browse } = handsOf(platform, 'package')
-    for (const { key, hold = 0.09 } of WAY.filter(({ key }) => key)) assert.ok(press(key, hold, 42).join(' ').includes('42'), `${platform}: ${key}`)
+    for (const { key, hold = 0.09 } of [...WAY, ...WAY_IN_A_BROWSER].filter(({ key }) => key)) assert.ok(press(key, hold, 42).join(' ').includes('42'), `${platform}: ${key}`)
     assert.ok(picture('a.png').includes('a.png') && close(42).join(' ').includes('42'))
     assert.equal(browse('http://127.0.0.1:1/', 'profile').at(-1), 'http://127.0.0.1:1/')
   }

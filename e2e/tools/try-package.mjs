@@ -9,7 +9,8 @@
 // and the Macs of GitHub. They have no graphics card, so everything is slow there, and Windows shows the warning about that.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -38,8 +39,14 @@ export const WAY = [
   { name: 'pause', after: 15 },
 ]
 
+/**
+ * In a browser the page itself asks whether to go on without a graphics card, and there Enter means *Try again*: Tab leads to *Play anyway*. Where the page
+ * has nothing to ask, Tab does nothing, and Enter leaves the title a little earlier.
+ */
+export const WAY_IN_A_BROWSER = [{ name: 'page', after: 15, key: 'Tab' }, { name: 'answer', after: 1, key: 'Enter' }, ...WAY.slice(1)]
+
 /** What to press on Windows (number of the key, place on the keyboard) and on a Mac. */
-const KEYS = { Enter: { windows: [0x0d, 0x1c], mac: 36 }, Escape: { windows: [0x1b, 0x01], mac: 53 }, KeyW: { windows: [0x57, 0x11], mac: 13 } }
+const KEYS = { Enter: { windows: [0x0d, 0x1c], mac: 36 }, Tab: { windows: [0x09, 0x0f], mac: 48 }, Escape: { windows: [0x1b, 0x01], mac: 53 }, KeyW: { windows: [0x57, 0x11], mac: 13 } }
 
 /**
  * What each system calls the programs, and how it is asked for a picture, a key and the end of a program. Every answer is a command with its words.
@@ -182,12 +189,14 @@ export async function tryGame({ hands, results, patience, say, way = WAY }) {
 }
 
 /** Opens the page of the server in the browser of the system and goes the same way there. The game is saved by the server, so that is where to look. */
-export async function tryBrowser({ hands, results, patience, say, way = WAY, port = PORT }) {
+export async function tryBrowser({ hands, results, patience, say, way = WAY_IN_A_BROWSER, port = PORT }) {
   const saved = empty(join(results, 'browser-data'))
   const { failure, stop } = await startServer({ program: hands.server, results, data: saved, say, port })
+  // Nobody wants to keep the hundreds of files that a browser makes for itself.
+  const profile = mkdtempSync(join(tmpdir(), 'thespade-try-'))
   try {
     if (failure) return [`the server: ${failure}`]
-    const [program, ...words] = hands.browse(`http://127.0.0.1:${port}/`, empty(join(results, 'profile')))
+    const [program, ...words] = hands.browse(`http://127.0.0.1:${port}/`, profile)
     const opened = spawn(program, words, { stdio: 'ignore' })
     let id = opened.pid
     let missing = null
@@ -204,6 +213,11 @@ export async function tryBrowser({ hands, results, patience, say, way = WAY, por
     return sizeOf(saved) ? [] : [`the game in the browser ${NOTHING_SAVED}`]
   } finally {
     await stop()
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+    } catch (error) {
+      say(`the profile of the browser stays: ${error.message}`)
+    }
   }
 }
 
