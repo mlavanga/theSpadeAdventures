@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
-use ts_core::{Difficulty, HeroId, Progress};
+use ts_core::{Difficulty, HeroId, Progress, Rng};
 use ts_save::{Backend, Document, Reading, SAVE, Slot, Store, StoreError, Trouble, Written};
 
 const BACKENDS: [Backend; 2] = [Backend::Sqlite, Backend::Json];
@@ -143,7 +143,7 @@ fn settings_and_game_do_not_touch_each_other() {
 
 #[test]
 fn damaged_data_gives_way_to_the_backup_copy_and_is_reported() {
-    let damage: [(&str, fn(&Path)); 4] = [
+    let damage: [(&str, fn(&Path)); 5] = [
         ("emptied by the file system", |file| fs::write(file, "").unwrap()),
         ("overwritten", |file| {
             fs::write(file, "??? kein JSON, keine Datenbank \u{1F333} ".repeat(400)).unwrap()
@@ -153,6 +153,18 @@ fn damaged_data_gives_way_to_the_backup_copy_and_is_reported() {
             fs::write(file, &bytes[..bytes.len() / 2]).unwrap();
         }),
         ("gone", |file| fs::remove_file(file).unwrap()),
+        // One bit is another one. The text is no text any more.
+        ("one letter", |file| {
+            let mut bytes = fs::read(file).unwrap();
+            let places: Vec<_> = (0..bytes.len())
+                .filter(|at| bytes[*at..].starts_with(b"toro"))
+                .collect();
+            assert!(!places.is_empty());
+            for at in places {
+                bytes[at] |= 0x80;
+            }
+            fs::write(file, bytes).unwrap();
+        }),
     ];
     with_both(|backend, folder| {
         let store = Store::new(backend, folder);
@@ -184,6 +196,130 @@ fn damaged_data_gives_way_to_the_backup_copy_and_is_reported() {
                 "{backend:?} {what}"
             );
         }
+    });
+}
+
+/// A disk that has worn out in one place, and a file system that finds a wrong checksum, answer every reading with the same error. This file
+/// does so too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_the_disk_cannot_read_gives_way_and_is_kept() {
+    with_both(|backend, folder| {
+        let store = Store::new(backend, folder);
+        for level in [2, 3] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        let worn_out = |file: &Path| {
+            fs::remove_file(file).unwrap();
+            std::os::unix::fs::symlink("/proc/self/mem", file).unwrap();
+        };
+        let current = file(backend, folder);
+        worn_out(&current);
+        let reading = store.read(Slot::Save).unwrap();
+        assert_eq!(level(&reading), Some(2), "{backend:?}");
+        assert!(matches!(reading.trouble, Some(Trouble::Restored(_))), "{backend:?}");
+        assert!(
+            current.with_extension("damaged").is_symlink(),
+            "{backend:?}: it is put aside"
+        );
+        assert_eq!(stored(store.replace(Slot::Save, Some(2), &game(4))), 3, "{backend:?}");
+        // Both copies: whoever begins anew can save.
+        for file in [current, backup(backend, folder)] {
+            worn_out(&file);
+        }
+        let reading = store.read(Slot::Save).unwrap();
+        assert!(matches!(reading.trouble, Some(Trouble::Lost(_))), "{backend:?}");
+        for level in [5, 6] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        let reading = store.read(Slot::Save).unwrap();
+        assert_eq!((level(&reading), reading.trouble), (Some(6), None), "{backend:?}");
+    });
+}
+
+/// Whatever single bit of the file is another one: there is a game to go on with, and the next one can be saved.
+#[test]
+fn no_single_bit_stops_reading_or_saving() {
+    const TRIALS: u64 = 400;
+    with_both(|backend, folder| {
+        let store = Store::new(backend, folder);
+        for level in [2, 3] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        let files = [file(backend, folder), backup(backend, folder)];
+        let sound = files.clone().map(|file| fs::read(file).unwrap());
+        let mut dice = Rng::new(27, "bits");
+        for _ in 0..TRIALS {
+            for (file, bytes) in files.iter().zip(&sound) {
+                fs::write(file, bytes).unwrap();
+            }
+            let mut bytes = sound[0].clone();
+            let bit = dice.below(8 * bytes.len());
+            bytes[bit / 8] ^= 1 << (bit % 8);
+            fs::write(&files[0], bytes).unwrap();
+            let name = format!("{backend:?}, bit {bit}");
+            let reading = store.read(Slot::Save).unwrap_or_else(|error| panic!("{name}: {error}"));
+            match reading.trouble {
+                None => assert_eq!(level(&reading), Some(3), "{name}"),
+                Some(Trouble::Restored(_)) => assert_eq!(level(&reading), Some(2), "{name}"),
+                Some(Trouble::Lost(cause)) => panic!("{name}: {cause}"),
+            }
+            stored(store.replace(Slot::Save, None, &game(4)));
+            assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(4), "{name}");
+        }
+    });
+}
+
+/// A disk without room, or a folder in which nobody may write: the backup copy is worth the same, although it cannot take the place of the
+/// other one.
+#[cfg(unix)]
+#[test]
+fn the_backup_copy_is_handed_out_even_if_nothing_can_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let allow = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    with_both(|backend, folder| {
+        let store = Store::new(backend, folder);
+        for level in [2, 3] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        fs::write(file(backend, folder), "???").unwrap();
+        let files = [file(backend, folder), backup(backend, folder)];
+        for file in &files {
+            allow(file, 0o444);
+        }
+        allow(folder, 0o555);
+        // Whoever may do everything, such as `root`, notices nothing.
+        let is_locked = fs::write(folder.join("trial"), "").is_err();
+        let (reading, written) = (store.read(Slot::Save), store.replace(Slot::Save, None, &game(4)));
+        allow(folder, 0o755);
+        let reading = reading.unwrap();
+        assert_eq!(level(&reading), Some(2), "{backend:?}");
+        assert!(matches!(reading.trouble, Some(Trouble::Restored(_))), "{backend:?}");
+        assert_eq!(
+            written.is_err(),
+            is_locked,
+            "{backend:?}: nobody says that it is stored"
+        );
+    });
+}
+
+/// The current copy is gone, and the backup copy cannot be used. That was a game, and whoever played it is told.
+#[test]
+fn a_lost_game_is_mentioned_even_if_its_file_is_gone() {
+    with_both(|backend, folder| {
+        let store = Store::new(backend, folder);
+        for level in [2, 3] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        fs::remove_file(file(backend, folder)).unwrap();
+        fs::write(backup(backend, folder), "???").unwrap();
+        let reading = store.read(Slot::Save).unwrap();
+        assert!(
+            matches!(reading.trouble, Some(Trouble::Lost(_))),
+            "{backend:?}: {reading:?}"
+        );
+        stored(store.replace(Slot::Save, None, &game(4)));
+        assert_eq!(store.read(Slot::Save).unwrap().trouble, None, "{backend:?}");
     });
 }
 
@@ -227,6 +363,32 @@ fn a_changed_row_is_noticed() {
         let reading = store.read(Slot::Save).unwrap();
         assert!(matches!(reading.trouble, Some(Trouble::Restored(_))), "{order}");
         assert_eq!(level(&reading), Some(2), "{order}");
+    }
+}
+
+/// The table itself says something else than this crate has written. Reading may still work then.
+#[test]
+fn a_changed_table_does_not_stop_saving() {
+    for (old, new) in [
+        ("CHECK (id = 1)", "CHECK (id = 7)"),
+        ("payload TEXT", "payloae TEXT"),
+        ("revision INTEGER", "revisiom INTEGER"),
+        ("NOT NULL,", "NOT NULL ,x,"),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::new(Backend::Sqlite, folder.path());
+        for level in [2, 3] {
+            stored(store.replace(Slot::Save, None, &game(level)));
+        }
+        let database = rusqlite::Connection::open(folder.path().join("thespade.db")).unwrap();
+        database.execute_batch("PRAGMA writable_schema = ON").unwrap();
+        let order = "UPDATE sqlite_schema SET sql = replace(sql, ?, ?)";
+        assert!(database.execute(order, [old, new]).unwrap() > 0);
+        drop(database);
+        let reading = store.read(Slot::Save).unwrap();
+        assert!(matches!(level(&reading), Some(2 | 3)), "{new}: {reading:?}");
+        stored(store.replace(Slot::Save, None, &game(4)));
+        assert_eq!(level(&store.read(Slot::Save).unwrap()), Some(4), "{new}");
     }
 }
 

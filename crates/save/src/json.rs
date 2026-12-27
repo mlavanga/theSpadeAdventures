@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 
+use crate::file::{is_unreadable, put_aside};
 use crate::store::{Copy, Medium, StoreError};
 use crate::{Damage, Document, Slot};
 
@@ -36,6 +37,7 @@ impl Medium for JsonFiles {
                 Ok(Some(document))
             }
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) if is_unreadable(&path) => Err(damaged(error.to_string())),
             Err(error) => Err(StoreError::Unavailable(format!("{}: {error}", path.display()))),
         }
     }
@@ -50,6 +52,9 @@ impl Medium for JsonFiles {
             // The new file has to be on the disk before it gets the name of the old one.
             file.sync_all()?;
             drop(file);
+            if matches!(self.read(slot, copy), Err(StoreError::Damaged(_))) {
+                put_aside(&path);
+            }
             fs::rename(&new, &path)?;
             // So does the name. Windows does it by itself and does not open folders.
             if let Ok(folder) = File::open(&self.folder) {

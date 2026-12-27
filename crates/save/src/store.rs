@@ -146,17 +146,24 @@ impl Store {
                     revision: backup.revision + 1,
                     ..backup
                 };
-                self.medium.write(slot, Copy::Current, &document)?;
+                // If nothing can be written, that is no reason to keep it back. The next change says what is wrong.
+                let _ = self.medium.write(slot, Copy::Current, &document);
                 let cause = cause.unwrap_or_else(|| "the current copy is missing".into());
                 Ok(Reading::intact(document, Some(Trouble::Restored(cause))))
             }
-            Ok(None) | Err(StoreError::Damaged(_)) => Ok(Reading {
-                document: None,
-                revision: 0,
-                trouble: cause.map(Trouble::Lost),
-            }),
+            Ok(None) => Ok(lost(cause)),
+            // There was a game, also if nothing is left of the current copy.
+            Err(StoreError::Damaged(backup)) => Ok(lost(cause.or(Some(backup)))),
             Err(error) => Err(error),
         }
+    }
+}
+
+fn lost(cause: Option<String>) -> Reading {
+    Reading {
+        document: None,
+        revision: 0,
+        trouble: cause.map(Trouble::Lost),
     }
 }
 

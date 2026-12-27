@@ -36,6 +36,8 @@ from playing. Whoever works on a crate in a later milestone takes its lines alon
 | `net`, `ui` | Firefox takes 8.7 s to the title at the second start, 0.7 s more than Chrome may take | round 2 |
 | `app` | The window on Wayland has no icon of its own in the task bar | round 2 |
 | `thespade-server` | The test `of_two_starts_at_once_one_serves` waits for a fixed 200 ms | platforms |
+| `thespade-server` | `axum::serve` limits neither the number of connections nor silent ones. Only a device in the trusted network can hold them open; it could replace the saved game anyway, and it locks the others out only until it lets go (tried with 100 silent connections and room for 64: a second later the server answered again) | review |
+| `save` | If the saved game and its backup copy are both damaged in a rare way (4 of 60 000 random damages), the menu shows no game and says nothing about it | review |
 | root | The lint for unused dependencies is off; `spikes/` can go once its last code has moved (tools for the characters, the page for the trackpad) | integrator |
 | `player` | A journey that begins on a platform while enemies wait below may lead down a ladder into the middle of them. Close to them it ends with its message, and he has to fight. A way over the vines would be kinder, but the search for the way knows no enemies | 0.9.0 |
 | `render`, `powers` | The glow of Iara's water snake ends with a hard edge where the snake enters water or ground (seen in the pictures for the stores) | pictures |

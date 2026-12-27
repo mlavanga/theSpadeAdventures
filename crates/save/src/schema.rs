@@ -105,7 +105,17 @@ fn share(value: f32, otherwise: f32) -> f32 {
     }
 }
 
-fn sound_progress(game: Progress) -> Progress {
+/// A hero carries three flasks of Linfa (`flask` in assets/data/rules.ron), and a gift adds two.
+const MOST_FLASKS: u8 = 5;
+
+fn sound_progress(mut game: Progress) -> Progress {
+    // Each quest once. The first entry is the one that the game has gone on with.
+    let mut seen = Vec::new();
+    game.errands.retain(|errand| {
+        let is_new = !seen.contains(&errand.name);
+        seen.push(errand.name.clone());
+        is_new
+    });
     // Nobody starts dead.
     let life = share(game.life, 1.0);
     // The start of the forest is always a good place.
@@ -115,6 +125,7 @@ fn sound_progress(game: Progress) -> Progress {
         level: game.level.max(1),
         life: if life > 0.0 { life } else { 1.0 },
         energy: share(game.energy, 1.0),
+        sap: game.sap.min(MOST_FLASKS),
         place: sound(game.place),
         altar: sound(game.altar),
         seconds_played: if game.seconds_played.is_finite() {
@@ -237,6 +248,11 @@ mod tests {
 
     #[test]
     fn whatever_is_loaded_can_be_played() {
+        let errand = |name: &str, step| Errand {
+            name: name.into(),
+            step,
+            count: 0,
+        };
         let broken = Progress {
             weapon: 9,
             level: 0,
@@ -245,9 +261,13 @@ mod tests {
             place: Some([1.0, f32::INFINITY, 1.0]),
             altar: Some([f32::NAN; 3]),
             seconds_played: f32::NAN,
+            sap: 255,
+            errands: vec![errand("passi", 2), errand("rami", 1), errand("passi", 0)],
             ..game()
         };
         let loaded = SAVE.read(&SAVE.write(&broken)).unwrap();
+        assert_eq!(loaded.sap, 5);
+        assert_eq!(loaded.errands, [errand("passi", 2), errand("rami", 1)]);
         assert_eq!((loaded.weapon, loaded.level), (1, 1));
         assert_eq!((loaded.place, loaded.altar), (None, None));
         assert_eq!((loaded.life, loaded.energy, loaded.seconds_played), (1.0, 1.0, 0.0));

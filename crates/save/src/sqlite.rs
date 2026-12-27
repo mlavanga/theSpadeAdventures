@@ -1,10 +1,12 @@
 //! An SQLite database with one table per slot and one row per table. The backup copy is a database of its own, so that a damaged file never
 //! takes both.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, Error, ErrorCode, OptionalExtension, params};
 
+use crate::file::{is_unreadable, put_aside};
 use crate::store::{Copy, Medium, StoreError};
 use crate::{Document, Slot};
 
@@ -57,31 +59,37 @@ impl Medium for Database {
         let path = self.path(copy);
         std::fs::create_dir_all(&self.folder)
             .map_err(|error| StoreError::Unavailable(format!("{}: {error}", self.folder.display())))?;
-        let write = || {
-            let order = format!(
-                "INSERT OR REPLACE INTO {}_slot (id, revision, schema_version, updated_at, payload, checksum) \
-                 VALUES (1, ?, ?, ?, ?, ?)",
-                slot.name()
-            );
-            open(&path)?.execute(
-                &order,
-                params![
-                    whole(document.revision),
-                    document.version,
-                    whole(document.saved_at),
-                    document.content,
-                    document.checksum
-                ],
-            )
+        let mut result = insert(&path, slot, document);
+        let is_damaged = match &result {
+            // A damaged database may take a row and not find it again.
+            Ok(()) => match self.read(slot, copy) {
+                Ok(kept) => kept.is_none_or(|kept| kept.checksum != document.checksum),
+                Err(error) => matches!(error, StoreError::Damaged(_)),
+            },
+            Err(error) => is_damaged(&path, error),
         };
-        let mut result = write();
-        if result.as_ref().is_err_and(is_damage) {
-            // Nothing can be written into a damaged database. It is kept beside the new one, in case somebody wants to look at it.
-            let _ = std::fs::rename(&path, path.with_extension("damaged"));
-            result = write();
+        if is_damaged {
+            put_aside(&path);
+            result = insert(&path, slot, document);
         }
-        result.map(|_| ()).map_err(|error| explain(&path, &error))
+        result.map_err(|error| explain(&path, &error))
     }
+}
+
+fn insert(path: &Path, slot: Slot, document: &Document) -> rusqlite::Result<()> {
+    let order = format!(
+        "INSERT OR REPLACE INTO {}_slot (id, revision, schema_version, updated_at, payload, checksum) \
+         VALUES (1, ?, ?, ?, ?, ?)",
+        slot.name()
+    );
+    let values = params![
+        whole(document.revision),
+        document.version,
+        whole(document.saved_at),
+        document.content,
+        document.checksum
+    ];
+    open(path)?.execute(&order, values).map(|_| ())
 }
 
 /// Every write is a transaction of its own, and SQLite waits until it is on the disk.
@@ -108,20 +116,37 @@ fn whole(number: u64) -> i64 {
     i64::try_from(number).unwrap_or(i64::MAX)
 }
 
-fn is_damage(error: &Error) -> bool {
+/// Whether something is there that this crate has not written like that. It stays so, whoever asks and however often. Everything else may work
+/// the next time: the disk is full, another program has locked the file, nobody may write here.
+fn is_damaged(path: &Path, error: &Error) -> bool {
     match error {
-        Error::SqliteFailure(failure, _) => {
-            matches!(failure.code, ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+        // The file itself says that it comes from a newer SQLite and must only be read.
+        Error::SqliteFailure(failure, _) if failure.code == ErrorCode::ReadOnly => {
+            File::options().write(true).open(path).is_ok()
         }
-        // A row that this crate has not written.
-        Error::InvalidColumnType(..) | Error::IntegralValueOutOfRange(..) | Error::FromSqlConversionFailure(..) => true,
+        Error::SqliteFailure(failure, _) if failure.code == ErrorCode::SystemIoFailure => is_unreadable(path),
+        Error::SqliteFailure(failure, _) | Error::SqlInputError { error: failure, .. } => matches!(
+            failure.code,
+            ErrorCode::NotADatabase
+                | ErrorCode::DatabaseCorrupt
+                | ErrorCode::TooBig
+                // The table is another one: a column is missing, or it takes no row such as ours.
+                | ErrorCode::Unknown
+                | ErrorCode::SchemaChanged
+                | ErrorCode::ConstraintViolation
+                | ErrorCode::TypeMismatch
+        ),
+        Error::Utf8Error(..)
+        | Error::InvalidColumnType(..)
+        | Error::IntegralValueOutOfRange(..)
+        | Error::FromSqlConversionFailure(..) => true,
         _ => false,
     }
 }
 
 fn explain(path: &Path, error: &Error) -> StoreError {
     let text = format!("{}: {error}", path.display());
-    if is_damage(error) {
+    if is_damaged(path, error) {
         StoreError::Damaged(text)
     } else {
         StoreError::Unavailable(text)
