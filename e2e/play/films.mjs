@@ -148,7 +148,8 @@ export const FILMS = [
           const vine = nextVine(vines, hero.at, places.seeds[1], used)
           if (!vine) throw new Error('no vine is near')
           used.add(vine.index)
-          await player.swing(vine, { isHidden: swings > 0 })
+          // One that hangs too far away does not count.
+          if (!await player.swing(vine, { isHidden: swings > 0 })) swings--
         }
         await letPass(player, 0.6)
       }, { most: 96 })

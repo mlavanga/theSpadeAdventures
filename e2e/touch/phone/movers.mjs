@@ -91,8 +91,7 @@ class Keys {
       if (!vine) { used = new Set(); vine = this.nextVine(used) }
       if (!vine) throw new Error(`no vine can be reached any more after ${caught}`)
       used.add(vine.index)
-      await this.player.swing(vine, { isHidden: caught > 0 })
-      caught++
+      if (await this.player.swing(vine, { isHidden: caught > 0 })) caught++
     }
     await this.rest()
     return caught

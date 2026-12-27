@@ -58,6 +58,23 @@ fn one_click_leads_down_from_a_stone() {
     }
 }
 
+/// From up there no roll and no journey leads down by itself, because the fall hurts. A click on the ground says that he wants to.
+#[test]
+fn one_click_leads_down_from_something_high_as_well() {
+    for top in [4.0, 8.4, 15.0] {
+        for way in SIDES {
+            let mut play = on_a_trunk(top);
+            play.click(way * 9.0);
+            play.steps(4 * 60);
+            let feet = play.feet();
+            assert!(
+                play.is_on_ground() && feet.y < 0.05,
+                "from {top} m to {way}: he is still at {feet}"
+            );
+        }
+    }
+}
+
 /// He clicks on a place right below him, and flies farther than that.
 #[test]
 fn a_click_beside_the_stone_leads_there_as_well() {

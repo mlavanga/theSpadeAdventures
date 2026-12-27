@@ -117,6 +117,12 @@ async function open(name, folder) {
   }
 }
 
+/**
+ * A new screen comes out from behind a black curtain (crates/ui/src/curtain.rs), of which the game does not tell. After so many pictures it is
+ * open, and whoever looks at the picture of the step sees more than darkness.
+ */
+const CURTAIN_FRAMES = 180
+
 async function play(name) {
   const folder = join(resolve(options.out), [name, language !== 'it' && language, options.lan && 'lan', options.gallery && 'gallery', options.films && 'films'].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
@@ -163,6 +169,11 @@ async function play(name) {
         entry.result = 'failed'
         entry.reason ??= error.message
       })
+      const isNew = !state || player.state?.screen !== state.screen || player.state.frame < state.frame
+      if (entry.result === 'passed' && isNew) {
+        const { frame } = player.state
+        await player.until('the curtain to open', now => now.frame > frame + CURTAIN_FRAMES).catch(error => entry.notes.push(error.message))
+      }
       writeFileSync(`${file}.json`, JSON.stringify(player.state, null, 1))
       await driver.picture(`${file}.png`).catch(error => entry.notes.push(`no picture: ${error.message}`))
       const notes = entry.notes.length ? ` (${[...new Set(entry.notes)].join('; ')})` : ''

@@ -11,6 +11,8 @@ const LOOK_EVERY_MS = 60
 export const SEEN_FRAMES = 10
 /** So long a hero may stand within reach of a vine before he takes hold of it. */
 const GRABS_MS = 3000
+/** Nobody leaps to a vine whose place is farther away than this (`reach` in assets/data/hero.ron is 7), however often somebody clicks on it. */
+const LEAP = { metres: 7.5, tries: 5 }
 /** The part of the canvas in which nothing of the interface covers the forest. */
 const FREE = { left: 0.06, right: 0.94, top: 0.14, bottom: 0.8 }
 /** Pages fly in for a moment before everything on them stands where it stays. */
@@ -306,6 +308,8 @@ export class Player {
    * That a click has had no effect is a question of pictures and not only of time: a slow game says for a second or two that the hero still
    * stands where he was, and a second click beside a ladder sends him away from it. So nobody clicks beside a vine that Enter offers: he is
    * about to take hold of it, or Enter does it.
+   *
+   * Some vines nobody reaches from this platform: the hero runs to the rim for them and stands there. Returns whether it was another one.
    */
   async getOnto(vine, isThere, what, { isHidden = false } = {}) {
     const isOffered = ({ action }) => action === `Grab(${vine.index})`
@@ -313,7 +317,8 @@ export class Player {
     /** Where he was when he was seen on his way or got an order, and how long that counts */
     let last = { at: this.state.hero.at, time: 0, frame: -Infinity, wait: 0 }
     let isSent = false
-    return this.until(what, isThere, {
+    const isTooFar = ({ hero }) => tries >= LEAP.tries && !vine.is_ladder && hero.is_on_ground && flatDistance(vine.anchor, hero.at) > LEAP.metres
+    const state = await this.until(what, state => isThere(state) || isTooFar(state), {
       // Long enough for several tries at two pictures a second
       seconds: 60,
       meanwhile: async ({ hero, frame, ...state }) => {
@@ -339,6 +344,7 @@ export class Player {
         last = { at: this.state.hero.at, time: Date.now(), frame: this.state.frame, wait: 900 * this.patience }
       },
     })
+    return isThere(state)
   }
 
   /** Up a ladder to its platform. If something has brought him down again he begins once more. */
@@ -356,12 +362,18 @@ export class Player {
     }
   }
 
-  /** From one platform to the next: onto the vine, and off it at the far end. Ends on the ground if somebody pushes the hero down. */
+  /**
+   * From one platform to the next: onto the vine, and off it at the far end. Ends on the ground if somebody pushes the hero down. Null if the
+   * vine hangs too far away from this platform.
+   */
   async swing(vine, options) {
     const from = this.state.hero.at
     const isOn = ({ hero }) => hero.way === `Vine(${vine.index})`
     const isFallen = ({ hero, phase }) => phase !== 'Running' || (hero.is_on_ground && hero.at[1] < vine.tip[1] - 6)
-    await this.getOnto(vine, state => isOn(state) || isFallen(state), `the hero on vine ${vine.index}`, options)
+    if (!await this.getOnto(vine, state => isOn(state) || isFallen(state), `the hero on vine ${vine.index}`, options)) {
+      this.note(`vine ${vine.index} hangs too far away`)
+      return null
+    }
     return isOn(this.state) ? this.dismount(heading(from, vine.anchor)) : this.state
   }
 
@@ -385,15 +397,19 @@ export class Player {
   /** So many vines, or those before the one that led to the ground. */
   async swingsInARow(count) {
     const level = this.state.hero.at[1]
-    const used = []
+    const [used, tooFar] = [[], []]
     while (used.length < count) {
       const { hero, vines, places } = this.state
       // Towards the highest seed, the one on the platforms, so that the way goes on.
       const goal = places.seeds.toSorted((a, b) => b[1] - a[1])[0]
-      const vine = nextVine(vines, hero.at, goal, new Set(used))
+      const vine = nextVine(vines, hero.at, goal, new Set([...used, ...tooFar]))
       if (!vine) throw new Error(`no further vine near ${hero.at.map(value => value.toFixed(1))} after ${used.length} vines`)
-      const { hero: landed } = await this.swing(vine, { isHidden: used.length > 0 })
-      if (landed.at[1] < level - 5) break
+      const landed = await this.swing(vine, { isHidden: used.length > 0 })
+      if (!landed) {
+        tooFar.push(vine.index)
+        continue
+      }
+      if (landed.hero.at[1] < level - 5) break
       used.push(vine.index)
     }
     return used

@@ -91,7 +91,7 @@ export const STEPS = [
       const { vines, places, hero: up } = player.state
       const vine = nextVine(vines, up.at, places.start, new Set())
       if (!vine) throw new Error('no vine hangs at the platform of the first ladder')
-      await player.swing(vine, { isHidden: true })
+      if (!await player.swing(vine, { isHidden: true })) throw new Error(`nobody reaches vine ${vine.index} from the platform of the first ladder`)
       await lesson(3, 'the vine to count')
       await player.pressUntil('Tab', 'the first superpower to count', state => taskOf(state, 'passi') === 4, { seconds: 30 })
       await player.pressUntil('ShiftLeft', 'the second superpower to count', state => taskOf(state, 'passi') === 5, { seconds: 30 })
