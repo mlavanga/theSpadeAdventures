@@ -76,20 +76,52 @@ export function nextVine(vines, feet, goal, used) {
   return reachable.sort((a, b) => beyond(a) - beyond(b))[0] ?? null
 }
 
+/** The ladder whose foot is nearest to the hero. */
+export function nearestLadder({ vines, hero }) {
+  const ladders = vines.filter(({ is_ladder }) => is_ladder)
+  if (!ladders.length) throw new Error('no ladder nearby')
+  return ladders.sort((a, b) => flatDistance(a.tip, hero.at) - flatDistance(b.tip, hero.at))[0]
+}
+
 /** Whether this game was saved later than that one, which may not be there at all: it knows of more time that was played. */
 export const isNewer = (saved, before) => Boolean(saved) && (!before || saved.seconds_played > before.seconds_played)
+
+/** What a saved game has to keep besides the hero and his place. A program of an older version does not tell of everything here. */
+const KEPT = [
+  'level', 'experience', 'seeds_found', 'difficulty', 'enemies_defeated', 'errands', 'follows', 'sap', 'bosses_defeated', 'places_found',
+]
 
 /** What differs between the game that was saved and the game that goes on after a restart. Empty means that nothing is lost. */
 export function lostBetween(saved, hero, game) {
   const lost = []
-  const same = (what, before, after) => before !== after && lost.push(`${what}: ${before} became ${after}`)
+  const told = value => (value !== null && typeof value === 'object' ? JSON.stringify(value) : value)
+  const same = (what, before, after) => told(before) !== told(after) && lost.push(`${what}: ${told(before)} became ${told(after)}`)
   same('hero', saved.hero, hero.id)
-  for (const what of ['level', 'experience', 'seeds_found', 'difficulty', 'enemies_defeated']) same(what, saved[what], game[what])
+  for (const what of KEPT) if (what in saved) same(what, saved[what], game[what])
   if (saved.place) {
     const distance = Math.hypot(...minus(hero.at, saved.place))
     if (distance > 2) lost.push(`place: ${distance.toFixed(1)} m away from where the hero was`)
   }
   return lost
+}
+
+/** The task of a quest that is finished. */
+export const DONE = 255
+
+/** The open task of a quest by its name in assets/data/quests.ron, counted from 0, or `DONE`. Null if nobody has asked for it yet. */
+export const taskOf = ({ game }, quest) => game?.errands?.find(({ name }) => name === quest)?.step ?? null
+
+/** How many places the page of the map says are found, and how many there are. `label` is its text with the names of the two numbers. */
+export function foundPlaces({ texts }, label) {
+  const pattern = new RegExp(`^${label.replace(/\{[^}]*\}/g, '(\\d+)')}$`)
+  const [, found, all] = texts.map(({ text }) => text.match(pattern)).find(Boolean) ?? []
+  return found === undefined ? null : { found: Number(found), all: Number(all) }
+}
+
+/** The middle of a place of the forest by its name, from the text of assets/data/world.ron. Null if there is no such place. */
+export function landmark(world, name) {
+  const [, x, z] = world.match(new RegExp(`\\(name: "${name}", at: \\((-?[\\d.]+), (-?[\\d.]+)\\)`)) ?? []
+  return x === undefined ? null : [Number(x), 0, Number(z)]
 }
 
 /**

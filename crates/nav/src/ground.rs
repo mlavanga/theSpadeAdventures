@@ -82,6 +82,30 @@ impl Ground {
         })
     }
 
+    /// Height of the ground at `place` for somebody who leaps down there from the height `place.y`, over `drop` metres at most.
+    pub fn below(&self, solids: &Solids, place: Vec3, drop: f32) -> Option<f32> {
+        let ground = solids.ground(place.x, place.z);
+        ((0.0..=drop).contains(&(place.y - ground)) && self.is_inside(place)).then_some(ground)
+    }
+
+    /// Whether somebody with his soles there stands on a stone or a trunk: higher above the ground than any way begins, but not more than
+    /// `drop` metres. Whoever has a platform under him, or half a foot beside it, stands on that one, whatever lies between the two. And whoever
+    /// is inside of something does not stand on top of it.
+    pub fn is_perch(&self, solids: &Solids, soles: Vec3, drop: f32) -> bool {
+        const HALF_A_FOOT: f32 = 0.35;
+        /// More than a body that leans on something ever sinks into it.
+        const SUNK: f32 = 0.05;
+        let above = soles.y - solids.ground(soles.x, soles.z);
+        let is_under_him = |floor: &Floor| {
+            let reach = floor.radius + HALF_A_FOOT;
+            floor.center.y <= soles.y + self.shape.step && flat(floor.center - soles).length_squared() <= reach * reach
+        };
+        above > self.shape.snap
+            && above <= drop
+            && !solids.floors().iter().any(is_under_him)
+            && self.is_free(soles, -SUNK)
+    }
+
     /// Whether a body with its soles there keeps `room` metres to everything that it cannot step over.
     pub fn is_free(&self, soles: Vec3, room: f32) -> bool {
         let Shape {

@@ -477,6 +477,9 @@ pub fn show(
     mut brush: Brush,
     mut told: Local<Told>,
 ) {
+    if compass.is_changed() {
+        *told = default();
+    }
     let half = 0.5 * width(*form);
     let (Some(camera), Some(hero)) = (cameras.iter().next(), heroes.iter().next()) else {
         return;
@@ -620,7 +623,7 @@ pub fn show_target(
     brush.show(compass.target, is_named);
     let mut place = None;
     if let Some((entity, (enemy, life, body, transform))) = aimed {
-        if shown.replace(entity) != Some(entity) {
+        if shown.replace(entity) != Some(entity) || compass.is_changed() {
             brush.write(compass.target_name, text(names::enemy(enemy.kind)));
         }
         brush.fill(compass.target_life, life.share());
@@ -663,7 +666,7 @@ pub fn show_target(
 const MISSING: Color = Color::srgba(0.72, 0.75, 0.69, 0.40);
 
 pub fn show_seeds(compass: Res<Compass>, game: Option<Res<Game>>, mut brush: Brush) {
-    let Some(game) = game.filter(DetectChanges::is_changed) else {
+    let Some(game) = game.filter(|game| game.is_changed() || compass.is_changed()) else {
         return;
     };
     for (seed, node) in (0..SEEDS).zip(compass.seeds) {

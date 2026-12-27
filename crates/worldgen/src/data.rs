@@ -357,6 +357,12 @@ pub enum Kind {
     Web,
     /// The stump of a giant that broke off high above a man, thick enough to stop a machine that runs into it: only in arenas.
     Pillar,
+    /// The chest of a giant animal: ribs that rise out of the ground on both sides of its spine.
+    Ribs,
+    /// A skull with two tusks.
+    Skull,
+    /// A single long bone.
+    Bone,
 }
 
 /// How platforms and vines are laid out.

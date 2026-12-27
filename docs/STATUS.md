@@ -2,18 +2,23 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now:** the full game (M2 to M7) on top of the finished base game (tag `base`, code `62a8918`). `main` holds the state of 26 December 2026, late evening: everything
-that was promised for the full game is in it. The large forest with its zones and clear water, the village with quests and gifts, jaguar, Trivella and Troll delle Radici,
-the three lords with their quest, journeys by one click, options with changeable keys, movements without jerks, fights weighed again for all weapons and levels, play by touch alone,
-the app around the camera of a phone, and a guide for players that tells about all of it. App, desktop program and server in `dist/` of this laptop are built from it; the
-second laptop gets them when it is back in the network.
-The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is
-`docs/workflow/full/README.md`. The work happens in the git worktree `artifacts/wt` on the branch `full-game`; `main` moves on only to states that have passed the
-gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the app for Android). **Next action:** `plan/batons/README.md`.
-Q1, the last part of the run `day-26-c.json` (below), is at work: a script plays the whole way with every new page and all three lords.
+**Now (night to 27 December 2026):** every part of the full game that was promised is built and reviewed. `main` holds the state of 26 December, late evening. On `full-game` came since:
+fights weighed again for all levels, bones for the Radura, the script that plays the whole way of a new player, heroes who get down from every stone, and the wishes below. `main` moves on only to states
+that have passed the gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the app for Android).
 
-**New wishes of the owner, 26 December, 23:10:** the game in Italian, English and Spanish, to be chosen in the menu; the app in Google Play, free of charge, as
-`thespade.adventures`, with the account of a developer who has one for both stores; an app for iPhone and iPad in the App Store; releases of the `.apk` on GitHub. What the owner was told about building and publishing is in `dist/BUILD_AND_PUBLISH.md` of the main folder (not in git).
+The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is `docs/workflow/full/README.md`. The work happens in the git worktree
+`artifacts/wt` on the branch `full-game`. **Next action:** `plan/batons/README.md`.
+
+**Wishes of the owner, 26 December, 23:10 and 23:38:**
+
+| Wish | State |
+|---|---|
+| How the apps are built, why Rust, how to publish: a document that is not in git | `dist/BUILD_AND_PUBLISH.md` of the main folder |
+| Italian, English and Spanish, to be chosen in the menu | built for all platforms: *Opzioni → Lingua*, at the first start the language of the device (`docs/adr/ADR-003-three-languages.md`) |
+| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | the bundle (`cargo xtask android --bundle`), the texts, the answers and the page about privacy (`store/`) are ready. Missing: trial on Android 16, pictures for the store page. Baton 3 |
+| Releases of the `.apk` on GitHub | version 0.9.0, signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**) |
+| An app for iPhone and iPad | in work on the branch `ios`. Nobody has a Mac: it can only be linked and tried on one. **The owner has not yet said whether the Macs of GitHub may be used** (asked on 26 December, 23:43); until then nothing is started there. Baton 4 |
+| Batons for whoever goes on | `plan/batons/` |
 
 ## The full game: 26 December
 
@@ -32,7 +37,7 @@ four work at the same moment. On 26 December in the morning the owner set this o
 |---|---|---|
 | Round 1 and `last-day-a` to `last-day-h` | Ground, generator, light, heroes, people, quests, dialogue, map, keys, far ways, enemies and powers from files, packages; ways, streaming, waking up, crowns (W3, W5, W6, F2), light of the heroes (M4), display (A8), fingers (T1), voices and music (E15), people talk (A9), murmurs (A2), the app (N1) | done, on `full-game` |
 | `day-26-a.json`, `day-26-b.json` | The two runs planned for this day | the first was paused at 10:45 on the owner's wish, for the app and the second laptop. E9 (minds of the enemies) is finished and reviewed. What the others had written was completed by the integrator, passes all gates and is in `main`, but nobody else has reviewed it |
-| `day-26-c.json` | Both in one: S1 a picture without the needless copy, E5 Giaguaro into the game with all signs, **M5 water**, K2 journeys, **E10 the three lords**, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, W7 last look at all 22 places, N1 review of the app and the hole of the camera, K6 films, T4 trial by touch, A12 the lords' quest, E16 fair fights, Q1 the whole way and the guide. Each part begins with the review of what was completed this morning | in work since 12:37, run `wf_dd389d01-e29` (script `artifacts/full/runs/day-26-c.js`). Finished, reviewed and committed on `full-game`, not yet in `main`: S1, E5 (14:11), K2 (14:45: one click on compass or map, 275 m in 54 s in the real program), E10 and E6 (15:40), M5 (16:10), E7 (16:20), E14 (17:55), K6 (18:35, and at 19:05 what its report left open: rolls out of a blow and elbows no longer jump), K4 (19:25). All three lords were fought in the real program from the warning to the saved victory without an error message, and a script played the whole game from the title to the ending on the desktop (13 steps, Iara). W7 (20:50: at most 245 draw calls and 585 202 triangles from every platform and vine), T4 (20:50: 21 of 21 steps by touch in Chrome at three sizes, saving and going on in the app at two), A12 (20:35: Mirta sends the hero to the three lords), N1 (21:15: the app fills the whole screen of a phone, around the hole for the camera). The integrator's own changes of the day were reviewed by somebody who has not made them, and what that found is repaired (21:50). E16 (fair fights) finished, reviewed and repaired. At work: Q1 |
+| `day-26-c.json` | Both in one: S1 a picture without the needless copy, E5 Giaguaro into the game with all signs, **M5 water**, K2 journeys, **E10 the three lords**, E6 Trivella, E7 Troll delle Radici, E14 bar of the lords, K4 options, W7 last look at all 22 places, N1 review of the app and the hole of the camera, K6 films, T4 trial by touch, A12 the lords' quest, E16 fair fights, Q1 the whole way and the guide. Each part begins with the review of what was completed this morning | done on 27 December at 00:47, begun at 12:37, run `wf_dd389d01-e29` (script `artifacts/full/runs/day-26-c.js`). Every part is finished, reviewed and committed: S1, E5 (14:11), K2 (14:45: one click on compass or map, 275 m in 54 s in the real program), E10 and E6 (15:40), M5 (16:10), E7 (16:20), E14 (17:55), K6 (18:35, and at 19:05 what its report left open: rolls out of a blow and elbows no longer jump), K4 (19:25). All three lords were fought in the real program from the warning to the saved victory without an error message, and a script played the whole game from the title to the ending on the desktop (13 steps, Iara). W7 (20:50: at most 245 draw calls and 585 202 triangles from every platform and vine), T4 (20:50: 21 of 21 steps by touch in Chrome at three sizes, saving and going on in the app at two), A12 (20:35: Mirta sends the hero to the three lords), N1 (21:15: the app fills the whole screen of a phone, around the hole for the camera). The integrator's own changes of the day were reviewed by somebody who has not made them, and what that found is repaired (21:50). E16 (fair fights), Q1 (27 December, 00:48: the script plays the whole way of a new player in Chrome, 20 steps from the lesson to a lord and a lost graphics card; what it found, that whoever lands on a high stone is stuck, is repaired) |
 | End | Judges and repairs, packages for all systems, final report | |
 
 **What the packages of noon do** (built from `f1c01b6` with every part compiled anew; app, desktop program and website hold word for word the same texts and data):

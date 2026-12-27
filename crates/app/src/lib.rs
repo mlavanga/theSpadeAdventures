@@ -33,6 +33,7 @@ mod hole;
 #[cfg(feature = "testhooks")]
 mod hooks;
 mod ready;
+mod tongue;
 
 #[cfg(feature = "testhooks")]
 pub use hooks::Summon;
@@ -41,6 +42,7 @@ pub const TITLE: &str = "TheSpade Adventures";
 
 /// Plays the game until the player closes it. `parts` is every part of the game (`thespade::Parts`).
 pub fn run(parts: impl PluginGroup) -> AppExit {
+    let tongue = tongue::TonguePlugin::begin();
     if !platform::begin() {
         return AppExit::error();
     }
@@ -49,7 +51,7 @@ pub fn run(parts: impl PluginGroup) -> AppExit {
         // Before all parts, because they report to `Loading` while they are built.
         .add_plugins(ContractsPlugin)
         .add_plugins(parts)
-        .add_plugins((ready::ReadyPlugin, hole::HolePlugin))
+        .add_plugins((tongue, ready::ReadyPlugin, hole::HolePlugin))
         .insert_resource(RenderErrorHandler(stop_and_tell));
     #[cfg(feature = "testhooks")]
     app.add_plugins(hooks::HooksPlugin);

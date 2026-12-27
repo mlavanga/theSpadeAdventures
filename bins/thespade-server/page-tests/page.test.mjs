@@ -16,7 +16,7 @@ function element(id) {
   return html.slice(start, html.indexOf(`</${tag}>`, start))
 }
 
-test('the page is in Italian and starts boot.js as a module', () => {
+test('the page begins in Italian and starts boot.js as a module', () => {
   assert.match(html, /<html lang="it">/)
   assert.match(html, /<script type="module" src="boot\.js"><\/script>/)
   assert.match(html, /<meta charset="utf-8">/)
@@ -88,4 +88,53 @@ test('player-facing text lives in the page, not in the script', () => {
   assert.doesNotMatch(script, /\.(textContent|innerText|innerHTML|title|placeholder)\s*=\s*['"`][^$]/)
   assert.doesNotMatch(script, /insertAdjacent|createTextNode|\balert\(/)
   assert.doesNotMatch(script.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''), /[àèéìòù]/)
+})
+
+/** Name and content of every text of the page in this language. */
+function texts(language) {
+  const begin = html.indexOf('<script type="text/html"')
+  const part = language === 'it' ? html.slice(0, begin) : element(`texts-${language}`)
+  const found = [...part.matchAll(/<(\w+)[^>]*\bdata-text="([\w-]+)"[^>]*>([\s\S]*?)<\/\1>/g)]
+  return Object.fromEntries(found.map(([, , name, content]) => [name, content]))
+}
+
+test('every text of the page is there in every language, with the same buttons, links and fields', () => {
+  const italian = texts('it')
+  assert.equal(Object.keys(italian).length, 3 + Object.keys(MESSAGES).length + 2)
+  for (const language of ['en', 'es']) {
+    const others = texts(language)
+    assert.deepEqual(Object.keys(others), Object.keys(italian), language)
+    for (const [name, content] of Object.entries(italian)) {
+      const marks = text => text.match(/<[^>]*>/g)
+      assert.deepEqual(marks(others[name]), marks(content), `${language}: ${name}`)
+      // This one is the same in Spanish.
+      if (content !== 'Un momento…') assert.notEqual(others[name], content, `${language}: ${name}`)
+    }
+  }
+})
+
+/** The language that the page chooses for a browser which asks for these, and the one that it keeps after the game has said another one. */
+function chosen(languages, kept = null, game = null) {
+  const document = { documentElement: { lang: 'it' }, querySelectorAll: () => [], createElement: () => document, getElementById: () => ({ text: '' }) }
+  const localStorage = { getItem: () => kept, setItem: (name, value) => { kept = value } }
+  const listeners = {}
+  const window = { addEventListener: (name, listener) => { listeners[name] = listener } }
+  const code = html.match(/<script data-part="language">([\s\S]*?)<\/script>/)[1]
+  new Function('document', 'navigator', 'localStorage', 'window', code)(document, { languages }, localStorage, window)
+  const first = document.documentElement.lang
+  if (game) listeners['thespade:language']({ detail: game })
+  return game ? [first, document.documentElement.lang, kept] : first
+}
+
+test('the page speaks the language of the browser, and the one of the game as soon as the player has chosen it', () => {
+  assert.equal(chosen(['it-IT', 'en-US']), 'it')
+  assert.equal(chosen(['de-CH', 'es-419', 'en']), 'es')
+  assert.equal(chosen(['en-GB']), 'en')
+  assert.equal(chosen(['fr-FR']), 'en', 'most people know a little of it')
+  assert.equal(chosen([]), 'it', 'this browser has no wish')
+  assert.equal(chosen(['it-IT'], 'es'), 'es', 'the last one of the game')
+  assert.equal(chosen(['it-IT'], 'xx'), 'en')
+  assert.deepEqual(chosen(['en-US'], null, 'es'), ['en', 'es', 'es'])
+  const game = readFileSync(new URL('crates/app/src/browser.rs', root), 'utf8')
+  assert.match(game, /send\("thespade:language"/)
 })

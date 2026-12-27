@@ -700,7 +700,7 @@ pub fn show(
         trail: hints.trail,
     };
     let mut hint = hints.choose(&scene, delta);
-    if form.is_changed() {
+    if form.is_changed() || plate.is_changed() {
         // The one that is there goes on in other words.
         hint = hints.shown.map(|shown| ALL[shown]);
     }

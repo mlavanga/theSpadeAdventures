@@ -1,7 +1,13 @@
 # The app on a phone or tablet
 
-The app is one file, `dist/TheSpade-android.apk`: 64-bit ARM, Android 9 or newer, nothing else to install, no internet needed.
+The app is one file, `TheSpade-android.apk`: 64-bit ARM, Android 9 or newer with Vulkan, nothing else to install, no internet needed.
 It asks for no permissions and keeps its saved game on the device.
+
+**The simplest way** needs neither a cable nor this project: open the [latest release](https://github.com/mlavanga/theSpadeAdventures/releases/latest) on the
+phone or tablet, tap `TheSpade-android.apk`, allow the browser to install apps (*Installa app sconosciute*), install. If an app that was built on a laptop with
+the test key is still there, remove it first: Android replaces an app only by one with the same signature.
+
+The rest of this page is for the app that you have built yourself, `dist/TheSpade-android.apk`.
 
 ## 1. By cable, with adb
 

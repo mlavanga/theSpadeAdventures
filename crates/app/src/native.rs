@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::window::WindowResolution;
+use ts_i18n::Language;
 
 #[cfg(not(feature = "testhooks"))]
 #[path = "notice.rs"]
@@ -59,6 +60,18 @@ pub fn window() -> Window {
 pub fn graphics() -> RenderPlugin {
     RenderPlugin::default()
 }
+
+/// The language of whoever sits here. A script looks for Italian words, on every computer.
+pub fn language() -> Language {
+    if cfg!(feature = "testhooks") {
+        return Language::It;
+    }
+    let wishes: Vec<_> = sys_locale::get_locales().collect();
+    Language::preferred(wishes.iter().map(String::as_str))
+}
+
+/// Nobody but the game has to know that.
+pub fn speaks(_: Language) {}
 
 /// Before the engine looks for a graphics card. False if the game cannot start; the player has been told.
 pub fn begin() -> bool {

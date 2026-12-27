@@ -3,6 +3,9 @@
 Six more enemies, three bosses and superpowers that grow with the hero, on top of the base game. Numbers and names come from the code of
 24 December. Paths without `crates/` or `assets/` in front are files of the crate that the line names.
 
+**The numbers of sections 3 to 6 are those of the plan.** Building and the work on fair fights (E16, 26 December) have changed many of them. What
+counts stands in `assets/data`: `enemies.ron`, `encounters.ron`, `rules.ron` and `powers.ron`; why, in ADR-001, item 21.
+
 **What a player gets.** From level 3 on the forest sends more than spiders, drones and mud trolls: something with turquoise eyes that comes
 from behind, a machine that runs into the trunk behind you, roots that burst out of the ground. Each hostile zone has an arena with its lord.
 At level 5 and 10 both superpowers become larger and stronger.

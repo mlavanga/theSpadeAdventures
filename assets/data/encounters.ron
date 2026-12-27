@@ -35,8 +35,8 @@
         (kind: drone_segatore, weight: 2.2, at_home: 6.0, most: 3),
         (kind: troll_di_fango, weight: 1.2, at_home: 8.0, most: 2),
         (kind: giaguaro_d_ombra, weight: 1.5, at_home: 4.5, most: 2, from_level: 3),
-        (kind: sentinella_trivella, weight: 1.0, at_home: 3.0, most: 2, from_level: 3),
-        (kind: troll_delle_radici, weight: 0.8, at_home: 2.4, most: 1, from_level: 4),
+        (kind: sentinella_trivella, weight: 1.5, at_home: 4.5, most: 2, from_level: 3),
+        (kind: troll_delle_radici, weight: 1.3, at_home: 3.9, most: 1, from_level: 4),
         (kind: pianta_carnivora, weight: 0.6, at_home: 1.8, most: 1, from_level: 3, alone: false),
         (kind: torretta_laser, weight: 0.3, at_home: 1.5, most: 2, from_level: 4, alone: false),
         (kind: troll_di_pietra, weight: 0.4, at_home: 1.2, most: 1, from_level: 6),
@@ -53,9 +53,23 @@
     unnoticed: 40.0,
     guards: [
         (seed: 0, kind: troll_di_fango, ring: (4.0, 8.0), facile: (1, 1), medio: (2, 2), difficile: (2, 2)),
-        (seed: 1, kind: drone_segatore, ring: (3.0, 7.0), facile: (2, 2), medio: (2, 3), difficile: (2, 3),
+        (seed: 1, kind: drone_segatore, ring: (3.0, 7.0), facile: (2, 2), medio: (2, 3), difficile: (3, 3),
          leader: Some(sentinella_trivella)),
-        (seed: 2, kind: ragno_tessitore, ring: (4.0, 8.0), facile: (2, 2), medio: (2, 3), difficile: (2, 3),
+        (seed: 2, kind: ragno_tessitore, ring: (4.0, 8.0), facile: (2, 2), medio: (2, 3), difficile: (3, 3),
          leader: Some(giaguaro_d_ombra)),
     ],
+    // What is the same for the three lords of the zones. Each of them waits in the middle of his arena, a circle of 18 m. His life, his attacks
+    // and whom he calls for help are in enemies.ron.
+    lords: (
+        // He is there when the hero comes so near to the rim of the arena, and gone when he is so much farther away.
+        comes: 60.0, goes: 20.0,
+        // His roar throws back whoever is within `roars` metres: away from him, and up. It costs no life.
+        roars: 6.0, throws: (9.0, 3.5),
+        // At most so many helpers at the same time. They come in at the rim, so many metres before or behind it.
+        helpers: 3, rim: (-3.0, 5.0),
+        // Whoever makes him turn back for `calms` seconds has got away. From then on he heals this share of his life every second.
+        calms: 0.8, heals: 0.10,
+        // After his fall nobody lies in wait around the arena and at the home of his family for so many times as long as usual.
+        rests: 2.0,
+    ),
 )

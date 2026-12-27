@@ -1,6 +1,6 @@
 # TheSpade Adventures: rules for every agent
 
-A browser and native third-person adventure in Rust and Bevy, in Italian, set in a giant forest crossed on vines.
+A browser and native third-person adventure in Rust and Bevy, in Italian, English and Spanish, set in a giant forest crossed on vines.
 
 | Read | For |
 |---|---|
@@ -27,7 +27,8 @@ A browser and native third-person adventure in Rust and Bevy, in Italian, set in
    "Blocking waiting for file lock" is normal: wait. Only checks and builds
    for Windows and macOS use `CARGO_TARGET_DIR=target/cross`, because another `--target` in `target/` blocks everybody.
 4. **Docs first.** Engine knowledge from memory is stale. Read the pinned sources before writing engine code (below).
-5. **Italian.** Player-facing text goes through `ts_i18n` keys in correct Italian (plan §5.13), never in code.
+5. **Three languages.** Player-facing text goes through `ts_i18n` keys, never in code: correct Italian first (plan §5.13), then English and Spanish
+   with the names of `docs/design/terms.md` (ADR-003). A test fails if one is missing.
 6. **Originality and licences.** Plan §5.1. Every third-party file gets an entry in `assets/LICENSES.md` before it is used.
    Only CC0 (assets) and OFL (fonts) are acceptable. If the licence cannot be verified at the source, do not use the file.
 7. **Evidence.** Report only what you ran, with the real result. Failing is acceptable; hiding it is not. Say what you

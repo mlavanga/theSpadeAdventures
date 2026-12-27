@@ -27,9 +27,9 @@
     lame_gemelle: (
         matter: blade, grace: 0.45, lunge: 1.8,
         blows: [
-            (seconds: 0.30, damage: 7.5, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 2.3, arc: 150.0), slash: (tilt: 18.0, from_left: false, light: (1.5, 1.7, 1.2))),
-            (seconds: 0.30, damage: 7.5, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 2.3, arc: 150.0), slash: (tilt: 22.0, from_left: true, light: (1.5, 1.7, 1.2))),
-            (seconds: 0.50, damage: 15.0, push: (4.5, 0.8), stun: 0.4, form: swing(reach: 2.6, arc: 220.0), slash: (tilt: 50.0, from_left: false, light: (1.5, 1.7, 1.2))),
+            (seconds: 0.30, damage: 7.9, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 2.3, arc: 150.0), slash: (tilt: 18.0, from_left: false, light: (1.5, 1.7, 1.2))),
+            (seconds: 0.30, damage: 7.9, push: (0.8, 0.0), stun: 0.0, form: swing(reach: 2.3, arc: 150.0), slash: (tilt: 22.0, from_left: true, light: (1.5, 1.7, 1.2))),
+            (seconds: 0.50, damage: 15.5, push: (4.5, 0.8), stun: 0.4, form: swing(reach: 2.6, arc: 220.0), slash: (tilt: 50.0, from_left: false, light: (1.5, 1.7, 1.2))),
         ],
     ),
     martello_sismico: (
@@ -55,9 +55,9 @@
     falce_di_luna: (
         matter: blade, grace: 0.5, lunge: 1.0,
         blows: [
-            (seconds: 0.58, damage: 13.5, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 8.0, from_left: false, light: (0.9, 1.45, 2.7))),
-            (seconds: 0.58, damage: 13.5, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 30.0, from_left: false, light: (0.9, 1.45, 2.7))),
-            (seconds: 0.80, damage: 20.0, push: (5.0, 1.5), stun: 0.3, form: swing(reach: 3.5, arc: 360.0), slash: (tilt: 0.0, from_left: false, light: (0.9, 1.45, 2.7))),
+            (seconds: 0.58, damage: 15.5, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 8.0, from_left: false, light: (0.9, 1.45, 2.7))),
+            (seconds: 0.58, damage: 15.5, push: (2.0, 0.0), stun: 0.0, form: swing(reach: 3.3, arc: 220.0), slash: (tilt: 30.0, from_left: false, light: (0.9, 1.45, 2.7))),
+            (seconds: 0.80, damage: 24.0, push: (5.0, 1.5), stun: 0.3, form: swing(reach: 3.5, arc: 360.0), slash: (tilt: 0.0, from_left: false, light: (0.9, 1.45, 2.7))),
         ],
     ),
     guanto_voltaico: (

@@ -2,6 +2,7 @@
 //!
 //! **The next kind of thing** gets a file there if it is large, or joins its like, and one line in [`things`].
 
+mod bones;
 mod hut;
 mod iron;
 mod platform;
@@ -71,6 +72,9 @@ pub(crate) fn things(pen: &Pen, parts: &mut Parts) {
             Kind::Engine => iron::engine,
             Kind::Cocoon => small::cocoon,
             Kind::Mushroom => small::mushrooms,
+            Kind::Ribs => bones::ribs,
+            Kind::Skull => bones::skull,
+            Kind::Bone => bones::bone,
             // The first ones are made of leaves, see `plants.rs`, and the others are trees and webs.
             Kind::Shrub | Kind::Snag | Kind::Web => continue,
         };

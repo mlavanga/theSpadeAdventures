@@ -27,7 +27,12 @@ impl Atlas {
         let start = self.floor_below(solids, self.from);
         let mut begins = None;
         if start.is_none() {
-            let from = self.from.with_y(solids.ground(self.from.x, self.from.z));
+            // From a stone or a trunk the way begins where he gets down.
+            let from = if ways.is_perch(solids, self.from) {
+                self.from
+            } else {
+                self.from.with_y(solids.ground(self.from.x, self.from.z))
+            };
             begins = self.door(ways, solids, from, BESIDE, effort)?;
             self.from = from;
         }

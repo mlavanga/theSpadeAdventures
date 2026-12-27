@@ -179,7 +179,7 @@ impl Planter<'_> {
     /// Lays a thing on the ground of a cell.
     fn lay_down(&mut self, cell: usize, mut thing: Thing, at: Vec2) {
         thing.at = self.land.on(at);
-        if matches!(thing.kind, Kind::Log | Kind::Pipe) {
+        if matches!(thing.kind, Kind::Log | Kind::Pipe | Kind::Ribs | Kind::Bone) {
             // Long things follow the slope.
             let reach = thing.ahead * (0.4 * thing.length);
             let height = |offset: Vec3| self.land.height(at.x + offset.x, at.y + offset.z);

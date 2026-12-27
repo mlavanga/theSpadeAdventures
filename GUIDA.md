@@ -44,7 +44,7 @@ come sono all'inizio. Nel gioco, alla voce **Superpoteri** del menu e della paus
 | Toro | Maiusc | **Corteccia di Ferro** | Per 8 s subisci il 60% di danni in meno e attiri su di te i nemici vicini. | 30 | 20 s |
 | Iara | Tab | **Marea Curativa** | Recuperi il 35% della Vita in 5 s e ogni effetto nocivo svanisce. | 40 | 18 s |
 | Iara | Maiusc | **Spirito dell'Anaconda** | Un serpente d'acqua avanza per 15 m in linea retta: ferisce i nemici e li respinge. | 35 | 12 s |
-| Zeno | Tab | **Impulso EMP** | Una scarica nel raggio di 8 m: blocca i robot per 3 s e raddoppia i danni che subiscono. Gli altri prendono la scossa. | 35 | 15 s |
+| Zeno | Tab | **Impulso EMP** | Una scarica nel raggio di 8 m: blocca i Robot per 3 s e raddoppia i danni che subiscono. Gli altri prendono la scossa. | 35 | 15 s |
 | Zeno | Maiusc | **Sciame di Lucciole** | Per 10 s uno sciame di lucciole meccaniche distrae i nemici e li logora. | 30 | 20 s |
 
 Al posto di Tab puoi usare **Q**, al posto di Maiusc puoi usare **E**.
@@ -174,6 +174,7 @@ vale per i nemici che incontrerai da quel momento in poi.
   salvare quando vuoi, dalla pausa.
 - Esiste **una sola** partita salvata. Prima di sovrascriverla, il gioco ti chiede conferma.
 - Se cadi, riparti dall'ultimo Altare con la Vita e l'Energia al massimo. Livello, esperienza, semi e doni restano con te.
+- Se nel browser compare la pagina «Il gioco si è fermato», premi **Ricarica** e poi **Continua**: ritrovi il tuo eroe dove l'avevi lasciato.
 
 ## Le opzioni
 
@@ -182,6 +183,7 @@ vale per i nemici che incontrerai da quel momento in poi.
 - **Consigli dei primi minuti**: con «Mostra di nuovo» tornano tutti.
 - Musica, voci della foresta ed effetti hanno ognuno il proprio volume.
 - Anche qualità grafica, tasti e difficoltà si cambiano qui, in ogni momento.
+- **Lingua**: italiano, inglese o spagnolo. Finché non scegli, il gioco parla la lingua del tuo dispositivo.
 
 ## Consigli
 
@@ -189,7 +191,7 @@ vale per i nemici che incontrerai da quel momento in poi.
 - Prima di colpire, ogni nemico si prepara. È il momento giusto per schivare con Spazio.
 - Bevi la Linfa prima di averne davvero bisogno, e passa da un Altare quando le fiale sono vuote.
 - Sconfiggere i nemici e trovare i semi ti dà esperienza. A ogni livello la tua forza cresce.
-- Contro i robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.
+- Contro i Robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.
 - Se il gioco va a scatti, nelle Opzioni imposta **Priorità** su Fluidità e abbassa la **Qualità grafica**. Su un portatile senza
   scheda grafica dedicata, Chrome e Brave sono più fluidi di Firefox.
 - Il puntatore del touchpad si ferma quando premi un tasto? È il sistema, che lo spegne mentre scrivi. In KDE apri Impostazioni di

@@ -7,18 +7,14 @@ judged by independent agents, repaired, measured, packed for every system, tagge
 
 ## State
 
-| Part | State, 26 December, shortly before midnight |
+| Part | State, 27 December, early morning |
 |---|---|
-| Everything that was promised for the full game | built, reviewed, repaired, on the branch `full-game` |
-| Fights weighed again (E16), blows on Difficile ×1.08, stronger sickle and blades | done and tested; look with `git log` whether it is committed |
-| Bones in the Radura delle Ossa | done; pictures in `artifacts/full/bones/`; look with `git log` whether they are committed |
-| **Q1**, the last helper of the run `wf_dd389d01-e29` (script `artifacts/full/runs/day-26-c.js`, list `docs/workflow/full/day-26-c.json`) | at work since 22:57 on 26 December: new steps *villaggio, mappa, scheda, viaggio, tasti, signore, ripresa* for the playing script, tests of the whole program, a check of `GUIDA.md` and the texts. A review and a repair follow by themselves |
-| `main` | the state of noon, 26 December (`d7fc0a6`). Everything since then is only on `full-game` and not pushed |
-| `dist/` of this laptop | the packages of noon |
-
-**If the run was stopped before Q1 had finished:** its files are in the worktree (`git status`), its trials in `artifacts/full/Q1/`. Read what is there, then go on by hand:
-`tools/invisible.sh node e2e/play.mjs --help` shows the steps. In the same Claude session the run can also be taken up again:
-`Workflow({scriptPath: "/home/mea/Documents/amazing_game/artifacts/wt/artifacts/full/runs/day-26-c.js", resumeFromRunId: "wf_dd389d01-e29"})`. Do not change the script before that.
+| Everything that was promised for the full game | built, reviewed, repaired, joined on the branch `full-game`; the run `wf_dd389d01-e29` ended at 00:47 |
+| Step 1, joining Q1 | done. Its reviewer found five small things, all repaired. The script plays 20 steps from the lesson in the village to a lord and a lost graphics card (`tools/invisible.sh node e2e/play.mjs --help`) |
+| What Q1 has found | whoever landed on a high stone did not get down again by click, roll or journey: repaired (`fall.down` in `assets/data/hero.ron`), and so is a trap between the ribs of the smallest chest in the Radura |
+| Batons 2 and 3 (languages, bundle) | joined on `full-game` as version 0.9.0 |
+| `main` | look with `git log`: it moves only to states that have passed the gates |
+| `dist/` of this laptop | the packages of 26 December, noon, until step 4 has been done |
 
 ## Steps
 

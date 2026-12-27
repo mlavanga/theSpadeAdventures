@@ -1,8 +1,10 @@
 // Numbers that several parts of the game share (plan 5.6 and 5.10). Read by crates/rules.
 (
     // What the difficulty changes. Measured with whole fights (crates/ai/tests/balance.rs) of a player who strikes two thirds of the
-    // time, uses his powers and dodges 60 % of the announced blows: he wins 100 %, 93 % and 54 % of the ambushes, on Difficile between
-    // 46 % and 70 % with each of the eight weapons. Somebody who plays such a game for the first time wins at least 98 % on Facile.
+    // time, uses his powers and dodges 60 % of the announced blows: he wins 100 %, 87 % and 52 % of the ambushes, from the first levels to the
+    // last rank of his powers (on Difficile 38 % at level 4 and 56 % from level 10 on), and 100 %, 80 % and 51 % of the fights against the three
+    // lords, if he comes to them from level 6 on Facile, 9 on Medio and 10 on Difficile. Somebody who plays such a game for the first time wins
+    // at least 95 % of both with every weapon on Facile, also with two thumbs on a phone.
     // Who guards the seeds is in encounters.ron. Whoever changes a number here, an enemy or a weapon runs that test again.
     //   attackers, apart: so many attack at the same time, and between the beginnings of two attacks lie so many seconds.
     //   foresight: how well they aim at where a running hero will be, 0 to 1.
@@ -15,15 +17,15 @@
         recovery: 0.04, catch_radius: 2.0,
     ),
     medio: (
-        enemy_life: 1.15, enemy_damage: 1.0, fall_damage: 0.5,
+        enemy_life: 1.3, enemy_damage: 1.0, fall_damage: 0.5,
         calm: 60.0, group: (2, 4), warning: 1.0, cooldown: 0.85,
         attackers: 2, apart: 0.5, foresight: 0.85, growth: 0.07,
         recovery: 0.015, catch_radius: 1.4,
     ),
     difficile: (
-        enemy_life: 1.4, enemy_damage: 1.3, fall_damage: 1.0,
+        enemy_life: 1.35, enemy_damage: 1.08, fall_damage: 1.0,
         calm: 40.0, group: (3, 5), warning: 0.8, cooldown: 0.75,
-        attackers: 3, apart: 0.4, foresight: 1.0, growth: 0.07,
+        attackers: 3, apart: 0.3, foresight: 1.0, growth: 0.07,
         recovery: 0.0, catch_radius: 1.0,
     ),
     // Life and energy of the heroes at level 1.

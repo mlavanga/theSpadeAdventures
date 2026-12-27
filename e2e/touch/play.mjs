@@ -7,13 +7,14 @@
 //
 // Each screen gets a folder: a picture and the state after every step, what hero and fingers did in which second, and one report.json. A run has
 // not passed if a step has not, or if the game reports an error in its log.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { playInBrowser, playOnDesktop, startServer } from '../play/drivers.mjs'
-import { brief, complaintsOf, failureOf, readTexts } from '../play/helpers.mjs'
+import { brief, complaintsOf, failureOf } from '../play/helpers.mjs'
+import { LOCALES, textsIn } from '../play/language.mjs'
 import { SEEN_FRAMES } from '../play/player.mjs'
 import { Fingers, SCREENS, screenOf } from '../play/touch.mjs'
 import { playInApp } from './app.mjs'
@@ -33,6 +34,7 @@ const USAGE = `Usage: node e2e/touch/play.mjs [options]
                       In the simulator: NAME,NAME, with which their names begin (default: iPhone,iPad). They replace --screen
   --program FILE      not in Chrome: this desktop program with the feature testhooks. Its window is 1280 x 720, which is a tablet to it
   --hero ID           ambra, toro, iara or zeno (default: another one on every screen)
+  --language CODE     ${Object.keys(LOCALES).join(', ')}: what Chrome asks for and the game then speaks (default: it)
   --until STEP        stop after this step
   --only STEP,STEP    leave out all other steps; there are: ${TRIAL.map(({ name }) => name).join(', ')}
   --patience N        every limit N times as long (default: 1, in the app 4)
@@ -42,7 +44,8 @@ const { values: options } = parseArgs({
   options: {
     screen: { type: 'string', default: Object.keys(SCREENS).join(',') }, density: { type: 'string' }, web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) }, app: { type: 'string' },
-    program: { type: 'string' }, device: { type: 'string' }, hero: { type: 'string' }, until: { type: 'string' }, only: { type: 'string' },
+    program: { type: 'string' }, device: { type: 'string' }, hero: { type: 'string' },
+    language: { type: 'string', default: 'it' }, until: { type: 'string' }, only: { type: 'string' },
     patience: { type: 'string' }, out: { type: 'string', default: join(ROOT, 'artifacts/touch') }, help: { type: 'boolean', default: false },
   },
 })
@@ -61,8 +64,9 @@ const asked = options.density === undefined ? null : Number(options.density)
 if (asked !== null && !(asked > 0)) stop(`--density ${options.density} is not a number above 0`)
 if (!options.app && !options.program && !existsSync(join(options.web, 'index.html'))) stop(`${options.web} has no website. cargo xtask e2e builds it`)
 
-const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
-  .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
+const { language } = options
+const texts = textsIn(language)
+if (language !== 'it' && (options.app || options.program)) stop('--language is for Chrome: with test hooks every other program speaks Italian')
 /** Every hero gets played by somebody. */
 const HEROES = { phone: 'ambra', tablet: 'toro', small: 'iara', window: 'zeno', iPhone: 'ambra', iPad: 'toro' }
 
@@ -83,7 +87,7 @@ async function open(name, folder) {
   }
   const server = await startServer({ program: options.server, web: options.web, folder })
   try {
-    const driver = await playInBrowser({ name: 'touch', url: server.url, window: { width, height, density: asked ?? density } })
+    const driver = await playInBrowser({ name: 'touch', url: server.url, window: { width, height, density: asked ?? density, locale: LOCALES[language] } })
     return { driver, stop: server.stop, saveElsewhere: server.saveElsewhere }
   } catch (error) {
     await server.stop()
@@ -92,13 +96,13 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), options.app ? `app-${name.replaceAll(' ', '-')}` : name)
+  const folder = join(resolve(options.out), [options.app && 'app', name.replaceAll(' ', '-'), language !== 'it' && language].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const hero = options.hero ?? HEROES[name] ?? 'zeno'
   const report = { player: `touch, ${name}`, hero, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
   const extension = options.app || options.program ? 'png' : 'jpg'
-  console.log(`\n${options.app ? 'app, ' : ''}${name}, ${hero}`)
+  console.log(`\n${options.app ? 'app, ' : ''}${name}, ${hero}${language === 'it' ? '' : `, ${language}`}`)
   let opened = null
   try {
     opened = await open(name, folder)

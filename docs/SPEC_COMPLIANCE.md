@@ -2,7 +2,7 @@
 
 One line for every sentence of `videogame_specs.md`, with what proves it. The numbers P1 to S7 are those of `plan/videogame_plan.md` §3.
 
-**State: draft of 26 December 2026, 16:50.** The tests named here exist (checked by a script) and run in the gates (`cargo xtask ci`). The speed in Chrome was measured on
+**State: draft of 27 December 2026.** The tests named here exist (checked by a script) and run in the gates (`cargo xtask ci`). The speed in Chrome was measured on
 26 December at noon, before water, lords and three new enemies came in; it is measured again before this page is final. A line that still waits for something says so.
 
 ## Prerequisites
@@ -35,6 +35,15 @@ One line for every sentence of `videogame_specs.md`, with what proves it. The nu
 |---|---|---|
 | The repository at `github.com/mlavanga/theSpadeAdventures`, small, with a README that explains how to build it, run it and serve it | done, `README.md`; also how to play by only copying a package | met |
 | An app for Android with buttons on the screen, tested for phone and tablet | `docs/PHONE.md`: how to install it, and what was tried. 60 pictures a second on a Galaxy S26 Ultra, everything by touch; whole trials on virtual devices of the size of a phone and a tablet | met; the owner tries a tablet |
+
+## Added by the owner on 26 December
+
+| Requirement | Answer | State |
+|---|---|---|
+| Italian, English and Spanish, to be chosen in the menu | *Opzioni → Lingua*, in every version; at its first start the game speaks as the device does. S7 asks for Italian: it stays the original. `docs/adr/ADR-003-three-languages.md`; `every_language_has_the_same_texts` and its neighbours (`crates/i18n`), the tests of all pages and of the display run in each language | met |
+| Google Play: free of charge, `thespade.adventures` | the bundle that Google asks for (`cargo xtask android --bundle`), a key of its own, texts and answers for the store page (`store/`). The upload is up to whoever owns the account | ready but for the pictures of the store page |
+| Releases of the `.apk` in the public repository | version 0.9.0 | after the gates |
+| An app for iPhone and iPad | the same program in Rust, made by `cargo xtask ios` on a Mac | not tried: nobody has a Mac or an iPhone yet |
 
 ## How it was made
 

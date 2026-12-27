@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use ts_core::{Control, Difficulty, EnemyKind, HeroId, Rng, SEEDS as ALL_SEEDS};
-use ts_i18n::{Key, Value, fill};
+use ts_i18n::{Key, Language, Value, fill_in};
 
 use super::*;
 use crate::talk::{Deed, When};
@@ -946,9 +946,12 @@ fn every_line_fits_on_its_page_and_gets_all_its_values() {
     };
     let fits = |name: &str, more: &[(&'static str, Value<'static>)], most: usize| {
         let values: Vec<_> = usual().chain(more.iter().cloned()).collect();
-        let line = fill(Key::find(name).unwrap_or_else(|| panic!("{name} is missing")), &values);
-        assert!(line.chars().count() <= most, "{name} is too long: {line}");
-        assert!(!line.contains('{'), "{name} asks for a value that nobody gives: {line}");
+        let key = Key::find(name).unwrap_or_else(|| panic!("{name} is missing"));
+        for language in Language::ALL {
+            let line = fill_in(*language, key, &values);
+            assert!(line.chars().count() <= most, "{name} is too long: {line}");
+            assert!(!line.contains('{'), "{name} asks for a value that nobody gives: {line}");
+        }
     };
     let is_about_lords = |line: &str| {
         ["signori", "mapinguari", "colosso", "-re-"]

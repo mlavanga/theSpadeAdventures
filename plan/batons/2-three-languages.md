@@ -12,16 +12,17 @@ because they share the code. Italian stays the language of the specification (Pl
 
 ## State
 
-Not begun. What was found out on 26 December:
+**Built in the night to 27 December 2026.** How it works and how a fourth language is added is in `docs/adr/ADR-003-three-languages.md`. What differs from the design below:
 
-- All texts of the game are in five files, `assets/i18n/it/{gioco,ui,hud,story,dialoghi}.ftl`: 793 lines, about 6 100 words, format Fluent. The code asks for them by `key!("name")`, which does
-  not compile if the Italian file has no such text.
-- `ts_i18n::text()` and `fill()` read one static set of texts (`TEXTS`). They are called in `ts_ui`, `ts_hud`, `ts_story`, `ts_quests` and `ts_app` (messages of a failure).
-- The pages of `ts_ui` are built anew when the options change (`crates/ui/src/pages/mod.rs`, around line 130). So a page follows a change of language almost by itself.
-- The display (`ts_hud`) is built **once at the start** (`hang` in `crates/hud/src/lib.rs`) and holds fixed texts from then on (`invio-attacca`, the letters of the compass …). It does *not* follow by itself.
-- Settings live in `ts_core::Settings` (`crates/core/src/progress.rs`), are stored by `ts_save` and `ts_net`, and `newer()` in `crates/net/src/lib.rs` joins them field by field.
-- The font Cantarell has all letters of the three languages, also `ñ ¿ ¡`.
-- The web program has about 1 MB left of its 18 MB. Two more languages cost about 80 kB, 30 kB packed.
+- The choice is in a section of its own, *Opzioni → Lingua* (`Section::Language`, the last one, called *Language* and *Idioma* by the other two). The section *Gioco* has no room for a fifth row on a phone.
+- A device that speaks none of the three gets English, not Italian. If a computer says nothing at all about its language (`C`, `POSIX`), the game speaks Italian.
+- Programs with test hooks always start in Italian on the desktop and in the app. In the browser the scripts ask for `it-IT` (`openBrowser`).
+- A page in the browser remembers the language that was chosen last (`thespade-language` in the storage of the browser), because its first messages come before the game knows the saved options.
+
+Left over:
+
+- The window of the server, the entry *Gioca nel browser*, `LEGGIMI.txt` and `GUIDA.md` are Italian only.
+- The app for Android could name its languages to the system (`res/xml/locales_config.xml`), so that they can be chosen there as well: goes with target API 36, baton 3.
 
 ## Design
 

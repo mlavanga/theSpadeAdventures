@@ -19,7 +19,7 @@ eroe-iara-storia = I fiumi le parlano e lei risponde. Cura le ferite e scaglia l
 
 eroe-zeno = Zeno
 eroe-zeno-ruolo = l'Inventore
-eroe-zeno-storia = Smonta le macchine degli invasori e ne fa meraviglie. Nessun robot è al sicuro vicino a lui.
+eroe-zeno-storia = Smonta le macchine degli invasori e ne fa meraviglie. Nessun Robot è al sicuro vicino a lui.
 
 ## Chi vive nel villaggio. I guardiani hanno i nomi degli eroi.
 
@@ -61,7 +61,7 @@ potere-marea_curativa-effetto = Recuperi il { $cura }% della Vita in { $durata }
 potere-spirito_dell_anaconda = Spirito dell'Anaconda
 potere-spirito_dell_anaconda-effetto = Un serpente d'acqua avanza per { $lunghezza } m in linea retta: ferisce i nemici e li respinge.
 potere-impulso_emp = Impulso EMP
-potere-impulso_emp-effetto = Una scarica nel raggio di { $raggio } m: blocca i robot per { $blocco } s e raddoppia i danni che subiscono. Gli altri prendono la scossa.
+potere-impulso_emp-effetto = Una scarica nel raggio di { $raggio } m: blocca i Robot per { $blocco } s e raddoppia i danni che subiscono. Gli altri prendono la scossa.
 potere-sciame_di_lucciole = Sciame di Lucciole
 potere-sciame_di_lucciole-effetto = Per { $durata } s uno sciame di lucciole meccaniche distrae i nemici e li logora.
 
@@ -129,6 +129,12 @@ qualita-basso = Bassa
 qualita-medio = Media
 qualita-alto = Alta
 qualita-ultra = Ultra
+
+## Lingue. Ognuna porta il suo nome in tutte le lingue: chi finisce in una che non capisce trova la strada per tornare
+
+lingua-it = Italiano
+lingua-en = English
+lingua-es = Español
 
 ## Tasti, come sono scritti sulle tastiere italiane
 

@@ -16,9 +16,11 @@ serde.workspace = true
 serde_json.workspace = true
 ts_contracts.workspace = true
 ts_core.workspace = true
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ts_i18n.workspace = true
+
+# On Android the engine knows the language, in the browser the page does.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+sys-locale.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys.workspace = true

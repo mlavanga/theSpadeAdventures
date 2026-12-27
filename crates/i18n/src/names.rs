@@ -1,6 +1,6 @@
 //! Names and descriptions of everything that `ts_core` counts up. The tests make sure that each of them has its texts.
 
-use ts_core::{Difficulty, EnemyKind, HeroId, PersonId, PowerId, Quality, WeaponId};
+use ts_core::{Difficulty, EnemyKind, HeroId, Language, PersonId, PowerId, Quality, WeaponId};
 
 use crate::Key;
 
@@ -67,6 +67,11 @@ pub fn quality(quality: Quality) -> Key {
     member("qualita", quality.key(), "")
 }
 
+/// Its own name for itself, in every language the same.
+pub fn language(language: Language) -> Key {
+    member("lingua", language.key(), "")
+}
+
 #[cfg(test)]
 pub(crate) fn all() -> Vec<Key> {
     let heroes = HeroId::ALL
@@ -79,9 +84,10 @@ pub(crate) fn all() -> Vec<Key> {
         .iter()
         .flat_map(|level| [difficulty(*level), difficulty_note(*level)]);
     let qualities = Quality::ALL.iter().map(|level| quality(*level));
+    let languages = Language::ALL.iter().map(|one| language(*one));
     let persons = PersonId::ALL.iter().flat_map(|id| [person(*id), person_role(*id)]);
     let all = heroes.chain(persons).chain(weapons).chain(powers).chain(enemies);
-    all.chain(difficulties).chain(qualities).collect()
+    all.chain(difficulties).chain(qualities).chain(languages).collect()
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use bevy::window::{AppLifecycle, MonitorSelection, PrimaryWindow, ScreenEdge, Wi
 use bevy::winit::WINIT_WINDOWS;
 use objc2_foundation::MainThreadMarker;
 use objc2_ui_kit::UIApplication;
+use ts_i18n::Language;
 
 use crate::away::AwayPlugin;
 use crate::hole::Holes;
@@ -65,6 +66,19 @@ pub fn has_sound() -> bool {
     let sound = device.and_then(|device| device.default_output_config().ok());
     sound.is_some_and(|sound| sound.sample_rate() > 0)
 }
+
+/// The language that the player has chosen for the device, or for this app in the settings of the device. A script looks for Italian words, on every
+/// device.
+pub fn language() -> Language {
+    if cfg!(feature = "testhooks") {
+        return Language::It;
+    }
+    let wishes: Vec<_> = sys_locale::get_locales().collect();
+    Language::preferred(wishes.iter().map(String::as_str))
+}
+
+/// Nobody but the game has to know that.
+pub fn speaks(_: Language) {}
 
 /// Before the engine looks for a graphics chip. A crash closes the app without a word, as the player knows it from every other app. Its reason
 /// goes into the log of the device, because nobody there sees what a program writes to its standard error.

@@ -54,25 +54,26 @@
     ),
 
     // From here on: those who come later in the adventure. An attack that `exposes` leaves whoever has missed open to every blow.
-    // Comes from behind, hardly to be seen, and lands with its chest on the ground if the hero rolls aside.
+    // Comes from behind, hardly to be seen, and lands with its chest on the ground if the hero rolls aside. No arrow stops its leap
+    // (`poise`), and it hardly slows it down in the air (`weight`).
     giaguaro_d_ombra: (
-        life: 130, radius: 0.5, height: 1.1, eyes: 0.93,
+        life: 150, radius: 0.5, height: 1.1, eyes: 0.93,
         gait: Walks, speed: 8.5, stroll: 3.0, haste: 28.0, turn: 7.0,
         sight: 34.0, notices: 21.0, hearing: 12.0, memory: 9.0,
-        circle: 8.0, retreat: 1.4, poise: 10, weight: 0.9, stalks: true, patience: 2.5,
+        circle: 8.0, retreat: 1.4, poise: 34, weight: 0.25, stalks: true, patience: 2.5,
         attacks: [
-            (form: Leap(rise: 1.1, lead: 1.0), harm: Blade, damage: 30, reach: (3.5, 10.0), chance: 3.0,
-             warning: 0.6, lasts: 0.7, recovery: 0.5, pause: 1.6, push: 5.0, exposes: 0.9),
-            (form: Swipe(arc: 1.2), harm: Blade, damage: 19, reach: (0.0, 2.2), chance: 2.0,
-             warning: 0.45, lasts: 0.4, recovery: 0.4, pause: 1.2, push: 2.0),
+            (form: Leap(rise: 1.1, lead: 1.0), harm: Blade, damage: 32, reach: (3.5, 10.0), chance: 3.0,
+             warning: 0.7, lasts: 0.7, recovery: 0.5, pause: 1.2, push: 5.0, exposes: 0.9),
+            (form: Swipe(arc: 1.2), harm: Blade, damage: 26, reach: (0.0, 2.2), chance: 2.0,
+             warning: 0.45, lasts: 0.4, recovery: 0.4, pause: 1.0, push: 2.0),
         ],
     ),
     // Runs through whoever stands in front of it, and into the trunk behind him.
     sentinella_trivella: (
-        life: 260, radius: 0.65, height: 2.3, eyes: 1.95,
+        life: 285, radius: 0.65, height: 2.3, eyes: 1.95,
         gait: Walks, speed: 4.2, stroll: 1.9, haste: 9.0, turn: 2.8,
         sight: 42.0, notices: 26.0, hearing: 14.0, memory: 10.0,
-        circle: 4.5, retreat: 0.0, poise: 28, weight: 0.3,
+        circle: 5.0, retreat: 0.0, poise: 28, weight: 0.3,
         attacks: [
             (form: Charge(speed: 11.0, lead: 0.8, crash: 2.4), harm: Blade, damage: 37, reach: (4.5, 14.0), chance: 3.0,
              warning: 0.9, lasts: 1.3, recovery: 0.6, pause: 1.6, push: 8.0, exposes: 0.8),
@@ -82,14 +83,14 @@
     ),
     // Its arms are in the ground as long as its roots are out: run towards it.
     troll_delle_radici: (
-        life: 270, radius: 0.65, height: 2.6, eyes: 2.2,
+        life: 300, radius: 0.65, height: 2.6, eyes: 2.2,
         gait: Walks, speed: 3.4, stroll: 1.5, haste: 7.0, turn: 2.6,
         sight: 36.0, notices: 21.0, hearing: 12.0, memory: 12.0,
         circle: 5.0, retreat: 0.0, poise: 28, weight: 0.3, comes: Rises(ring: (6.0, 10.0), lasts: 1.2),
         attacks: [
-            (form: Erupt(radius: 1.6, lead: 0.9), harm: Thorn, damage: 18, reach: (5.0, 22.0), chance: 3.0,
-             warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.8, push: 0.0, stun: 0.8, slow: 2.0, exposes: 1.4),
-            (form: Swipe(arc: 1.6), harm: Blunt, damage: 32, reach: (0.0, 4.2), chance: 2.0,
+            (form: Erupt(radius: 1.6, lead: 0.9), harm: Thorn, damage: 22, reach: (5.0, 22.0), chance: 3.0,
+             warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.5, push: 0.0, stun: 0.8, slow: 2.0, exposes: 1.4),
+            (form: Swipe(arc: 1.6), harm: Blunt, damage: 34, reach: (0.0, 4.2), chance: 2.0,
              warning: 0.8, lasts: 0.7, recovery: 0.7, pause: 1.2, push: 7.0),
         ],
     ),
@@ -136,9 +137,10 @@
         ],
     ),
 
-    // The lords of the three zones. No single blow makes them stagger, and whoever leaves them alone finds them whole again.
+    // The lords of the three zones. No single blow makes them stagger, and whoever leaves them alone finds them whole again. Their near blows
+    // are weaker than those of a mud troll and their pauses are longer: heroes with little life need the time to drink and to heal.
     mapinguari: (
-        life: 1500, radius: 1.3, height: 4.6, eyes: 3.9,
+        life: 1700, radius: 1.3, height: 4.6, eyes: 3.9,
         gait: Walks, speed: 5.0, stroll: 2.0, haste: 9.0, turn: 2.4,
         sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
         circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
@@ -148,33 +150,33 @@
         ],
         attacks: [
             // Its claws, a leap, and a trunk from afar.
-            (form: Swipe(arc: 1.4), harm: Blade, damage: 36, reach: (0.0, 4.5), chance: 3.0,
-             warning: 0.8, lasts: 0.7, recovery: 0.6, pause: 0.7, push: 8.0),
-            (form: Leap(rise: 1.4, lead: 0.9), harm: Blunt, damage: 38, reach: (6.0, 14.0), chance: 2.0,
-             warning: 1.0, lasts: 0.9, recovery: 0.7, pause: 1.1, push: 8.0, exposes: 1.4),
-            (form: Throw(speed: 16.0, gravity: 9.81, size: 0.5, splash: 2.0, lead: 0.9), harm: Blunt, damage: 28,
-             reach: (9.0, 34.0), chance: 2.0,
-             warning: 1.1, lasts: 0.9, recovery: 0.6, pause: 1.2, push: 4.0),
+            (form: Swipe(arc: 1.4), harm: Blade, damage: 29, reach: (0.0, 4.5), chance: 3.0,
+             warning: 0.8, lasts: 0.7, recovery: 0.6, pause: 1.3, push: 8.0),
+            (form: Leap(rise: 1.4, lead: 0.9), harm: Blunt, damage: 34, reach: (6.0, 14.0), chance: 2.0,
+             warning: 1.0, lasts: 0.9, recovery: 0.7, pause: 1.5, push: 8.0, exposes: 1.4),
+            (form: Throw(speed: 16.0, gravity: 9.81, size: 0.5, splash: 2.0, lead: 0.9), harm: Blunt, damage: 31,
+             reach: (8.0, 34.0), chance: 3.0,
+             warning: 1.1, lasts: 0.9, recovery: 0.6, pause: 1.5, push: 4.0),
             // The breath of the mouth in its belly. Whoever steps aside can strike there.
-            (form: Swipe(arc: 0.4), harm: Venom, damage: 24, reach: (0.0, 9.0), chance: 2.5,
+            (form: Swipe(arc: 0.4), harm: Venom, damage: 26, reach: (0.0, 9.0), chance: 3.5,
              warning: 1.2, lasts: 1.2, recovery: 0.5, pause: 1.2, push: 2.0, slow: 3.0, exposes: 2.2, phase: 1),
         ],
     ),
     colosso_disboscatore: (
-        life: 1800, radius: 1.5, height: 5.2, eyes: 4.4,
+        life: 1900, radius: 1.5, height: 5.2, eyes: 4.4,
         gait: Walks, speed: 4.0, stroll: 1.6, haste: 6.0, turn: 1.8,
         sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
-        circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
+        circle: 9.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
         phases: [
-            (below: 0.65, haste: 1.0, calls: [(drone_segatore, 1, 2, 3)]),
+            (below: 0.65, haste: 1.0, calls: [(drone_segatore, 1, 2, 2)]),
             (below: 0.30, haste: 1.2),
         ],
         attacks: [
-            // Its saw, a stamp, and a charge that ends at a pillar.
-            (form: Swipe(arc: 1.2), harm: Blade, damage: 37, reach: (0.0, 5.0), chance: 3.0,
-             warning: 0.9, lasts: 0.8, recovery: 0.6, pause: 0.7, push: 7.0),
-            (form: Swipe(arc: 3.2), harm: Blunt, damage: 34, reach: (0.0, 4.2), chance: 1.5,
-             warning: 1.1, lasts: 0.8, recovery: 0.8, pause: 1.0, push: 6.0, stun: 0.5),
+            // Its saw, a stamp after which the foot is stuck for a moment, and a charge that ends at a pillar.
+            (form: Swipe(arc: 1.2), harm: Blade, damage: 27, reach: (0.0, 5.0), chance: 3.0,
+             warning: 0.9, lasts: 0.8, recovery: 0.6, pause: 1.3, push: 7.0),
+            (form: Swipe(arc: 3.2), harm: Blunt, damage: 25, reach: (0.0, 4.2), chance: 2.5,
+             warning: 1.1, lasts: 0.8, recovery: 0.8, pause: 1.4, push: 6.0, stun: 0.5, exposes: 1.8),
             (form: Charge(speed: 12.0, lead: 0.8, crash: 3.0), harm: Blunt, damage: 39, reach: (7.0, 20.0), chance: 3.0,
              warning: 1.1, lasts: 1.8, recovery: 0.8, pause: 1.2, push: 9.0, exposes: 1.0),
             (form: Beam(width: 0.6), harm: Spark, damage: 28, reach: (5.0, 36.0), chance: 2.0,
@@ -182,25 +184,25 @@
         ],
     ),
     re_della_fangaia: (
-        life: 1700, radius: 1.4, height: 4.8, eyes: 4.1,
+        life: 1900, radius: 1.4, height: 4.8, eyes: 4.1,
         gait: Walks, speed: 3.4, stroll: 1.4, haste: 6.0, turn: 2.0,
         sight: 60.0, notices: 60.0, hearing: 20.0, memory: 20.0,
         circle: 5.0, retreat: 0.0, poise: 1000, weight: 0.05, leash: 24.0, roars: 1.6,
         phases: [
             (below: 0.65, haste: 1.0),
-            (below: 0.30, haste: 1.2, calls: [(troll_delle_radici, 0, 1, 2)]),
+            (below: 0.30, haste: 1.2, calls: [(troll_delle_radici, 0, 1, 1)]),
         ],
         attacks: [
             // Its club, an earthquake that costs it its balance, and mud from afar.
-            (form: Swipe(arc: 1.3), harm: Blunt, damage: 38, reach: (0.0, 5.0), chance: 3.0,
-             warning: 0.95, lasts: 0.8, recovery: 0.6, pause: 0.7, push: 8.0),
-            (form: Swipe(arc: 3.2), harm: Blunt, damage: 34, reach: (0.0, 6.5), chance: 1.5,
-             warning: 1.3, lasts: 0.9, recovery: 0.8, pause: 1.1, push: 6.0, stun: 0.5, exposes: 2.0),
-            (form: Throw(speed: 15.5, gravity: 9.81, size: 0.4, splash: 2.0, lead: 0.95), harm: Mud, damage: 27,
+            (form: Swipe(arc: 1.3), harm: Blunt, damage: 27, reach: (0.0, 5.0), chance: 3.0,
+             warning: 0.95, lasts: 0.8, recovery: 0.6, pause: 1.3, push: 8.0),
+            (form: Swipe(arc: 3.2), harm: Blunt, damage: 26, reach: (0.0, 6.5), chance: 2.0,
+             warning: 1.3, lasts: 0.9, recovery: 0.8, pause: 1.4, push: 6.0, stun: 0.5, exposes: 2.0),
+            (form: Throw(speed: 15.5, gravity: 9.81, size: 0.4, splash: 2.0, lead: 0.95), harm: Mud, damage: 26,
              reach: (8.0, 34.0), chance: 2.0,
-             warning: 0.95, lasts: 0.9, recovery: 0.6, pause: 1.2, push: 3.0),
-            (form: Erupt(radius: 2.0, lead: 0.9), harm: Mud, damage: 22, reach: (5.0, 26.0), chance: 2.5,
-             warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.1, push: 5.0, phase: 1),
+             warning: 0.95, lasts: 0.9, recovery: 0.6, pause: 1.6, push: 3.0),
+            (form: Erupt(radius: 2.0, lead: 0.9), harm: Mud, damage: 18, reach: (5.0, 26.0), chance: 2.5,
+             warning: 1.1, lasts: 0.6, recovery: 0.5, pause: 1.5, push: 5.0, exposes: 1.6, phase: 1),
         ],
     ),
 }

@@ -17,17 +17,32 @@ const TABLET: (u32, u32, f32) = (3200, 2136, 2.5);
 /// 915 x 412 logical pixels
 const LONG: (u32, u32, f32) = (2402, 1082, 2.625);
 
-/// What a player without a keyboard cannot use.
-const KEYS: [&str; 9] = [
+/// What a player without a keyboard cannot use, in all languages.
+const KEYS: [&str; 24] = [
     "invio",
-    "esc",
-    "tab",
     "maiusc",
     "spazio",
-    "clic",
     "tasto",
     "tasti",
-    "puntatore",
+    "tastiera",
+    "puntatore", // Italian
+    "enter",
+    "shift",
+    "space",
+    "click",
+    "key",
+    "keys",
+    "keyboard",
+    "pointer", // English
+    "intro",
+    "mayús",
+    "tecla",
+    "teclas",
+    "teclado",
+    "puntero", // Spanish
+    "esc",
+    "tab",
+    "clic",
 ];
 
 struct Measured {
@@ -264,7 +279,7 @@ fn every_page_on(screen: (u32, u32, f32), has_large_texts: bool) {
     player.tap_on("Tocca per iniziare");
     player.check_for_fingers("menu");
     for (page, parts) in [
-        ("Opzioni", &["Immagine", "Suono", "Gioco"][..]),
+        ("Opzioni", &["Immagine", "Suono", "Lingua", "Gioco"][..]),
         ("Superpoteri", &["Ambra", "Toro", "Iara", "Zeno"]),
         ("Comandi", &[]),
         ("Riconoscimenti", &[]),

@@ -24,12 +24,12 @@
             (from: 5, power: (
                 energy: 30.0, recharge: 11.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
                 echo: (times: 1, after: 0.15),
-                form: rain(radius: 6.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 7.0, slowed: 5.0),
+                form: rain(radius: 6.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 9.0, slowed: 5.0),
             )),
             (from: 10, power: (
                 energy: 30.0, recharge: 10.0, seconds: 0.70, matter: thorn, light: (0.75, 1.9, 0.3),
                 echo: (times: 2, after: 0.15),
-                form: rain(radius: 7.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 8.0, slowed: 6.0),
+                form: rain(radius: 7.0, sight: 26.0, ahead: 9.0, delay: 0.35, seconds: 1.4, waves: 7, damage: 12.0, slowed: 6.0),
             )),
         ],
         balzo_del_giaguaro: [
@@ -84,12 +84,12 @@
                 form: tide(share: 0.35, seconds: 5.0),
             )),
             (from: 5, power: (
-                energy: 40.0, recharge: 17.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
+                energy: 40.0, recharge: 16.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
                 echo: (times: 1, after: 0.35),
                 form: tide(share: 0.42, seconds: 5.0),
             )),
             (from: 10, power: (
-                energy: 40.0, recharge: 16.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
+                energy: 40.0, recharge: 14.0, seconds: 0.80, matter: water, light: (0.25, 1.35, 1.6),
                 echo: (times: 2, after: 0.35),
                 form: tide(share: 0.50, seconds: 5.0),
             )),
@@ -102,12 +102,12 @@
             (from: 5, power: (
                 energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
                 echo: (times: 1, after: 0.12),
-                form: surge(length: 17.0, width: 1.7, speed: 21.0, damage: 49.0, push: (9.0, 3.0)),
+                form: surge(length: 17.0, width: 1.7, speed: 21.0, damage: 52.0, push: (9.0, 3.0)),
             )),
             (from: 10, power: (
                 energy: 35.0, recharge: 12.0, seconds: 0.75, matter: water, light: (0.25, 1.35, 1.6),
                 echo: (times: 2, after: 0.12),
-                form: surge(length: 19.0, width: 1.9, speed: 21.0, damage: 56.0, push: (9.0, 3.0)),
+                form: surge(length: 19.0, width: 1.9, speed: 21.0, damage: 62.0, push: (9.0, 3.0)),
             )),
         ],
         impulso_emp: [

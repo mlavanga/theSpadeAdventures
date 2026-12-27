@@ -90,8 +90,9 @@
     facile: (bend: 8.0, ledge: 1.6, catches: true),
     medio: (bend: 3.0, ledge: 1.1, catches: false),
     difficile: (bend: 1.0, ledge: 0.7, catches: false),
-    // Falls up to this height do not hurt, every further metre does.
-    fall: (free: 6.0, damage: 9.0),
+    // Falls up to this height do not hurt, every further metre does. From a stone or a fallen trunk every way and every roll leads `down` if the
+    // ground is at most so many metres below him: he flies on a little, where it may be lower, and falls 4.9 m at most from anything in the forest.
+    fall: (free: 6.0, damage: 9.0, down: 3.5),
     // How close the hero has to be to an ancient seed and to the heart of the forest, and to an enemy so that Enter strikes at it
     // instead of leaping to a vine. If the pointer rests on the enemy, the reach of the weapon counts as well. And to a person of the
     // village, so that Enter talks to her. Whoever clicks on her stops `beside` metres before her.

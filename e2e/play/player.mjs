@@ -2,7 +2,7 @@
 // never for a time, so it plays on a slow machine as well.
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
-  along, angleOf, brief, failureOf, flatDistance, heading, minus, nextVine, plus, times, turnBetween, turned, viewAngle,
+  along, angleOf, brief, failureOf, flatDistance, heading, minus, nearestLadder, nextVine, plus, times, turnBetween, turned, viewAngle,
 } from './helpers.mjs'
 
 /** Pause between two looks at the game. The game itself renews its state every three frames. */
@@ -13,13 +13,19 @@ export const SEEN_FRAMES = 10
 const GRABS_MS = 3000
 /** The part of the canvas in which nothing of the interface covers the forest. */
 const FREE = { left: 0.06, right: 0.94, top: 0.14, bottom: 0.8 }
+/** Pages fly in for a moment before everything on them stands where it stays. */
+const SETTLED_MS = 700
+/** An enemy who is nearer than this and has seen the hero ends his journey (`alone` in assets/data/hero.ron is 20). */
+const NEAR_ENEMY = 22
+/** So many vines, ladders and ways over the ground may lead from one end of the forest to the other. */
+const LEGS = 40
 /** How far the camera turns when the right button drags the forest by one pixel (assets/data/camera.ron), in degrees. */
 const DEGREES_PER_PIXEL = (0.005 * 180) / Math.PI
 
 export class Player {
   /** `patience` multiplies every limit. */
   constructor(driver, texts, patience = 1) {
-    Object.assign(this, { driver, texts, patience, state: null, notes: [], held: new Set() })
+    Object.assign(this, { driver, texts, patience, state: null, notes: [], held: new Set(), walks: 0 })
     /** Which way the camera turns when the right button drags to the right: 1 or -1. Found out by trying. */
     this.dragSense = 1
   }
@@ -124,7 +130,7 @@ export class Player {
 
   label(name) {
     const label = this.texts[name]
-    if (!label) throw new Error(`assets/i18n/it has no text ${name}`)
+    if (!label) throw new Error(`the game has no text ${name}`)
     return label
   }
 
@@ -146,6 +152,60 @@ export class Player {
         if (!button || !isTime(state)) return
         await this.click(button.at)
         isClicked = true
+      },
+    })
+  }
+
+  /** Opens a page with its key, or with an entry of the page that is shown, and waits until it stands still. */
+  async openPage(how, title) {
+    // The entry of a page may be called like the page itself.
+    const isOpen = state => state.phase === 'Paused' && Boolean(this.find(state, title)) && !this.find(state, 'pausa-salva')
+    if (this.texts[how]) await this.choose(how, `the page ${title}`, isOpen)
+    else await this.pressUntil(how, `the page ${title}`, isOpen)
+    await sleep(SETTLED_MS)
+    return this.look()
+  }
+
+  /** Back to the forest, one page after the other. */
+  async closePages(limit) {
+    return this.pressUntil('Escape', 'the forest', state => state.phase === 'Running', limit)
+  }
+
+  // The village
+
+  /** Goes to somebody with clicks on her, and asks her with Enter to talk. */
+  async meet(who) {
+    const isWithHer = state => state.action?.toLowerCase() === `talk(${who})`
+    const [isTime, isEnter] = [this.nowAndThen({ milliseconds: 3500 }), this.nowAndThen({ milliseconds: 900, frames: 10 })]
+    return this.until(`${who} to speak`, state => state.phase === 'Talking', {
+      seconds: 60,
+      meanwhile: async state => {
+        if (isWithHer(state)) {
+          if (isEnter(state)) await this.press('Enter')
+          return
+        }
+        if (state.hero.way.startsWith('Vine')) return this.dismount()
+        if (!isTime(state)) return
+        const person = state.people.find(({ id }) => id.toLowerCase() === who)
+        if (!person) throw new Error(`${who} is not in the village, only ${state.people.map(({ id }) => id).join(', ') || 'nobody'}`)
+        const at = await this.turnTo(plus(person.at, [0, 1.1, 0]))
+        if (at) await this.click(at)
+        // Something of the interface covers her, or she stands behind the camera. On the way that changes; whoever does not get there tries again.
+        else await this.runTo(person.at, { near: 3, seconds: 8, isEnough: isWithHer }).catch(() => {})
+      },
+    })
+  }
+
+  /** Listens until the talk is over. Wherever one of these answers can be chosen it is, otherwise Enter goes on. */
+  async hear(answers = []) {
+    const isTime = this.nowAndThen({ milliseconds: 800, frames: 12 })
+    return this.until('the end of the talk', state => state.phase !== 'Talking', {
+      seconds: 60,
+      meanwhile: async state => {
+        if (!isTime(state)) return
+        const answer = answers.map(name => this.find(state, name)).find(Boolean)
+        if (answer) await this.click(answer.at)
+        else await this.press('Enter')
       },
     })
   }
@@ -216,19 +276,20 @@ export class Player {
    * `isEnough` ends the run earlier.
    */
   async runTo(goal, { near = 1.5, seconds = 60, isEnough = () => false } = {}) {
-    let stand = { at: this.state.hero.at, since: Date.now() }
+    let stand = { at: this.state.hero.at, since: Date.now(), detours: 0 }
     let detour = { angle: 50, until: 0 }
     const state = await this.until(`the hero to reach ${goal.map(value => Math.round(value))}`,
       state => !state.hero || flatDistance(state.hero.at, goal) < near || isEnough(state), {
         seconds,
         meanwhile: async ({ hero }) => {
           const now = Date.now()
-          if (flatDistance(hero.at, stand.at) > 0.5) stand = { at: hero.at, since: now }
+          if (flatDistance(hero.at, stand.at) > 0.5) stand = { at: hero.at, since: now, detours: 0 }
           else if (now - stand.since > 700 * this.patience) {
             detour = { angle: detour.angle > 0 ? -detour.angle - 10 : -detour.angle + 10, until: now + 1000 }
-            stand = { at: hero.at, since: now }
+            stand = { at: hero.at, since: now, detours: stand.detours + 1 }
             // Held down, the button leads to the rim of a platform and no farther. A new click gets him down, or onto a vine.
             await this.run(false)
+            if (stand.detours % 3 === 0 && !this.isHigh()) return this.walkAway()
           }
           const direction = turned(heading(hero.at, goal), now < detour.until ? detour.angle : 0)
           await this.pointAhead(direction, Math.min(7, Math.max(1, flatDistance(hero.at, goal))))
@@ -237,6 +298,16 @@ export class Player {
       })
     await this.run(false)
     return state
+  }
+
+  /**
+   * Off a stone. On top of one that is higher than half a metre no journey begins, and neither the pointer nor a roll leads away, because
+   * crates/nav finds no way down from there. The keys do, every time another one.
+   */
+  async walkAway() {
+    this.note(`stuck at ${this.state.hero.at.map(value => value.toFixed(1)).join(' ')} and walks away by key`)
+    await this.press(['KeyW', 'KeyD', 'KeyS', 'KeyA'][this.walks++ % 4], 900)
+    await this.frames(20)
   }
 
   /**
@@ -306,6 +377,40 @@ export class Player {
   }
 
   /**
+   * From platform to platform over so many vines, without the ground in between. Whoever gets down to the ground, perhaps because a ladder hung
+   * before the vine he meant, climbs up again and begins to count anew.
+   */
+  async swings(count) {
+    for (let tries = 1; ; tries++) {
+      const used = await this.swingsInARow(count)
+      if (used.length === count) {
+        this.note(`vines ${used.join(', ')} without touching the ground`)
+        return this.state
+      }
+      if (tries === 3) throw new Error(`the hero came down to the ground ${tries} times, now after ${used.length} vines (${used.join(', ')})`)
+      this.note(`came down to the ground after ${used.length} vines and begins once more`)
+      await this.climb(nearestLadder(this.state))
+    }
+  }
+
+  /** So many vines, or those before the one that led to the ground. */
+  async swingsInARow(count) {
+    const level = this.state.hero.at[1]
+    const used = []
+    while (used.length < count) {
+      const { hero, vines, places } = this.state
+      // Towards the highest seed, the one on the platforms, so that the way goes on.
+      const goal = places.seeds.toSorted((a, b) => b[1] - a[1])[0]
+      const vine = nextVine(vines, hero.at, goal, new Set(used))
+      if (!vine) throw new Error(`no further vine near ${hero.at.map(value => value.toFixed(1))} after ${used.length} vines`)
+      const { hero: landed } = await this.swing(vine, { isHidden: used.length > 0 })
+      if (landed.at[1] < level - 5) break
+      used.push(vine.index)
+    }
+    return used
+  }
+
+  /**
    * Lets go of a vine at the end of its swing, where the next platform is. Without a direction, at either end. A flight may lead to
    * another vine, which the hero catches by himself on the easiest level: then he gets off that one too.
    */
@@ -337,7 +442,7 @@ export class Player {
    */
   async travel(goal, { near = 1.5, isEnough = () => false } = {}) {
     const used = new Set()
-    for (let legs = 0; legs < 15; legs++) {
+    for (let legs = 0; legs < LEGS; legs++) {
       if (this.state.phase === 'Fallen') await this.getUp()
       if (this.state.hero.way.startsWith('Vine')) await this.dismount()
       const { hero, vines } = this.state
@@ -363,6 +468,30 @@ export class Player {
       }
     }
     throw new Error(`no way to ${goal.map(value => Math.round(value))}. Now: ${brief(this.state)}`)
+  }
+
+  /**
+   * A long way that he goes by himself. `setOut` sends him, with a key or with a click on a page. Whoever attacks him ends the journey: then he
+   * fights and sets out again, and after a defeat as well. Where the game says that no way begins, he first walks away from there.
+   */
+  async journey(what, setOut, isThere, { seconds = 300 } = {}) {
+    const isTime = this.nowAndThen({ milliseconds: 2500 })
+    const isAttacked = state => state.enemies.some(({ life, distance }) => life[0] > 0 && distance < NEAR_ENEMY)
+    return this.until(what, state => Boolean(state.hero) && isThere(state), {
+      seconds,
+      meanwhile: async state => {
+        if (typeof state.journey === 'number') return
+        if (state.phase === 'Fallen') return this.getUp()
+        // Where the journey has ended he may still hang on a vine.
+        if (state.phase === 'Running' && state.hero.way.startsWith('Vine')) return this.dismount()
+        if (state.phase === 'Running' && isAttacked(state)) {
+          return this.fight(state => isThere(state) || (state.phase === 'Running' && !state.hero.way.startsWith('Vine') && !isAttacked(state)))
+        }
+        if (!isTime(state)) return
+        if (state.phase === 'Running' && this.find(state, 'viaggio-fermo')) await this.walkAway()
+        await setOut(state)
+      },
+    })
   }
 
   /** After a defeat: from the last altar. */
@@ -425,6 +554,16 @@ export class Player {
         await this.travel(place, { near: 1.2, isEnough: state => isOffered(state) || isAttacked(state) })
       },
     })
+  }
+
+  /** The test hooks put the hero on the ground at a place on the map, whose height nobody knows here. */
+  async land([x, , z]) {
+    const isThere = ({ hero, phase }) => phase === 'Running' && hero.is_on_ground && flatDistance(hero.at, [x, 0, z]) < 6
+    // Above the ground everywhere in the forest, and below the platforms. The second leap is a short one, so that nobody is hurt by it.
+    await this.driver.send({ teleport: [x, 14, z] })
+    const { hero } = await this.until('the ground below him', ({ hero }) => hero.height < 1 && flatDistance(hero.at, [x, 0, z]) < 8, { seconds: 15 })
+    await this.driver.send({ teleport: [x, hero.at[1] + 0.5, z] })
+    return this.until('the hero on the ground', isThere, { seconds: 15 })
   }
 
   /** The test hooks bring the hero near a place, because the way there would take minutes. Only for the way to the ending. */

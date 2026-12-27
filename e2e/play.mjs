@@ -5,13 +5,14 @@
 // Usually started by `cargo xtask e2e`, which builds what it needs. A picture and the state after every step, and one report.json,
 // go to artifacts/B/play/<browser>/. Assertions look only at the state of the game, never at pixels. A run has not passed either if the
 // game reports an error in its log.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { brief, complaintsOf, failureOf, readTexts } from './play/helpers.mjs'
+import { brief, complaintsOf, failureOf, landmark } from './play/helpers.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
+import { LOCALES, textsIn } from './play/language.mjs'
 import { Player } from './play/player.mjs'
 import { FILMS } from './play/films.mjs'
 import { GALLERY } from './play/gallery.mjs'
@@ -20,17 +21,20 @@ import { BROWSERS, serveFolder } from './tools/browser.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const exe = process.platform === 'win32' ? '.exe' : ''
+/** Words in lines that fit beside the names of the options. */
+const wrapped = words => words.join(', ').replace(/(.{1,95})(, |$)/g, '\n                      $1$2').trimEnd()
 const USAGE = `Usage: node e2e/play.mjs [options]
   --browser NAME      ${BROWSERS.join(', ')} or all: chrome, brave and firefox (default: chrome)
                       webkit: the engine of Safari, on Linux from an installed snap (e2e/play/webkit.mjs)
   --desktop           play the desktop program instead, started with --remote
   --lan               open the page as another device in the home network does: a browser trusts plain http less there
   --hero ID           ambra, toro, iara or zeno (default: another one for every browser)
+  --language CODE     ${Object.keys(LOCALES).join(', ')}: what the browser asks for and the game then speaks (default: it)
   --web FOLDER        website with the test hooks (default: dist/e2e)
   --server PROGRAM    thespade-server; "none": a plain file server, where nothing can be saved (default: the release build)
   --program PROGRAM   desktop program with the feature testhooks (default: target/debug/thespade)
   --until STEP        stop after this step
-  --only STEP,STEP    leave out all other steps
+  --only STEP,STEP    leave out all other steps. In their order: ${wrapped(STEPS.map(({ name }) => name))}
   --ending            play on to the ending as well
   --gallery           instead of all this: every hero with both weapons and both powers, in pictures
   --films             instead of all this: how the hero runs, swings and fights, every page of the menu, an ambush, the ending
@@ -42,7 +46,7 @@ const USAGE = `Usage: node e2e/play.mjs [options]
 const { values: options } = parseArgs({
   options: {
     browser: { type: 'string', default: 'chrome' }, desktop: { type: 'boolean', default: false }, hero: { type: 'string' },
-    lan: { type: 'boolean', default: false },
+    language: { type: 'string', default: 'it' }, lan: { type: 'boolean', default: false },
     web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) },
     program: { type: 'string', default: join(ROOT, `target/debug/thespade${exe}`) },
@@ -65,8 +69,18 @@ if (!(patience > 0)) throw new Error(`--patience ${options.patience} is not a nu
 const [width, height] = options.size.split('x').map(Number)
 const density = options.density === undefined ? null : Number(options.density)
 if (density !== null && !(density > 0)) throw new Error(`--density ${options.density} is not a number above 0`)
-const texts = readTexts(...readdirSync(join(ROOT, 'assets/i18n/it')).filter(file => file.endsWith('.ftl'))
-  .map(file => readFileSync(join(ROOT, 'assets/i18n/it', file), 'utf8')))
+const { language } = options
+const texts = textsIn(language)
+if (language !== 'it' && (options.desktop || options.browser === 'webkit')) throw new Error('--language is for browsers other than webkit')
+
+const world = readFileSync(join(ROOT, 'assets/data/world.ron'), 'utf8')
+
+/** The middle of a place of the forest, by the name of its text. */
+function placeOf(name) {
+  const place = landmark(world, name)
+  if (!place) throw new Error(`assets/data/world.ron has no place ${name}`)
+  return place
+}
 
 /** Every hero gets played by somebody. */
 const HEROES = { chrome: 'ambra', brave: 'toro', firefox: 'iara', edge: 'ambra', webkit: 'iara', desktop: 'zeno' }
@@ -83,7 +97,7 @@ async function open(name, folder) {
   if (!existsSync(join(options.web, 'index.html'))) {
     throw new Error(`${options.web} has no website. cargo xtask e2e builds it`)
   }
-  const window = { width, height, density }
+  const window = { width, height, density, locale: LOCALES[language] }
   if (options.server === 'none') {
     const server = await serveFolder(options.web)
     try {
@@ -104,12 +118,12 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), [name, options.lan && 'lan', options.gallery && 'gallery', options.films && 'films'].filter(Boolean).join('-'))
+  const folder = join(resolve(options.out), [name, language !== 'it' && language, options.lan && 'lan', options.gallery && 'gallery', options.films && 'films'].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const hero = options.gallery ? 'all heroes' : options.hero ?? HEROES[name]
-  const report = { player: name, hero, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
-  console.log(`\n${name}, ${hero}`)
+  const report = { player: name, hero, language, patience, version: null, started: new Date().toISOString(), ok: false, steps: [], errors: [], messages: [] }
+  console.log(`\n${name}, ${hero}${language === 'it' ? '' : `, ${language}`}${patience === 1 ? '' : `, every limit ${patience} times as long`}`)
   let opened = null
   try {
     opened = await open(name, folder)
@@ -119,7 +133,7 @@ async function play(name) {
     const player = new (driver.Player ?? Player)(driver, texts, patience)
     let isStopped = false
     for (const [index, step] of steps.entries()) {
-      if ((step.isExtra && !options.ending) || (step.needsServer && !opened.saveElsewhere)) continue
+      if ((step.isExtra && !options.ending) || (step.needsServer && !opened.saveElsewhere) || (step.needs && !driver[step.needs])) continue
       const entry = { name: step.name, about: step.about, result: 'not reached', seconds: null, reason: null, notes: [] }
       report.steps.push(entry)
       const state = isStopped ? null : await player.look().catch(() => player.state)
@@ -129,17 +143,21 @@ async function play(name) {
         continue
       }
       const start = Date.now()
+      const file = join(folder, `${String(index + 1).padStart(2, '0')}-${step.name}`)
       player.notes = entry.notes
+      const picture = name => driver.picture(`${file}-${name}.png`).catch(error => entry.notes.push(`no picture ${name}: ${error.message}`))
       try {
-        await step.play(player, { hero, folder, saveElsewhere: opened.saveElsewhere })
+        await step.play(player, { hero, language, folder, picture, placeOf, saveElsewhere: opened.saveElsewhere })
         entry.result = 'passed'
       } catch (error) {
         entry.result = 'failed'
         entry.reason = error.message
+        await driver.picture(`${file}-failed.png`).catch(() => {})
+        // It may have left a page open. The next steps begin in the forest.
+        if (player.state?.phase === 'Paused') await player.closePages({ seconds: 6 }).catch(() => {})
       }
       entry.seconds = Number(((Date.now() - start) / 1000).toFixed(1))
       await player.letGoOfEverything().catch(() => {})
-      const file = join(folder, `${String(index + 1).padStart(2, '0')}-${step.name}`)
       await player.look().catch(error => {
         // It may also stop right after it has shown what the step waited for.
         entry.result = 'failed'

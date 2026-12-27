@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::WgpuLimits;
 use bevy::window::WindowFocused;
-use ts_i18n::{Value, key};
+use ts_i18n::{Language, Value, key};
 
 use crate::away::AwayPlugin;
 use crate::hole::Holes;
@@ -56,6 +56,18 @@ pub fn window() -> Window {
 pub fn graphics() -> RenderPlugin {
     crate::chip::modest(WgpuLimits::unlimited())
 }
+
+/// The language that the system has, or the one that somebody has given to this app in its settings. A script looks for Italian words.
+pub fn language() -> Language {
+    if cfg!(feature = "testhooks") {
+        return Language::It;
+    }
+    let own = ANDROID_APP.get().and_then(|app| app.config().language());
+    Language::preferred(own.as_deref())
+}
+
+/// Nobody but the game has to know that.
+pub fn speaks(_: Language) {}
 
 /// Before the engine looks for a graphics chip.
 pub fn begin() -> bool {

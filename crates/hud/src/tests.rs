@@ -23,6 +23,7 @@ use super::*;
 mod fingers;
 mod lord;
 mod review;
+mod tongue;
 
 struct Test(App);
 
@@ -69,6 +70,7 @@ impl Test {
 
     /// Before the first picture
     fn loading(mut app: App, id: HeroId, camera: impl Bundle) -> Self {
+        tongue::begin();
         app.add_plugins((ContractsPlugin, HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(
                 std::time::Duration::from_secs(1) / 60,
@@ -353,13 +355,13 @@ fn a_click_on_the_compass_sends_the_hero_to_the_golden_marker() {
     test.set(journey(true));
     assert!(test.shows(looks));
     test.set(journey(false));
-    assert!(test.shows("In viaggio · 245 m") && !test.shows(looks));
+    assert!(test.shows("In viaggio · 245\u{a0}m") && !test.shows(looks));
     test.aim(Some(EnemyKind::DroneSegatore));
     test.play(0.1);
-    assert!(!test.shows("In viaggio · 245 m"), "the enemy stands there");
+    assert!(!test.shows("In viaggio · 245\u{a0}m"), "the enemy stands there");
     test.aim(None);
     test.set(Journey::default());
-    assert!(!test.shows("In viaggio · 245 m"));
+    assert!(!test.shows("In viaggio · 245\u{a0}m"));
 }
 
 /// The judges saw it jump by a quarter of a turn, there and back again, before the first platform.

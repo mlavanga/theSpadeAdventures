@@ -26,7 +26,7 @@ meta-altare = Un Altare
 ## La riga sotto la bussola, mentre l'eroe va da solo verso una meta lontana
 
 viaggio-cerca = Cerco la strada…
-viaggio-verso = In viaggio · { $metri } m
+viaggio-verso = In viaggio · { $metri } m
 
 ## Suggerimenti dei primi minuti, uno alla volta. Il disegno del tasto sta davanti alle parole e fa parte della frase:
 ## «Clic sul terreno per correre». Davanti alla meta e all'Altare c'è invece il loro simbolo. Una riga ha posto per circa
@@ -70,7 +70,7 @@ impara-altare = { $salva ->
 ## Le stesse frasi per chi gioca con le dita, su telefono e tablet. Davanti c'è il disegno del pulsante o di una mano, e la frase è intera.
 ## Una riga ha posto per circa 36 lettere.
 
-tocca-corri = Trascina il pollice a sinistra per correre
+tocca-corri = Trascina il pollice sinistro per correre
 tocca-scala = Tocca una scala di liane per salire
 tocca-liana = Tocca una liana fiorita per afferrarla
 tocca-lascia =
@@ -89,7 +89,7 @@ tocca-linfa = Tocca per bere la Linfa e curarti
 tocca-parla = Tocca per parlare con chi ti sta davanti
 tocca-mappa = Tocca per aprire la mappa
 tocca-scheda = Tocca per vedere il tuo eroe e gli incarichi
-tocca-visuale = Trascina a destra per girare la visuale
+tocca-visuale = Gira la visuale con il pollice destro
 tocca-meta =
     Tocca il segno dorato in alto:
     l'eroe va da solo alla prossima meta.
