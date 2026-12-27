@@ -17,7 +17,8 @@ manifest with the word about the back key (part A, steps 1 and 2), the texts of 
 **Done in the same night:** the trials on virtual phones with Android 16 and 15 (`docs/PHONE.md`, part 5), what Google would send to a phone (the same files as in the `.apk`), version 0.9.0 as a release on GitHub
 (`v0.9.0`), and all pictures of the store in three languages (`store/README.md`; they lie in `dist/store/` of the main folder).
 
-**27 December, afternoon:** version 1.0.0 is a release on GitHub, and its `.aab` for the store lies in `dist/` of the main folder.
+**27 December:** versions 1.0.0 (afternoon) and 1.0.1 (evening) are releases on GitHub, with the packages for Linux and Windows. The `.aab` of 1.0.1 for the store lies in `dist/` of the main folder (`versionCode` 10001; nothing has gone to
+Google yet).
 
 **27 December, 16:05: "I left the google play dev console on both brave and chrome. Publish the android app via chrome dev tools or playwright cli".** So the agent may work in that console, and only there. It needs three things from the owner:
 the door in Chrome (`chrome://inspect/#remote-debugging`, then `playwright-cli attach --cdp=remote-debugging://chrome`), a public e-mail address for the store page, and a yes to ticking Google's declarations and handing over the key.

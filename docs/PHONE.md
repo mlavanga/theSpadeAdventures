@@ -151,14 +151,15 @@ Two things had to be repaired for it:
 
 ## 5. Version 1.0.0 on virtual devices
 
-27 December 2026, on the laptop, with the app of the release built for its processor. No real phone has seen this version yet.
+27 December 2026, on the laptop, with the app of the release built for its processor. No real phone has seen this version yet. Version 1.0.1 from the same evening is the same game on a phone, so only the update to it
+was tried.
 
 | | Result |
 |---|---|
 | Android 15, phones of 1440 x 3120 and 720 x 1480 and a tablet of 3200 x 2136; Android 16, a phone of 1080 x 2400 | start, menu, heroes, new game, running by touch. Home key and return, a dark screen, the back key: the pause and the same place each time, and the saved game is up to date. Android ends the app: *Continua* at the same place. No sound in the background |
 | All pages and ways by touch: the large phone as Ambra, the tablet as Toro, the small phone as Iara | moving, looking, a tap on the ground, both weapons, the leap aside, the talk with Mirta, climbing, four vines, a flask, a fight, a Seed, map, sheet, options, a journey by one tap, *Salva*, *Continua*, a defeat: all 24 steps passed |
 | A call comes | with the ringer on the game pauses about 3 seconds after the phone begins to ring. On a silent phone it goes on while it rings and pauses 1 to 2.5 seconds after the call is taken. The place stays the same |
-| Version 1.0.0 over 0.9.0 | the app is replaced and the saved game stays: same hero, level, place and forest |
+| Version 1.0.0 over 0.9.0, and 1.0.1 over 1.0.0 | the app is replaced and the saved game stays: same hero, level, place and forest |
 | First start (0.9.0) | an English device gets English, one from Mexico Spanish, one from Switzerland with Italian Italian, a German one English. *Opzioni → Lingua* changes it at any time |
 | A tablet that stands upright (0.9.0) | the game lies in the middle and keeps its shape, with black above and below, until somebody turns the tablet |
 | Google Play (0.9.0) | the bundle passes Google's own check. A phone would load 48 MB and get the same files as from GitHub |

@@ -323,10 +323,11 @@ Nothing has to be installed on the Mac. Any computer at home runs the server, fr
 
 `.github/workflows/ci.yml` runs the quick checks on Windows, macOS and Linux and makes the three packages, each as one file to pass on; GitHub wraps
 it in one more ZIP file for the download. It starts only by hand, on GitHub under *Actions*, *CI*, *Run workflow*. On 27 December 2026
-everything passed on Linux and on a Mac, and 91 of 93 steps on Windows: the two others were mistakes of the tests themselves, and are repaired.
+everything passed on all three.
 
 `.github/workflows/try.yml` (*Actions*, *Try*) takes finished packages, those of the latest release or of a run of *CI*, starts server and game on a Windows computer and on a Mac at
-GitHub, goes into the forest with a few keys, once in the window of the game and once in Edge or Safari, and keeps pictures of the screen. `node e2e/tools/try-package.mjs` does the same on any computer at which nobody works.
+GitHub, goes into the forest with a few keys, once in the window of the game and once in Edge or Safari, and keeps pictures of the screen. `node e2e/tools/try-package.mjs` does the same on any computer at which
+nobody works. If a browser shows nothing, `e2e/tools/witness.mjs` finds out what the game has drawn there.
 
 ### What has been tried on which system
 
@@ -337,13 +338,11 @@ game with the same place, level and seeds after a restart, and one lord of the f
 | System | In the browser | Server | Desktop program |
 |---|---|---|---|
 | Linux (Fedora 44, KDE, Wayland) | Played in Chrome 155 (on to the ending), Brave 155 and Firefox 151, in Chrome also through the address for other devices, and by touch at the size of a phone and of a tablet. In each of the three the graphics card was taken away once: half a minute later the hero stood at the same place again. At the pixels of a 4K screen at 200 % only the title was looked at | Used for all of this; also started from the package, unpacked from `TheSpade-linux.tar.gz` into an empty folder and with an empty home folder, and with `Gioca nel browser` in KDE. Not tried in GNOME and other desktops | Played on to the ending (test commands brought the hero to the arena of the lord, to the last two seeds and to the Ceiba), and one fight against each of the three lords; also started from the same unpacked file. In a small Debian 13 the server starts as well |
-| Windows (Server 2025, at GitHub) | Not tried yet | The one of version 1.0.0, as everybody downloads it: starts and gives out the game | The one of version 1.0.0: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That computer has neither graphics card nor sound: nothing is known about both, and nobody has played there |
+| Windows (Server 2025, at GitHub) | Edge, with version 1.0.1: title, menu, hero, difficulty, forest, running, pause by a few real keys; the game was saved when the window was closed, and every picture looks right | The one of version 1.0.1, as everybody downloads it: starts and gives out the game | The one of version 1.0.1, three times: the same way, saved and closed, and every picture looks right. That computer has neither graphics card nor sound: nothing is known about both, and nobody has played there |
 | macOS (26, Apple processor, at GitHub) | Not tried yet, nor Safari itself. Its nearest relative on Linux, GNOME's browser with the same engine WebKit, was played like the others, up to the lord: the same rules for pages, but other graphics and sound underneath | The one of the package from *CI* (1.0.0): starts and gives out the game | The one of the same package: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, and every picture looks right. That Mac is a virtual one: nothing is known about speed and sound, and nobody has played there |
 
 The script moves the pointer by itself. No hand has tried the trackpad yet: `node spikes/s3-input/manual.mjs` checks it in two minutes. Many
 systems switch the trackpad off for a moment after every key, which is made for typing and bad for games; `GUIDE.md` says where to change that.
-
-Edge has not been tried either; it is built on the same engine as Chrome.
 
 **A second laptop**, 26 December 2026: the package of the base game, copied to a Dell Latitude 5480 with Ubuntu 22.04 (GNOME on X11, HD Graphics 630). The desktop program ran
 with 45 to 55 pictures a second in a window of 1844 x 1016, the browser version with about 49 in Chrome 135, and the server answered 20 360 requests in

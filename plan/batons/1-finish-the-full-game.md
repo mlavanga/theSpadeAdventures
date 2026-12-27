@@ -7,7 +7,7 @@ judged by independent agents, repaired, measured, packed for every system, tagge
 
 ## State
 
-**Done on 27 December 2026.** Version 1.0.0, tag `v1.0.0-rc1`. The result with all numbers, and what nobody has tried, is in `docs/FINAL_REPORT.md`; the evidence lies in `artifacts/full/evidence/final/`. What reviewers found
+**Done on 27 December 2026.** Version 1.0.0, tag `v1.0.0-rc1`, and since the same evening 1.0.1 with what the trials on other systems had shown. The result with all numbers, and what nobody has tried, is in `docs/FINAL_REPORT.md`; the evidence lies in `artifacts/full/evidence/final/`. What reviewers found
 and nobody has repaired stands in `docs/BACKLOG.md`. The steps below stay for the next version.
 
 ## Steps
