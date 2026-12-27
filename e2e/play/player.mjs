@@ -25,7 +25,7 @@ const DEGREES_PER_PIXEL = (0.005 * 180) / Math.PI
 export class Player {
   /** `patience` multiplies every limit. */
   constructor(driver, texts, patience = 1) {
-    Object.assign(this, { driver, texts, patience, state: null, notes: [], held: new Set(), walks: 0 })
+    Object.assign(this, { driver, texts, patience, state: null, notes: [], held: new Set() })
     /** Which way the camera turns when the right button drags to the right: 1 or -1. Found out by trying. */
     this.dragSense = 1
   }
@@ -289,7 +289,6 @@ export class Player {
             stand = { at: hero.at, since: now, detours: stand.detours + 1 }
             // Held down, the button leads to the rim of a platform and no farther. A new click gets him down, or onto a vine.
             await this.run(false)
-            if (stand.detours % 3 === 0 && !this.isHigh()) return this.walkAway()
           }
           const direction = turned(heading(hero.at, goal), now < detour.until ? detour.angle : 0)
           await this.pointAhead(direction, Math.min(7, Math.max(1, flatDistance(hero.at, goal))))
@@ -298,16 +297,6 @@ export class Player {
       })
     await this.run(false)
     return state
-  }
-
-  /**
-   * Off a stone. On top of one that is higher than half a metre no journey begins, and neither the pointer nor a roll leads away, because
-   * crates/nav finds no way down from there. The keys do, every time another one.
-   */
-  async walkAway() {
-    this.note(`stuck at ${this.state.hero.at.map(value => value.toFixed(1)).join(' ')} and walks away by key`)
-    await this.press(['KeyW', 'KeyD', 'KeyS', 'KeyA'][this.walks++ % 4], 900)
-    await this.frames(20)
   }
 
   /**
@@ -472,11 +461,13 @@ export class Player {
 
   /**
    * A long way that he goes by himself. `setOut` sends him, with a key or with a click on a page. Whoever attacks him ends the journey: then he
-   * fights and sets out again, and after a defeat as well. Where the game says that no way begins, he first walks away from there.
+   * fights and sets out again, and after a defeat as well. If the game says three times that no way begins, that is a defect of the game: a
+   * player would not get on either.
    */
   async journey(what, setOut, isThere, { seconds = 300 } = {}) {
     const isTime = this.nowAndThen({ milliseconds: 2500 })
     const isAttacked = state => state.enemies.some(({ life, distance }) => life[0] > 0 && distance < NEAR_ENEMY)
+    let refused = 0
     return this.until(what, state => Boolean(state.hero) && isThere(state), {
       seconds,
       meanwhile: async state => {
@@ -488,7 +479,9 @@ export class Player {
           return this.fight(state => isThere(state) || (state.phase === 'Running' && !state.hero.way.startsWith('Vine') && !isAttacked(state)))
         }
         if (!isTime(state)) return
-        if (state.phase === 'Running' && this.find(state, 'viaggio-fermo')) await this.walkAway()
+        if (state.phase === 'Running' && this.find(state, 'viaggio-fermo') && ++refused === 3) {
+          throw new Error(`no way begins at ${state.hero.at.map(value => value.toFixed(1)).join(' ')}. Now: ${brief(state)}`)
+        }
         await setOut(state)
       },
     })

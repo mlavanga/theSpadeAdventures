@@ -91,39 +91,22 @@ test('on a journey he fights whoever stops him, and sets out again', async () =>
   assert.deepEqual(player.deeds, ['sets out', 'dismount', 'fight', 'getUp'])
 })
 
-test('where no way begins, as on top of a stone, he walks away by key and sets out again, never twice in the same direction', async () => {
+test('where no way begins he tries again, and the third time it is a defect of the game', async () => {
   let frame = 0
   const moment = (x, more) => ({
-    screen: 'InGame', phase: 'Running', frame: (frame += 40), enemies: [], journey: null, texts: [], hero: { at: [x, 1.8, 0], way: 'Free' }, ...more,
+    screen: 'InGame', phase: 'Running', frame: (frame += 40), enemies: [], journey: null, texts: [], hero: { id: 'ambra', at: [x, 1.8, 0], way: 'Free', life: [1, 1] }, ...more,
   })
   const refused = { texts: [{ text: 'Di qui non si passa.' }] }
-  const player = playerOf([moment(0), moment(0, refused), moment(0, refused), moment(0, { journey: 40 }), moment(100)])
-  player.nowAndThen = () => () => true
-  player.press = async key => player.deeds.push(key)
-  player.frames = async () => {}
-  await player.journey('the end of the way', () => player.press('KeyG'), ({ hero }) => hero.at[0] > 90)
-  assert.deepEqual(player.deeds, ['KeyG', 'KeyW', 'KeyG', 'KeyD', 'KeyG'])
-  assert.deepEqual(player.notes, Array(2).fill('stuck at 0.0 1.8 0.0 and walks away by key'))
-})
-
-test('whoever does not get on with the button held down walks away by key too, but not from a platform', async () => {
-  for (const [height, walks] of [[0.7, 1], [10, 0]]) {
-    let frame = 0
-    const player = playerOf([])
-    const stone = [0, 1.8, 0]
-    let at = stone
-    player.driver.state = async () => ({ screen: 'InGame', phase: 'Running', frame: frame++, enemies: [], texts: [], hero: { id: 'ambra', at, height, way: 'Free', life: [1, 1] } })
-    player.patience = 0.02
-    player.state = await player.driver.state()
-    player.pointAhead = async () => {}
-    player.run = async () => {}
-    player.walkAway = async () => {
-      player.deeds.push('walks')
-      at = [30, 0, 0]
-    }
-    await player.runTo([30, 0, 0], { seconds: 50 }).catch(error => assert.match(error.message, /in vain/))
-    assert.equal(player.deeds.length, walks, `${height} m above the ground`)
+  const travel = async moments => {
+    const player = playerOf(moments)
+    player.nowAndThen = () => () => true
+    player.press = async key => player.deeds.push(key)
+    await player.journey('the end of the way', () => player.press('KeyG'), ({ hero }) => hero.at[0] > 90)
+    return player
   }
+  const player = await travel([moment(0), moment(0, refused), moment(0, refused), moment(0, { journey: 40 }), moment(100)])
+  assert.deepEqual(player.deeds, ['KeyG', 'KeyG', 'KeyG'])
+  await assert.rejects(travel([moment(0), ...Array(4).fill(moment(0, refused))]), /no way begins at 0\.0 1\.8 0\.0/)
 })
 
 test('whoever comes down to the ground climbs up again, and only vines in a row count', async () => {
