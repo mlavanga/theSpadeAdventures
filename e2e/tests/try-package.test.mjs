@@ -1,15 +1,33 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { WAY, handsOf, tryGame } from '../tools/try-package.mjs'
+import { WAY, handsOf, tryBrowser, tryGame } from '../tools/try-package.mjs'
 
 const skip = process.platform === 'win32'
 
-/** Whoever presses a key or closes the window waits until the game listens, and after a key until it was heard: how busy the computer is does not count. */
+/** Hands without a screen. Whoever presses a key or closes the window waits until the game listens, and after a key until it was heard: how busy the computer is does not count. */
 const PRESS = 'until [ -e "$1/listens" ]; do sleep 0.02; done; kill -USR2 "$2"; until [ -e "$1/heard-$3" ]; do sleep 0.02; done'
 const CLOSE = 'until [ -e "$1/listens" ]; do sleep 0.02; done; kill -TERM "$2"'
+const handsIn = folder => {
+  let presses = 0
+  return {
+    picture: file => ['touch', file],
+    press: (key, hold, id) => ['sh', '-c', PRESS, 'sh', folder, String(id), String(++presses)],
+    close: id => ['sh', '-c', CLOSE, 'sh', folder, String(id)],
+  }
+}
+
+/** A program of this test, in a folder that is taken away afterwards. */
+const programIn = (folder, name, text) => {
+  writeFileSync(join(folder, name), `#!${process.execPath}\n${text}`)
+  chmodSync(join(folder, name), 0o755)
+  return join(folder, name)
+}
+
+const picturesIn = (folder, who, way) => way.filter(({ name }, i) => existsSync(join(folder, `${who}-0${i + 1}-${name}.png`))).length
 
 /**
  * A game that behaves as told, tried with hands that leave a trace of everything they do. Keys come to it as signals: the second one makes it save. It
@@ -19,9 +37,7 @@ async function trial(behaviour) {
   // A game that ends by itself is waited for, but no longer than it takes.
   const way = [{ name: 'start', after: 0 }, { name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: behaviour.endsAtFirstKey ? 60 : 0, key: 'Enter' }, { name: 'forest', after: 0 }]
   const folder = mkdtempSync(join(tmpdir(), 'try-package-'))
-  const program = join(folder, 'game')
-  writeFileSync(program, `#!${process.execPath}
-const { writeFileSync } = require('node:fs')
+  const game = programIn(folder, 'game', `const { writeFileSync } = require('node:fs')
 let keys = 0
 process.on('SIGUSR2', () => {
   if (++keys === 2 && ${!behaviour.savesNothing}) writeFileSync(process.env.THESPADE_STORAGE_FOLDER + '/thespade.db', 'saved')
@@ -33,19 +49,12 @@ console.error(${JSON.stringify(behaviour.says ?? '')})
 setInterval(() => {}, 1000)
 writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
-  chmodSync(program, 0o755)
   const said = []
-  let presses = 0
-  const hands = {
-    game: program,
-    picture: file => ['touch', file],
-    press: (key, hold, id) => ['sh', '-c', PRESS, 'sh', folder, String(id), String(++presses)],
-    close: id => ['sh', '-c', CLOSE, 'sh', folder, String(id)],
-  }
+  const hands = { ...handsIn(folder), game }
   try {
     // Whoever waits for a window that never closes waits half a minute, so there the clock runs faster.
     const wrong = await tryGame({ hands, results: folder, patience: behaviour.staysOpen ? 0.05 : 1, say: line => said.push(line), way })
-    return { wrong, said, pictures: way.filter(({ name }, i) => existsSync(join(folder, `0${i + 1}-${name}.png`))).length }
+    return { wrong, said, pictures: picturesIn(folder, 'game', way) }
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
@@ -73,11 +82,79 @@ test('whatever goes wrong with a package is named', { skip }, async () => {
   }))
 })
 
+/** A port that nobody uses. */
+const freePort = () => new Promise(resolve => {
+  const server = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = server.address()
+    server.close(() => resolve(port))
+  })
+})
+
+/** A server and a browser that behave as told. The second key makes the page save through the server. */
+async function trialInTheBrowser({ savesNothing = false, isPassedOn = false, serves = true, isThere = true }) {
+  const way = [{ name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: 0, key: 'Enter' }, { name: 'forest', after: 0 }]
+  const folder = mkdtempSync(join(tmpdir(), 'try-browser-'))
+  const server = programIn(folder, 'server', `const { writeFileSync } = require('node:fs')
+const [port, data] = ['--port', '--data'].map(name => process.argv[process.argv.indexOf(name) + 1])
+require('node:http').createServer((request, response) => {
+  if (request.url === '/save') writeFileSync(data + '/thespade.db', 'saved')
+  response.writeHead(${serves} ? 200 : 404).end('here')
+}).listen(Number(port), '127.0.0.1')
+`)
+  const browser = programIn(folder, 'browser', `const { writeFileSync } = require('node:fs')
+let keys = 0
+process.on('SIGUSR2', async () => {
+  const key = ++keys
+  if (key === 2 && ${!savesNothing}) await fetch(process.argv[2] + 'save')
+  writeFileSync(${JSON.stringify(folder)} + '/heard-' + key, '')
+})
+process.on('exit', () => writeFileSync(${JSON.stringify(folder)} + '/closed', ''))
+process.on('SIGTERM', () => process.exit())
+setInterval(() => {}, 1000)
+writeFileSync(${JSON.stringify(folder)} + '/listens', '')
+`)
+  // Windows starts the browser itself, a Mac asks another program to do it and then looks for it.
+  const hands = {
+    ...handsIn(folder),
+    server,
+    browse: url => isPassedOn ? ['sh', '-c', '"$1" "$2" & echo $! > "$3"', 'sh', browser, url, join(folder, 'number')] : [isThere ? browser : join(folder, 'nowhere'), url],
+    ...isPassedOn ? { browser: ['cat', join(folder, 'number')] } : {},
+  }
+  try {
+    const said = []
+    const wrong = await tryBrowser({ hands, results: folder, patience: 1, say: line => said.push(line), way, port: await freePort() })
+    return { wrong, said, pictures: picturesIn(folder, 'browser', way) }
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+test('the browser of the system comes as far as the game in its window, however it is started', { skip }, async () => {
+  for (const isPassedOn of [false, true]) {
+    const { wrong, said, pictures } = await trialInTheBrowser({ isPassedOn })
+    assert.deepEqual([wrong, pictures], [[], 3], said.join('\n'))
+  }
+})
+
+test('whatever goes wrong in the browser is named', { skip }, async () => {
+  const cases = [
+    [{ savesNothing: true }, /the game in the browser has saved nothing/],
+    [{ serves: false }, /the server: \/ answers 404 with 4 bytes/],
+    [{ isThere: false }, /the browser does not start: .*ENOENT/],
+  ]
+  await Promise.all(cases.map(async ([behaviour, reason]) => {
+    const { wrong } = await trialInTheBrowser(behaviour)
+    assert.equal(wrong.length, 1, `${JSON.stringify(behaviour)}: ${wrong.join(' | ')}`)
+    assert.match(wrong[0], reason)
+  }))
+})
+
 test('Windows and macOS have hands for every key of the way, and Linux says what it has instead', () => {
   for (const platform of ['win32', 'darwin']) {
-    const { press, picture, close } = handsOf(platform, 'package')
+    const { press, picture, close, browse } = handsOf(platform, 'package')
     for (const { key, hold = 0.09 } of WAY.filter(({ key }) => key)) assert.ok(press(key, hold, 42).join(' ').includes('42'), `${platform}: ${key}`)
     assert.ok(picture('a.png').includes('a.png') && close(42).join(' ').includes('42'))
+    assert.equal(browse('http://127.0.0.1:1/', 'profile').at(-1), 'http://127.0.0.1:1/')
   }
   assert.throws(() => handsOf('linux', 'package'), /cargo xtask dist/)
   // What the script asks of Windows is there.

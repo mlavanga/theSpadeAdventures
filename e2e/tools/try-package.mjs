@@ -1,12 +1,14 @@
-// Tries a finished package on a computer that nobody sits at, the way somebody gets it who has just unpacked it: the server has to give out the game, and
-// the game in its window has to start, take the Enter key, keep a saved game and end when its window is closed. Nothing in the package is made for tests,
-// so the script cannot ask how far the game is: it goes by the clock, and pictures of the whole screen show what there was to see.
+// Tries a finished package on a computer that nobody sits at, the way somebody gets it who has just unpacked it: the server has to give out the game, the
+// game in its window has to start, take the Enter key, keep a saved game and end when its window is closed, and the browser that belongs to the system
+// (Edge, Safari) has to come as far with the page of the server. Nothing in the package is made for tests, so the script cannot ask how far the game is: it
+// goes by the clock, and pictures of the whole screen show what there was to see.
 //
 //   node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N]
 //
 // It presses keys and photographs the whole screen: never start it where somebody works. `.github/workflows/try.yml` starts it on the Windows computers
 // and the Macs of GitHub. They have no graphics card, so everything is slow there, and Windows shows the warning about that.
 import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -52,6 +54,9 @@ export function handsOf(platform, folder) {
       picture: file => windows('picture', file),
       press: (key, hold, id) => windows('press', id, ...KEYS[key].windows, hold),
       close: id => windows('close', id),
+      // With a profile of its own it is a new process, and no page of a first start stands before the game.
+      browse: (url, profile) => [join(process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
+        `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--new-window', url],
     }
   }
   if (platform === 'darwin') {
@@ -65,6 +70,9 @@ export function handsOf(platform, folder) {
         ? ['osascript', ...front(id), ...event(`key down "${key.at(-1).toLowerCase()}"`), '-e', `delay ${hold}`, ...event(`key up "${key.at(-1).toLowerCase()}"`)]
         : ['osascript', ...front(id), ...event(`key code ${KEYS[key].mac}`)],
       close: id => ['osascript', ...front(id), ...event('keystroke "q" using command down')],
+      browse: url => ['open', '-a', 'Safari', url],
+      // `open` only passes the wish on.
+      browser: ['pgrep', '-x', 'Safari'],
     }
   }
   throw new Error('This is for Windows and macOS. On Linux `cargo xtask dist` tries the package.')
@@ -73,62 +81,78 @@ export function handsOf(platform, folder) {
 /** The size of the saved game, 0 if there is none yet. */
 const sizeOf = folder => existsSync(join(folder, 'thespade.db')) ? statSync(join(folder, 'thespade.db')).size : 0
 
-/** Starts the server and asks for the game. Gives the reason why it does not work, or nothing. */
-export async function tryServer(program, results, say) {
-  const log = openSync(join(results, 'server.txt'), 'w')
-  const server = spawn(program, ['--port', String(PORT), '--data', join(results, 'data'), '--config', join(results, 'thespade.toml')],
+/** Starts the server and asks for the game. Gives the reason why it does not work, or nothing, and what stops the server. */
+export async function startServer({ program, results, data, say, port = PORT }) {
+  const log = openSync(join(results, 'server.txt'), 'a')
+  const server = spawn(program, ['--port', String(port), '--data', data, '--config', join(results, 'thespade.toml')],
     { cwd: dirname(program), stdio: ['ignore', log, log], env: { ...process.env, THESPADE_SERVER_BIND: '127.0.0.1' } })
   let failure = null
   server.on('error', error => { failure = `it does not start: ${error.message}` })
-  try {
-    for (const file of FILES) {
-      let answer = null
-      for (const end = Date.now() + 30_000; !answer && !failure && Date.now() < end;) {
-        answer = await fetch(`http://127.0.0.1:${PORT}/${file}`).catch(() => null)
-        if (!answer) await sleep(300)
-      }
-      if (failure) return failure
-      if (!answer) return `no answer for /${file}${server.exitCode === null ? '' : `, and the server has ended with ${server.exitCode}`}`
-      const size = (await answer.arrayBuffer()).byteLength
-      say(`server: /${file} ${answer.status}, ${size} bytes`)
-      if (!answer.ok || size === 0) return `/${file} answers ${answer.status} with ${size} bytes`
-    }
-    return null
-  } finally {
+  // The next one wants the same port.
+  const stop = async () => {
+    if (failure || server.exitCode !== null || server.signalCode) return
+    const over = once(server, 'exit')
     server.kill('SIGINT')
+    await Promise.race([over, sleep(10_000, null, { ref: false })])
+    server.kill('SIGKILL')
+  }
+  for (const file of FILES) {
+    let answer = null
+    for (const end = Date.now() + 30_000; !answer && !failure && Date.now() < end;) {
+      answer = await fetch(`http://127.0.0.1:${port}/${file}`).catch(() => null)
+      if (!answer) await sleep(300)
+    }
+    if (failure) return { failure, stop }
+    if (!answer) return { failure: `no answer for /${file}${server.exitCode === null ? '' : `, and the server has ended with ${server.exitCode}`}`, stop }
+    const size = (await answer.arrayBuffer()).byteLength
+    say(`server: /${file} ${answer.status}, ${size} bytes`)
+    if (!answer.ok || size === 0) return { failure: `/${file} answers ${answer.status} with ${size} bytes`, stop }
+  }
+  return { failure: null, stop }
+}
+
+/** Does what the hands name. Whatever fails is said and does not end the trial: the pictures and the saved game tell whether it mattered. */
+function act(command, what, say) {
+  const { status, stdout, stderr, error } = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 60_000 })
+  if (stdout?.trim()) say(`  ${stdout.trim()}`)
+  if (status !== 0) say(`  ${what} failed: ${String(error?.message ?? stderr).trim().slice(0, 300)}`)
+}
+
+/** Goes the way by the clock: waits, takes a picture, presses the key. Stops as soon as the game has ended by itself. */
+async function follow({ way, name: who, id, hands: { picture, press }, results, saved, patience, say, hasEnded = () => false }) {
+  const begin = Date.now()
+  for (const [i, { name, after, key, hold = 0.09 }] of way.entries()) {
+    for (const until = Date.now() + after * 1000 * patience; !hasEnded() && Date.now() < until;) await sleep(Math.min(200, after * 100))
+    act(picture(join(results, `${who}-${String(i + 1).padStart(2, '0')}-${name}.png`)), 'the picture', say)
+    say(`${who}: ${name} after ${Math.round((Date.now() - begin) / 1000)} s${hasEnded() ? ', but it has ended' : ''}, saved: ${sizeOf(saved)} bytes`)
+    if (hasEnded()) return
+    if (key) act(press(key, hold, id), key, say)
   }
 }
 
-/** Starts the game in its window and goes its way by the clock. Gives everything that went wrong. */
-export async function tryGame({ hands: { game: program, picture, press, close }, results, patience, say, way = WAY }) {
-  const saved = join(results, 'saved')
-  rmSync(saved, { recursive: true, force: true })
-  mkdirSync(saved, { recursive: true })
+/** Nobody has played here yet. */
+function empty(folder) {
+  rmSync(folder, { recursive: true, force: true })
+  mkdirSync(folder, { recursive: true })
+  return folder
+}
+
+const NOTHING_SAVED = 'has saved nothing: it did not get as far as the forest, or the keys did not reach it'
+
+/** Starts the game in its window and goes its way. Gives everything that went wrong. */
+export async function tryGame({ hands, results, patience, say, way = WAY }) {
+  const saved = empty(join(results, 'saved'))
   const log = openSync(join(results, 'game.txt'), 'w')
   const wrong = []
-  const act = (command, what) => {
-    const { status, stdout, stderr, error } = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 60_000 })
-    if (stdout?.trim()) say(`  ${stdout.trim()}`)
-    if (status !== 0) say(`  ${what} failed: ${String(error?.message ?? stderr).trim().slice(0, 300)}`)
-    return status === 0
-  }
   const begin = Date.now()
-  const game = spawn(program, [], { cwd: dirname(program), stdio: ['ignore', log, log], env: { ...process.env, THESPADE_STORAGE_FOLDER: saved, THESPADE_SETTINGS_VOLUME: '0.0' } })
+  const game = spawn(hands.game, [], { cwd: dirname(hands.game), stdio: ['ignore', log, log], env: { ...process.env, THESPADE_STORAGE_FOLDER: saved, THESPADE_SETTINGS_VOLUME: '0.0' } })
   let end = null
   game.on('exit', (code, signal) => { end ??= { code, signal, after: Math.round((Date.now() - begin) / 1000) } })
   game.on('error', error => { end ??= { code: null, signal: error.message, after: 0 } })
   const told = ({ code, signal }) => code === null ? `by ${signal}` : `with exit code ${code}`
-  for (const [i, { name, after, key, hold = 0.09 }] of way.entries()) {
-    for (const until = Date.now() + after * 1000 * patience; !end && Date.now() < until;) await sleep(Math.min(200, after * 100))
-    act(picture(join(results, `${String(i + 1).padStart(2, '0')}-${name}.png`)), 'the picture')
-    say(`game: ${name} after ${Math.round((Date.now() - begin) / 1000)} s${end ? ', but it has ended' : ''}, saved: ${sizeOf(saved)} bytes`)
-    if (end) {
-      wrong.push(`the game ended by itself after ${end.after} s ${told(end)}`)
-      return wrong
-    }
-    if (key) act(press(key, hold, game.pid), key)
-  }
-  act(close(game.pid), 'closing the window')
+  await follow({ way, name: 'game', id: game.pid, hands, results, saved, patience, say, hasEnded: () => Boolean(end) })
+  if (end) return [`the game ended by itself after ${end.after} s ${told(end)}`]
+  act(hands.close(game.pid), 'closing the window', say)
   for (const until = Date.now() + 30_000 * patience; !end && Date.now() < until;) await sleep(200)
   if (!end) {
     wrong.push('the game does not end when its window is closed')
@@ -137,10 +161,36 @@ export async function tryGame({ hands: { game: program, picture, press, close },
     say(`game: closed, it ended ${told(end)}`)
     if (end.code !== 0) wrong.push(`the game ended ${told(end)} when its window was closed`)
   }
-  if (!sizeOf(saved)) wrong.push('the game has saved nothing: it did not get as far as the forest, or the keys did not reach it')
+  if (!sizeOf(saved)) wrong.push(`the game ${NOTHING_SAVED}`)
   const said = stripVTControlCharacters(readFileSync(join(results, 'game.txt'), 'utf8')).split(/\r?\n/)
   for (const fault of [...said.filter(line => line.includes('panicked at')), ...complaintsOf(said).faults]) wrong.push(`the game reports: ${fault.slice(0, 300)}`)
   return wrong
+}
+
+/** Opens the page of the server in the browser of the system and goes the same way there. The game is saved by the server, so that is where to look. */
+export async function tryBrowser({ hands, results, patience, say, way = WAY, port = PORT }) {
+  const saved = empty(join(results, 'browser-data'))
+  const { failure, stop } = await startServer({ program: hands.server, results, data: saved, say, port })
+  try {
+    if (failure) return [`the server: ${failure}`]
+    const [program, ...words] = hands.browse(`http://127.0.0.1:${port}/`, empty(join(results, 'profile')))
+    const opened = spawn(program, words, { stdio: 'ignore' })
+    let id = opened.pid
+    let missing = null
+    opened.on('error', error => { missing = error.message })
+    for (const end = Date.now() + 30_000; hands.browser && Date.now() < end;) {
+      id = Number(spawnSync(hands.browser[0], hands.browser.slice(1), { encoding: 'utf8' }).stdout?.split('\n')[0])
+      if (id) break
+      await sleep(300)
+    }
+    await sleep(100)
+    if (missing || !id) return [`the browser does not start${missing ? `: ${missing}` : ''}`]
+    await follow({ way, name: 'browser', id, hands, results, saved, patience, say })
+    act(hands.close(id), 'closing the browser', say)
+    return sizeOf(saved) ? [] : [`the game in the browser ${NOTHING_SAVED}`]
+  } finally {
+    await stop()
+  }
 }
 
 async function main() {
@@ -148,11 +198,14 @@ async function main() {
   if (positionals.length !== 2 || !(Number(values.patience) > 0)) throw new Error('Usage: node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N]')
   const [folder, results] = positionals.map(path => resolve(path))
   mkdirSync(results, { recursive: true })
+  rmSync(join(results, 'server.txt'), { force: true })
   const begin = Date.now()
   const say = text => console.log(`[${String(Math.round((Date.now() - begin) / 1000)).padStart(4)} s] ${text}`)
   const hands = handsOf(process.platform, folder)
-  const failure = await tryServer(hands.server, results, say)
-  const wrong = [...failure ? [`the server: ${failure}`] : [], ...await tryGame({ hands, results, patience: Number(values.patience), say })]
+  const { failure, stop } = await startServer({ program: hands.server, results, data: empty(join(results, 'data')), say })
+  await stop()
+  const trial = { hands, results, patience: Number(values.patience), say }
+  const wrong = [...failure ? [`the server: ${failure}`] : [], ...await tryGame(trial), ...failure ? [] : await tryBrowser(trial)]
   for (const file of ['server.txt', 'game.txt']) console.log(`\n-- ${file}\n${readFileSync(join(results, file), 'utf8').slice(-3000)}`)
   writeFileSync(join(results, 'report.json'), JSON.stringify({ system: process.platform, wrong }, null, 2))
   console.log(wrong.length ? `\nWRONG:\n  ${wrong.join('\n  ')}` : '\nThe package works on this computer.')

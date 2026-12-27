@@ -71,7 +71,7 @@ jobs:
           ls "package/TheSpade-$SYSTEM"
           echo "is_there=yes" >> "$GITHUB_OUTPUT"
       # What the script says comes to the page of the run as well.
-      - name: Start the server and the game
+      - name: Start the server, the game and the browser of the system
         if: steps.package.outputs.is_there
         env:
           PATIENCE: ${{ inputs.patience }}

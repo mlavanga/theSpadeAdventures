@@ -326,7 +326,7 @@ it in one more ZIP file for the download. It starts only by hand, on GitHub unde
 everything passed on Linux and on a Mac, and 91 of 93 steps on Windows: the two others were mistakes of the tests themselves, and are repaired.
 
 `.github/workflows/try.yml` (*Actions*, *Try*) takes finished packages, those of the latest release or of a run of *CI*, starts server and game on a Windows computer and on a Mac at
-GitHub, goes into the forest with a few keys and keeps pictures of the screen. `node e2e/tools/try-package.mjs` does the same on any computer at which nobody works.
+GitHub, goes into the forest with a few keys, once in the window of the game and once in Edge or Safari, and keeps pictures of the screen. `node e2e/tools/try-package.mjs` does the same on any computer at which nobody works.
 
 ### What has been tried on which system
 
