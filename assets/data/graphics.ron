@@ -81,7 +81,7 @@
     glow: (from: 0.65, strength: 0.40, wide: 0.060),
 
     // How many of them are around the camera where `air` is 1.
-    in_the_air: (shafts: 48, pollen: 260, leaves: 40),
+    in_the_air: (shafts: 48, pollen: 260, leaves: 40, fireflies: 40),
 
     // A humid morning. Colours are linear light, before exposure and tone mapping.
     light: (

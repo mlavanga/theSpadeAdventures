@@ -130,6 +130,8 @@ pub struct InTheAir {
     pub shafts: usize,
     pub pollen: usize,
     pub leaves: usize,
+    /// Only in their hollow.
+    pub fireflies: usize,
 }
 
 /// The light of the forest. The materials and the engine's own lights are made from the same numbers.

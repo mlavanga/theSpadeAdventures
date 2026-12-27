@@ -46,9 +46,8 @@ pub struct Numbers {
     hollow: Vec4,
 }
 
-/// The place with the fireflies, how many there are, and how far from its middle they fly, as a share of its radius.
+/// The place with the fireflies, and how far from its middle they fly, as a share of its radius.
 const HOLLOW: &str = "luogo-lucciole";
-const FIREFLIES: usize = 40;
 const CLOSE: f32 = 0.65;
 
 impl Material for AirMaterial {
@@ -194,7 +193,7 @@ fn fill(
     shapes.cards(Piece::Shaft, counts.shafts, &mut rng);
     shapes.cards(Piece::Pollen, counts.pollen, &mut rng);
     shapes.cards(Piece::Leaf, counts.leaves, &mut rng);
-    shapes.cards(Piece::Firefly, FIREFLIES, &mut rng);
+    shapes.cards(Piece::Firefly, counts.fireflies, &mut rng);
     commands.spawn((
         Name::new("Air"),
         Mesh3d(meshes.add(shapes.into_mesh())),
@@ -267,10 +266,11 @@ mod tests {
         app.update();
         let mut air = app.world_mut().query::<(&Mesh3d, &MeshMaterial3d<AirMaterial>)>();
         assert_eq!(air.iter(app.world()).count(), 1, "one mesh for all that is in the air");
-        assert!((20..=40).contains(&FIREFLIES));
+        let fireflies = graphics().in_the_air.fireflies;
+        assert!((20..=40).contains(&fireflies));
         let mut shapes = Shapes::default();
-        shapes.cards(Piece::Firefly, FIREFLIES, &mut Rng::new(1, "test"));
-        assert_eq!(shapes.indices.len(), 6 * FIREFLIES);
+        shapes.cards(Piece::Firefly, fireflies, &mut Rng::new(1, "test"));
+        assert_eq!(shapes.indices.len(), 6 * fireflies);
     }
 
     /// How often materials of this kind have changed since the last time.
