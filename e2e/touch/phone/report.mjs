@@ -67,6 +67,12 @@ const wrap = (text, indent = '    ') => {
   return [...lines, line].map((line, i) => (i ? indent : begin) + line).join('\n')
 }
 
+/** After a line break comes a command. That one stays in one piece, so that somebody can copy it. */
+const withCommand = text => {
+  const [words, ...commands] = text.split('\n')
+  return [wrap(`  ${words}`), ...commands.map(command => `    ${command}`)].join('\n')
+}
+
 const pad = (value, width) => String(value ?? '-').padStart(width)
 const size = pixels => (pixels ? `${pixels[0]}x${pixels[1]}` : '-')
 const minutes = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
@@ -119,7 +125,7 @@ export function reportOf(found) {
   say('')
 
   if (found.pictures?.length) say('PICTURES in this folder', wrap(`  ${found.pictures.join(', ')}`), '')
-  if (found.after?.length) say('AFTERWARDS', ...found.after.map(text => wrap(`  ${text}`)), '')
+  if (found.after?.length) say('AFTERWARDS', ...found.after.map(withCommand), '')
   say('All numbers: run.json. The log of the game: log.txt.')
   return `${lines.join('\n')}\n`
 }

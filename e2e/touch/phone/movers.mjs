@@ -13,6 +13,7 @@
 // Whatever goes wrong is an error with a sentence that says what.
 import { flatDistance, heading, nextVine, plus, times } from '../../play/helpers.mjs'
 import { byTouch } from '../../play/touch.mjs'
+import { GameOver } from './hand.mjs'
 
 const isRunning = state => state?.screen === 'InGame' && state.phase === 'Running' && state.hero
 const isAlive = ({ life }) => life[0] > 0
@@ -50,7 +51,8 @@ class Keys {
       const goal = goals[this.leg % goals.length] ?? plus(from, [0, 0, -30])
       // A piece of the way only: whoever stands in front of a wall takes another direction soon.
       const piece = plus(from, times(heading(from, goal), 30))
-      await this.player.runTo(piece, { near: 3, seconds: 12, isEnough: state => over(end)() || !isRunning(state) }).catch(() => { this.leg++ })
+      await this.player.runTo(piece, { near: 3, seconds: 12, isEnough: state => over(end)() || !isRunning(state) })
+        .catch(error => { if (error instanceof GameOver) throw error; this.leg++ })
       metres += flatDistance(this.state.hero?.at ?? from, from)
       this.leg += flatDistance(this.state.hero?.at ?? from, from) < 4 ? 1 : 0
     }

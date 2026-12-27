@@ -6,6 +6,7 @@ import { flatDistance, plus } from '../../play/helpers.mjs'
 import { ACTIVITY, APP } from './adb.mjs'
 import { Game } from './game.mjs'
 import { GameOver, Hand } from './hand.mjs'
+import { Keeper, wayBack } from './keeper.mjs'
 import { MOVERS } from './movers.mjs'
 import {
   batteryOf, chipOf, complaintsOf, exitsOf, heatOf, lineOf, memoryOf, propertiesOf, ratesOf, rowOf, screenOf, shownOf,
@@ -25,6 +26,7 @@ export class Tour {
     this.began = Date.now()
     this.game = new Game(phone)
     this.hand = new Hand(phone, this.game, texts, { patience, tempo })
+    this.keeper = new Keeper(phone)
     this.mover = new (typeof mover === 'string' ? MOVERS[mover] : mover)(this.hand)
     this.found = {
       started: new Date().toLocaleString('sv-SE'), seconds: 0, device: {}, app: {}, starts: [], paces: [], memory: [], heat: [], rest: null,
@@ -36,10 +38,22 @@ export class Tour {
     this.step = null
     /** A process that this script has ended itself is no crash. */
     this.isEnding = false
-    /** The game does not start: nothing else can be tried. */
+    /** The game does not start, or must not go on: nothing else can be tried. */
     this.isHopeless = false
     /** What the script changes on the phone, and what it was before. */
     this.settings = []
+    this.isInstalled = false
+    /** Whether the installation ended without a word from Android, so that nobody knows which app is there. */
+    this.isUnclear = false
+    /** From then on the saved game in the app is one of this script. */
+    this.hasPlayed = false
+    /** Whether the game has found a saved one before. If not, there were options at most. */
+    this.hadGame = false
+    this.stopping = new AbortController()
+  }
+
+  get isStopped() {
+    return this.stopping.signal.aborted
   }
 
   get seconds() {
@@ -52,7 +66,7 @@ export class Tour {
   }
 
   pause(milliseconds) {
-    return sleep(milliseconds * this.tempo)
+    return sleep(milliseconds * this.tempo, undefined, { signal: this.stopping.signal })
   }
 
   proves(text) {
@@ -84,6 +98,42 @@ export class Tour {
 
   // The beginning and the end
 
+  /**
+   * Everything from the first installation to the report, which it returns. `copy`: a folder with a saved game, which goes to the phone instead of all
+   * steps. `isChosen`: somebody has named the steps, so none of them is an extra.
+   */
+  async run({ app, player = null, steps, copy = null, isChosen = false }) {
+    const { phone } = this
+    try {
+      await this.prepare(app)
+      if (copy && !this.isStopped) await this.keeper.bring(copy)
+      for (const step of copy ? [] : steps) {
+        if (this.isHopeless || this.isStopped) break
+        if (!isChosen && step.isExtra && this.left < step.seconds * 1.5) continue
+        if (this.left < step.seconds * (phone.isEmulator ? 0.5 : 0.8)) {
+          this.leaveOut(step)
+          continue
+        }
+        await phone.unlock(5)
+        await this.play(step)
+      }
+      if (!copy && !this.isHopeless && !this.isStopped) await this.finish()
+    } catch (error) {
+      if (!this.isStopped) this.fail(this.step ?? 'beginning', error.message)
+    }
+    await this.giveBack(player)
+    await this.close()
+    return this.write()
+  }
+
+  /** Ends `run` before its time: whatever goes on finds the game gone, nothing new begins, and everything is put back. */
+  stop() {
+    this.isEnding = true
+    this.stopping.abort()
+    this.phone.giveUp()
+    this.game.close()
+  }
+
   /** Changes a setting of the phone for as long as the script runs. */
   async set(table, name, value) {
     const before = await this.phone.shell(`settings get ${table} ${name}`)
@@ -103,7 +153,11 @@ export class Tour {
     found.app['app for tests'] = `${app}, ${new Date(statSync(app).mtimeMs).toLocaleString('sv-SE')}`
     await this.measureHeat('at the beginning')
     this.say(`[${this.clock()}] ${found.device.name}; installing ${app}`)
-    await phone.install(app)
+    await phone.install(app).catch(error => {
+      this.isUnclear = error.fault === 'install'
+      throw error
+    })
+    this.isInstalled = true
     await this.keepGame()
   }
 
@@ -113,13 +167,13 @@ export class Tour {
     try {
       await this.setLevel('auto')
       const { places } = this.hand.state
-      if (places && !this.hasKept) {
+      if (places && !this.keeper.isKept) {
         await this.mover.rest()
         await this.game.send({ teleport: plus(places.start, [0, 0.5, 0]) })
         await this.stand()
         await this.save()
       }
-    } catch (error) { this.fail('end', error.message) }
+    } catch (error) { if (!this.isStopped) this.fail('end', error.message) }
     await this.measureHeat('at the end')
     await this.measureMemory('at the end')
   }
@@ -134,16 +188,19 @@ export class Tour {
       saving === 'Idle' && saved?.place && flatDistance(saved.place, hero.at) < 1)
   }
 
-  /** The settings, the saved game, and the app for players if there is one. */
+  /** The saved game, the app for players if there is one, and the settings. */
   async giveBack(player) {
     const { phone, found } = this
-    await this.end('force-stop')
-    await this.giveBackGame()
-    if (player) {
-      this.say(`[${this.clock()}] the app for players over the one for tests`)
-      const problem = await phone.install(player, 5).then(() => null, error => error.message)
-      found.after.push(problem ? `The app for players is NOT on the phone: ${problem}` : 'The app for players is on the phone.')
-      if (!problem) await this.showPlayers()
+    if (this.isUnclear) {
+      found.after.push('Nothing was played: the saved game on the phone is as it was.')
+      if (player) found.after.push(`Should the app for tests be there all the same, this puts the one for players over it:\nadb install -r ${player}`)
+    } else if (!this.isInstalled) found.after.push('Nothing was installed: the app on the phone and its saved game are as they were.')
+    else {
+      // The cable may be out. Then this says so and waits, but not if somebody is in a hurry.
+      if (!this.isStopped) await phone.unlock(5).catch(() => {})
+      await this.end('force-stop')
+      if (!await this.giveBackGame()) found.after.push('The app for tests stays on the phone: only that one lets a saved game in.')
+      else if (player) await this.installPlayers(player)
     }
     const kept = []
     for (const { table, name, before } of this.settings) {
@@ -154,6 +211,22 @@ export class Tour {
     }
     if (kept.length) this.fail('end', `NOT as it was on the phone: ${kept.join(', ')}`)
     else if (this.settings.length) found.after.push(`Settings of the phone are as they were: ${this.settings.map(({ name, before }) => `${name} "${before}"`).join(', ')}.`)
+  }
+
+  /** The app for players over the one for tests, in which the saved game lies by then. Whoever stops the script does not want to wait for that. */
+  async installPlayers(player) {
+    const { phone, found, keeper } = this
+    if (!this.isStopped) this.say(`[${this.clock()}] the app for players over the one for tests`)
+    const problem = await phone.install(player, 5, true).then(() => null, error => error.message)
+    if (!problem) {
+      found.after.push('The app for players is on the phone.')
+      await this.showPlayers().catch(() => {})
+    } else if (this.isStopped) {
+      found.after.push(`The app for tests is still on the phone. This puts the one for players there:\nadb install -r ${player}`)
+    } else {
+      this.fail('end', `the app for players is NOT on the phone: ${problem}`)
+      if (keeper.copy) found.after.push(`Should the saved game ever be missing on the phone, this puts the copy back:\n${wayBack(keeper.copy)}`)
+    }
   }
 
   /** Opens the app for players, so that the owner can begin at once. It says nothing about itself, so a picture has to show its title. */
@@ -206,24 +279,49 @@ export class Tour {
 
   // The saved game
 
-  /** A command inside the folder of the app; only the app for tests lets one in. */
-  inside(command) {
-    return this.phone.shell(`run-as ${APP} sh -c '${command}'`)
-  }
-
-  /** Puts a copy of the saved game that is on the phone aside. One that a broken-off run has left there is older and stays. */
+  /** As soon as the app for tests is there, and before it has been started. */
   async keepGame() {
-    await this.inside('[ -f files/thespade.db ] && [ ! -d kept ] && mkdir kept && cp files/*.db kept/')
-    this.hasKept = (await this.inside('ls kept')).includes('thespade.db')
+    const { keeper } = this
+    await keeper.keep(this.folder).catch(error => {
+      throw new Error(`there is a saved game on the phone, and no whole copy of it can be made (${error.message}): nothing is played, so that it stays as it is`)
+    })
+    if (keeper.isKept) this.say(`    What is saved on the phone goes back at the end. Until then a copy of it lies in ${keeper.copy}`)
   }
 
-  /** The player's own game goes back to its place. If there was none, the one of this script stays for him. */
+  /** At the first title: what the game finds there must not be played over if nobody has a copy of it. */
+  async compareGame() {
+    const { keeper, game } = this
+    let { saved } = this.hand.state
+    // The title may come before the game has read everything. That matters only if the phone has not said what there is.
+    for (let tries = 0; !saved && !keeper.isSure && tries < 10; tries++) {
+      await this.pause(1000)
+      saved = (await game.state()).saved
+    }
+    if (saved && !keeper.isKept) {
+      this.isHopeless = true
+      throw new Error('the game finds a saved game of which nobody has a copy: nothing is played, so that it stays as it is')
+    }
+    Object.assign(this, { hasPlayed: true, hadGame: Boolean(saved) })
+  }
+
+  /** What was saved before goes back to its place. If there was nothing, the game of this script stays. False: it has to go back, and does not. */
   async giveBackGame() {
-    if (!this.hasKept) return this.found.after.push('The saved game is the one that this script has played: Continua goes on with it.')
-    await this.inside('cp kept/*.db files/ && rm -r kept')
-    this.found.after.push((await this.inside('ls kept')).includes('thespade.db')
-      ? 'The game that was on the phone before lies in the folder "kept" of the app and could NOT be put back.'
-      : 'The saved game that was on the phone before is back: Continua goes on with it.')
+    const { keeper, found } = this
+    const { copy } = keeper
+    let isBack = true
+    if (keeper.isKept) {
+      isBack = await keeper.giveBack()
+      const says = `What was saved on the phone before is back${this.hadGame ? ': Continua goes on with it' : ''}.`
+      if (isBack) found.after.push(`${says}${copy ? ` A copy of it lies in ${copy}` : ''}`)
+      else this.fail('end', 'the saved game that was on the phone before is NOT back; the end of this report says how it gets there')
+      if (!isBack && copy) found.after.push(`A copy of the saved game lies in ${copy}. Plug the phone in, unlock it, and this puts everything back:\n${wayBack(copy)}`)
+    } else if (this.hasPlayed) found.after.push('The saved game is the one that this script has played: Continua goes on with it.')
+    else found.after.push('No saved game on the phone was changed.')
+    if (keeper.isKept ? !isBack && !copy : keeper.isOlder) {
+      found.after.push('What was put aside, now or by an earlier run, still waits inside the app: do not remove that. Start this script again, and it goes back.')
+    }
+    for (const other of keeper.others) found.after.push(`Another game lay on the phone as well. This puts that one there instead:\n${wayBack(other)}`)
+    return isBack
   }
 
   // The game
@@ -231,6 +329,7 @@ export class Tour {
   /** Starts the game and waits for its title. */
   async start(what) {
     const { phone, game, hand, found } = this
+    if (this.isStopped) throw new Error('the script was stopped')
     game.close()
     hand.frame = null
     hand.state = null
@@ -240,6 +339,7 @@ export class Tour {
     // A phone takes a few seconds; the emulator on a busy laptop more than a minute.
     const end = began + 60_000 * this.patience
     for (;;) {
+      if (this.isStopped) throw new Error('the script was stopped')
       try {
         if (!game.isOpen) await game.open()
         const state = await game.state()
@@ -254,11 +354,7 @@ export class Tour {
     const pid = await phone.pid()
     if (pid) this.pids.add(pid)
     if (what) found.starts.push({ what, seconds })
-    // Options alone are no game.
-    if (what === 'first' && this.hasKept && !hand.state.saved) {
-      this.hasKept = false
-      await this.inside('rm -r kept')
-    }
+    if (!this.hasPlayed) await this.compareGame()
     return seconds
   }
 
@@ -438,6 +534,7 @@ export class Tour {
         await step.play(this)
         break
       } catch (error) {
+        if (this.isStopped) { entry.result = 'stopped'; break }
         const why = await this.whyGone(error)
         if (why) {
           this.say(`    the game has ended: ${why}`)

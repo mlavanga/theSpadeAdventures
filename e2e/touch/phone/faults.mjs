@@ -73,12 +73,39 @@ export const roomFault = free => (free !== null && free < ROOM
   ? { fault: 'no room', say: `Only ${free} MB are free on the phone, and the game needs ${ROOM}: delete a film or an app that you do not need.` }
   : null)
 
-/** What `adb install` complained about. `isLate`: it never came back, because the phone waits for an answer. */
-export function installFault(text, isLate = false) {
+/** The names that xtask/src/android.rs asks for, and where the key lies in the main folder on the laptop of its owner. */
+const WITH_KEY = 'THESPADE_KEY=artifacts/keys/thespade.jks THESPADE_KEY_PASSWORD_FILE=artifacts/keys/password.txt'
+
+/**
+ * The app for tests and the one for players replace each other on the phone, and Android does that only if both have the same key. They are what
+ * `signerOf` says; if it says nothing about one of them, adb has to find out.
+ */
+export function keyFault(app, player, isEmulator = false) {
+  if (!app || !player || app.sha256 === player.sha256) return null
+  const [mine, other] = [app, player].map(({ sha256 }) => sha256.slice(0, 8))
+  const isPlayerWrong = player.isForTrials && !app.isForTrials
+  const command = `cargo xtask android${isPlayerWrong ? '' : isEmulator ? ' --emulator' : ' --test'}`
+  return {
+    fault: 'keys',
+    say: `The app for tests (key ${mine}) and the app for players (key ${other}) are signed with different keys, so the phone would take only one of them. ` +
+      `Nothing has been changed there. This builds the ${isPlayerWrong ? 'app for players' : 'app for tests'} with the key of the game, in the main folder:\n  ${WITH_KEY} ${command}`,
+  }
+}
+
+/**
+ * What `adb install` complained about. `isLate`: it never came back, because the phone waits for an answer. `isReturn`: the app for tests is there
+ * and holds the saved game, so nobody may be told to remove it.
+ */
+export function installFault(text, isLate = false, isReturn = false) {
   const code = /INSTALL_[A-Z_]+/.exec(text)?.[0] ?? ''
   const says = say => ({ fault: code || 'install', say })
   if (code === 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
-    return { ...says('The app on the phone was made on another computer, so it cannot be replaced: remove it by hand (its saved game goes too), then this goes on.'), needsRemoval: true }
+    if (isReturn) return { ...says('it has another key than the app for tests. That one stays on the phone with the saved game in it: do not remove it.'), isFinal: true }
+    return {
+      ...says('The app on the phone has another key, so Android does not replace it. Nothing has been changed. Either remove it by hand (its saved game goes too), and this ' +
+        'goes on by itself; or stop with Ctrl+C, and the app and its saved game stay as they are.'),
+      needsRemoval: true,
+    }
   }
   if (code === 'INSTALL_FAILED_INSUFFICIENT_STORAGE' || /not enough space/i.test(text)) return says('There is no room on the phone: delete a film or an app that you do not need.')
   if (code === 'INSTALL_FAILED_USER_RESTRICTED') {

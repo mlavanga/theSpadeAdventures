@@ -67,10 +67,25 @@ Or with adb over Wi-Fi: *Developer options → Wireless debugging → Pair devic
 One command does everything that a computer can find out by itself. It takes about eight minutes, and the phone lies still, unlocked. If something is in the way
 it says in one sentence what to press, waits, and goes on by itself.
 
+In the main folder, `/home/mea/Documents/amazing_game`:
+
 ```bash
-cargo xtask android --test      # once, half an hour: builds dist/TheSpade-android-test.apk, the game with a door for scripts
-node /home/mea/Documents/amazing_game/e2e/touch/phone.mjs
+npm --prefix e2e ci      # once on every computer: what the scripts need
+
+# Once, half an hour: builds dist/TheSpade-android-test.apk, the game with a door for scripts
+THESPADE_KEY=artifacts/keys/thespade.jks THESPADE_KEY_PASSWORD_FILE=artifacts/keys/password.txt cargo xtask android --test
+
+node e2e/touch/phone.mjs
 ```
+
+**Both apps need the same key.** The script puts the app with the door on the phone, and at the end the app for players over it. Android allows that only if both
+are signed with the same key. The app for players has the key of the game. It lies in `artifacts/keys` of the main folder, only on the laptop of the owner, never
+in git. Without the two names in front, the command takes the key for trials. Then the script stops before it touches the phone, and shows the right command.
+
+| On the phone is | What happens |
+|---|---|
+| no game, or the one from GitHub | The script goes on by itself. A saved game stays |
+| the app of 26 December 2026, or another one with the key for trials | The phone refuses the first step. Nothing has been changed. Remove that app by hand, and the script goes on by itself: the saved game in it is gone then. Or press *Ctrl+C*, and all stays as it is |
 
 **You prepare:** the battery at 60 % or more, power saving off, the steps *Once, on the phone* of part 1 (Auto Blocker off, then USB debugging on), and the cable.
 Your own games, pictures and messages are not touched: of the log only what concerns this game is kept, and there is no picture of anything else.
@@ -83,7 +98,18 @@ Your own games, pictures and messages are not touched: of the log only what conc
 | 3 to 8 | The same at *Bassa*, *Media* and *Alta*; map, sheet and options; then it plays on, to see whether heat makes it slower |
 | At the end | The app for players replaces the one for scripts and opens. A report stands in the terminal; the folder of the report also has the pictures |
 
-*Ctrl+C* stops it at any time and puts everything back. `--minutes 5` makes it shorter: the most important comes first.
+*Ctrl+C* stops it at any time and puts the saved game and the settings back. The app with the door stays on the phone then, and the end of the report shows the
+command that puts the one for players over it. `--minutes 5` makes it shorter: the most important comes first.
+
+**Your saved game** waits inside the app while the script plays, and goes back at the end. As soon as the app with the door is there, a copy also goes to the
+laptop, into the folder of the report: `artifacts/phone/<time>/saved-game`. Without a whole copy nothing is played. Nobody reads or shows what is in it. Should
+the saved game ever not get back, the end of the report says so, with the command that puts the copy on the phone:
+
+```bash
+node e2e/touch/phone.mjs --give-back artifacts/phone/<time>/saved-game
+```
+
+If the script was torn off, by an empty battery for example, start it again: it gives back what it had put aside. Until then do not remove the app.
 
 **Then you play**, without the cable if you like:
 

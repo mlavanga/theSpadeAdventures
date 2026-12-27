@@ -33,18 +33,22 @@ export function usbDevices(folder = '/sys/bus/usb/devices') {
 export class Phone {
   /** `say` tells the owner something. `wanted` is a serial number, or null for the only device there is. */
   constructor({ program = usualAdb(), wanted = null, say = console.log, usb = usbDevices, pause = 1000 } = {}) {
-    Object.assign(this, { program, wanted, say, usb, pause, serial: null })
+    Object.assign(this, { program, wanted, say, usb, pause, serial: null, isGivenUp: false })
   }
 
-  /** Runs adb and never throws. */
-  adb(words, { seconds = 30, isBinary = false } = {}) {
+  /** Runs adb and never throws. `input`: bytes for the command to read. */
+  adb(words, { seconds = 30, isBinary = false, input = null } = {}) {
     const all = this.serial ? ['-s', this.serial, ...words] : words
     return new Promise(done => {
       const options = { timeout: seconds * 1000, killSignal: 'SIGKILL', maxBuffer: 1 << 28, encoding: isBinary ? 'buffer' : 'utf8' }
-      execFile(this.program, all, options, (error, out, err) => done({
+      const child = execFile(this.program, all, options, (error, out, err) => done({
         ok: !error, out, error: `${err}`.trim() || (error?.killed ? `no answer within ${seconds} s` : error?.message ?? ''),
         isLate: Boolean(error?.killed), isMissing: error?.code === 'ENOENT',
       }))
+      if (!input) return
+      // A command that ends before it has read everything says so itself.
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
     })
   }
 
@@ -54,19 +58,27 @@ export class Phone {
     return String(out ?? '').replace(/\r/g, '').trim()
   }
 
+  /** The owner has stopped the script: nothing waits for him any more. */
+  giveUp() {
+    this.isGivenUp = true
+  }
+
   /**
    * Repeats `look` until it finds nothing wrong any more: `{ fault, say }` or something else, which is returned. Says every new fault once,
-   * and again after half a minute. Gives up after `minutes`.
+   * and again after half a minute. Gives up after `minutes`, or at once if the owner has stopped the script.
    */
   async settle(look, minutes) {
     const start = Date.now()
     let told = { fault: null, at: 0 }
+    const stopped = fault => Object.assign(new Error('the script was stopped'), { fault })
     for (;;) {
+      if (this.isGivenUp) throw stopped(told.fault)
       const found = await look()
       if (!found?.fault) {
         if (told.fault) this.say('Thank you, it goes on.')
         return found
       }
+      if (this.isGivenUp) throw stopped(found.fault)
       if (found.fault !== told.fault || Date.now() - told.at > 30_000) {
         this.say(found.say)
         told = { fault: found.fault, at: Date.now() }
@@ -116,8 +128,11 @@ export class Phone {
     await this.settle(look, minutes)
   }
 
-  /** Installs an app over the one that is there. Its saved game stays. `mayRemove`: also if that one comes from another computer. */
-  async install(app, minutes = 10) {
+  /**
+   * Installs an app over the one that is there, whose saved game stays. Whatever is in the way it tells the owner, and waits for him. `isReturn`:
+   * the one that is there is the app for tests.
+   */
+  async install(app, minutes = 10, isReturn = false) {
     await this.settle(async () => roomFault(roomOf(await this.shell('df /data'))), minutes)
     let answer = null
     await this.settle(async () => {
@@ -129,7 +144,7 @@ export class Phone {
       answer = await install
       clearTimeout(slow)
       if (/^Success/m.test(answer.out ?? '')) return null
-      return installFault(`${answer.out ?? ''}\n${answer.error}`, answer.isLate)
+      return installFault(`${answer.out ?? ''}\n${answer.error}`, answer.isLate, isReturn)
     }, minutes)
   }
 

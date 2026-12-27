@@ -1,6 +1,11 @@
 // A phone and a game that are none, for the tests: they answer as the real ones do, in no time. The game knows only its pages and where its hero
-// stands; whatever a test wants to go wrong, it does with `end()`, `lose()` or by changing `answers`.
+// stands; whatever a test wants to go wrong, it does with `end()`, or by changing `answers` or `refusals`.
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { Phone } from './adb.mjs'
 
 const BUTTONS = {
   Title: ['titolo', 'titolo-tocca'],
@@ -13,12 +18,36 @@ const BUTTONS = {
 }
 const LEVELS = ['auto', 'basso', 'medio', 'alto']
 
+/** What Android remembers of a game that it has ended because somebody asked for it. */
+const ENDED = 'reason=10 (USER REQUESTED) subreason=24 (KILL BACKGROUND) status=0 description=kill state=empty'
+
+/** A database is no text: whoever takes it for one loses some of these. */
+const BYTES = Buffer.from([0, 13, 10, 255, 128, 10])
+
+/** A database with this game in it. */
+export const databaseOf = game => Buffer.concat([BYTES, Buffer.from(JSON.stringify(game))])
+
 export class PretendPhone {
   constructor(texts) {
     Object.assign(this, {
-      texts, serial: 'pretend', isEmulator: false, sockets: new Set(), asked: [], saved: null, kept: null, settings: { stay_on_while_plugged_in: '0' },
+      texts, serial: 'pretend', isEmulator: false, sockets: new Set(), asked: [], settings: { stay_on_while_plugged_in: '0' },
       quality: 'auto', installed: [], isRunning: false, answers: {}, page: 'Title', back: [], counting: null, exit: '',
+      /** What lies in the folder of the app: every file with its bytes, and the folders in it. */
+      disk: new Map(), folders: [],
+      /** What `adb install` says about an app that the phone does not take. */
+      refusals: {},
+      pause: 1, isGivenUp: false, say: () => {},
     })
+  }
+
+  /** The game that is saved, or null. */
+  get saved() {
+    const bytes = this.disk.get('files/thespade.db')
+    return bytes ? JSON.parse(bytes.subarray(BYTES.length)) : null
+  }
+
+  set saved(game) {
+    this.disk.set('files/thespade.db', databaseOf(game))
   }
 
   async open(port = 0) {
@@ -54,33 +83,82 @@ export class PretendPhone {
 
   // What adb does
 
-  async adb(words) {
+  async adb(words, { input } = {}) {
     this.asked.push(words.join(' '))
-    return { ok: true, out: words[0] === 'forward' && words[1] !== '--remove' ? `${this.server.address().port}\n` : '', error: '' }
+    const [what, ...rest] = words
+    let out = ''
+    if (what === 'forward' && rest[0] !== '--remove') out = `${this.server.address().port}\n`
+    if (what === 'exec-out' || what === 'shell') out = this.answerTo(rest.join(' ')) ?? this.inApp(rest.join(' '), input)
+    if (what === 'install') {
+      const refusal = this.refusals[rest.at(-1)]
+      if (refusal) return { ok: false, out: '', error: refusal }
+      this.installed.push(rest.at(-1))
+      this.end()
+      out = 'Success\n'
+    }
+    return { ok: true, out, error: '' }
+  }
+
+  /** What a test wants to be the answer, or undefined. */
+  answerTo(command) {
+    const answer = Object.entries(this.answers).find(([part]) => command.includes(part))?.[1]
+    return typeof answer === 'function' ? answer(command) : answer
+  }
+
+  /**
+   * A command that `run-as` brings into the folder of the app. A real shell obeys it in a real folder: so a wrong quotation mark is noticed here,
+   * and not on the phone of somebody who has saved a game.
+   */
+  inApp(command, input) {
+    const folder = mkdtempSync(join(tmpdir(), 'thespade-app-'))
+    const data = join(folder, 'data')
+    try {
+      mkdirSync(data)
+      writeFileSync(join(folder, 'run-as'), '#!/bin/sh\nshift\nexec "$@"\n', { mode: 0o755 })
+      writeFileSync(join(folder, 'am'), '#!/bin/sh\n', { mode: 0o755 })
+      for (const name of [...this.folders, ...[...this.disk.keys()].map(dirname)]) mkdirSync(join(data, name), { recursive: true })
+      for (const [name, bytes] of this.disk) writeFileSync(join(data, name), bytes)
+      const { stdout } = spawnSync('sh', ['-c', command], { cwd: data, input, env: { ...process.env, PATH: `${folder}:${process.env.PATH}` } })
+      const names = readdirSync(data, { recursive: true })
+      const isFolder = name => statSync(join(data, name)).isDirectory()
+      this.folders = names.filter(isFolder)
+      this.disk = new Map(names.filter(name => !isFolder(name)).map(name => [name, readFileSync(join(data, name))]))
+      return stdout ?? Buffer.alloc(0)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   }
 
   async shell(command) {
     this.asked.push(command)
-    for (const [part, answer] of Object.entries(this.answers)) if (command.includes(part)) return typeof answer === 'function' ? answer(command) : answer
+    const answer = this.answerTo(command)
+    if (answer !== undefined) return answer
+    if (command.includes('run-as ')) {
+      if (command.startsWith('am force-stop')) this.end(ENDED)
+      return this.inApp(command).toString().trim()
+    }
     const tap = /input tap (\d+) (\d+)/.exec(command)
     if (tap) this.touch(Number(tap[1]), Number(tap[2]))
     else if (command.includes('input swipe')) this.hero[2] -= 5
     else if (command.includes('keyevent 4')) this.goBack()
     else if (command.includes('keyevent 3')) { if (this.page === 'Running') this.page = 'Paused'; this.save() } else if (command.includes('am start')) this.start()
-    else if (/am (kill|force-stop)/.test(command)) this.end('reason=10 (USER REQUESTED) subreason=24 (KILL BACKGROUND) status=0 description=kill state=empty')
+    else if (/am (kill|force-stop)/.test(command)) this.end(ENDED)
     else if (command.includes('mCurrentFocus')) return `mCurrentFocus=Window{1 u0 ${this.isRunning ? 'thespade.adventures/android.app.NativeActivity' : 'com.launcher/Home'}}`
     else if (command.includes('exit-info')) return this.exit
     else if (command.includes('settings get')) return this.settings[command.split(' ').at(-1)] ?? 'null'
     else if (command.includes('settings put')) this.settings[command.split(' ').at(-2)] = command.split(' ').at(-1).replace(/^'(.*)'$/, '$1')
     else if (command.includes('settings delete')) delete this.settings[command.split(' ').at(-1)]
-    else if (command.includes('mkdir kept')) { if (this.saved && !this.kept) this.kept = this.saved } else if (command.includes('cp kept')) { this.saved = this.kept; this.kept = null } else if (command.includes('rm -r kept')) this.kept = null
-    else if (command.includes('ls kept')) return this.kept ? 'thespade.db' : ''
     else if (command.includes('dumpsys battery')) return '  level: 80\n  temperature: 300\n===\nThermal Status: 0\n'
     else if (command.includes('meminfo')) return '   TOTAL PSS:   512000 '
     return ''
   }
 
-  async install(app) { this.installed.push(app); this.end() }
+  // It installs and waits as the real one does.
+  install(...all) { return Phone.prototype.install.apply(this, all) }
+
+  settle(...all) { return Phone.prototype.settle.apply(this, all) }
+
+  giveUp() { this.isGivenUp = true }
 
   async unlock() {}
 
@@ -99,7 +177,9 @@ export class PretendPhone {
     Object.assign(this, { isRunning: true, page: 'Title', drawn: 0, hero: this.saved?.place ?? [0, 0, 100], id: this.saved?.hero ?? 'zeno', back: [], chosen: 'ambra' })
   }
 
+  /** The one before becomes the backup copy. */
   save() {
+    if (this.saved) this.disk.set('files/thespade.backup.db', this.disk.get('files/thespade.db'))
     this.saved = { hero: this.id, place: [...this.hero] }
   }
 

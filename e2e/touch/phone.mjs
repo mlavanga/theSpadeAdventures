@@ -3,17 +3,20 @@
 //
 //   node e2e/touch/phone.mjs [--minutes 10]
 //
-// Everything it finds goes to artifacts/phone/<time>/: report.txt to read, run.json with all numbers, log.txt, pictures. The parts are in
-// e2e/touch/phone/: steps.mjs what is done and in which order, movers.mjs who moves the hero, faults.mjs what the owner has to do if
-// something is in the way.
+// Everything it finds goes to artifacts/phone/<time>/: report.txt to read, run.json with all numbers, log.txt, pictures, and a copy of the game that
+// was saved on the phone. The parts are in e2e/touch/phone/: steps.mjs what is done and in which order, movers.mjs who moves the hero, faults.mjs
+// what the owner has to do if something is in the way, keeper.mjs what becomes of his saved game.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { textsIn } from '../play/language.mjs'
 import { Phone, usualAdb } from './phone/adb.mjs'
+import { keyFault } from './phone/faults.mjs'
+import { DATABASE } from './phone/keeper.mjs'
 import { MOVERS } from './phone/movers.mjs'
 import { rowsOf } from './phone/reads.mjs'
+import { signerOf } from './phone/signature.mjs'
 import { STEPS } from './phone/steps.mjs'
 import { Tour } from './phone/tour.mjs'
 
@@ -22,6 +25,8 @@ const USAGE = `Usage: node e2e/touch/phone.mjs [options]
   --minutes N      no step begins after so many minutes (default: 10); the end takes one or two more
   --app FILE       app with test hooks (default: dist/TheSpade-android-test.apk, on the emulator dist/TheSpade-android-emulator.apk)
   --player FILE    app for players, installed at the end; "none": leave the one with test hooks (default: dist/TheSpade-android.apk)
+                   Both have to be signed with the same key: docs/PHONE.md, part 3
+  --give-back DIR  plays nothing, but puts a saved game on the phone of which an earlier run has made a copy: its folder "saved-game"
   --device NUMBER  which one, if several are there: a serial number of "adb devices"
   --adb PROGRAM    default: the one of Android Studio, or the one on the PATH
   --mover NAME     who moves the hero: ${Object.keys(MOVERS).join(', ')} (default: keys)
@@ -34,7 +39,7 @@ const { values: options } = parseArgs({
   options: {
     minutes: { type: 'string', default: '10' }, app: { type: 'string' }, player: { type: 'string', default: join(ROOT, 'dist/TheSpade-android.apk') },
     device: { type: 'string' }, adb: { type: 'string', default: usualAdb() }, mover: { type: 'string', default: 'keys' }, hero: { type: 'string', default: 'zeno' },
-    only: { type: 'string' }, patience: { type: 'string' }, out: { type: 'string' }, help: { type: 'boolean', default: false },
+    only: { type: 'string' }, patience: { type: 'string' }, out: { type: 'string' }, 'give-back': { type: 'string' }, help: { type: 'boolean', default: false },
   },
 })
 const stop = text => { console.error(text); process.exit(2) }
@@ -45,6 +50,8 @@ if (!MOVERS[options.mover]) stop(`no mover ${options.mover}; there are ${Object.
 const only = options.only?.split(',').map(name => name.trim())
 const unknown = only?.filter(wanted => !STEPS.some(({ name }) => name === wanted)) ?? []
 if (unknown.length) stop(`no step ${unknown.join(', ')}; there are ${STEPS.map(({ name }) => name).join(', ')}`)
+const copy = options['give-back'] ? resolve(options['give-back']) : null
+if (copy && !existsSync(join(copy, DATABASE))) stop(`there is no saved game in ${copy}: ${DATABASE} is missing`)
 
 const folder = resolve(options.out ?? join(ROOT, 'artifacts/phone', new Date().toLocaleString('sv-SE').replace(' ', '_').replaceAll(':', '-')))
 const say = text => console.log(text)
@@ -57,6 +64,9 @@ await phone.find().catch(error => stop(`Given up. ${error.message}`))
 const app = resolve(options.app ?? join(ROOT, 'dist', phone.isEmulator ? 'TheSpade-android-emulator.apk' : 'TheSpade-android-test.apk'))
 const player = options.player === 'none' ? null : resolve(options.player)
 for (const file of [app, player]) if (file && !existsSync(file)) stop(`${file} is missing. cargo xtask android builds it`)
+// Before anything happens on the phone. Otherwise it would refuse one of the two, perhaps only at the very end.
+const fault = player && keyFault(signerOf(app), signerOf(player), phone.isEmulator)
+if (fault) stop(fault.say)
 await phone.unlock().catch(error => stop(`Given up. ${error.message}`))
 
 mkdirSync(folder, { recursive: true })
@@ -66,35 +76,12 @@ const tour = new Tour({
 })
 say(`Everything goes to ${folder}`)
 
-let isClosed = false
-/** Puts everything back. `isWhole`: with the app for players at the end; whoever stops the script does not want to wait for that. */
-async function close(isWhole) {
-  if (isClosed) return
-  isClosed = true
-  await tour.giveBack(isWhole ? player : null)
-  if (!isWhole && player) tour.found.after.push(`The app for tests is still on the phone. This puts the one for players there: adb install -r ${player}`)
-  await tour.close()
-  say(`\n${tour.write()}\n${join(folder, 'report.txt')}`)
-}
+// Whoever closes the terminal still gets everything back. Without this the next word that nobody reads would end the script (write EIO).
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {})
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.once(signal, () => { say('\nStopped. A moment: everything is put back.'); close(false).finally(() => process.exit(1)) })
+  process.once(signal, () => { say('\nStopped. A moment: everything is put back.'); tour.stop() })
 }
 
-try {
-  await tour.prepare(app)
-  for (const step of STEPS) {
-    if (only ? !only.includes(step.name) : step.isExtra && tour.left < step.seconds * 1.5) continue
-    if (tour.left < step.seconds * (phone.isEmulator ? 0.5 : 0.8)) {
-      tour.leaveOut(step)
-      continue
-    }
-    await phone.unlock(5)
-    await tour.play(step)
-    if (tour.isHopeless) break
-  }
-  if (!tour.isHopeless) await tour.finish()
-} catch (error) {
-  tour.fail(tour.step ?? 'beginning', error.message)
-}
-await close(true)
-process.exit(0)
+const steps = only ? STEPS.filter(({ name }) => only.includes(name)) : STEPS
+say(`\n${await tour.run({ app, player, steps, copy, isChosen: Boolean(only) })}\n${join(folder, 'report.txt')}`)
+process.exit(tour.isStopped ? 1 : 0)

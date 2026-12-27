@@ -20,13 +20,22 @@ const TEST_PROGRAMS: usize = 3;
 /// `tracing` below the engine, and then no other release build, such as the benchmark of a spike, can reuse that engine.
 const SHIPPED: [&str; 2] = [GAME, SERVER];
 
-/// Tests for Node: folders with nothing else in them, and single files.
-const SCRIPT_TESTS: [&str; 3] = [
+/// Tests for Node: folders with nothing else in them, and single files. They need neither a browser nor a phone.
+const SCRIPT_TESTS: [&str; 8] = [
     "bins/thespade-server/page-tests",
     "e2e/tests",
     // Whether every file by others stands in assets/LICENSES.md, as it is
     "spikes/s7-character/tools/tests/licences.test.mjs",
+    // `emulator.test.mjs` beside them plays on the virtual phone, so it is not one of them
+    "e2e/touch/touch.test.mjs",
+    "e2e/touch/review.test.mjs",
+    "e2e/touch/simulator.test.mjs",
+    "e2e/touch/phone/phone.test.mjs",
+    "e2e/touch/phone/signature.test.mjs",
 ];
+
+/// The tests in here load `e2e/play/touch.mjs`, and that one the packages which open a browser.
+const WITH_PACKAGES: &str = "e2e/touch";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -100,9 +109,10 @@ fn scripts() -> Result<String> {
     if Command::new("node").arg("--version").output().is_err() {
         return Ok("SKIPPED, Node is not installed".into());
     }
+    let has_packages = proc::root().join("e2e/node_modules").is_dir();
     let mut node = Command::new("node");
     node.current_dir(proc::root()).arg("--test");
-    for tests in SCRIPT_TESTS.map(|tests| proc::root().join(tests)) {
+    for tests in script_tests(has_packages).map(|tests| proc::root().join(tests)) {
         if tests.is_dir() {
             for entry in std::fs::read_dir(tests)? {
                 node.arg(entry?.path());
@@ -111,7 +121,17 @@ fn scripts() -> Result<String> {
             node.arg(tests);
         }
     }
-    quiet(&mut node)
+    let note = quiet(&mut node)?;
+    if has_packages {
+        return Ok(note);
+    }
+    Ok(format!("SKIPPED {WITH_PACKAGES}, `npm --prefix e2e ci` was never run"))
+}
+
+/// Those that can run on this computer.
+fn script_tests(has_packages: bool) -> impl Iterator<Item = &'static str> {
+    let can_run = move |tests: &&str| has_packages || !tests.starts_with(WITH_PACKAGES);
+    SCRIPT_TESTS.into_iter().filter(can_run)
 }
 
 fn quiet(command: &mut Command) -> Result<String> {
@@ -193,6 +213,15 @@ mod tests {
             .filter(|(flag, _)| *flag == "-p")
             .map(|(_, package)| package.to_string())
             .collect()
+    }
+
+    #[test]
+    fn script_tests_are_there_and_those_with_packages_can_be_left_out() {
+        for tests in script_tests(true) {
+            assert!(proc::root().join(tests).exists(), "{tests}");
+        }
+        assert_eq!(script_tests(true).count(), SCRIPT_TESTS.len());
+        assert_eq!(script_tests(false).collect::<Vec<_>>(), SCRIPT_TESTS[..3]);
     }
 
     #[test]

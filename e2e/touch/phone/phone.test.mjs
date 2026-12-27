@@ -1,6 +1,6 @@
 // node --test e2e/touch/phone/phone.test.mjs
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,10 +9,12 @@ import { readTexts } from '../../play/helpers.mjs'
 import { Phone } from './adb.mjs'
 import { chooseDevice, installFault, lockFault, phoneOnCable, roomFault } from './faults.mjs'
 import { Game } from './game.mjs'
+import { GameOver } from './hand.mjs'
+import { MOVERS } from './movers.mjs'
 import {
   batteryOf, chipOf, complaintsOf, devicesOf, exitsOf, frameOf, heatOf, lineOf, lockOf, memoryOf, propertiesOf, ratesOf, roomOf, rowOf, rowsOf, screenOf,
 } from './reads.mjs'
-import { PretendMover, PretendPhone } from './pretend.mjs'
+import { PretendMover, PretendPhone, databaseOf } from './pretend.mjs'
 import { paceOf, problemsOf, reportOf, restOf } from './report.mjs'
 import { STEPS } from './steps.mjs'
 import { Tour } from './tour.mjs'
@@ -64,7 +66,12 @@ test('a phone at the cable is known by what it offers, and a disk is no phone', 
 test('a refused app, no room and a locked screen are named', () => {
   assert.match(installFault('Failure [INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed]').say, /Blocco automatico.*Installa comunque/)
   assert.match(installFault('adb: failed to install x.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]').say, /no room/)
-  assert.equal(installFault('Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match]').needsRemoval, true)
+  const other = 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match]'
+  assert.equal(installFault(other).needsRemoval, true)
+  assert.match(installFault(other).say, /Nothing has been changed.*saved game goes too.*Ctrl\+C/)
+  // At the end the one that would have to go is the app for tests, with the saved game in it.
+  assert.equal(installFault(other, false, true).isFinal, true)
+  assert.match(installFault(other, false, true).say, /saved game in it: do not remove it/)
   assert.match(installFault('', true).say, /Play Protect/)
   assert.match(installFault('adb: failed to install x.apk:\nsomething new').say, /something new/)
   assert.equal(roomFault(5000), null)
@@ -214,6 +221,19 @@ test('the script says each fault once and goes on by itself when it is solved', 
   assert.match(said[2], /goes on/)
 })
 
+test('whoever has stopped the script is not waited for, and nothing new is begun', async () => {
+  const phone = new Phone({ program: 'none', say: () => {}, pause: 1 })
+  let looks = 0
+  const look = async () => {
+    if (++looks === 3) phone.giveUp()
+    return { fault: 'locked', say: 'Unlock it' }
+  }
+  await assert.rejects(phone.settle(look, 1), /stopped/)
+  assert.equal(looks, 3)
+  await assert.rejects(phone.settle(look, 1), /stopped/)
+  assert.equal(looks, 3, 'not even once more')
+})
+
 test('without adb it says what to install, and does not wait', async () => {
   const phone = new Phone({ program: '/nowhere/adb', say: () => {}, usb: () => [], pause: 10 })
   await assert.rejects(phone.find(1), /platform-tools/)
@@ -250,29 +270,29 @@ test('questions to the game are answered in order, and end when the game ends', 
 
 const TEXTS = readTexts(...['gioco', 'ui', 'hud'].map(name => readFileSync(new URL(`../../../assets/i18n/it/${name}.ftl`, import.meta.url), 'utf8')))
 
-/** The whole hour with a phone that is none; `during(phone, step, tour)` may do something before each step. */
-async function hour({ minutes = 10, patience = 1, prepare = () => {}, during = () => {} } = {}) {
+/** The files in the folders with copies that the script has made: `{ folder: { file: bytes } }`. */
+const copiesIn = folder => Object.fromEntries(readdirSync(folder).filter(name => statSync(join(folder, name)).isDirectory()).map(name =>
+  [name, Object.fromEntries(readdirSync(join(folder, name)).map(file => [file, readFileSync(join(folder, name, file))]))]))
+
+/**
+ * The whole hour with a phone that is none; `during(phone, step, tour)` may do something at the beginning of each step. `copy`: a folder with a saved
+ * game, which goes to the phone instead of all steps.
+ */
+async function hour({ minutes = 10, patience = 1, prepare = () => {}, during = () => {}, copy = null } = {}) {
   const phone = await new PretendPhone(TEXTS).open()
   await prepare(phone)
   const folder = mkdtempSync(join(tmpdir(), 'thespade-hour-'))
   const app = join(folder, 'test.apk')
   writeFileSync(app, '')
   const said = []
-  const tour = new Tour({ phone, folder, texts: TEXTS, rows: [1], minutes, patience, mover: PretendMover, hero: 'zeno', tempo: 0.002, say: text => said.push(text) })
+  phone.say = text => said.push(text)
+  const tour = new Tour({ phone, folder, texts: TEXTS, rows: [1], minutes, patience, mover: PretendMover, hero: 'zeno', tempo: 0.002, say: phone.say })
+  const steps = STEPS.filter(({ name }) => name !== 'on and on').map(step => ({
+    ...step, play: async tour => { await during(phone, step.name, tour); await step.play(tour) },
+  }))
   try {
-    await tour.prepare(app)
-    for (const step of STEPS) {
-      if (step.name === 'on and on') continue
-      if (tour.left < step.seconds) { tour.leaveOut(step); continue }
-      await during(phone, step.name, tour)
-      await tour.play(step)
-      if (tour.isHopeless) break
-    }
-    if (!tour.isHopeless) await tour.finish()
-    await tour.giveBack('players.apk')
-    await tour.close()
-    const report = tour.write()
-    return { phone, found: tour.found, report, said, app }
+    const report = await tour.run({ app, player: 'players.apk', steps, copy })
+    return { phone, found: tour.found, report, said, app, copies: copiesIn(folder) }
   } finally {
     phone.close()
     rmSync(folder, { recursive: true, force: true })
@@ -312,12 +332,184 @@ test('a game that does not start at all ends the hour at once, with all that is 
   assert.equal(phone.installed.length, 2, 'the app for players is there all the same')
 })
 
-test('a saved game that was there before comes back', async () => {
-  const mine = { hero: 'toro', place: [7, 8, 9] }
-  const { phone, found } = await hour({ prepare: phone => { phone.saved = mine } })
+const SKIP = { skip: process.platform === 'win32' && 'the folder of the app needs sh' }
+/** What somebody has saved, with the copy before it, and a write that was broken off when the app was replaced. */
+const MINE = {
+  'thespade.db': databaseOf({ hero: 'toro', place: [7, 8, 9], words: 'nobody reads this' }),
+  'thespade.backup.db': databaseOf({ hero: 'toro', place: [1, 2, 3] }), 'thespade.db-journal': databaseOf({ pages: [1, 2] }),
+}
+const OTHER = { 'thespade.db': databaseOf({ hero: 'iara', place: [4, 5, 6] }) }
+const lay = (phone, files, folder = 'files') => { for (const [name, bytes] of Object.entries(files)) phone.disk.set(`${folder}/${name}`, bytes) }
+/** All files of the app, to be compared. */
+const filesOf = ({ disk }) => Object.fromEntries([...disk].map(([name, bytes]) => [name, bytes.toString('latin1')]).sort())
+const asFiles = (files, folder = 'files') => Object.fromEntries(Object.entries(files).map(([name, bytes]) => [`${folder}/${name}`, bytes.toString('latin1')]).sort())
+const COMMAND = /^ +node \S+phone\.mjs --give-back \S+saved-game$/m
+
+test('a saved game that was there before comes back as a whole; its copy lies on the laptop, and nobody reads what is in it', SKIP, async () => {
+  const { phone, found, report, said, copies } = await hour({ prepare: phone => lay(phone, MINE) })
   assert.deepEqual(found.failed, [])
-  assert.deepEqual(phone.saved, mine)
-  assert.ok(found.after.some(text => /before is back/.test(text)), found.after.join())
+  assert.deepEqual(filesOf(phone), asFiles(MINE), 'the same files, and none of the script beside them')
+  assert.deepEqual(copies, { 'saved-game': MINE })
+  assert.ok(found.after.some(text => /before is back: Continua goes on with it\. A copy of it lies in \S+saved-game/.test(text)), found.after.join())
+  assert.equal(phone.installed.at(-1), 'players.apk')
+  for (const text of [said.join('\n'), report, JSON.stringify(found)]) assert.doesNotMatch(text, /nobody reads this/)
+})
+
+test('an app for players that is refused at the end costs nobody the saved game', SKIP, async () => {
+  const { phone, found, report, said, copies, app } = await hour({
+    prepare: phone => { lay(phone, MINE); phone.refusals['players.apk'] = 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]' },
+  })
+  assert.deepEqual(phone.installed, [app])
+  assert.deepEqual(filesOf(phone), asFiles(MINE))
+  assert.deepEqual(copies, { 'saved-game': MINE })
+  assert.match(found.failed[0].reason, /app for players is NOT on the phone: it has another key.*do not remove it/)
+  assert.ok(found.after.some(text => /copy of it lies in \S+saved-game/.test(text)), found.after.join())
+  assert.match(report, COMMAND)
+  assert.doesNotMatch(`${said.join()} ${report}`, /by hand/, 'whoever removes the app now loses his game')
+})
+
+test('a saved game that does not go back is named with its copy and the command that brings it back', SKIP, async () => {
+  // Once the phone has no room, and once it is gone.
+  for (const what of ['cp kept', 'run-as']) {
+    const { phone, found, report, copies } = await hour({
+      prepare: phone => lay(phone, MINE), during: (phone, step) => { if (step === 'sheet') phone.answers[what] = '' },
+    })
+    assert.match(found.failed.at(-1).reason, /saved game .* NOT back/)
+    assert.ok(!found.after.some(text => / is back/.test(text)), found.after.join())
+    assert.match(report, COMMAND)
+    assert.deepEqual(copies, { 'saved-game': MINE })
+    assert.equal(phone.disk.get('kept/thespade.db').compare(MINE['thespade.db']), 0, 'the one on the phone waits there')
+    assert.equal(phone.installed.length, 1, 'only the app for tests lets a saved game in, so it stays')
+  }
+})
+
+test('as long as there is no whole copy of a saved game nothing is played', SKIP, async () => {
+  // Once a part gets lost on the way, once the phone has no room, and once it lets nobody into the folder of the app.
+  for (const [what, answer] of [['cat kept/thespade.db', 'a part'], ['mkdir kept.new', 'refused'], ['run-as', 'run-as: package not debuggable']]) {
+    const { phone, found, copies } = await hour({ prepare: phone => { lay(phone, MINE); phone.answers[what] = answer } })
+    assert.match(found.failed[0].reason, /saved game.*cop.*nothing is played/, what)
+    assert.deepEqual(found.paces, [])
+    assert.deepEqual(filesOf(phone), asFiles(MINE), what)
+    assert.deepEqual(copies, {}, 'a part of a copy would only deceive')
+    assert.ok(!found.after.some(text => /this script has played/.test(text)), found.after.join())
+    assert.equal(phone.installed.at(-1), 'players.apk')
+  }
+})
+
+test('a game that reads its store slowly does not cost anybody what is in it', SKIP, async () => {
+  // At its first title it says that nothing is saved. The phone knows better, or, if that one lets nobody in, the game itself a little later.
+  const slowly = phone => {
+    const state = phone.state.bind(phone)
+    let looks = 0
+    phone.state = () => (looks++ < 3 ? { ...state(), saved: null } : state())
+  }
+  const known = await hour({ prepare: phone => { lay(phone, MINE); slowly(phone) } })
+  assert.deepEqual(filesOf(known.phone), asFiles(MINE))
+  assert.deepEqual(known.copies, { 'saved-game': MINE })
+  assert.ok(known.found.after.some(text => /before is back\. A copy/.test(text)), 'perhaps there were only options, so it promises no Continua')
+  const unknown = await hour({ prepare: phone => { lay(phone, MINE); slowly(phone); phone.answers['run-as'] = '' } })
+  assert.match(unknown.found.failed[0].reason, /saved game.*nothing is played/)
+  assert.deepEqual(filesOf(unknown.phone), asFiles(MINE))
+})
+
+test('a cable that is touched while the saved game is put aside does not make it look as if there was none', SKIP, async () => {
+  let silent = 2
+  const { phone, found, copies } = await hour({
+    prepare: phone => { lay(phone, MINE); phone.answers['elif'] = () => (silent-- > 0 ? '' : undefined) },
+  })
+  assert.deepEqual(found.failed, [])
+  assert.deepEqual(filesOf(phone), asFiles(MINE))
+  assert.deepEqual(copies, { 'saved-game': MINE })
+})
+
+test('what a broken-off run has put aside comes back, and what lies in its place is not lost either', SKIP, async () => {
+  const lie = phone => { lay(phone, MINE, 'kept'); lay(phone, OTHER) }
+  const { phone, found, copies } = await hour({ prepare: lie })
+  assert.deepEqual(filesOf(phone), asFiles(MINE))
+  assert.deepEqual(copies, { 'saved-game': MINE, 'other-game': OTHER })
+  assert.ok(found.after.some(text => /Another game .*--give-back \S+other-game$/s.test(text)), found.after.join())
+  // Without a copy of the other one it must not be replaced: both stay where they are, and the report says so.
+  const half = await hour({ prepare: phone => { lie(phone); phone.answers['cat files/thespade.db'] = '' } })
+  assert.match(half.found.failed[0].reason, /nothing is played/)
+  assert.deepEqual(filesOf(half.phone), { ...asFiles(OTHER), ...asFiles(MINE, 'kept') })
+  assert.ok(half.found.after.some(text => /still waits inside the app: do not remove.*Start this script again/.test(text)), half.found.after.join())
+  // The one that was put aside goes back even if there is no copy of it on this computer.
+  const back = await hour({ prepare: phone => { lie(phone); phone.answers['cat kept/thespade.db'] = '' } })
+  assert.match(back.found.failed[0].reason, /nothing is played/)
+  assert.deepEqual(filesOf(back.phone), asFiles(MINE))
+})
+
+test('a copy on the laptop goes back to the phone, and the one that it replaces is copied before', SKIP, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'thespade-copy-'))
+  try {
+    for (const [name, bytes] of Object.entries(MINE)) writeFileSync(join(folder, name), bytes)
+    const { phone, found, copies } = await hour({ copy: folder, prepare: phone => lay(phone, OTHER) })
+    assert.deepEqual([found.failed, found.steps], [[], []])
+    assert.deepEqual(filesOf(phone), asFiles(MINE))
+    assert.deepEqual(copies, { 'saved-game': OTHER })
+    assert.ok(found.after.some(text => /Another game .*--give-back \S+saved-game$/s.test(text)), found.after.join())
+    assert.equal(phone.installed.at(-1), 'players.apk')
+    // As the report of a failed run asks for it: the same game still waits on the phone, so it is no other one.
+    const again = await hour({ copy: folder, prepare: phone => { lay(phone, MINE, 'kept'); lay(phone, OTHER) } })
+    assert.deepEqual(filesOf(again.phone), asFiles(MINE))
+    assert.equal(again.found.after.filter(text => /Another game/.test(text)).length, 1, again.found.after.join())
+    // If it does not get there as a whole, everything stays as it was.
+    const broken = await hour({ copy: folder, prepare: phone => { lay(phone, OTHER); phone.answers['cat > kept.new/thespade.db'] = '' } })
+    assert.match(broken.found.failed[0].reason, /not reach the phone/)
+    assert.deepEqual(filesOf(broken.phone), asFiles(OTHER))
+  } finally { rmSync(folder, { recursive: true, force: true }) }
+})
+
+test('whoever stops the script in the middle gets everything back, and nothing starts the game again', SKIP, async () => {
+  const { phone, found, app } = await hour({
+    prepare: phone => lay(phone, MINE),
+    during: (phone, step, tour) => { if (step === 'fighting') setTimeout(() => { phone.asked.push('STOP'); tour.stop() }, 5) },
+  })
+  assert.deepEqual(filesOf(phone), asFiles(MINE))
+  assert.deepEqual(phone.settings, { stay_on_while_plugged_in: '0' })
+  assert.equal(found.steps.at(-1).step, 'fighting')
+  assert.deepEqual(found.failed, [], 'to be stopped is no fault of the game')
+  assert.equal(phone.isRunning, false)
+  assert.ok(!phone.asked.slice(phone.asked.indexOf('STOP')).some(line => line.includes('am start')))
+  assert.deepEqual(phone.installed, [app], 'whoever stops the script does not want to wait for the other one')
+  assert.ok(found.after.some(text => /app for tests is still on the phone.*adb install -r players\.apk/s.test(text)), found.after.join())
+})
+
+test('the game is ended in one breath with giving back what was saved, and nothing that it has written stays beside that', SKIP, async () => {
+  // The first command that ends it gets lost, so it still runs when its files are replaced. A write that was broken off has left a journal.
+  const { phone, found } = await hour({
+    prepare: phone => lay(phone, OTHER),
+    during: (phone, step) => {
+      if (step !== 'sheet') return
+      lay(phone, { 'thespade.db-journal': databaseOf({ pages: [3] }) })
+      phone.answers['am force-stop thespade.adventures'] = command => (command.includes('run-as') ? undefined : '')
+      phone.pid = async () => null
+    },
+  })
+  assert.deepEqual(found.failed, [])
+  assert.deepEqual(filesOf(phone), asFiles(OTHER))
+  const back = phone.asked.find(line => line.includes('echo back'))
+  assert.match(back, /^am force-stop thespade\.adventures && run-as thespade\.adventures /)
+})
+
+test('a run through the forest ends at once when the game is gone', async () => {
+  const state = { hero: { at: [0, 0, 0], way: 'Free' }, places: { seeds: [[99, 0, 0]], altars: [], heart: [0, 0, 0] } }
+  const player = { state, runTo: async () => { throw new GameOver('gone') }, letGoOfEverything: async () => {} }
+  const began = Date.now()
+  await assert.rejects(new MOVERS.keys(player).run(5), GameOver)
+  assert.ok(Date.now() - began < 2000)
+})
+
+test('bytes go through adb as they are, in both directions', SKIP, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'thespade-adb-'))
+  const program = join(folder, 'adb')
+  writeFileSync(program, '#!/bin/sh\ncase "$1" in shell) cat > "$0.bytes" ;; *) cat "$0.bytes" ;; esac\n', { mode: 0o755 })
+  try {
+    const phone = new Phone({ program })
+    const bytes = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * 7) % 256))
+    await phone.adb(['shell', 'take this'], { input: bytes })
+    assert.equal(bytes.compare((await phone.adb(['exec-out', 'give it'], { isBinary: true })).out), 0)
+  } finally { rmSync(folder, { recursive: true, force: true }) }
 })
 
 test('what lies in front of the game is never photographed', async () => {
