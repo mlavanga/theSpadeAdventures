@@ -37,3 +37,8 @@ from playing. Whoever works on a crate in a later milestone takes its lines alon
 | `app` | The window on Wayland has no icon of its own in the task bar | round 2 |
 | `thespade-server` | The test `of_two_starts_at_once_one_serves` waits for a fixed 200 ms | platforms |
 | root | The lint for unused dependencies is off; `spikes/` can go once its last code has moved (tools for the characters, the page for the trackpad) | integrator |
+| `player` | A journey that begins on a platform while enemies wait below may lead down a ladder into the middle of them. Close to them it ends with its message, and he has to fight. A way over the vines would be kinder, but the search for the way knows no enemies | 0.9.0 |
+| `render`, `powers` | The glow of Iara's water snake ends with a hard edge where the snake enters water or ground (seen in the pictures for the stores) | pictures |
+| `map` | Right after a start on a busy laptop the map is blank paper for about a second | pictures |
+| `ui` | On an iPhone (402 points high) the box of the hero cuts through the row of the second weapon until somebody scrolls. The bar at its side shows that there is more | pictures |
+| `app` | If only the density of the pixels changes while the game runs, the picture stays blurred until the window changes its size (seen only in Chrome's imitation of a phone) | pictures |
