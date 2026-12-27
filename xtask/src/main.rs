@@ -14,6 +14,7 @@ mod dist;
 mod e2e;
 mod files;
 mod guide;
+mod ios;
 mod licences;
 mod linux;
 mod native;
@@ -48,9 +49,11 @@ enum Command {
     Dist(dist::Args),
     /// Make the app for phones and tablets: dist/TheSpade-android.apk
     Android(android::Args),
+    /// Make the app for iPhone and iPad, only on a Mac: dist/TheSpade-ios-unsigned.ipa
+    Ios(ios::Args),
     /// Run the quality gates G1 to G5 of plan section 7.1
     Ci(ci::Args),
-    /// Check that the game and the server compile for Windows and macOS (G11)
+    /// Check that the game compiles for Windows, macOS and iOS, and the server for the first two (G11)
     Platforms,
     /// Let a script play the game with real keys and pointer events (G6; needs Node)
     E2e(e2e::Args),
@@ -70,6 +73,7 @@ fn main() -> Result<()> {
         Command::Desktop => play::desktop(),
         Command::Dist(args) => dist::run(&args),
         Command::Android(args) => android::run(&args),
+        Command::Ios(args) => ios::run(&args),
         Command::Ci(args) => ci::run(&args),
         Command::Platforms => platforms::run(),
         Command::E2e(args) => e2e::run(&args),

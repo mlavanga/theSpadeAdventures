@@ -25,6 +25,11 @@ js-sys.workspace = true
 wasm-bindgen.workspace = true
 web-sys.workspace = true
 
+[target.'cfg(target_os = "ios")'.dependencies]
+cpal.workspace = true
+objc2-foundation.workspace = true
+objc2-ui-kit.workspace = true
+
 [features]
 # Test hooks of plan section 6.8: on for dev and E2E builds, off in dist.
 testhooks = []

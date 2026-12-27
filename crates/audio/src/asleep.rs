@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::window::AppLifecycle;
 use ts_contracts::Phase;
 
-/// For systems that put a program into the background, which is Android alone. Nothing else ever hears of it.
+/// For systems that put a program into the background: phones and tablets. Nothing else ever hears of it.
 #[derive(Debug, Default, Clone)]
 pub struct AsleepPlugin;
 

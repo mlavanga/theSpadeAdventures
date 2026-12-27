@@ -29,6 +29,7 @@ light · `ts_save` the saved game · `ts_i18n` texts.
 `ts_ui` · `ts_hud` · `ts_story` · `ts_net`.
 
 **Programs:** `bins/thespade` the game, for the desktop and for the browser · `bins/thespade-android` the same parts as an app ·
+`bins/thespade-ios` the same for iPhone and iPad, which only a Mac can make ·
 `bins/thespade-server` pages, saved game and settings for browsers · `xtask` building, checking, packing.
 
 ## 2. One frame

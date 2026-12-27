@@ -178,4 +178,17 @@ mod tests {
         assert!(!page.contains("\naxum 0.") && !page.contains("\nx11rb"));
         assert!(page.contains("\nIl gioco contiene le librerie"));
     }
+
+    /// Nobody here can make that app, so this is the only trial before a Mac makes it.
+    #[test]
+    fn every_library_that_only_an_iphone_needs_has_a_licence_with_its_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("librerie.txt");
+        write_for_app(&file, "aarch64-apple-ios", "thespade-ios").unwrap();
+        let page = std::fs::read_to_string(&file).unwrap();
+        for name in ["bevy_ecs 0.20.1", "objc2-ui-kit 0.", "accesskit_ios 0.", "rusqlite 0."] {
+            assert!(page.contains(&format!("\n{name}")), "{name} is missing");
+        }
+        assert!(!page.contains("\naxum 0.") && !page.contains("\nandroid-activity"));
+    }
 }

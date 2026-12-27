@@ -44,8 +44,8 @@ const ENGINE: [&str; 17] = [
     "ts_world",
 ];
 
-/// They put the parts together: the program for computers and browsers, and the app for Android.
-const GAMES: [&str; 2] = ["thespade", "thespade-android"];
+/// They put the parts together: the program for computers and browsers, and the apps for phones and tablets.
+const GAMES: [&str; 3] = ["thespade", "thespade-android", "thespade-ios"];
 
 /// Lists the third-party crates of the game so that every engine crate resolves the same features.
 const UNIFY: &str = "ts_unify";
@@ -343,6 +343,7 @@ mod tests {
             package("ts_hud", &["bevy", "ts_contracts", "ts_i18n"]),
             package("thespade", &["ts_hud", "ts_ui", "bevy"]),
             package("thespade-android", &["ts_app", "ts_hud", "bevy"]),
+            package("thespade-ios", &["ts_app", "ts_hud", "bevy"]),
             package("thespade-server", &["ts_core", "ts_save", "axum"]),
             package("ts_unify", &["bevy", "serde"]),
         ];

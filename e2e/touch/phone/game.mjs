@@ -7,8 +7,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const ANSWER_MS = 15_000
 
 export class Game {
-  constructor(phone) {
-    Object.assign(this, { phone, port: null, socket: null, waiting: [], ends: 0 })
+  /** Without a `port` adb makes a way to the `phone`, and it gets one. */
+  constructor(phone, port = null) {
+    Object.assign(this, { phone, port, socket: null, waiting: [], ends: 0 })
   }
 
   get isOpen() {
@@ -37,11 +38,12 @@ export class Game {
     try { await this.ask({ state: true }) } catch (error) { socket.destroy(); throw error }
   }
 
-  /** Waits until the game answers. */
-  async reach(seconds) {
+  /** Waits until the game answers. Whoever can see that it has ended says so with `isAlive`, and nobody waits in vain. */
+  async reach(seconds, isAlive = async () => true) {
     const end = Date.now() + seconds * 1000
     for (;;) {
       try { return await this.open() } catch (error) {
+        if (!await isAlive()) throw new Error('the game has ended before it could answer')
         if (Date.now() > end) throw new Error(`the game does not answer within ${seconds} s (${error.message})`)
         await sleep(200)
       }

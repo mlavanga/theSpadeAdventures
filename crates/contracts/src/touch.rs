@@ -3,6 +3,10 @@
 use bevy::prelude::*;
 use ts_core::Control;
 
+/// This is the app for a phone or a tablet. Its owner plays with his fingers, it always fills the screen, and the system may put it out of sight at
+/// any moment. A browser on such a device finds that out by itself.
+pub const IS_HANDHELD: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
 /// What the player plays with; whatever was used last counts. Written by `ts_input`. The display, the hints and the pages show keys or
 /// things to touch.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -9,7 +9,7 @@ use bevy::android::ANDROID_APP;
 use bevy::android::android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, WindowManagerFlags};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::render::settings::{WgpuFeatures, WgpuLimits, WgpuSettings};
+use bevy::render::settings::WgpuLimits;
 use bevy::window::WindowFocused;
 use ts_i18n::{Value, key};
 
@@ -53,32 +53,8 @@ pub fn window() -> Window {
     }
 }
 
-/// The game takes no more of a graphics chip than a browser gives it. It is made for that and tested with it. With everything that Vulkan offers the
-/// engine leaves the choice of what is drawn to the chip, and the driver of a Galaxy S26 Ultra (Adreno 840) gives up three seconds after the
-/// start: `Device is lost`. On a virtual phone nothing of that is seen.
 pub fn graphics() -> RenderPlugin {
-    let limits = WgpuLimits {
-        max_storage_buffers_per_shader_stage: 0,
-        max_storage_textures_per_shader_stage: 0,
-        max_dynamic_storage_buffers_per_pipeline_layout: 0,
-        max_storage_buffer_binding_size: 0,
-        max_compute_workgroup_storage_size: 0,
-        max_compute_invocations_per_workgroup: 0,
-        max_compute_workgroup_size_x: 0,
-        max_compute_workgroup_size_y: 0,
-        max_compute_workgroup_size_z: 0,
-        max_compute_workgroups_per_dimension: 0,
-        ..WgpuLimits::unlimited()
-    };
-    let settings = WgpuSettings {
-        disabled_features: Some(WgpuFeatures::all() - WgpuFeatures::DEPTH_CLIP_CONTROL),
-        constrained_limits: Some(limits),
-        ..default()
-    };
-    RenderPlugin {
-        render_creation: settings.into(),
-        ..default()
-    }
+    crate::chip::modest(WgpuLimits::unlimited())
 }
 
 /// Before the engine looks for a graphics chip.

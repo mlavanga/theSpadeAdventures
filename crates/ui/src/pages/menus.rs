@@ -119,6 +119,9 @@ fn beside(form: Form) -> Node {
     }
 }
 
+/// The browser closes its page, and on an iPhone or an iPad only the player closes an app: there the engine would take the window away and go on.
+const CAN_QUIT: bool = cfg!(not(any(target_arch = "wasm32", target_os = "ios")));
+
 pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
     let form = *facts.form;
     side_shade(sheet, Dark::Left, 0.97, 90.0);
@@ -130,8 +133,7 @@ pub fn menu(sheet: &mut Parent, slide: Slide, facts: &Facts) {
         (key!("menu-superpoteri"), Action::Open(Page::Powers), true),
         (key!("menu-comandi"), Action::Open(Page::Controls), true),
         (key!("menu-riconoscimenti"), Action::Open(Page::Credits), true),
-        // A page in the browser is closed by the browser.
-        (key!("menu-esci"), Action::Quit, cfg!(not(target_arch = "wasm32"))),
+        (key!("menu-esci"), Action::Quit, CAN_QUIT),
     ];
     sheet
         .spawn((list(form, 4.0), slide, Pickable::IGNORE))

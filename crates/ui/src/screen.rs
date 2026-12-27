@@ -130,7 +130,7 @@ impl FullScreen<'_, '_> {
 
     /// An app fills the screen of its phone anyway.
     pub fn is_offered(&self) -> bool {
-        cfg!(not(target_os = "android"))
+        !ts_contracts::IS_HANDHELD
     }
 
     pub fn set(&mut self, is_on: bool) {

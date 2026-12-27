@@ -1,4 +1,5 @@
-//! Where the desktop program keeps its data. An app for Android learns its folder from the system when it starts, see `ts_net`.
+//! Where the desktop program and the app for iPhone and iPad keep their data. An app for Android learns its folder from the system when it
+//! starts, see `ts_net`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -23,7 +24,8 @@ fn folder_on(system: &str, home: Option<PathBuf>, variable: impl Fn(&str) -> Opt
             let usual = || home.map(|home| home.join("AppData").join("Roaming"));
             (set("APPDATA").or_else(usual), "TheSpade Adventures")
         }
-        "macos" => {
+        // On an iPhone or an iPad the home folder is the one that nobody but the app may open.
+        "macos" | "ios" => {
             let usual = home.map(|home| home.join("Library").join("Application Support"));
             (usual, "TheSpade Adventures")
         }
@@ -51,12 +53,14 @@ mod tests {
             folder("windows"),
             home.join("AppData").join("Roaming").join("TheSpade Adventures")
         );
-        assert_eq!(
-            folder("macos"),
-            home.join("Library")
-                .join("Application Support")
-                .join("TheSpade Adventures")
-        );
+        for apple in ["macos", "ios"] {
+            assert_eq!(
+                folder(apple),
+                home.join("Library")
+                    .join("Application Support")
+                    .join("TheSpade Adventures")
+            );
+        }
         assert_eq!(
             folder("linux"),
             home.join(".local").join("share").join("thespade-adventures")

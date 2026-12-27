@@ -21,7 +21,7 @@ export class PretendPhone {
     })
   }
 
-  async open() {
+  async open(port = 0) {
     this.server = createServer(socket => {
       if (!this.isRunning) return socket.destroy()
       this.sockets.add(socket)
@@ -34,7 +34,7 @@ export class PretendPhone {
         for (const line of lines) socket.write(`${JSON.stringify({ ok: true, ...this.obey(JSON.parse(line)) })}\n`)
       })
     })
-    await new Promise(done => this.server.listen(0, '127.0.0.1', done))
+    await new Promise(done => this.server.listen(port, '127.0.0.1', done))
     return this
   }
 
