@@ -120,5 +120,16 @@ Two things had to be repaired for it:
 `adb devices` can also show the phone without a cable, over Wi-Fi. Then `adb -e` means the phone and not the virtual one: scripts always name the device
 (`-s emulator-5554`).
 
+## 5. Version 0.9.0 on virtual devices
+
+27 December 2026, on the laptop, with the app of the release built for its processor. No real phone has seen this version yet.
+
+| | Result |
+|---|---|
+| Android 16 and 15, size of a phone; Android 15, size of a tablet (3200 x 2136) | start, menu, heroes, new game, running by touch, home key and return, back key, Android ends the app, *Continua* at the same place: everything passed. No sound in the background |
+| First start | an English device gets English, one from Mexico Spanish, one from Switzerland with Italian Italian, a German one English. *Opzioni → Lingua* changes it at any time |
+| A tablet that stands upright | the game lies in the middle and keeps its shape, with black above and below, until somebody turns the tablet |
+| Google Play | the bundle passes Google's own check. A phone would load 48 MB and get the same files as from GitHub |
+
 *Not tried on a real device: a tablet, a phone with another graphics chip, calls and headphones, the game in the browser of a phone. The names in the settings of
 Samsung and Xiaomi are from memory; they may differ a little on your devices.*

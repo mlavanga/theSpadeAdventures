@@ -2,9 +2,10 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now (night to 27 December 2026):** every part of the full game that was promised is built and reviewed. `main` holds the state of 26 December, late evening. On `full-game` came since:
-fights weighed again for all levels, bones for the Radura, the script that plays the whole way of a new player, heroes who get down from every stone, and the wishes below. `main` moves on only to states
-that have passed the gates, and goes to `git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the app for Android).
+**Now (night to 27 December 2026):** every part of the full game that was promised is built and reviewed, and it speaks Italian, English and Spanish. Version **0.9.0** (commit `44c2afa`) has passed the
+gates and is the first release on GitHub. On top of it came the app for iPhone and iPad. `main` moves on only to states that have passed the gates, and goes to
+`git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the app for Android). What is left: the evidence for the judges, their round and its repairs, the
+official measurement of speed, packages for all systems (baton 1).
 
 The plan is `docs/design/README.md` with its designs (the plan of the base game: `plan/videogame_plan.md`); what builders have to know is `docs/workflow/full/README.md`. The work happens in the git worktree
 `artifacts/wt` on the branch `full-game`. **Next action:** `plan/batons/README.md`.
@@ -15,9 +16,9 @@ The plan is `docs/design/README.md` with its designs (the plan of the base game:
 |---|---|
 | How the apps are built, why Rust, how to publish: a document that is not in git | `dist/BUILD_AND_PUBLISH.md` of the main folder |
 | Italian, English and Spanish, to be chosen in the menu | built for all platforms: *Opzioni → Lingua*, at the first start the language of the device (`docs/adr/ADR-003-three-languages.md`) |
-| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | the bundle (`cargo xtask android --bundle`), the texts, the answers and the page about privacy (`store/`) are ready. Missing: trial on Android 16, pictures for the store page. Baton 3 |
-| Releases of the `.apk` on GitHub | version 0.9.0, signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**) |
-| An app for iPhone and iPad | in work on the branch `ios`. Nobody has a Mac: it can only be linked and tried on one. **The owner has not yet said whether the Macs of GitHub may be used** (asked on 26 December, 23:43); until then nothing is started there. Baton 4 |
+| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | the bundle (`cargo xtask android --bundle`), the texts, the answers and the page about privacy (`store/`) are ready, and the app has passed its trial on Android 16 (`docs/PHONE.md`, part 5). Pictures for the store page: in work. Baton 3 |
+| Releases of the `.apk` on GitHub | version 0.9.0, signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**). `artifacts/full/releases/publish.sh` makes a release |
+| An app for iPhone and iPad | written and joined: the whole game compiles for both, and `cargo xtask ios` packs it on a Mac. Nobody has a Mac: it can only be linked and tried on one. **The owner has not yet said whether the Macs of GitHub may be used** (asked on 26 December, 23:43); until then nothing is started there. Baton 4 |
 | Batons for whoever goes on | `plan/batons/` |
 
 ## The full game: 26 December
