@@ -301,6 +301,12 @@ guasto-telefono-vecchio =
     Este dispositivo es demasiado antiguo para el juego: su chip gráfico no es compatible con Vulkan. Abre el juego en el navegador o en otro dispositivo.
 
     Detalle técnico: { $motivo }
+guasto-iphone =
+    El juego se ha detenido. La partida guardada no se ha perdido: cierra el juego, vuelve a abrirlo y toca Continuar.
+
+    Si ocurre siempre, instala las actualizaciones del dispositivo y vuelve a intentarlo. Si no basta, abre el juego en el navegador o en otro dispositivo.
+
+    Detalle técnico: { $motivo }
 guasto-chiudi = Cerrar
 guasto-cartella =
     El juego no encuentra la carpeta «assets», que debe estar junto al programa.

@@ -2,7 +2,8 @@
 //
 //   tools/invisible.sh node e2e/touch/play.mjs                                  in Chrome, on all three screens
 //   e2e/touch/emulator.sh node e2e/touch/play.mjs --app dist/TheSpade-android-emulator.apk --screen phone,tablet
-//   tools/invisible.sh node e2e/touch/play.mjs --program target/debug/thespade  the desktop program, which is built much faster than those two
+//   node e2e/touch/play.mjs --app dist/ios-simulator/TheSpade.app                on a Mac, in the simulator for iPhone and iPad
+//   tools/invisible.sh node e2e/touch/play.mjs --program target/debug/thespade  the desktop program, which is built much faster than all those
 //
 // Each screen gets a folder: a picture and the state after every step, what hero and fingers did in which second, and one report.json. A run has
 // not passed if a step has not, or if the game reports an error in its log.
@@ -17,6 +18,7 @@ import { LOCALES, textsIn } from '../play/language.mjs'
 import { SEEN_FRAMES } from '../play/player.mjs'
 import { Fingers, SCREENS, screenOf } from '../play/touch.mjs'
 import { playInApp } from './app.mjs'
+import { playInSimulator } from './simulator.mjs'
 import { TRIAL } from './steps.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -27,8 +29,9 @@ const USAGE = `Usage: node e2e/touch/play.mjs [options]
   --density N         another density for all of them: with 1 a slow computer has much less to draw, and every place stays the same
   --web FOLDER        website with the test hooks (default: dist/e2e)
   --server PROGRAM    thespade-server (default: the release build)
-  --app FILE          not in Chrome: this app with test hooks, installed on a device
-  --device NUMBER     which one, as "adb devices" names it (default: emulator-5554). On a real phone the screen stays as it is
+  --app FILE          not in Chrome: this app with test hooks, installed on a device. TheSpade.app runs in the simulator of a Mac
+  --device NUMBER     which one, as "adb devices" names it (default: emulator-5554). On a real phone the screen stays as it is.
+                      In the simulator: NAME,NAME, with which their names begin (default: iPhone,iPad). They replace --screen
   --program FILE      not in Chrome: this desktop program with the feature testhooks. Its window is 1280 x 720, which is a tablet to it
   --hero ID           ambra, toro, iara or zeno (default: another one on every screen)
   --language CODE     ${Object.keys(LOCALES).join(', ')}: what Chrome asks for and the game then speaks (default: it)
@@ -41,16 +44,17 @@ const { values: options } = parseArgs({
   options: {
     screen: { type: 'string', default: Object.keys(SCREENS).join(',') }, density: { type: 'string' }, web: { type: 'string', default: join(ROOT, 'dist/e2e') },
     server: { type: 'string', default: join(ROOT, `target/release/thespade-server${exe}`) }, app: { type: 'string' },
-    program: { type: 'string' }, device: { type: 'string', default: 'emulator-5554' }, hero: { type: 'string' },
+    program: { type: 'string' }, device: { type: 'string' }, hero: { type: 'string' },
     language: { type: 'string', default: 'it' }, until: { type: 'string' }, only: { type: 'string' },
     patience: { type: 'string' }, out: { type: 'string', default: join(ROOT, 'artifacts/touch') }, help: { type: 'boolean', default: false },
   },
 })
 if (options.help) { console.log(USAGE); process.exit(0) }
 const stop = text => { console.error(text); process.exit(2) }
-const screens = options.program ? ['window'] : options.screen.split(',')
+const isInSimulator = Boolean(options.app) && resolve(options.app).endsWith('.app')
+const screens = options.program ? ['window'] : (isInSimulator ? options.device ?? 'iPhone,iPad' : options.screen).split(',')
 const only = options.only?.split(',')
-const unknown = options.program ? [] : screens.filter(name => !screenOf(name))
+const unknown = options.program || isInSimulator ? [] : screens.filter(name => !screenOf(name))
 if (unknown.length) stop(`no screen ${unknown.join(', ')}; there are ${Object.keys(SCREENS).join(', ')}`)
 const missing = [options.until, ...(only ?? [])].filter(wanted => wanted && !TRIAL.some(({ name }) => name === wanted))
 if (missing.length) stop(`no step ${missing.join(', ')}; there are ${TRIAL.map(({ name }) => name).join(', ')}`)
@@ -64,7 +68,7 @@ const { language } = options
 const texts = textsIn(language)
 if (language !== 'it' && (options.app || options.program)) stop('--language is for Chrome: with test hooks every other program speaks Italian')
 /** Every hero gets played by somebody. */
-const HEROES = { phone: 'ambra', tablet: 'toro', small: 'iara', window: 'zeno' }
+const HEROES = { phone: 'ambra', tablet: 'toro', small: 'iara', window: 'zeno', iPhone: 'ambra', iPad: 'toro' }
 
 async function open(name, folder) {
   if (options.program) {
@@ -72,9 +76,13 @@ async function open(name, folder) {
     const touch = (id, phase, x, y) => driver.send({ touch: [id, phase, x, y] })
     return { driver: { ...driver, touch, Player: Fingers }, stop: () => {} }
   }
+  if (isInSimulator) {
+    const driver = await playInSimulator({ app: resolve(options.app), device: name, folder, say: console.log })
+    return { driver, stop: () => {} }
+  }
   const { size: [width, height], pixels, density } = screenOf(name)
   if (options.app) {
-    const driver = await playInApp({ app: resolve(options.app), serial: options.device, pixels, density, say: console.log })
+    const driver = await playInApp({ app: resolve(options.app), serial: options.device ?? 'emulator-5554', pixels, density, say: console.log })
     return { driver, stop: () => {} }
   }
   const server = await startServer({ program: options.server, web: options.web, folder })
@@ -88,7 +96,7 @@ async function open(name, folder) {
 }
 
 async function play(name) {
-  const folder = join(resolve(options.out), [options.app && 'app', name, language !== 'it' && language].filter(Boolean).join('-'))
+  const folder = join(resolve(options.out), [options.app && 'app', name.replaceAll(' ', '-'), language !== 'it' && language].filter(Boolean).join('-'))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const hero = options.hero ?? HEROES[name] ?? 'zeno'
@@ -103,7 +111,7 @@ async function play(name) {
     const player = new driver.Player(driver, texts, patience)
     let isStopped = false
     for (const [index, step] of TRIAL.entries()) {
-      if ((only && !only.includes(step.name)) || (step.needsApp && !options.app) || (step.needsServer && !opened.saveElsewhere) || (step.word && !texts[step.word])) continue
+      if ((only && !only.includes(step.name)) || (step.needs && !driver[step.needs]) || (step.needsServer && !opened.saveElsewhere) || (step.word && !texts[step.word])) continue
       const entry = { name: step.name, about: step.about, result: 'not reached', seconds: null, reason: null, notes: [] }
       report.steps.push(entry)
       const state = isStopped ? null : await player.look().catch(() => player.state)

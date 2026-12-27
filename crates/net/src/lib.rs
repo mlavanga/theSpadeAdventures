@@ -1,5 +1,5 @@
 //! `ts_net` (engine): keeps the saved game and the options. In the browser the server does it (`bins/thespade-server`), the desktop program
-//! writes into the data folder of the system, the app for Android into the folder that nobody but the app may open.
+//! writes into the data folder of the system, the apps for phones and tablets into the folder that nobody but the app may open.
 //!
 //! - `desk`: the rules, without engine and network: what is sent when, and what the player hears about it.
 //! - `browser` and `desktop`: carry the requests and stay on watch for the end of the page or the program.

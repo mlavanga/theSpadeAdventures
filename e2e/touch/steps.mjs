@@ -3,7 +3,7 @@
 // for whoever looks at the pages afterwards.
 //
 //   screen       where the game has to be before it; otherwise the step is not tried
-//   needsApp     only in the app: the home key, the back key
+//   needs        only where the device can do this, by the name that the driver has for it: `home` and `pressBack` are its keys
 //   hasCurtain   at its end the hero appears elsewhere, and the game stays dark for a moment
 //   word         a text of assets/i18n/it that the game has only if it can do this. Older ones are played as well
 //
@@ -396,7 +396,7 @@ export const TRIAL = [
     },
   },
   {
-    name: 'home-key', about: 'the home key pauses and saves; whoever comes back finds the same place', screen: isRunning, needsApp: true,
+    name: 'home-key', about: 'the home key pauses and saves; whoever comes back finds the same place', screen: isRunning, needs: 'home',
     async play(player, { picture }) {
       const { driver } = player
       const before = await stand(player)
@@ -420,7 +420,7 @@ export const TRIAL = [
     },
   },
   {
-    name: 'back-key', about: 'the back key opens the pause and closes it, and closes a page', screen: isRunning, needsApp: true,
+    name: 'back-key', about: 'the back key opens the pause and closes it, and closes a page', screen: isRunning, needs: 'pressBack',
     async play(player) {
       const press = (what, isTrue) => {
         const isTime = player.nowAndThen({ milliseconds: 2500 })

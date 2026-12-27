@@ -92,7 +92,7 @@ fn is_handheld() -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn is_handheld() -> bool {
-    cfg!(target_os = "android")
+    ts_contracts::IS_HANDHELD
 }
 
 impl Pace {

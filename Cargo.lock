@@ -6218,6 +6218,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "thespade-ios"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ts_animation",
+ "ts_app",
+ "ts_audio",
+ "ts_camera",
+ "ts_combat",
+ "ts_contracts",
+ "ts_enemies",
+ "ts_hud",
+ "ts_input",
+ "ts_materials",
+ "ts_net",
+ "ts_player",
+ "ts_powers",
+ "ts_render",
+ "ts_story",
+ "ts_ui",
+ "ts_world",
+]
+
+[[package]]
 name = "thespade-server"
 version = "0.9.0"
 dependencies = [
@@ -6666,7 +6690,10 @@ name = "ts_app"
 version = "0.9.0"
 dependencies = [
  "bevy",
+ "cpal",
  "js-sys",
+ "objc2-foundation 0.2.2",
+ "objc2-ui-kit",
  "serde",
  "serde_json",
  "sys-locale",
@@ -7013,11 +7040,14 @@ version = "0.9.0"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
+ "cpal",
  "fluent-bundle",
  "fluent-syntax",
  "glam",
  "js-sys",
  "libm",
+ "objc2-foundation 0.2.2",
+ "objc2-ui-kit",
  "parry3d",
  "ron",
  "rusqlite",

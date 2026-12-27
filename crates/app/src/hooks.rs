@@ -5,6 +5,8 @@
 //!   pointer and fingers are commands there.
 //! - The app for Android speaks the same language with whoever connects to the socket [`SOCKET`], one after another or several at once. From a
 //!   computer: `adb forward tcp:0 localabstract:thespade`, which answers with a port of the computer.
+//! - The app for iPhone and iPad does so at the port that the variable [`PORT`] names. In the simulator the app is a program of the Mac, so this
+//!   is a port of the Mac: `SIMCTL_CHILD_THESPADE_PORT=4711 xcrun simctl launch booted thespade.adventures`. It has no `exit`.
 //!
 //! [`State`] says what `state()` contains. It is taken a few times per second, so wait until something is true instead of looking once.
 //!
@@ -671,7 +673,7 @@ fn visible_pad(
     })
 }
 
-#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub use desktop::listen_to_stdin;
 
 #[cfg(target_os = "android")]
@@ -685,7 +687,20 @@ pub fn listen_to_socket() {
 #[cfg(target_os = "android")]
 const SOCKET: &str = "thespade";
 
-/// Keys, pointer and fingers as the operating system would send them, for the desktop program and the app.
+/// Without the variable a person plays.
+#[cfg(target_os = "ios")]
+pub fn listen_to_port() {
+    let port = std::env::var(PORT).ok().and_then(|port| port.parse().ok());
+    if let Some(Err(error)) = port.map(desktop::listen_at) {
+        error!("no script can play: {error}");
+    }
+}
+
+/// The variable with the port for the app on iPhone and iPad. Only programs on the same device reach it.
+#[cfg(target_os = "ios")]
+const PORT: &str = "THESPADE_PORT";
+
+/// Keys, pointer and fingers as the operating system would send them, for the desktop program and the apps.
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
     use std::io::{BufRead, Write};
@@ -722,18 +737,37 @@ mod desktop {
         let listener = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
         std::thread::spawn(move || {
             for guest in listener.incoming().flatten() {
-                std::thread::spawn(move || {
-                    if let Ok(answers) = guest.try_clone() {
-                        talk(std::io::BufReader::new(guest), answers);
-                    }
-                });
+                receive(guest.try_clone(), guest);
             }
         });
         Ok(())
     }
 
+    /// A port of this device that nobody reaches from outside. The answer is its number: with 0 the system chooses one.
+    #[cfg(any(target_os = "ios", test))]
+    pub fn listen_at(port: u16) -> std::io::Result<u16> {
+        use std::net::{Ipv4Addr, TcpListener};
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let port = listener.local_addr()?.port();
+        std::thread::spawn(move || {
+            for guest in listener.incoming().flatten() {
+                receive(guest.try_clone(), guest);
+            }
+        });
+        Ok(port)
+    }
+
+    /// Every guest gets a thread, so several scripts may talk at once. Both ends belong to the same connection.
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    fn receive(answers: std::io::Result<impl Write + Send + 'static>, questions: impl std::io::Read + Send + 'static) {
+        if let Ok(answers) = answers {
+            std::thread::spawn(|| talk(std::io::BufReader::new(questions), answers));
+        }
+    }
+
     /// Nothing is read unless the program was started with `--remote`: a terminal is no script.
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub fn listen_to_stdin(_: &mut App) {
         if !std::env::args().any(|argument| argument == "--remote") {
             return;
@@ -988,6 +1022,23 @@ mod tests {
         // `ts_input` reads everything in the order in which it has happened.
         let told: Vec<_> = world.resource_mut::<Messages<WindowEvent>>().drain().collect();
         assert_eq!(told, expected.map(WindowEvent::from));
+    }
+
+    /// As in the simulator for iPhone and iPad: a second script comes while the first one is still there.
+    #[test]
+    fn several_scripts_talk_at_one_port() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::{Ipv4Addr, TcpStream};
+
+        let port = desktop::listen_at(0).expect("some port is free");
+        let guests = [(), ()].map(|()| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("somebody listens"));
+        for mut script in guests {
+            script.write_all(b"{\"state\":true}\n{\"fly\":1}\n").expect("it hears");
+            let mut answers = BufReader::new(script).lines().map_while(Result::ok);
+            assert!(answers.next().is_some_and(|answer| answer.contains("\"is_ready\"")));
+            assert!(answers.next().is_some_and(|answer| answer.contains("\"ok\":false")));
+        }
+        assert!(desktop::listen_at(port).is_err(), "nobody else gets this port");
     }
 
     /// As on Android, where a script comes and goes and the app stays.

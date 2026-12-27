@@ -16,7 +16,7 @@ use super::wheel::WheelUnit;
 pub const IS_MAC: bool = cfg!(target_os = "macos");
 
 /// Whether the player will most likely play with his fingers. What he uses first settles it.
-pub const IS_FOR_FINGERS: bool = cfg!(target_os = "android");
+pub const IS_FOR_FINGERS: bool = ts_contracts::IS_HANDHELD;
 
 /// While the page of the keys asks for a key, the next one only says its name. This runs before the engine reads the keys, from which the
 /// menus learn of them: until that key has gone up, nobody else hears of it, however long it is held and in whatever frame it goes up.

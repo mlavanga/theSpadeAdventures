@@ -301,6 +301,12 @@ guasto-telefono-vecchio =
     This device is too old for the game: its graphics chip doesn't support Vulkan. Open the game in the browser or on another device.
 
     Technical detail: { $motivo }
+guasto-iphone =
+    The game has stopped. Your saved game is not lost: close the game, open it again and tap Continue.
+
+    If it happens every time, install the latest updates for your device and try again. If that doesn't help, open the game in the browser or on another device.
+
+    Technical detail: { $motivo }
 guasto-chiudi = Close
 guasto-cartella =
     The game can't find the “assets” folder, which has to be next to the program.

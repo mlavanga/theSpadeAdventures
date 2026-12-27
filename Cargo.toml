@@ -72,6 +72,13 @@ web-sys = { version = "0.3.107", features = [
     "WebGlContextEvent", "WheelEvent", "Window", "console",
 ] }
 
+# iPhone and iPad. The versions are those with which the engine opens its window and plays its sounds, so nothing new is downloaded.
+cpal = "0.17.3"
+objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSEnumerator", "NSString", "NSThread"] }
+objc2-ui-kit = { version = "0.2.2", features = [
+    "UIAlertController", "UIApplication", "UIResponder", "UIView", "UIViewController", "UIWindow", "block2",
+] }
+
 # Tooling (xtask) and tests
 cargo_metadata = "0.23.1"
 clap = { version = "4.6.10", features = ["derive"] }

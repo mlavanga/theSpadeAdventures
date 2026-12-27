@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What iOS knows about the app. `cargo xtask ios` fills in whatever stands in braces, and adds the icon as Xcode names it. The app asks for no
+     permission, so there is no text for one here. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>thespade.adventures</string>
+  <key>CFBundleName</key>
+  <string>TheSpade</string>
+  <key>CFBundleDisplayName</key>
+  <string>TheSpade Adventures</string>
+  <key>CFBundleExecutable</key>
+  <string>TheSpade</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>{version}</string>
+  <!-- Apple takes each number only once for a version. -->
+  <key>CFBundleVersion</key>
+  <string>{number}</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>it</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>it</string>
+    <string>en</string>
+    <string>es</string>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.adventure-games</string>
+  <!-- The game keeps no secrets and talks to nobody. -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
+
+  <key>LSRequiresIPhoneOS</key>
+  <true/>
+  <key>MinimumOSVersion</key>
+  <string>{oldest}</string>
+  <!-- iPhone and iPad -->
+  <key>UIDeviceFamily</key>
+  <array>
+    <integer>1</integer>
+    <integer>2</integer>
+  </array>
+  <key>UIRequiredDeviceCapabilities</key>
+  <array>
+    <string>arm64</string>
+    <string>metal</string>
+  </array>
+
+  <!-- On its side, either way round. An iPad that has to share its screen would want upright as well. -->
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key>
+  <array>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+  </array>
+  <key>UIRequiresFullScreen</key>
+  <true/>
+  <key>UIStatusBarHidden</key>
+  <true/>
+  <!-- The picture until the game draws: the emblem on the night of its own pages, both out of Assets.xcassets. Without this entry iOS takes the app
+       for one of 2012 and leaves black bars around it. -->
+  <key>UILaunchScreen</key>
+  <dict>
+    <key>UIColorName</key>
+    <string>Night</string>
+    <key>UIImageName</key>
+    <string>Emblem</string>
+  </dict>
+
+  <!-- With what the app was made. Xcode writes this into every app, and the store reads it. -->
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>{platform}</string>
+  </array>
+  <key>BuildMachineOSBuild</key>
+  <string>{mac}</string>
+  <key>DTCompiler</key>
+  <string>com.apple.compilers.llvm.clang.1_0</string>
+  <key>DTPlatformName</key>
+  <string>{sdk}</string>
+  <key>DTPlatformVersion</key>
+  <string>{sdk-version}</string>
+  <key>DTPlatformBuild</key>
+  <string>{sdk-build}</string>
+  <key>DTSDKName</key>
+  <string>{sdk}{sdk-version}</string>
+  <key>DTSDKBuild</key>
+  <string>{sdk-build}</string>
+  <key>DTXcode</key>
+  <string>{xcode}</string>
+  <key>DTXcodeBuild</key>
+  <string>{xcode-build}</string>
+</dict>
+</plist>

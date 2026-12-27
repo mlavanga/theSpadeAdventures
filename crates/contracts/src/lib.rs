@@ -41,7 +41,7 @@ pub use session::{
 };
 pub use show::{Banner, Burst, Effect, MainCamera, PlaySound, SHADE_LAYER, Shake, Shine, Sound};
 pub use story::{Answer, Does, Follow, GoalAt, Person, Speech, Talk};
-pub use touch::{Fingers, Means, Pad, TOUCH_DESIGN};
+pub use touch::{Fingers, IS_HANDHELD, Means, Pad, TOUCH_DESIGN};
 #[cfg(not(target_arch = "wasm32"))]
 pub use {
     course::{Course, course},

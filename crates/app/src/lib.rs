@@ -1,8 +1,8 @@
 //! `ts_app` (engine): the frame around the parts of the game. It opens the window or takes the canvas of the page, finds the assets, tells
 //! the page when the game is there or has failed, and offers the test hooks of plan 6.8.
 //!
-//! Everything that differs between the browser, a desktop program and the app for Android is in `browser.rs`, `native.rs` and `android.rs`, with
-//! the same functions.
+//! Everything that differs between the browser, a desktop program and the apps for phones and tablets is in `browser.rs`, `native.rs`, `android.rs`
+//! and `ios.rs`, with the same functions.
 
 use bevy::asset::AssetMetaCheck;
 use bevy::log::{Level, LogPlugin};
@@ -16,12 +16,17 @@ mod platform;
 #[cfg(target_os = "android")]
 #[path = "android.rs"]
 mod platform;
-#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+#[cfg(target_os = "ios")]
+#[path = "ios.rs"]
+mod platform;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 #[path = "native.rs"]
 mod platform;
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod away;
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+mod chip;
 #[cfg(feature = "testhooks")]
 mod clock;
 mod hole;
@@ -82,6 +87,12 @@ fn engine() -> impl PluginGroup {
     // In the browser `ts_audio` uses the browser's own mixer. The engine's would mix silence on the only thread of the game.
     #[cfg(target_arch = "wasm32")]
     let plugins = plugins.disable::<bevy::audio::AudioPlugin>();
+    #[cfg(target_os = "ios")]
+    let plugins = if platform::has_sound() {
+        plugins
+    } else {
+        plugins.disable::<bevy::audio::AudioPlugin>()
+    };
     plugins
 }
 

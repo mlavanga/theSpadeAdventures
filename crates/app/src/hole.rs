@@ -27,9 +27,26 @@ const GROUND: f32 = 0.5;
 /// Seconds after which a thing that keeps its shift stands there. Nobody sees so short a time, and nothing that glides rests for so long.
 const STANDS: f32 = 0.05;
 
-/// Where the screen has holes, in pixels of the window. The system tells it (`system.rs`).
+/// Where the screen has holes, in pixels of the window. The system tells it (`system.rs` and `ios.rs`).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Holes(pub Vec<Rect>);
+
+#[cfg(any(target_os = "ios", test))]
+impl Holes {
+    /// A system that only knows which part of the window is free: what lies to its left and to its right counts as a hole from top to bottom. The
+    /// line for the thumb at the lower edge is thinner than the edge that display and pages leave free anyway.
+    pub fn beside(window: Rect, free: Rect) -> Self {
+        let (size, free) = (
+            window.size(),
+            Rect::from_corners(free.min - window.min, free.max - window.min),
+        );
+        let sides = [
+            Rect::new(0.0, 0.0, free.min.x, size.y),
+            Rect::new(free.max.x, 0.0, size.x, size.y),
+        ];
+        Self(sides.into_iter().filter(|side| !side.is_empty()).collect())
+    }
+}
 
 pub struct HolePlugin;
 
@@ -755,6 +772,41 @@ mod tests {
         assert!(phone.is_free("life", LOWER_LEFT), "{:?}", phone.place("life"));
         phone.holes(&[]);
         assert_eq!(["pause", "life"].map(|name| phone.place(name)), before);
+    }
+
+    /// An iPhone keeps the same free on both sides, for the camera and for the round corners, and a line at the lower edge.
+    #[test]
+    fn both_sides_of_an_iphone_stay_free_and_an_ipad_has_none() {
+        let mut phone = Phone::new();
+        let glass = phone.layer(10);
+        phone.button("pause", glass, 17.0, 17.0);
+        let life = Node {
+            position_type: PositionType::Absolute,
+            left: px(17),
+            bottom: px(17),
+            ..default()
+        };
+        phone.add("life", glass, (life, Text::new("Vita"), Pickable::IGNORE));
+        phone.settle();
+        let names = ["pause", "life"];
+        let before = names.map(|name| phone.place(name));
+        let window = Rect::from_corners(Vec2::ZERO, SIZE);
+        let free = Rect::new(166.0, 0.0, SIZE.x - 166.0, SIZE.y - 59.0);
+        let Holes(sides) = Holes::beside(window, free);
+        assert_eq!(
+            sides,
+            [
+                Rect::new(0.0, 0.0, 166.0, SIZE.y),
+                Rect::new(SIZE.x - 166.0, 0.0, SIZE.x, SIZE.y)
+            ]
+        );
+        phone.holes(&sides);
+        phone.is_beside("pause", sides[1]);
+        phone.is_beside("life", sides[0]);
+        let below = Rect::new(0.0, 0.0, SIZE.x, SIZE.y - 56.0);
+        assert_eq!(Holes::beside(window, below), Holes::default());
+        phone.holes(&[]);
+        assert_eq!(names.map(|name| phone.place(name)), before);
     }
 
     #[test]

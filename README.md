@@ -107,6 +107,7 @@ Without an SSH key at GitHub: `git clone https://github.com/mlavanga/theSpadeAdv
 | **The game in the browser**, here and on every other computer at home | `cargo xtask play` | Builds the game and its server, then opens `http://localhost:8080`. The terminal also shows the address for the other computers, for example `http://192.168.1.20:8080`. Ctrl+C ends the server |
 | **A file to copy to another laptop** | `cargo xtask dist --archive` | Makes the file of [Just play](#just-play-copy-a-package) in `dist/` |
 | **The app for Android** | `cargo xtask android` | Makes `dist/TheSpade-android.apk`. It needs [a few tools of Android](#the-app-for-android) first |
+| **The app for iPhone and iPad** | `cargo xtask ios` | Makes `dist/TheSpade-ios-unsigned.ipa`, [only on a Mac](#the-app-for-iphone-and-ipad). Somebody registered with Apple has to sign it |
 
 The first build fetches the right version of Rust by itself and compiles the whole engine: from ten minutes to more than half an hour. After that only what
 has changed is built again.
@@ -131,6 +132,25 @@ the app gets onto the phone. `cargo xtask android --emulator` makes one for the 
 **For Google Play**, `cargo xtask android --bundle` makes `dist/TheSpade-android.aab` as well. The variable `BUNDLETOOL` names the file of Google's
 [bundletool](https://github.com/google/bundletool/releases), `THESPADE_KEY` the key with which the game is signed, and `THESPADE_KEY_PASSWORD_FILE` a file with its
 password. Without a key the app gets one for trials, which every store refuses. Texts and answers for the stores are in [store/](store/ANSWERS.md).
+
+### The app for iPhone and iPad
+
+Prepared on Linux, and not yet made on a Mac. It takes a Mac with **Xcode 26** ([developer.apple.com/xcode](https://developer.apple.com/xcode)): an app made with Xcode 27 would
+not start ([why](plan/batons/4-app-store.md)). There is no Xcode project; one command does everything.
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+cargo xtask ios --simulator                                          # dist/ios-simulator/TheSpade.app
+xcrun simctl boot "iPhone 17 Pro"; open -a Simulator
+xcrun simctl install booted dist/ios-simulator/TheSpade.app
+xcrun simctl launch booted thespade.adventures
+
+cargo xtask ios                                                      # dist/TheSpade-ios-unsigned.ipa
+```
+
+No device takes that last file before a developer registered with Apple has signed it; [this page](plan/batons/4-app-store.md#signing-and-testflight) says how. Without a Mac:
+the workflow *iOS* on GitHub (Actions, iOS, *Run workflow*) makes both apps there, plays the game on an iPhone and on an iPad of the simulator, and keeps pictures and logs.
 
 ### Useful, but not required
 

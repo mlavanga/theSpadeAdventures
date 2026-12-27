@@ -1,0 +1,163 @@
+# The app for iPhone and iPad: made for the simulator of a Mac and played there by touch, and packed for real devices, without a signature. All work
+# is done by `cargo xtask ios` and by e2e/touch/play.mjs, so whatever happens here can be repeated on any Mac with the same commands.
+#
+# Starts only by hand (Actions, iOS, "Run workflow"). The Macs of GitHub cost nothing as long as the repository is public, except those whose name
+# ends in `-large` or `-xlarge`: never use them. `macos-26` has Xcode 26. An app made with Xcode 27 would not start (plan/batons/4-app-store.md).
+#
+# No key and no certificate is needed or known here. Signing the app and sending it to Apple are described in the same baton.
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: 'What is played in the simulator (e2e/touch/steps.mjs). Empty: everything, which takes much longer'
+        type: string
+        default: title,menu,new-game,hero,look,run,tap,weapon,dodge,climb,swing,map,options,home-key,save,continue
+      fast:
+        description: 'The app for devices without its last optimisation, if that needs too much time or memory. It runs slower'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Of no use for a build that starts from nothing, and it fills the disk.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+defaults:
+  run:
+    # With this word a command also fails if it stands before a `|`.
+    shell: bash
+
+jobs:
+  simulator:
+    name: Played in the simulator
+    runs-on: macos-26
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this Mac has
+        run: |
+          sw_vers
+          sysctl hw.ncpu hw.memsize
+          df -h .
+          xcodebuild -version
+          xcrun simctl list devices available
+          system_profiler SPDisplaysDataType
+      # The version and its parts are in rust-toolchain.toml.
+      - run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: crates-ios-${{ hashFiles('Cargo.lock') }}
+      # The engine takes most of the time and is the same in every run. The crates of the game are compiled anew each time, because every checkout
+      # gives their files a new date.
+      - name: Fetch the build of an earlier run
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/cross
+          key: build-ios-simulator-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}
+      - name: Make the app
+        id: app
+        run: cargo xtask ios --simulator --number ${{ github.run_number }}
+      # Now and not at the end, so that a trial that fails does not cost the build.
+      - name: Keep the build for the next run
+        if: steps.earlier.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/cross
+          key: ${{ steps.earlier.outputs.cache-primary-key }}
+      # The archive remembers which file is the program; the upload alone would forget it.
+      - run: tar -czf dist/TheSpade-ios-simulator.tar.gz -C dist/ios-simulator TheSpade.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TheSpade-ios-simulator
+          path: dist/TheSpade-ios-simulator.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+      - run: npm --prefix e2e ci --ignore-scripts --no-audit --no-fund
+      # What the script says comes to the page of the run as well.
+      - name: Play on an iPhone
+        timeout-minutes: 60
+        env:
+          STEPS: ${{ inputs.steps }}
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          node e2e/touch/play.mjs --app dist/ios-simulator/TheSpade.app --device iPhone ${STEPS:+--only "$STEPS"} --out artifacts/ios \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Play on an iPad
+        # Also if the iPhone has failed: perhaps only one of them has a problem.
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 60
+        env:
+          STEPS: ${{ inputs.steps }}
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          node e2e/touch/play.mjs --app dist/ios-simulator/TheSpade.app --device iPad ${STEPS:+--only "$STEPS"} --out artifacts/ios \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Fetch what the Mac says about a crash
+        if: always()
+        run: |
+          mkdir -p artifacts/ios
+          find ~/Library/Logs/DiagnosticReports -name '*TheSpade*' -exec cp {} artifacts/ios/ ';' || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Pictures and logs
+          path: artifacts/ios
+
+  device:
+    name: Packed for devices
+    runs-on: macos-26
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add aarch64-apple-ios
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: crates-ios-${{ hashFiles('Cargo.lock') }}
+      - name: Fetch the build of an earlier run
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/cross
+          key: build-ios-device-${{ inputs.fast && 'fast' || 'full' }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}
+      - name: Make the app
+        run: cargo xtask ios --number ${{ github.run_number }} ${{ inputs.fast && '--fast' || '' }}
+      - name: Keep the build for the next run
+        if: steps.earlier.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/cross
+          key: ${{ steps.earlier.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TheSpade-ios-unsigned
+          path: dist/TheSpade-ios-unsigned.ipa
+          if-no-files-found: error
+          # It is packed already.
+          compression-level: 0
+      # The app has lost the names of its functions. With this file somebody can read the report of a crash on a device.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Program with the names of its functions
+          path: target/cross/aarch64-apple-ios/*/thespade-ios
+          if-no-files-found: error
