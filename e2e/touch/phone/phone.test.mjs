@@ -72,6 +72,12 @@ test('a refused app, no room and a locked screen are named', () => {
   // At the end the one that would have to go is the app for tests, with the saved game in it.
   assert.equal(installFault(other, false, true).isFinal, true)
   assert.match(installFault(other, false, true).say, /saved game in it: do not remove it/)
+  // Android never goes back to an older version, however long one waits.
+  const older = 'Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 900 is older than current 10000]'
+  assert.equal(installFault(older).isFinal, true)
+  assert.match(installFault(older).say, /newer version.*Nothing has been changed/)
+  assert.equal(installFault(older, false, true).isFinal, true)
+  assert.match(installFault(older, false, true).say, /saved game in it: do not remove it/)
   assert.match(installFault('', true).say, /Play Protect/)
   assert.match(installFault('adb: failed to install x.apk:\nsomething new').say, /something new/)
   assert.equal(roomFault(5000), null)

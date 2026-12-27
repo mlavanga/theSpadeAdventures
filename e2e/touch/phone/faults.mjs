@@ -107,6 +107,10 @@ export function installFault(text, isLate = false, isReturn = false) {
       needsRemoval: true,
     }
   }
+  if (code === 'INSTALL_FAILED_VERSION_DOWNGRADE') {
+    if (isReturn) return { ...says('it is older than the app for tests, and Android never goes back. That one stays on the phone with the saved game in it: do not remove it.'), isFinal: true }
+    return { ...says('The phone has a newer version of the game than this app, and Android never goes back. Nothing has been changed. Name an app of that version with --app.'), isFinal: true }
+  }
   if (code === 'INSTALL_FAILED_INSUFFICIENT_STORAGE' || /not enough space/i.test(text)) return says('There is no room on the phone: delete a film or an app that you do not need.')
   if (code === 'INSTALL_FAILED_USER_RESTRICTED') {
     return says('The phone refuses apps by cable: switch on "Install via USB" in the developer options (Installa tramite USB), and tap Install when it asks.')

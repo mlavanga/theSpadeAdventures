@@ -45,6 +45,7 @@ adb shell am start -n thespade.adventures/android.app.NativeActivity
 | `adb install` says | What to do |
 |---|---|
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The older version was made on another computer: `adb uninstall thespade.adventures` (its saved game goes too), then install again |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | The phone already has a newer version, and Android never goes back: keep that one |
 | `INSTALL_FAILED_USER_RESTRICTED` | Xiaomi: switch on *Install via USB* in the developer options (*Installa tramite USB*), or take the way without a cable below |
 | It waits | The phone shows a question of *Play Protect*: *More details → Install anyway* |
 
