@@ -378,8 +378,7 @@ export const TRIAL = [
         await player.run(true)
         await sleep(400)
         await player.run(false)
-        // The way over the map leads from vine to vine. Then he hangs there and waits.
-        if ((await player.look()).hero.way.startsWith('Vine')) await player.dismount()
+        // The way over the map leads from vine to vine: he may be hanging there, or be in the middle of a leap.
         const { at } = (await stand(player)).hero
         await sleep(2000)
         const after = await player.look()
@@ -487,8 +486,10 @@ async function waitFor(what, isTrue, seconds = 30) {
   }
 }
 
-/** Waits until the hero stands on the ground. */
-const stand = player => player.until('the hero to stand', ({ hero }) => hero?.is_on_ground && Math.hypot(...hero.velocity) < 0.2, { seconds: 20 })
+/** Waits until the hero stands on the ground. Whoever hangs on a vine gets down, also if a leap has brought him there only now. */
+const stand = player => player.until('the hero to stand', ({ hero }) => hero?.is_on_ground && Math.hypot(...hero.velocity) < 0.2, {
+  seconds: 40, meanwhile: async ({ hero }) => { if (hero?.way.startsWith('Vine')) await player.dismount() },
+})
 
 /** Where to tap in a talk: on the answer that begins the lesson, or else on "Avanti". Whoever has only one answer may tap anywhere. */
 function answerOf(player, state) {

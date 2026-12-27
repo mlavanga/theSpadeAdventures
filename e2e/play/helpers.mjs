@@ -76,6 +76,15 @@ export function nextVine(vines, feet, goal, used) {
   return reachable.sort((a, b) => beyond(a) - beyond(b))[0] ?? null
 }
 
+/** On a platform, where the ground is far below. */
+export const isHigh = ({ hero }) => hero.height > 5
+
+/** The nearest enemy who is a matter for the hero: whoever is up in the trees goes on, whatever waits for him on the ground. */
+export function nearestOnHisLevel(state) {
+  const isFarBelow = ({ at }) => isHigh(state) && at[1] < state.hero.at[1] - 5
+  return state.enemies.find(enemy => enemy.life[0] > 0 && !isFarBelow(enemy)) ?? null
+}
+
 /** The ladder whose foot is nearest to the hero. */
 export function nearestLadder({ vines, hero }) {
   const ladders = vines.filter(({ is_ladder }) => is_ladder)

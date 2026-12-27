@@ -2,7 +2,8 @@
 // never for a time, so it plays on a slow machine as well.
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
-  along, angleOf, brief, failureOf, flatDistance, heading, minus, nearestLadder, nextVine, plus, times, turnBetween, turned, viewAngle,
+  along, angleOf, brief, failureOf, flatDistance, heading, isHigh, minus, nearestLadder, nearestOnHisLevel, nextVine, plus, times, turnBetween, turned,
+  viewAngle,
 } from './helpers.mjs'
 
 /** Pause between two looks at the game. The game itself renews its state every three frames. */
@@ -11,8 +12,11 @@ const LOOK_EVERY_MS = 60
 export const SEEN_FRAMES = 10
 /** So long a hero may stand within reach of a vine before he takes hold of it. */
 const GRABS_MS = 3000
-/** Nobody leaps to a vine whose place is farther away than this (`reach` in assets/data/hero.ron is 7), however often somebody clicks on it. */
-const LEAP = { metres: 7.5, tries: 5 }
+/**
+ * Nobody leaps to a vine whose place is farther away than this (`reach` in assets/data/hero.ron is 7), however often somebody clicks on it. But he
+ * may only have to get around the trunk of his platform first, and that can take many tries.
+ */
+const LEAP = { metres: 7.5, tries: 12 }
 /** The part of the canvas in which nothing of the interface covers the forest. */
 const FREE = { left: 0.06, right: 0.94, top: 0.14, bottom: 0.8 }
 /** Pages fly in for a moment before everything on them stands where it stays. */
@@ -320,7 +324,7 @@ export class Player {
     const isTooFar = ({ hero }) => tries >= LEAP.tries && !vine.is_ladder && hero.is_on_ground && flatDistance(vine.anchor, hero.at) > LEAP.metres
     const state = await this.until(what, state => isThere(state) || isTooFar(state), {
       // Long enough for several tries at two pictures a second
-      seconds: 60,
+      seconds: 90,
       meanwhile: async ({ hero, frame, ...state }) => {
         const now = Date.now()
         if (flatDistance(hero.at, last.at) > 0.3) last = { at: hero.at, time: now, frame, wait: 400 }
@@ -437,8 +441,8 @@ export class Player {
   }
 
   /** On a platform, where the ground is far below. */
-  isHigh({ hero } = this.state) {
-    return hero.height > 5
+  isHigh(state = this.state) {
+    return isHigh(state)
   }
 
   /**
@@ -482,9 +486,7 @@ export class Player {
    */
   async journey(what, setOut, isThere, { seconds = 300 } = {}) {
     const isTime = this.nowAndThen({ milliseconds: 2500 })
-    // Whoever is up in the trees travels on, whatever may shoot at him from the ground.
-    const isFarBelow = (state, at) => this.isHigh(state) && at[1] < state.hero.at[1] - 5
-    const isAttacked = state => state.enemies.some(({ at, life, distance }) => life[0] > 0 && distance < NEAR_ENEMY && !isFarBelow(state, at))
+    const isAttacked = state => nearestOnHisLevel(state)?.distance < NEAR_ENEMY
     let refused = 0
     return this.until(what, state => Boolean(state.hero) && isThere(state), {
       seconds,
@@ -501,6 +503,29 @@ export class Player {
           throw new Error(`no way begins at ${state.hero.at.map(value => value.toFixed(1)).join(' ')}. Now: ${brief(state)}`)
         }
         await setOut(state)
+      },
+    })
+  }
+
+  /**
+   * Down from a platform, more or less towards a place: for an enemy the hero leaps off none, but he does for a click on the ground. The first
+   * clicks may still hit the platform before him and bring him nearer to its rim, so they all go in one direction. If a trunk stands there, the
+   * next ones go in another.
+   */
+  async leapDown(towards, isEnough = () => false) {
+    const [FAR, CLICKS, SIDES] = [30, 6, [0, 90, -90, 180]]
+    const isTime = this.nowAndThen({ milliseconds: 1200, frames: 40 })
+    const ahead = heading(this.state.hero.at, towards)
+    let tries = 0
+    return this.until('the hero on the ground', state => state.phase !== 'Running' || !this.isHigh(state) || isEnough(state), {
+      seconds: 60,
+      meanwhile: async state => {
+        if (state.hero.way.startsWith('Vine')) return this.dismount()
+        if (!isTime(state)) return
+        const { at, height } = state.hero
+        const [x, , z] = plus(at, times(turned(ahead, SIDES[Math.floor(tries++ / CLICKS) % SIDES.length]), FAR))
+        const point = await this.turnTo([x, at[1] - height, z])
+        if (point) await this.click(point)
       },
     })
   }
@@ -529,11 +554,7 @@ export class Player {
         if (enemy.distance < 12) near = Date.now()
         const isWaiting = this.isHigh(state) && Date.now() < near + 10_000
         const isClose = enemy.distance < 3 || isWaiting
-        // For an enemy the hero leaps off no platform, but he does for a click on the ground down there.
-        if (this.isHigh(state) && !isWaiting) {
-          const isDown = state => state.phase !== 'Running' || !this.isHigh(state) || isOver(state)
-          return this.runTo(enemy.at, { near: 3, seconds: 20, isEnough: isDown })
-        }
+        if (this.isHigh(state) && !isWaiting) return this.leapDown(enemy.at, isOver)
         const pointed = await this.placesOf([plus(enemy.at, [0, 0.8, 0])])
         if (pointed[0]) await this.pointAt(pointed[0])
         else await this.pointAhead(heading(hero.at, enemy.at), Math.min(6, Math.max(1, enemy.distance)))
@@ -557,7 +578,7 @@ export class Player {
   async takeSeed(seed) {
     const place = this.state.places.seeds[seed]
     const isTaken = state => Boolean(state.game.seeds_found & (1 << seed))
-    const isAttacked = state => state.enemies.some(({ life, distance }) => life[0] > 0 && distance < 9)
+    const isAttacked = state => nearestOnHisLevel(state)?.distance < 9
     const isOffered = state => state.action === `TakeSeed(${seed})`
     return this.until(`seed ${seed} in the hand`, isTaken, {
       // The fight before it may have ended 170 m away.

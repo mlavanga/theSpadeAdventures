@@ -10,7 +10,7 @@
 // of a place of the forest.
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
-  DONE, brief, failureOf, flatDistance, foundPlaces, isNewer, lostBetween, nearestLadder, nextVine, plus, taskOf, times,
+  DONE, brief, failureOf, flatDistance, foundPlaces, isNewer, lostBetween, nearestLadder, nearestOnHisLevel, nextVine, plus, taskOf, times,
 } from './helpers.mjs'
 import { roundFrom, textsIn, wordsLeft } from './language.mjs'
 import { SEEN_FRAMES } from './player.mjs'
@@ -158,9 +158,9 @@ export const STEPS = [
     name: 'fight', about: 'the guards of an ancient seed are defeated', screen: isRunning,
     async play(player) {
       const place = player.state.places.seeds[nearestSeed(player.state)]
-      const isQuiet = state => !(nearestEnemy(state)?.distance < 20) && !state.hero.way.startsWith('Vine')
+      const isQuiet = state => !(nearestOnHisLevel(state)?.distance < 20) && !state.hero.way.startsWith('Vine')
       for (let fight = 0; fight < 2 * FIGHTS; fight++) {
-        await player.travel(place, { near: 14, isEnough: state => nearestEnemy(state)?.distance < 12 })
+        await player.travel(place, { near: 14, isEnough: state => nearestOnHisLevel(state)?.distance < 12 })
         const { hero: { at: from }, game: { enemies_defeated: before } } = player.state
         const isOnTheWay = flatDistance(from, place) > 40
         let hasFallen = false
@@ -436,7 +436,7 @@ export const STEPS = [
   },
   {
     name: 'ending', about: 'all seeds, then the heart of the forest burns again', screen: isRunning, isExtra: true,
-    async play(player) {
+    async play(player, { picture }) {
       const { seeds, heart } = player.state.places
       for (let seed = 0; seed < seeds.length; seed++) {
         if (hasSeed(player.state, seed)) continue
@@ -447,7 +447,10 @@ export const STEPS = [
       await player.appearAt(heart)
       await player.fight(state => !(nearestEnemy(state)?.distance < 20))
       await player.runTo(heart, { near: 4, seconds: 40, isEnough: state => state.action === 'Rekindle' })
-      return player.pressUntil('Enter', 'the ending', isIn('InGame', 'Won'), { seconds: 40 })
+      await player.pressUntil('Enter', 'the ending', isIn('InGame', 'Won'), { seconds: 40 })
+      await picture('light')
+      // First the light climbs the tree. The page with the last words comes after it.
+      return player.until('the last page', state => player.find(state, 'fine-titolo'), { seconds: 40 })
     },
   },
 ]

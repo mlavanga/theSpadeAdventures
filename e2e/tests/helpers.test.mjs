@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  angleOf, brief, checksum, complaintsOf, flatDistance, heading, lostBetween, nextVine, readTexts, summary, turnBetween, turned, viewAngle,
+  angleOf, brief, checksum, complaintsOf, flatDistance, heading, lostBetween, nearestOnHisLevel, nextVine, readTexts, summary, turnBetween, turned, viewAngle,
 } from '../play/helpers.mjs'
 import { Player } from '../play/player.mjs'
 
@@ -48,6 +48,15 @@ test('the next vine is within reach, new, no ladder, and leads towards the goal'
   assert.equal(nextVine(vines, feet, [70, 10, 0], new Set([1, 2])), null)
   // Everything hangs too high for somebody on the ground.
   assert.equal(nextVine(vines, [0, -1, 0], [70, 10, 0], new Set()), null)
+})
+
+test('an enemy on the ground is no matter for whoever is up in the trees', () => {
+  const enemy = (kind, height, life = 5) => ({ kind, at: [3, height, 0], life: [life, 5] })
+  const enemies = [enemy('fallen', 11, 0), enemy('below', 0), enemy('here', 10.5)]
+  assert.equal(nearestOnHisLevel({ hero: { at: [0, 11, 0], height: 11 }, enemies }).kind, 'here')
+  assert.equal(nearestOnHisLevel({ hero: { at: [0, 11, 0], height: 11 }, enemies: enemies.slice(0, 2) }), null)
+  // On a slope both stand on the ground, however much lower one of them is.
+  assert.equal(nearestOnHisLevel({ hero: { at: [0, 11, 0], height: 0 }, enemies }).kind, 'below')
 })
 
 test('whatever is lost by a restart is named', () => {
