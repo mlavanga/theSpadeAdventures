@@ -1,4 +1,4 @@
-// The sky between the leaves, shafts of light, pollen and falling leaves, all in one mesh: see air.rs.
+// The sky between the leaves, shafts of light, pollen, falling leaves and fireflies, all in one mesh: see air.rs.
 
 import bevy_pbr::render::{
     forward_io::{Vertex, decompress_vertex},
@@ -32,6 +32,8 @@ struct Numbers {
     light: Light,
     beams: Beams,
     feet: Feet,
+    // The hollow of the fireflies. xyz its middle on the ground, w how far from it they fly. 0: there is none
+    hollow: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> numbers: Numbers;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var pattern_texture: texture_2d<f32>;
@@ -43,6 +45,7 @@ struct Numbers {
 const SHAFT: f32 = 1.0;
 const POLLEN: f32 = 2.0;
 const FOOT: f32 = 3.0;
+const FIREFLY: f32 = 5.0;
 
 // Edges of the boxes around the camera in metres.
 const SHAFTS: f32 = 62.0;
@@ -50,6 +53,9 @@ const MOTES: f32 = 13.0;
 const LEAVES: vec3<f32> = vec3(26.0, 15.0, 26.0);
 // Metres per second by which the wind carries falling leaves along.
 const CARRIED: f32 = 0.6;
+// Metres above the ground between which fireflies fly, and metres to the eye between which they fade
+const FLIES: vec2<f32> = vec2(0.5, 3.0);
+const SEEN: vec2<f32> = vec2(32.0, 44.0);
 // Change of the share in which a piece appears.
 const FADING: f32 = 0.1;
 
@@ -104,6 +110,37 @@ fn vertex(packed: Vertex) -> Varying {
             out.position.z *= 1.015;
             out.color = vec4(vec3(0.0), ground.z * haze(numbers.light, eye, world, time).a);
         }
+        return out;
+    }
+    // They are there on weak machines as well: the hollow has its name from them.
+    if kind == FIREFLY {
+        let hollow = numbers.hollow;
+        if distance(eye, hollow.xyz) > hollow.w + SEEN.y || hollow.w == 0.0 {
+            return out;
+        }
+        // Each has a place of its own, around which it drifts slowly.
+        let turn = 6.2832 * vertex.position.x;
+        let slow = time * (0.20 + 0.13 * vertex.position.y);
+        let drift = vec2(
+            sin(slow + chance * 40.0) + 0.45 * sin(2.7 * slow + chance * 91.0),
+            cos(1.13 * slow + chance * 70.0) + 0.45 * sin(2.3 * slow + chance * 23.0),
+        );
+        let at = hollow.xz + vec2(cos(turn), sin(turn)) * (sqrt(vertex.position.z) * hollow.w) + 1.3 * drift;
+        // The map says how high the ground is where the light that passes this point of height 0 meets it.
+        let axis = numbers.light.to_sun.xz / numbers.light.to_sun.y;
+        let map = textureSampleLevel(beams_texture, pattern_sampler, (at - axis * hollow.y) / max(numbers.beams.size, 1.0) + 0.5, 0.0).r;
+        let ground = numbers.beams.lowest + numbers.beams.heights * map;
+        let rise = 0.5 + 0.35 * sin(1.7 * slow + chance * 57.0) + 0.15 * sin(4.1 * slow + chance * 13.0);
+        let world = vec3(at.x, ground + mix(FLIES.x, FLIES.y, rise), at.y);
+        let away = distance(world, eye);
+        // Most of the card is its faint glow. Its core is never smaller than two pixels.
+        let size = max(0.16, away * 0.0095);
+        out.position = position_world_to_clip(world);
+        out.position += view.clip_from_view * vec4(corner * size, 0.0, 0.0);
+        // Each one has a rhythm of its own, and is dark for nearly half of the time.
+        let pulse = smoothstep(-0.25, 0.80, sin(time * (0.8 + 0.9 * vertex.position.y) + chance * 90.0));
+        let strength = pulse * smoothstep(0.5, 1.5, away) * (1.0 - smoothstep(SEEN.x, SEEN.y, away));
+        out.color = vec4(vec3(1.0, 0.52, 0.11) * (strength * haze(numbers.light, eye, world, time).a), 1.0);
         return out;
     }
     // Weak machines have less in the air. When the share changes, single pieces fade in and out.
@@ -214,6 +251,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if in.kind == POLLEN {
         let round = saturate(1.0 - dot(in.place.xy, in.place.xy));
         return vec4(in.color.rgb * (round * round), 0.0);
+    }
+    if in.kind == FIREFLY {
+        let round = saturate(1.0 - dot(in.place.xy, in.place.xy));
+        let wide = round * round;
+        let core = wide * wide * wide * wide;
+        return vec4(in.color.rgb * (0.24 * wide * round + 3.6 * core * wide), 0.0);
     }
     if in.kind == FOOT {
         // Wide and faint, and dark right below the feet, where no light gets in.

@@ -3,8 +3,8 @@
 
 use glam::{Vec2, Vec3, vec2};
 use ts_core::Rng;
-use ts_flora::{Forest, Parts, STEPS, Tree};
-use ts_worldgen::WorldData;
+use ts_flora::{Forest, Layer, Parts, STEPS, Thing, Tree};
+use ts_worldgen::{Kind, WorldData};
 
 fn flat(point: Vec3) -> Vec2 {
     vec2(point.x, point.z)
@@ -65,6 +65,41 @@ fn the_leaves_of_a_cell_are_the_same_in_every_order_of_drawing() {
             assert_eq!(drawn(&third, cell, level, 0..STEPS), expected[index][2 - level]);
         }
     }
+}
+
+/// Leaves thin out right before the eye. The stem of a tree fern that did not do so stood in the middle of the picture as a black slab.
+#[test]
+fn nearby_the_stem_of_a_tree_fern_is_made_like_its_crown() {
+    /// The step that draws the things of a cell, and the first one with leaves.
+    const THINGS: usize = STEPS - 29;
+    const LEAVES: usize = STEPS - 12;
+    let forest = Forest::grow(WorldData::of_the_game());
+    let mut parts = Parts::default();
+    let mut count = [0; 3];
+    for (index, cell) in forest.cells.iter().enumerate().step_by(5) {
+        // Shrubs have no stem at all, and other things are made of wood or carry plants.
+        let ferns = cell.things.iter().filter(|thing| thing.kind == Kind::TreeFern).count();
+        let is_green = |thing: &Thing| matches!(thing.kind, Kind::TreeFern | Kind::Shrub);
+        if ferns == 0 || !cell.things.iter().all(is_green) {
+            continue;
+        }
+        for (level, count) in count.iter_mut().enumerate() {
+            parts.clear(Vec3::ZERO);
+            forest.draw(index, THINGS, level, &mut parts);
+            let wood = parts.get(Layer::Wood).positions.len();
+            (LEAVES..STEPS).for_each(|step| forest.draw(index, step, level, &mut parts));
+            // From this number of a picture on it has a colour of its own.
+            let colors = parts.get(Layer::Foliage).colors.iter();
+            let stems = colors.filter(|color| color[3] >= 32).count();
+            assert_eq!(
+                (wood > 0, stems > 0),
+                (level == 2, level < 2),
+                "level {level} of cell {index}"
+            );
+            *count += ferns;
+        }
+    }
+    assert!(count[0] > 50, "{count:?}");
 }
 
 /// Growing the forest does not unfold a single leaf of a branch, drawing a cell unfolds its own and no others, and what is to be done is

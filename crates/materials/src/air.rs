@@ -1,5 +1,5 @@
-//! What is in the air: the sky between the leaves, shafts of light, pollen and falling leaves. The dark places under the feet are drawn
-//! with it, because they cost no draw call there.
+//! What is in the air: the sky between the leaves, shafts of light, pollen, falling leaves, and the fireflies of the hollow that is named after
+//! them. The dark places under the feet are drawn with it, because they cost no draw call there.
 //!
 //! All of it is one mesh that never changes. The vertex shader places every piece in a box around the camera and lets it come in again
 //! on the other side, so it costs one draw call and nothing on the main thread.
@@ -42,7 +42,14 @@ pub struct Numbers {
     light: Light,
     beams: Beams,
     pub feet: Feet,
+    /// Where the fireflies are: the middle of their hollow on the ground, and how far from it they fly. 0 without a forest.
+    hollow: Vec4,
 }
+
+/// The place with the fireflies, how many there are, and how far from its middle they fly, as a share of its radius.
+const HOLLOW: &str = "luogo-lucciole";
+const FIREFLIES: usize = 40;
+const CLOSE: f32 = 0.65;
 
 impl Material for AirMaterial {
     fn vertex_shader() -> ShaderRef {
@@ -89,6 +96,7 @@ enum Piece {
     Pollen,
     Foot,
     Leaf,
+    Firefly,
 }
 
 #[derive(Default)]
@@ -186,6 +194,7 @@ fn fill(
     shapes.cards(Piece::Shaft, counts.shafts, &mut rng);
     shapes.cards(Piece::Pollen, counts.pollen, &mut rng);
     shapes.cards(Piece::Leaf, counts.leaves, &mut rng);
+    shapes.cards(Piece::Firefly, FIREFLIES, &mut rng);
     commands.spawn((
         Name::new("Air"),
         Mesh3d(meshes.add(shapes.into_mesh())),
@@ -194,6 +203,7 @@ fn fill(
                 light: Light::new(default()),
                 beams: Beams::new(),
                 feet: Feet::default(),
+                hollow: Vec4::ZERO,
             },
             pattern: wardrobe.picture(Texture::Patterns).colors.clone(),
             map: None,
@@ -210,9 +220,11 @@ fn follow(detail: Res<Detail>, mut materials: ResMut<Assets<AirMaterial>>) {
     }
 }
 
-/// The shafts of light learn where the ground and the trunks are.
+/// The shafts of light learn where the ground and the trunks are, and the fireflies where their hollow is.
 fn chart(realm: Res<Realm>, mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<AirMaterial>>) {
+    let hollow = realm.places.landmarks.iter().find(|place| place.name == HOLLOW);
     for (_, material) in materials.iter_mut() {
+        material.numbers.hollow = hollow.map_or(Vec4::ZERO, |place| place.center.extend(CLOSE * place.radius));
         let map = material.numbers.beams.chart(&realm);
         material.map = Some(images.add(map));
     }
@@ -226,6 +238,40 @@ mod tests {
     use super::super::figure::{self, FigureMaterial};
     use super::super::{light, surface};
     use super::*;
+
+    /// A number that `air.wesl` counts with.
+    fn number(name: &str) -> f32 {
+        let line = include_str!("air.wesl").lines().find_map(|line| {
+            let line = line.strip_prefix("const ")?.strip_prefix(name)?;
+            line.strip_prefix(": f32 = ")?.strip_suffix(';')
+        });
+        line.unwrap_or_else(|| panic!("no {name}")).parse().unwrap()
+    }
+
+    /// The hollow has its name from them. They are cards of the one mesh that is there anyway, so they cost no draw call, and a machine that shows
+    /// nothing else in the air shows them as well.
+    #[test]
+    fn fireflies_fly_in_their_hollow_and_cost_no_draw_call() {
+        let kinds = [Piece::Shaft, Piece::Pollen, Piece::Foot, Piece::Firefly].map(|piece| f32::from(piece as u8));
+        assert_eq!(kinds, ["SHAFT", "POLLEN", "FOOT", "FIREFLY"].map(number));
+        let map = include_str!("../../../assets/data/world.ron");
+        assert!(map.contains(&format!("name: \"{HOLLOW}\"")), "nobody knows {HOLLOW}");
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<Shader>()
+            .init_asset::<SkinnedMeshInverseBindposes>()
+            .add_plugins((light::plugin, surface::plugin, plugin));
+        app.update();
+        let mut air = app.world_mut().query::<(&Mesh3d, &MeshMaterial3d<AirMaterial>)>();
+        assert_eq!(air.iter(app.world()).count(), 1, "one mesh for all that is in the air");
+        assert!((20..=40).contains(&FIREFLIES));
+        let mut shapes = Shapes::default();
+        shapes.cards(Piece::Firefly, FIREFLIES, &mut Rng::new(1, "test"));
+        assert_eq!(shapes.indices.len(), 6 * FIREFLIES);
+    }
 
     /// How often materials of this kind have changed since the last time.
     fn changes<M: Material>(app: &mut App) -> usize {

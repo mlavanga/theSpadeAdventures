@@ -8,7 +8,7 @@ use ts_worldgen::{CELL, Habit, Kind, Leaf, Place, Spot, noise, smooth};
 
 use crate::draw::{Layer, Parts, Pen};
 use crate::forest::Forest;
-use crate::geometry::{Cut, Geometry, Ring, tint};
+use crate::geometry::{Cut, DYED, FIBRES, Geometry, Ring, tint};
 use crate::thing::Thing;
 use crate::tree::{Branch, Tree, Twig};
 use crate::ways::OVER_ARENA;
@@ -21,6 +21,9 @@ const FAN: [(f32, f32, f32, f32); 4] = [
     (-0.75, 0.78, 0.2, -0.6),
     (0.2, 0.7, 0.4, 1.4),
 ];
+
+/// Colour of the stem of a tree fern, as a share of that of the bark around it.
+const STEM: Vec3 = vec3(0.170, 0.166, 0.142);
 
 /// How high above the ground a loose vine ends: above the eye of the camera, which floats up to 4 m behind the hero.
 pub(crate) const LOWEST_END: f32 = 5.0;
@@ -212,6 +215,19 @@ impl Pen<'_> {
         let top = thing.top();
         let fresh = Vec3::from(self.look.plants.0).lerp(self.look.plants.1.into(), rng.unit());
         let light = self.light(thing.size + 2.0);
+        // Its stem is made of leaves as well, so that it thins out together with them right before the eye.
+        if self.far < 2 {
+            let first = geometry.end().0;
+            let wood = Vec3::from(self.look.bark) * STEM;
+            let light = self.light(0.5);
+            let mut rings = thing.stem();
+            for (index, ring) in rings.iter_mut().enumerate() {
+                ring.v = index as f32;
+            }
+            // Each of its seven sides shows half of the fibres.
+            geometry.tube(&rings, 7, 3.5, |_, normal| tint(wood, light * (0.80 + 0.20 * normal.y)));
+            geometry.dye(first, DYED, FIBRES);
+        }
         let start = rng.range(0.0, TAU);
         let count = self.level.fronds;
         for index in 0..count {

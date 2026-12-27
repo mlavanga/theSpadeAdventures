@@ -11,7 +11,8 @@
 //   strongly. whole: where the larger picture is higher, it hides the smaller one, so that its leaves and clods stay whole; the larger the
 //   number, the sharper their edges. 0: it only makes the smaller one lighter and darker.
 //   tone: how much the colour changes from tree to tree. foot: how dark it is where a trunk meets the ground and a branch its trunk. stem: pixels
-//   by which thin stems grow in the distance, so that they do not break up into dashes. glow: light of its own.
+//   by which thin stems grow in the distance, so that they do not break up into dashes. glow: light of its own. Of leaves only that of mushrooms
+//   that glow, for a colour of 1: more than a leaf in the shade gets, and less than one in the sun.
 //   even: metres after which the leaves in the picture of a twig are equally bright, or they would glitter there. clear: how much of the bright
 //   air behind a leaf shines through it.
 //   wet: what it is like where the alpha of the vertex colour is 0; at 255 it is dry, as everything else in this file says. dark: which share
@@ -23,7 +24,7 @@
         wet: (dark: 0.45, gloss: 0.7, puddles: 0.5)),
     bark: (repeat: 1.7, moss: 0.38, gloss: 0.20, relief: 0.050, again: 0.37, variety: 0.50, tone: 1.0, foot: 0.5, stem: 0.6,
         wet: (dark: 0.45, gloss: 0.8, puddles: 0.0)),
-    leaves: (anisotropy: 1, gloss: 0.12, even: 90.0, clear: 0.9),
+    leaves: (anisotropy: 1, gloss: 0.12, even: 90.0, clear: 0.9, glow: (0.45, 1.85, 1.05)),
     grab_vine: (gloss: 0.15, relief: 0.004, again: 2.3, variety: 0.3, stem: 0.6, glow: (0.023, 0.050, 0.008)),
     planks: (repeat: 0.5, moss: 0.10, gloss: 0.14, relief: 0.026, again: 0.37, variety: 0.30, wet: (dark: 0.4, gloss: 0.6, puddles: 0.5)),
     stone: (moss: 0.26, gloss: 0.15, relief: 0.045, again: 3.1, variety: 0.35, stem: 0.6, wet: (dark: 0.35, gloss: 0.6, puddles: 0.3)),

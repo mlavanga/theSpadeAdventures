@@ -316,7 +316,7 @@ pub struct Trees {
 pub struct Size {
     /// Radius of what is round, half of the height of a web, height of the trunk of a tree fern.
     pub size: (f32, f32),
-    /// Of what is long, thickness of a wheel, height of a stump, reach of the fronds of a tree fern.
+    /// Of what is long, thickness of a wheel, height of a stump, reach of the fronds of a tree fern, width of the largest leaf of water lilies.
     #[serde(default)]
     pub length: (f32, f32),
 }
@@ -363,6 +363,10 @@ pub enum Kind {
     Skull,
     /// A single long bone.
     Bone,
+    /// Leaves that float on water in a loose group, some groups with a flower.
+    WaterLily,
+    /// Mushrooms that glow in the shade.
+    Glowcap,
 }
 
 /// How platforms and vines are laid out.

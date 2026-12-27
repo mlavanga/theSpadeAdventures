@@ -7,6 +7,8 @@ use ts_collision::Capsule;
 use ts_core::Rng;
 use ts_worldgen::{Kind, Size};
 
+use crate::geometry::Ring;
+
 /// How high the lower side of the tracks of an engine is above its middle.
 pub(crate) const TRACK: f32 = 0.045;
 
@@ -57,7 +59,7 @@ impl Thing {
             Kind::Bone => 0.5 * self.length,
             Kind::Stump => 1.4 * self.size,
             Kind::Web => 0.3,
-            Kind::Mushroom => 0.4,
+            Kind::Mushroom | Kind::Glowcap => 0.4,
             Kind::TreeFern => 0.25,
             Kind::Shrub => 0.4 * self.size,
             _ => self.size,
@@ -85,7 +87,7 @@ impl Thing {
     pub fn is_solid(&self) -> bool {
         !matches!(
             self.kind,
-            Kind::Web | Kind::Mushroom | Kind::Shrub | Kind::Snag | Kind::Bone
+            Kind::Web | Kind::Mushroom | Kind::Glowcap | Kind::Shrub | Kind::Snag | Kind::Bone | Kind::WaterLily
         )
     }
 
@@ -107,6 +109,16 @@ impl Thing {
     /// Where the fronds of a tree fern begin.
     pub fn top(&self) -> Vec3 {
         self.at + Vec3::Y * self.size + self.ahead * (0.05 * self.size)
+    }
+
+    /// The stem of a tree fern: straight and fibrous, thicker at its foot and where the old fronds have broken off.
+    pub(crate) fn stem(&self) -> [Ring; 4] {
+        let (foot, top) = (self.at - Vec3::Y * 0.3, self.top());
+        [(0.0, 0.22), (0.25, 0.12), (0.75, 0.10), (1.0, 0.15)].map(|(share, radius)| Ring {
+            center: foot.lerp(top, share) + self.aside() * (0.05 * libm::sinf(5.0 * share)),
+            radius,
+            v: 0.5 * self.size * share,
+        })
     }
 
     /// Axes of the logs of a pile: three below, two on them, one on top. All relative to `at`.

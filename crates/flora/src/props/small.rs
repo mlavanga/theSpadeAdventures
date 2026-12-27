@@ -4,12 +4,15 @@ use std::f32::consts::TAU;
 
 use glam::{Vec3, vec2, vec3};
 use ts_core::Rng;
-use ts_worldgen::noise;
+use ts_worldgen::{Kind, noise};
 
 use super::{Brush, straight};
 use crate::draw::{Layer, Parts, Pen};
-use crate::geometry::{Geometry, Spread, tint};
+use crate::geometry::{GLOWS, Geometry, SMOOTH, Spread, tint};
 use crate::thing::Thing;
+
+/// Colour of mushrooms that glow, as dark as leaves: most of what one sees is their own light. How strong that is stands in `surfaces.ron`.
+const GLOW: Vec3 = vec3(0.072, 0.185, 0.105);
 
 /// A cocoon of the spiders.
 pub(super) fn cocoon(brush: &Brush, thing: &Thing, parts: &mut Parts) {
@@ -31,7 +34,7 @@ pub(super) fn cocoon(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     );
 }
 
-/// A few mushrooms that stand together.
+/// A few mushrooms that stand together. Those that glow are made like leaves: only their surface has something that glows and costs nothing.
 pub(super) fn mushrooms(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     let &Brush { pen, far, light, .. } = brush;
     if far >= 2 {
@@ -39,6 +42,9 @@ pub(super) fn mushrooms(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     }
     let mut rng = Rng::new(thing.seed, "looks");
     let hat = [vec3(0.95, 0.50, 0.24), vec3(0.98, 0.84, 0.62), vec3(0.80, 0.32, 0.26)][rng.below(3)];
+    let glows = thing.kind == Kind::Glowcap;
+    let layer = if glows { Layer::Foliage } else { Layer::Stone };
+    let start = parts.get(layer).end();
     // Close by they throw the shade of the second level, so none may be missing there.
     for i in 0..5 {
         let foot = thing.at + rng.heading() * (0.35 * i as f32 * thing.size + 0.04);
@@ -46,17 +52,35 @@ pub(super) fn mushrooms(brush: &Brush, thing: &Thing, parts: &mut Parts) {
         // Each has the ground below itself, which is not level. Where it slopes, the lower side of the stem reaches it as well.
         let foot = pen.forest.land.on(vec2(foot.x, foot.z)) - Vec3::Y * (0.15 * size);
         let top = foot + Vec3::Y * (1.35 * size);
-        let geometry = parts.at(Layer::Stone);
-        geometry.tube(&straight(foot, top, 0.18 * size), 5, 1.0, |_, _| {
-            tint(vec3(0.96, 0.92, 0.80), 0.7 * light)
+        let geometry = parts.at(layer);
+        geometry.tube(&straight(foot, top, 0.18 * size), 5, 1.0, |place, _| {
+            if glows {
+                // Its light falls down along the stem.
+                let near = (place.y - foot.y) / (top.y - foot.y);
+                tint(GLOW, 0.25 + 0.60 * near)
+            } else {
+                tint(vec3(0.96, 0.92, 0.80), 0.7 * light)
+            }
         });
         geometry.blob(
             top,
             [[6, 9], [4, 6]][far],
             Spread::Over,
             |unit| unit * vec3(1.0, if unit.y > 0.0 { 0.62 } else { 0.10 }, 1.0) * (0.72 * size),
-            |_, normal| tint(hat, light * (0.62 + 0.38 * normal.y)),
+            |place, normal| {
+                if glows {
+                    // It comes from the gills and the rim. On its top the hat is thick.
+                    let rim = place.with_y(0.0).length() / (0.72 * size);
+                    tint(GLOW, 1.0 - 0.62 * normal.y.max(0.0) * (1.0 - 0.7 * rim * rim * rim))
+                } else {
+                    tint(hat, light * (0.62 + 0.38 * normal.y))
+                }
+            },
         );
+    }
+    if glows {
+        parts.at(layer).dye(start.0, GLOWS, SMOOTH);
+        parts.throw_plants(start, pen.level);
     }
 }
 

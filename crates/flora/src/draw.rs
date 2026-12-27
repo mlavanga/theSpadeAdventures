@@ -189,6 +189,13 @@ impl Parts {
         }
     }
 
+    /// Lets the plants that were drawn since `start` throw their shade, exactly as they are, if they do so at this level.
+    pub(crate) fn throw_plants(&mut self, start: (usize, usize), level: &Level) {
+        if level.shade.is_some() {
+            self.covers[Cover::Plants as usize].append(&self.layers[Layer::Foliage as usize], start);
+        }
+    }
+
     /// Turns water and mud into wet ground, and planks and metal into stone.
     fn join(&mut self) {
         let [ground, _, _, stone, mud, metal, planks] = &mut self.layers;
@@ -308,12 +315,10 @@ impl Forest {
             THINGS..LAND => pen.ground(step - THINGS, parts),
             LAND..PLANTS => {
                 let part = step - LAND;
-                let geometry = &mut parts.layers[Layer::Foliage as usize];
+                let geometry = parts.at(Layer::Foliage);
                 let start = geometry.end();
                 pen.undergrowth(part, GROWTH, geometry);
-                if pen.level.shade.is_some() {
-                    parts.covers[Cover::Plants as usize].append(geometry, start);
-                }
+                parts.throw_plants(start, pen.level);
             }
             PLANTS => self.leaf_out(cell),
             _ => {

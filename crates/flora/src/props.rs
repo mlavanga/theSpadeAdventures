@@ -5,10 +5,12 @@
 mod bones;
 mod hut;
 mod iron;
+mod lily;
 mod platform;
 mod small;
 mod stone;
 mod wood;
+mod wreck;
 
 use glam::Vec3;
 use ts_worldgen::Kind;
@@ -69,9 +71,10 @@ pub(crate) fn things(pen: &Pen, parts: &mut Parts) {
             Kind::Gear => iron::gear,
             Kind::Blade => iron::blade,
             Kind::Pipe => iron::pipe,
-            Kind::Engine => iron::engine,
+            Kind::Engine => wreck::engine,
             Kind::Cocoon => small::cocoon,
-            Kind::Mushroom => small::mushrooms,
+            Kind::Mushroom | Kind::Glowcap => small::mushrooms,
+            Kind::WaterLily => lily::lilies,
             Kind::Ribs => bones::ribs,
             Kind::Skull => bones::skull,
             Kind::Bone => bones::bone,

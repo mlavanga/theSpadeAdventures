@@ -56,7 +56,9 @@ pub(crate) fn plant(land: &Land, routes: &Routes) -> Vec<Cell> {
     for altar in land.sites.iter().filter_map(|site| site.altar) {
         planter.cell_at(altar).altars.push(land.on(altar));
     }
-    for (index, piece) in land.pieces.iter().enumerate() {
+    // The number of a piece decides how it looks and what of it is solid. What floats comes last, so that it changes no other number.
+    let (floating, standing): (Vec<_>, Vec<_>) = land.pieces.iter().partition(|piece| piece.kind == Kind::WaterLily);
+    for (index, piece) in standing.into_iter().chain(floating).enumerate() {
         planter.put_down(index, piece);
     }
     for index in 0..planter.cells.len() {
@@ -168,6 +170,13 @@ impl Planter<'_> {
             Kind::Snag => self.add_tree(Tree::snag(land, &self.paths, at, land.look(at), &mut rng)),
             // It needs two trunks, and nobody knows yet where they will stand.
             Kind::Web => {}
+            // On the water, and in the way of nothing that grows or lies at its bottom.
+            Kind::WaterLily => {
+                if let Some(water) = land.water(at).filter(|water| water.depth > 0.0) {
+                    let at = thing.at.with_y(water.level);
+                    self.cell_at(vec2(at.x, at.z)).things.push(Thing { at, ..thing });
+                }
+            }
             _ => {
                 let cell = self.index_at(at);
                 self.cells[cell].feet.push((at, thing.footprint()));

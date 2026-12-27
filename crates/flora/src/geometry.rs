@@ -17,6 +17,24 @@ pub fn tint(color: Vec3, light: f32) -> Tint {
     [byte(color.x), byte(color.y), byte(color.z), 255]
 }
 
+/// Added to the number of a picture: it lies still, no light comes through it, and its colour is that of its corners and not a green of the
+/// forest. `surface.wesl` of ts_materials knows both numbers.
+pub(crate) const DYED: u8 = 32;
+/// Like [`DYED`], and it glows in this colour.
+pub(crate) const GLOWS: u8 = 48;
+/// The same picture on a leaf that has fallen or floats: only still, and dark from below.
+pub(crate) const LIES: u8 = 16;
+
+/// A spot of a picture for something that is made like a leaf and is none: the picture, a corner of the spot, and its size.
+pub(crate) struct Grain(Leaf, Vec2, Vec2);
+
+/// Nearly even: between the rib and the rim of the highest leaf of the rosette.
+pub(crate) const EVEN: Grain = Grain(Leaf::Rosette, vec2(0.556, 0.33), vec2(0.072, 0.34));
+/// The smoothest part of it, only a few points of the picture.
+pub(crate) const SMOOTH: Grain = Grain(Leaf::Rosette, vec2(0.612, 0.490), vec2(0.012, 0.025));
+/// Upright fibres: the feet of the grass.
+pub(crate) const FIBRES: Grain = Grain(Leaf::Grass, vec2(0.37, 0.64), vec2(0.30, 0.30));
+
 /// A colour for a card with this picture: the vertex colours carry its number as alpha.
 fn dye(leaf: Leaf, [red, green, blue, _]: Tint) -> Tint {
     [red, green, blue, leaf as u8]
@@ -438,6 +456,16 @@ impl Geometry {
         self.weave(first, 2, spine.len() as u32);
     }
 
+    /// Makes leaves of everything since vertex `first`, with the spot of a picture where its texture was. Beyond 1 the spot goes back again, so
+    /// a corner has to lie wherever it turns. `kind`: [`DYED`] or [`GLOWS`].
+    pub(crate) fn dye(&mut self, first: usize, kind: u8, Grain(leaf, corner, size): Grain) {
+        for (uv, color) in self.uvs[first..].iter_mut().zip(&mut self.colors[first..]) {
+            let there = uv.map(|share| 1.0 - (share.rem_euclid(2.0) - 1.0).abs());
+            *uv = (corner + size * Vec2::from(there)).to_array();
+            color[3] = kind + leaf as u8;
+        }
+    }
+
     /// Feeds every bit of the mesh into an FNV-1a hash.
     pub fn hash_into(&self, hash: &mut u64) {
         let mut word = |value: u32| *hash = (*hash ^ u64::from(value)).wrapping_mul(0x0000_0100_0000_01b3);
@@ -563,6 +591,25 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 24 * 10, "{seen} faces");
+    }
+
+    /// The shader and this file have to count the same way, or a flower would be green and a mushroom dark.
+    #[test]
+    fn the_shader_knows_what_is_made_like_a_leaf() {
+        let shader = include_str!("../../materials/src/surface.wesl");
+        for (name, kind) in [("DYED", DYED), ("GLOWS", GLOWS)] {
+            let line = format!("const {name}: f32 = {kind}.0;");
+            assert!(shader.contains(&line), "no `{line}` in surface.wesl");
+        }
+        // Sixteen pictures, and each of these numbers shows them once more.
+        assert!([LIES, DYED, GLOWS].iter().all(|kind| kind % 16 == 0));
+        let mut geometry = Geometry::default();
+        geometry.disc(Vec3::ZERO, Vec3::Y, 1.0, 9, WHITE);
+        geometry.dye(0, GLOWS, EVEN);
+        for ([u, v], color) in geometry.uvs.iter().zip(&geometry.colors) {
+            assert!((0.55..0.64).contains(u) && (0.32..0.68).contains(v), "{u}, {v}");
+            assert_eq!(*color, [255, 255, 255, 48 + Leaf::Rosette as u8]);
+        }
     }
 
     #[test]

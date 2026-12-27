@@ -164,18 +164,13 @@ pub(super) fn pile(brush: &Brush, thing: &Thing, parts: &mut Parts) {
     }
 }
 
-/// The trunk of a tree fern: straight and fibrous, thicker at its foot and where the old fronds have broken off.
+/// The stem of a tree fern in the distance. Nearby it belongs to its crown, see `plants.rs`.
 pub(super) fn tree_fern(brush: &Brush, thing: &Thing, parts: &mut Parts) {
-    let top = thing.top();
-    let ring = |share: f32, radius: f32| Ring {
-        center: (thing.at - Vec3::Y * 0.3).lerp(top, share) + thing.aside() * (0.05 * libm::sinf(5.0 * share)),
-        radius,
-        v: 0.5 * thing.size * share,
-    };
-    let rings = [ring(0.0, 0.22), ring(0.25, 0.12), ring(0.75, 0.10), ring(1.0, 0.15)];
-    parts
-        .at(Layer::Wood)
-        .tube(&rings, brush.sides.min(7), 1.0, brush.wood(0.55));
+    if brush.far >= 2 {
+        parts
+            .at(Layer::Wood)
+            .tube(&thing.stem(), brush.sides, 1.0, brush.wood(0.55));
+    }
 }
 
 /// The stump of a giant that broke off high above a man. It is as thick as it is solid, and long splinters stand around its hollow heart.

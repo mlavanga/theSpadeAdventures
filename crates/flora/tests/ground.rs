@@ -184,9 +184,15 @@ fn pieces(mesh: &Geometry) -> Vec<Vec<Vec3>> {
 #[test]
 fn every_mushroom_has_its_foot_in_the_ground() {
     let forest = Forest::grow(WorldData::of_the_game());
-    for (level, together) in [(0, 5), (1, 3)] {
+    let kinds = [
+        (Kind::Mushroom, Layer::Stone, 101),
+        // Those that glow are made like leaves.
+        (Kind::Glowcap, Layer::Foliage, 12),
+    ];
+    for ((kind, layer, least), (level, together)) in kinds.into_iter().flat_map(|kind| [(kind, (0, 5)), (kind, (1, 3))])
+    {
         let mut worst = Worst::default();
-        let count = look_at(&forest, &[Kind::Mushroom], Layer::Stone, level, |thing, mesh| {
+        let count = look_at(&forest, &[kind], layer, level, |thing, mesh| {
             let reach = 0.35 * 4.0 * thing.size + 0.04 + 0.2 * thing.size;
             // Both rings of a stem, and nothing else is drawn with so few corners.
             let stems = pieces(mesh).into_iter().filter(|piece| {
@@ -205,11 +211,8 @@ fn every_mushroom_has_its_foot_in_the_ground() {
             }
             assert!(seen >= together, "{seen} stems at level {level} of {thing:?}");
         });
-        println!(
-            "level {level}: {count} groups of mushrooms, at most {:.2} m of air",
-            worst.0
-        );
-        assert!(count > 100, "{count} groups");
+        println!("level {level}: {count} times {kind:?}, at most {:.2} m of air", worst.0);
+        assert!(count >= least, "{count} groups");
         assert!(
             worst.0 < 0.01,
             "{:.2} m of air below a mushroom at {}",

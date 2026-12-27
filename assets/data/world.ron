@@ -73,12 +73,21 @@
     pieces: {
         // The ring from which the place has its name.
         "luogo-funghi": [
-            (kind: Mushroom, at: (5.8, 0.8), turn: 98.0, size: 1.6), (kind: Mushroom, at: (4.7, 3.7), turn: 128.0, size: 0.9),
-            (kind: Mushroom, at: (2.2, 5.4), turn: 158.0, size: 1.3), (kind: Mushroom, at: (-0.8, 5.5), turn: 188.0, size: 0.7),
-            (kind: Mushroom, at: (-3.3, 4.2), turn: 218.0, size: 1.6), (kind: Mushroom, at: (-4.9, 2.0), turn: 248.0, size: 0.9),
-            (kind: Mushroom, at: (-5.3, -0.7), turn: 278.0, size: 1.3), (kind: Mushroom, at: (-4.3, -3.4), turn: 308.0, size: 0.7),
-            (kind: Mushroom, at: (-2.2, -5.3), turn: 338.0, size: 1.6), (kind: Mushroom, at: (0.8, -5.9), turn: 8.0, size: 0.9),
-            (kind: Mushroom, at: (3.6, -4.7), turn: 38.0, size: 1.3), (kind: Mushroom, at: (5.4, -2.2), turn: 68.0, size: 0.7),
+            (kind: Glowcap, at: (5.8, 0.8), turn: 98.0, size: 1.6), (kind: Glowcap, at: (4.7, 3.7), turn: 128.0, size: 0.9),
+            (kind: Glowcap, at: (2.2, 5.4), turn: 158.0, size: 1.3), (kind: Glowcap, at: (-0.8, 5.5), turn: 188.0, size: 0.7),
+            (kind: Glowcap, at: (-3.3, 4.2), turn: 218.0, size: 1.6), (kind: Glowcap, at: (-4.9, 2.0), turn: 248.0, size: 0.9),
+            (kind: Glowcap, at: (-5.3, -0.7), turn: 278.0, size: 1.3), (kind: Glowcap, at: (-4.3, -3.4), turn: 308.0, size: 0.7),
+            (kind: Glowcap, at: (-2.2, -5.3), turn: 338.0, size: 1.6), (kind: Glowcap, at: (0.8, -5.9), turn: 8.0, size: 0.9),
+            (kind: Glowcap, at: (3.6, -4.7), turn: 38.0, size: 1.3), (kind: Glowcap, at: (5.4, -2.2), turn: 68.0, size: 0.7),
+        ],
+        // Along the shores, clear of the tree in the middle and of the rock in the south.
+        "luogo-ninfee": [
+            (kind: WaterLily, at: (-5.6, -8.0), turn: 0.0, size: 0.7), (kind: WaterLily, at: (-2.4, -9.3), turn: 0.0, size: 0.2),
+            (kind: WaterLily, at: (6.0, -6.6), turn: 0.0, size: 0.8), (kind: WaterLily, at: (7.0, -3.2), turn: 0.0, size: 0.1),
+            (kind: WaterLily, at: (6.4, 2.4), turn: 0.0, size: 0.9), (kind: WaterLily, at: (4.2, 5.9), turn: 0.0, size: 0.4),
+            (kind: WaterLily, at: (0.9, 8.2), turn: 0.0, size: 1.0), (kind: WaterLily, at: (-8.3, 6.6), turn: 0.0, size: 0.3),
+            (kind: WaterLily, at: (-10.6, 1.9), turn: 0.0, size: 0.8), (kind: WaterLily, at: (-10.0, -3.0), turn: 0.0, size: 0.2),
+            (kind: WaterLily, at: (-8.0, -6.0), turn: 0.0, size: 0.5),
         ],
         "luogo-radura": [
             // The way in leads between two chests, and the largest lies behind the lord. Entered from the south, everything stands outside of the
@@ -135,7 +144,7 @@
 
     // Sizes of the things. size: radius of what is round, half of the height of a web, height of the trunk of a tree fern.
     // length: of what is long, thickness of a wheel, height of a stump, reach of the fronds of a tree fern, height of the lower edge of a web
-    // above the ground.
+    // above the ground, width of the largest leaf in a group of water lilies.
     sizes: {
         Rock: (size: (0.35, 1.25)),
         Log: (size: (0.28, 0.55), length: (4.0, 8.5)),
@@ -148,6 +157,8 @@
         Web: (size: (1.3, 2.2), length: (3.8, 6.5)),
         Cocoon: (size: (0.3, 0.6)),
         Mushroom: (size: (0.14, 0.34)),
+        Glowcap: (size: (0.14, 0.34)),
+        WaterLily: (size: (0.9, 1.5), length: (0.44, 0.60)),
         Snag: (size: (0.5, 0.5)),
         TreeFern: (size: (1.2, 3.4), length: (1.5, 2.3)),
         Shrub: (size: (0.5, 1.0)),

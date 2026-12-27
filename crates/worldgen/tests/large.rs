@@ -562,11 +562,16 @@ fn what_was_put_down_by_hand_blocks_nothing() {
                 assert!(spot.distance(at) > reach + room, "{piece:?} is too close to {spot}");
             }
         }
-        in_water += usize::from(land.water(at).is_some_and(|water| water.depth > 0.0));
+        let is_wet = land.water(at).is_some_and(|water| water.depth > 0.0);
+        if piece.kind == Kind::WaterLily {
+            assert!(is_wet, "{piece:?} has no water to float on");
+        } else {
+            in_water += usize::from(is_wet);
+        }
     }
     assert!(
         (2..=4).contains(&in_water),
-        "only the stones of the ford lie in water, and {in_water} do"
+        "beside water lilies only the stones of the ford lie in water, and {in_water} do"
     );
 }
 

@@ -108,6 +108,16 @@ const OPEN: f32 = 4096.0;
 @if(WATER)
 const LIVES: f32 = 2.6;
 
+// What is made like a leaf and is none: from this number of a picture on it has the colour of its corners, and from the other one on it glows in it
+// as well. ts_flora counts the same way (geometry.rs).
+@if(FOLIAGE)
+const DYED: f32 = 32.0;
+@if(FOLIAGE)
+const GLOWS: f32 = 48.0;
+// 1 / the colour of the spot of the picture that lies on all of it
+@if(FOLIAGE)
+const PLAIN: vec3<f32> = vec3(5.7, 3.8, 10.9);
+
 struct Varying {
     @builtin(position) position: vec4<f32>,
     // The place in the picture, zw: the place in the pattern of the light through the leaves
@@ -190,16 +200,22 @@ fn vertex(packed: Vertex) -> Varying {
         // Some trees are fresher, others darker.
         let kind = sin(world.x * 0.19 + 1.3) * sin(world.z * 0.23) * 0.5 + 0.5;
         let dull = vec3(dot(vertex.color.rgb, vec3(0.30, 0.55, 0.15)));
-        let fresh = mix(dull, vertex.color.rgb, 0.74) * mix(vec3(0.94, 1.12, 1.00), vec3(1.44, 1.30, 0.88), kind);
+        let green = mix(dull, vertex.color.rgb, 0.74) * mix(vec3(0.94, 1.12, 1.00), vec3(1.44, 1.30, 0.88), kind);
+        let number = round(vertex.color.a * 255.0);
+        let fresh = select(green, vertex.color.rgb * PLAIN, number >= DYED);
         // Bright air behind a leaf shines through it as well, or the crowns before the sun would be black wherever no sun gets to them. Behind what
         // one looks down at is the ground, and it is dark.
         let clear = select(light.sharp.z * saturate(1.0 - 1.5 * to_eye.y), 0.0, has_fallen(vertex.color.a));
         let behind = out.mist.rgb * vec3(0.75, 1.0, 0.25) * clear;
-        out.tint = vec4(fresh * (shade_on(normal, toward) * (0.95 + 0.22 * open) + behind), open);
-        let shine = light.coat.y * pow(saturate(dot(normal, normalize(to_eye + light.to_sun.xyz))), 9.0);
+        // It breathes slowly, and its neighbour a little later.
+        let breath = select(0.0, 0.85 + 0.15 * sin(0.9 * globals.time + 0.8 * world.x + 1.1 * world.z), number >= GLOWS);
+        out.tint = vec4(fresh * (shade_on(normal, toward) * (0.95 + 0.22 * open) + behind + light.glow.rgb * breath), open);
+        // What is no leaf has no wax on it.
+        let wax = select(light.coat.y, 0.0, number >= DYED);
+        let shine = wax * pow(saturate(dot(normal, normalize(to_eye + light.to_sun.xyz))), 9.0);
         // The shine is white, so it is measured against the light that it gets here.
-        let green = fresh.g * (lit + 1.38 * through);
-        out.normal = vec4(fresh * light.sun.rgb * (lit + through * vec3(1.02, 1.38, 0.36)), shine * lit / max(green, 0.05));
+        let sunny = fresh.g * (lit + 1.38 * through);
+        out.normal = vec4(fresh * light.sun.rgb * (lit + through * vec3(1.02, 1.38, 0.36)), shine * lit / max(sunny, 0.05));
     } @else {
         // The leaves of the roof move in the wind, and so do the spots of light between their shadows.
         let spots = foot + stir(light.wind, light.gusts, foot.x, foot.y, globals.time);
