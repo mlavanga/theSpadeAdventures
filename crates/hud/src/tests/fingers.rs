@@ -296,6 +296,27 @@ fn the_story_leaves_the_line_of_a_journey_free() {
     }
 }
 
+/// The story makes room for the name of every enemy at whom the hero aims, and came down onto the hint that says how to attack him.
+#[test]
+fn a_hint_leaves_the_story_free_while_an_enemy_is_there() {
+    for screen in SCREENS {
+        for says in [key!("storia-primo-seme"), key!("storia-colosso-prima-2")] {
+            let mut glass = Glass::new(screen);
+            // Too far away for a fight, for whose end the story would wait.
+            glass.test.aim_from(11.0, Some(EnemyKind::TrollDiFango));
+            glass.test.play(4.0);
+            glass.test.banner(says.name());
+            for _ in 0..8 {
+                glass.test.play(0.25);
+                glass.nothing_is_covered(4);
+            }
+            assert!(glass.test.shows(&text(says)), "{says:?}");
+            let (_, hint) = glass.test.hint().expect("somebody new hears how to attack");
+            assert_eq!(hint, text(key!("tocca-attacca")).to_string());
+        }
+    }
+}
+
 /// Some quests need a long line, and beside the camera of a phone everything at the left begins farther to the right. In the app the story lay on
 /// the end of "Trova i Semi Antichi: 1 su 3".
 #[test]

@@ -63,6 +63,7 @@ fn everything_has_its_place_in_every_language() {
         "tests::fingers::the_bar_of_a_lord_has_its_place_on_every_screen",
         "tests::fingers::the_story_leaves_the_line_of_a_journey_free",
         "tests::fingers::the_story_leaves_the_line_of_the_quest_free",
+        "tests::fingers::a_hint_leaves_the_story_free_while_an_enemy_is_there",
         "tests::fingers::the_arrow_of_an_enemy_leaves_the_compass_and_his_name_free",
     ];
     run(&tests, &[Language::En, Language::Es]);

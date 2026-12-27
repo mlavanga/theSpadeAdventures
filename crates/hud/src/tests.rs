@@ -580,6 +580,61 @@ fn notes_wait_for_each_other_and_places_are_named_once() {
     assert!(test.shows("Il Villaggio Sospeso"));
 }
 
+/// The rim stayed as dark as ever, and while a line came or went one saw nothing but dark letters.
+#[test]
+fn a_line_comes_and_goes_together_with_its_rim() {
+    let mut test = Test::new();
+    let story = "Ritrova i tre Semi Antichi e riportali alla Grande Ceiba.";
+    test.0.world_mut().write_message(Banner { text: "storia-compito" });
+    let mut seen = Vec::new();
+    for _ in 0..240 {
+        test.play(1.0 / 20.0);
+        let mut texts = test.0.world_mut().query::<(&Text, &TextColor, &TextShadow)>();
+        let line = texts.iter(test.0.world()).find(|(text, ..)| text.0 == story);
+        if let Some((_, letters, rim)) = line {
+            let (letters, rim) = (letters.0.alpha(), rim.color.alpha());
+            assert!((rim - 0.75 * letters).abs() < 0.01, "letters {letters}, rim {rim}");
+            seen.push(letters);
+        }
+    }
+    assert!(
+        seen.contains(&1.0) && seen.iter().any(|share| (0.1..0.9).contains(share)),
+        "{seen:?}"
+    );
+}
+
+/// "Hai tutti e tre i Semi Antichi. Riportali alla Grande Ceiba!" came back when they had been there for a while.
+#[test]
+fn after_the_end_nothing_comes_that_has_waited_before() {
+    let mut test = Test::new();
+    let (task, end) = (
+        "Hai tutti e tre i Semi Antichi. Riportali alla Grande Ceiba!",
+        "Il Cuore della Foresta arde di nuovo!",
+    );
+    test.banner("storia-terzo-seme");
+    test.play(0.5);
+    test.0
+        .world_mut()
+        .resource_mut::<Game>()
+        .0
+        .places_found
+        .push("luogo-ceiba".into());
+    test.play(0.5);
+    assert!(test.shows(task));
+    test.banner("storia-cuore");
+    test.play(1.2);
+    assert!(test.shows(end) && !test.shows(task));
+    for _ in 0..40 {
+        test.play(0.25);
+        assert!(!test.shows(task) && !test.shows("La Grande Ceiba"));
+    }
+    // Whoever stays in the forest finds other places.
+    let game = &mut test.0.world_mut().resource_mut::<Game>().0;
+    game.places_found.push("luogo-guado".into());
+    test.play(1.0);
+    assert!(test.shows("Il Guado"));
+}
+
 #[test]
 fn the_compass_leads_to_the_seeds_then_to_the_heart_and_then_nowhere() {
     let mut test = Test::new();

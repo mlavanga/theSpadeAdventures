@@ -3,10 +3,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::look::rim_of;
+
 #[derive(SystemParam)]
 pub struct Brush<'w, 's> {
     texts: Query<'w, 's, &'static mut Text>,
-    letters: Query<'w, 's, &'static mut TextColor>,
+    letters: Query<'w, 's, (&'static mut TextColor, Option<&'static mut TextShadow>)>,
     images: Query<'w, 's, &'static mut ImageNode>,
     grounds: Query<'w, 's, &'static mut BackgroundColor>,
     edges: Query<'w, 's, &'static mut BorderColor>,
@@ -25,9 +27,13 @@ impl Brush<'_, '_> {
         }
     }
 
+    /// The dark rim around them, if they have one, comes and goes with them.
     pub fn letters(&mut self, node: Entity, color: Color) {
-        if let Ok(mut old) = self.letters.get_mut(node) {
+        if let Ok((mut old, rim)) = self.letters.get_mut(node) {
             old.set_if_neq(TextColor(color));
+            if let Some(mut rim) = rim {
+                rim.set_if_neq(rim_of(color.alpha()));
+            }
         }
     }
 

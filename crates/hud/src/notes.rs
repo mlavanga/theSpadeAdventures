@@ -123,6 +123,13 @@ pub struct Notes {
     errands: Vec<Errand>,
 }
 
+impl Notes {
+    /// How far the story has come down, from 0 to 1. It has two lines and the whole width of a phone, so what lies below it has to make room.
+    pub fn is_lower(&self) -> f32 {
+        (self.aside * BELOW_A_NAME / BELOW_A_LINE).min(1.0)
+    }
+}
+
 /// Where a row is shown.
 #[derive(Clone, Copy)]
 struct Plate {
@@ -389,6 +396,10 @@ pub fn show_banners(
         };
         if row.waiting.back().is_none_or(|last| last.text != text) {
             let is_now = NOW.contains(&key);
+            if key == key!("storia-cuore") {
+                // This is the end of the story. Whatever has waited until now would only come after it.
+                row.forget();
+            }
             row.waiting.push_back(Note {
                 above: None,
                 text: text.into(),
@@ -490,6 +501,12 @@ impl Row {
         brush.letters(plate.above, GOLD.with_alpha(share));
         brush.shift(plate.ground, 0.0, -14.0 * (1.0 - share).powi(2));
         brush.tint(plate.ground, NIGHT.with_alpha(GROUND * share));
+    }
+
+    /// Nothing that waits comes any more, nor what has to go now, even if nobody has read it.
+    fn forget(&mut self) {
+        self.waiting.clear();
+        self.seen = f32::INFINITY;
     }
 
     /// What is shown goes for something that happens right now. If nobody can have read it yet, it is the first one to come afterwards.

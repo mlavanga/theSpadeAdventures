@@ -13,8 +13,8 @@
 use bevy::prelude::*;
 use ts_arsenal::Spell;
 use ts_contracts::{
-    Act, Body, Conditions, Deed, Enemy, Energy, FrameInput, Game, GoalAt, Hero, Journey, Life, MainAction, MainCamera,
-    Options, Panel, Realm, Recharge, SaveTrouble, Target, Vine, Vines, Way,
+    Act, Body, Conditions, Deed, Enemy, Energy, FrameInput, Game, GoalAt, Hero, Life, MainAction, MainCamera, Options,
+    Panel, Realm, Recharge, SaveTrouble, Target, Vine, Vines, Way,
 };
 use ts_core::Control;
 use ts_i18n::{Key, fill, key, names, text};
@@ -26,7 +26,7 @@ use crate::compass;
 use crate::form::{Form, Shapes};
 use crate::goal::Goal;
 use crate::look::{GOLD, IVORY, KEY, KEY_EDGE, NIGHT, Symbol, approach, blank_cap, cap_node, keys, symbol, words};
-use crate::lord::Rival;
+use crate::notes::Notes;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hint {
@@ -620,10 +620,10 @@ impl Hints {
 }
 
 pub fn show(
-    (time, plate, trouble): (Res<Time>, Res<Plate>, Res<SaveTrouble>),
+    (time, plate, trouble, notes): (Res<Time>, Res<Plate>, Res<SaveTrouble>, Res<Notes>),
     (game, realm, vines): (Option<Res<Game>>, Option<Res<Realm>>, Res<Vines>),
     (input, target, action): (Res<FrameInput>, Res<Target>, Res<MainAction>),
-    (goal, goal_at, form, rival, journey): (Res<Goal>, Res<GoalAt>, Res<Form>, Res<Rival>, Res<Journey>),
+    (goal, goal_at, form): (Res<Goal>, Res<GoalAt>, Res<Form>),
     cameras: Query<&GlobalTransform, With<MainCamera>>,
     heroes: Query<(
         &Hero,
@@ -716,6 +716,12 @@ pub fn show(
             Hint::Altar => fill(line, &[crate::saves(&trouble)]).into(),
             _ => text(line),
         };
+        // The lines are made for the display with keys. On a phone they are shorter, and one word would stand alone in every second one.
+        let line = if form.is_touch() {
+            line.replace('\n', " ").into()
+        } else {
+            line
+        };
         brush.write(plate.text, line);
         let hand = form.pick(PICTURE, HAND);
         let (letters, shown) = match sign {
@@ -735,16 +741,12 @@ pub fn show(
             hints.ink = ink;
         }
     }
-    let lower = if form.is_touch() && (rival.0.is_some() || journey.to.is_some()) {
-        LOWER
-    } else {
-        0.0
-    };
+    let lower = if form.is_touch() { LOWER * notes.is_lower() } else { 0.0 };
     draw(&hints, &plate, lower, &mut brush);
 }
 
-/// Pixels by which the hints stand lower with fingers in the fight with a lord and on a journey: the story is lower too, and needs the whole
-/// width of a phone.
+/// Pixels by which the hints stand lower with fingers while the story does, which needs the whole width of a phone: below the name of an enemy or
+/// of a lord, and below the line of a journey.
 const LOWER: f32 = 32.0;
 
 fn draw(hints: &Hints, plate: &Plate, lower: f32, brush: &mut Brush) {
