@@ -29,6 +29,25 @@ const programIn = (folder, name, text) => {
 
 const picturesIn = (folder, who, way) => way.filter(({ name }, i) => existsSync(join(folder, `${who}-0${i + 1}-${name}.png`))).length
 
+/** A server that knows whether a page or a game has saved something. */
+const serverIn = (folder, serves = true) => programIn(folder, 'server', `const { existsSync, writeFileSync } = require('node:fs')
+const [port, data] = ['--port', '--data'].map(name => process.argv[process.argv.indexOf(name) + 1])
+require('node:http').createServer((request, response) => {
+  if (request.url === '/save') writeFileSync(data + '/thespade.db', 'game')
+  const hasGame = existsSync(data + '/thespade.db')
+  if (request.url === '/api/save' && !hasGame) response.writeHead(204).end()
+  else response.writeHead(${serves} ? 200 : 404).end('here')
+}).listen(Number(port), '127.0.0.1')
+`)
+
+/** A port that nobody uses. */
+const freePort = () => new Promise(resolve => {
+  const server = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = server.address()
+    server.close(() => resolve(port))
+  })
+})
+
 /**
  * A game that behaves as told, tried with hands that leave a trace of everything they do. Keys come to it as signals: the second one makes it save. It
  * ends as the real one does when its window is closed.
@@ -40,7 +59,7 @@ async function trial(behaviour) {
   const game = programIn(folder, 'game', `const { writeFileSync } = require('node:fs')
 let keys = 0
 process.on('SIGUSR2', () => {
-  if (++keys === 2 && ${!behaviour.savesNothing}) writeFileSync(process.env.THESPADE_STORAGE_FOLDER + '/thespade.db', 'saved')
+  if (++keys === 2 && ${!behaviour.savesNothing}) writeFileSync(process.env.THESPADE_STORAGE_FOLDER + '/thespade.db', 'game')
   writeFileSync(${JSON.stringify(folder)} + '/heard-' + keys, '')
   if (${Boolean(behaviour.endsAtFirstKey)}) process.exit(3)
 })
@@ -50,10 +69,10 @@ setInterval(() => {}, 1000)
 writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
   const said = []
-  const hands = { ...handsIn(folder), game }
+  const hands = { ...handsIn(folder), game, server: serverIn(folder) }
   try {
     // Whoever waits for a window that never closes waits half a minute, so there the clock runs faster.
-    const wrong = await tryGame({ hands, results: folder, patience: behaviour.staysOpen ? 0.05 : 1, say: line => said.push(line), way })
+    const wrong = await tryGame({ hands, results: folder, patience: behaviour.staysOpen ? 0.05 : 1, say: line => said.push(line), way, port: await freePort() })
     return { wrong, said, pictures: picturesIn(folder, 'game', way) }
   } finally {
     rmSync(folder, { recursive: true, force: true })
@@ -82,34 +101,18 @@ test('whatever goes wrong with a package is named', { skip }, async () => {
   }))
 })
 
-/** A port that nobody uses. */
-const freePort = () => new Promise(resolve => {
-  const server = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = server.address()
-    server.close(() => resolve(port))
-  })
-})
-
-/** A server and a browser that behave as told. The second key makes the page save through the server. */
+/** A server and a browser that behave as told. The page saves through the server when it is closed. */
 async function trialInTheBrowser({ savesNothing = false, isPassedOn = false, serves = true, isThere = true }) {
   const way = [{ name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: 0, key: 'Enter' }, { name: 'forest', after: 0 }]
   const folder = mkdtempSync(join(tmpdir(), 'try-browser-'))
-  const server = programIn(folder, 'server', `const { writeFileSync } = require('node:fs')
-const [port, data] = ['--port', '--data'].map(name => process.argv[process.argv.indexOf(name) + 1])
-require('node:http').createServer((request, response) => {
-  if (request.url === '/save') writeFileSync(data + '/thespade.db', 'saved')
-  response.writeHead(${serves} ? 200 : 404).end('here')
-}).listen(Number(port), '127.0.0.1')
-`)
+  const server = serverIn(folder, serves)
   const browser = programIn(folder, 'browser', `const { writeFileSync } = require('node:fs')
 let keys = 0
-process.on('SIGUSR2', async () => {
-  const key = ++keys
-  if (key === 2 && ${!savesNothing}) await fetch(process.argv[2] + 'save')
-  writeFileSync(${JSON.stringify(folder)} + '/heard-' + key, '')
+process.on('SIGUSR2', () => writeFileSync(${JSON.stringify(folder)} + '/heard-' + ++keys, ''))
+process.on('SIGTERM', async () => {
+  if (${!savesNothing}) await fetch(process.argv[2] + 'save')
+  process.exit()
 })
-process.on('exit', () => writeFileSync(${JSON.stringify(folder)} + '/closed', ''))
-process.on('SIGTERM', () => process.exit())
 setInterval(() => {}, 1000)
 writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
@@ -122,7 +125,8 @@ writeFileSync(${JSON.stringify(folder)} + '/listens', '')
   }
   try {
     const said = []
-    const wrong = await tryBrowser({ hands, results: folder, patience: 1, say: line => said.push(line), way, port: await freePort() })
+    // Whoever waits for a game that never comes waits half a minute, so there the clock runs faster.
+    const wrong = await tryBrowser({ hands, results: folder, patience: savesNothing ? 0.05 : 1, say: line => said.push(line), way, port: await freePort() })
     return { wrong, said, pictures: picturesIn(folder, 'browser', way) }
   } finally {
     rmSync(folder, { recursive: true, force: true })
