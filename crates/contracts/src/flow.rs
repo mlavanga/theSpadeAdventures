@@ -54,7 +54,7 @@ impl Loading {
 pub enum Phase {
     #[default]
     Running,
-    /// Set and ended by `ts_ui`.
+    /// Set and ended by `ts_ui`. `ts_app` sets it, too, when a phone puts the app away.
     Paused,
     /// Somebody of the village talks to the hero, and everything else waits. Set and ended by `ts_story`; the page is
     /// [`Talk`](crate::Talk).

@@ -116,6 +116,7 @@ Verified in the pinned sources for **WebGL2**: one directional light, one shadow
 - Only owned paths changed. No new third-party dependency without the integrator.
 - Player-facing text only through i18n keys. Tunable values in `assets/data/`, not constants.
 - No per-frame heap allocation in hot systems. No `unwrap()` outside tests unless marked
-  `#[expect(clippy::unwrap_used, reason = "...")]`. No `unsafe`.
+  `#[expect(clippy::unwrap_used, reason = "...")]`. No `unsafe`, except where Android and iOS offer something only through pointers
+  (`crates/app/src/system.rs` and `ios.rs`), each time with its reason.
 - Simulation code is deterministic: seeded streams from `ts_core`, fixed 60 Hz steps, no wall clock, no hash-map iteration
   order, `libm` instead of the platform's maths library wherever results are baked or hashed.

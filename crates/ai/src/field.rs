@@ -240,10 +240,10 @@ fn index(place: Vec3) -> (i32, i32) {
     ((place.x / CELL).floor() as i32, (place.z / CELL).floor() as i32)
 }
 
-/// Measures one piece: the ground of every cell and the distance to everything that stands around it.
 /// Nothing in the world is higher or deeper than this.
 const TOP: f32 = 1.0e4;
 
+/// Measures one piece: the ground of every cell and the distance to everything that stands around it.
 fn measure(solids: &Solids, (column, row): (i32, i32)) -> Piece {
     let half = 0.5 * solids.terrain().scale();
     let middle = |x: i32, z: i32| {

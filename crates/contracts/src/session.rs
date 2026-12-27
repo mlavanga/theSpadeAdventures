@@ -9,7 +9,7 @@ use ts_core::{Control, Progress, Settings};
 #[derive(Resource, Clone, Debug)]
 pub struct Game(pub Progress);
 
-/// Written by `ts_ui`, stored by `ts_net`.
+/// Written by `ts_ui`, and by `ts_hud` when the player has learnt something. Stored by `ts_net`.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Options(pub Settings);
 
@@ -84,8 +84,9 @@ pub struct Resume(pub bool);
 pub struct Overwrite;
 
 /// The hero has reached an altar or the player wants to save: bring [`Game`] up to date. *Continua* goes on where the hero stands now, and if
-/// that is at an altar, he gets up there after a defeat. Written by `ts_story`, `ts_ui` and `ts_enemies`, which has seen a boss fall, read by `ts_player` in `PostUpdate`, because it
-/// also counts during a pause and in the frame in which the player leaves.
+/// that is at an altar, he gets up there after a defeat. Written by `ts_story`, by `ts_ui`, by `ts_enemies`, which has seen a boss fall, and by
+/// `ts_app`, when the system takes the screen away. Read by `ts_player` in `PostUpdate`, because it also counts during a pause and in the frame
+/// in which the player leaves.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Keep;
 

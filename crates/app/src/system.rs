@@ -2,8 +2,8 @@
 //! even pace, where the camera looks through it, a message with a button, and whether the system has thrown the app away.
 //!
 //! All of that is Java. None of the crates that the game uses hands Java's native interface on, so its functions are taken out of its table by
-//! their places, which the specification fixes for ever: <https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html>. Nothing else in
-//! the game is `unsafe`.
+//! their places, which the specification fixes for ever: <https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html>. Besides the
+//! same for iPhone and iPad (`ios.rs`) nothing in the game is `unsafe`.
 
 #![expect(unsafe_code, reason = "Java can be reached only through pointers")]
 
