@@ -97,8 +97,9 @@ casa offre il gioco. Lo stesso elenco si trova anche nel gioco, alla voce **Coma
 | Pulsanti attorno a quello grande | I due superpoteri, la schivata, l'altra arma e la Linfa |
 | Pulsanti in alto a destra | La scheda dell'eroe, la mappa e la pausa |
 
-Il tasto Indietro apre la pausa. Se esci dal gioco, la partita si ferma e si salva da sola. L'app per Android lo fa anche quando squilla il telefono o
-rispondi a una chiamata. Nel browser, invece, mentre il telefono squilla il gioco continua: tocca prima il pulsante della pausa.
+Il tasto Indietro apre la pausa. Se esci dal gioco, la partita si ferma e si salva da sola. L'app per Android lo fa anche quando rispondi a una
+chiamata, e già mentre il telefono squilla se la suoneria è attiva. Nel browser, invece, il gioco continua finché il telefono squilla: tocca prima
+il pulsante della pausa.
 
 ## I viaggi
 
@@ -196,7 +197,8 @@ vale per i nemici che incontrerai da quel momento in poi.
 - Sconfiggere i nemici e trovare i semi ti dà esperienza. A ogni livello la tua forza cresce.
 - Contro i Robot scegli Zeno: il suo Impulso EMP li blocca e raddoppia i danni che subiscono.
 - Se il gioco va a scatti, nelle Opzioni imposta **Priorità** su Fluidità e abbassa la **Qualità grafica**. Su un portatile senza
-  scheda grafica dedicata, Chrome e Brave sono più fluidi di Firefox.
+  scheda grafica dedicata, Chrome e Brave sono più fluidi di Firefox. Se lo schermo ha più di 60 Hz e il movimento non è uniforme, imposta 60 Hz
+  nelle impostazioni dello schermo.
 - Il puntatore del touchpad si ferma quando premi un tasto? È il sistema, che lo spegne mentre scrivi. In KDE apri Impostazioni di
   Sistema, Touchpad, e togli la spunta a «Disabilita durante la digitazione». Su Windows apri Impostazioni, Bluetooth e dispositivi,
   Touchpad, e scegli la sensibilità massima.

@@ -97,8 +97,9 @@ equipo de la casa ofrece el juego. La misma lista está en el juego, en **Contro
 | Botones alrededor del grande | Los dos superpoderes, esquivar, la otra arma y la Savia |
 | Botones de arriba a la derecha | La ficha del héroe, el mapa y la pausa |
 
-El botón Atrás abre la pausa. Si sales del juego, la partida se detiene y se guarda sola. La app para Android lo hace también cuando suena el teléfono
-o respondes a una llamada. En el navegador, en cambio, el juego sigue mientras suena el teléfono: toca antes el botón de pausa.
+El botón Atrás abre la pausa. Si sales del juego, la partida se detiene y se guarda sola. La app para Android lo hace también cuando respondes a una
+llamada, y ya mientras suena el teléfono si tiene el sonido activado. En el navegador, en cambio, el juego sigue mientras suena el teléfono: toca
+antes el botón de pausa.
 
 ## Los viajes
 
@@ -200,7 +201,8 @@ afecta a los enemigos que encuentres a partir de entonces.
 - Derrotar enemigos y encontrar semillas te da experiencia. Con cada nivel tu fuerza crece.
 - Contra los Robots elige a Zeno: su Pulso EMP los bloquea y duplica el daño que reciben.
 - Si el juego va a tirones, en Opciones pon **Prioridad** en Fluidez y baja la **Calidad gráfica**. En un portátil sin tarjeta gráfica propia,
-  Chrome y Brave van más fluidos que Firefox.
+  Chrome y Brave van más fluidos que Firefox. Si tu pantalla tiene más de 60 Hz y el movimiento no es uniforme, ponla a 60 Hz en los ajustes de
+  pantalla.
 - ¿El panel táctil se detiene cuando pulsas una tecla? Es el sistema, que lo apaga mientras escribes. En KDE abre Preferencias del sistema,
   Panel táctil, y quita la marca de «Desactivar mientras se escribe». En Windows abre Configuración, Bluetooth y dispositivos, Panel táctil, y
   elige la sensibilidad máxima.

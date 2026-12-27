@@ -1,6 +1,7 @@
 // A finger on the screen of the phone. `adb shell input` makes real touches, which take the same way as those of a person: through Android, the
 // window and the engine. The game only says where its buttons are.
 import { setTimeout as sleep } from 'node:timers/promises'
+import { textsIn } from '../../play/language.mjs'
 import { Player } from '../../play/player.mjs'
 
 export class GameOver extends Error {}
@@ -10,6 +11,16 @@ export class Hand extends Player {
   constructor(phone, game, texts, { patience = 1, longest = 60, tempo = 1 } = {}) {
     super(driverOf(phone, game), texts, patience)
     Object.assign(this, { phone, game, longest, tempo, end: Infinity, frame: null, isForbidden: false })
+  }
+
+  /** The words on the screen. An app with test hooks speaks Italian, unless its owner has chosen another language in the options. */
+  get texts() {
+    const language = this.state?.settings?.language ?? 'it'
+    return this.languages[language] ??= textsIn(language)
+  }
+
+  set texts(it) {
+    this.languages = { it }
   }
 
   /** Never longer than a minute for one thing, nor longer than the step may take. */

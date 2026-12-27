@@ -86,7 +86,8 @@ export function reportOf(found) {
   say('')
 
   const problems = problemsOf(found)
-  say(problems.length ? 'WHAT IS WRONG, the worst first' : 'NOTHING IS WRONG')
+  const isIdle = !found.steps?.some(({ result }) => result !== 'left out')
+  say(problems.length ? 'WHAT IS WRONG, the worst first' : isIdle ? 'NOTHING WAS PLAYED: the part AFTERWARDS says what became of the phone' : 'NOTHING IS WRONG')
   const shown = problems.slice(0, 14)
   shown.forEach(({ text }, i) => say(wrap(`${String(i + 1).padStart(2)}. ${text}`, '    ')))
   if (problems.length > shown.length) say(`    and ${problems.length - shown.length} more in run.json`)

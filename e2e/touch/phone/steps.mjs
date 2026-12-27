@@ -41,7 +41,7 @@ export const STEPS = [
   {
     name: 'standing', about: 'pictures per second at Automatica while nothing happens', seconds: 25,
     async play(tour) {
-      await tour.toForest()
+      await tour.asNew()
       // Shaders, sounds and the first journey of Automatica
       await tour.pause(4000)
       await tour.count('Automatica', 'standing', 12, seconds => tour.pause(seconds * 1000))
@@ -50,14 +50,14 @@ export const STEPS = [
   {
     name: 'running', about: 'the same while the hero runs through new parts of the forest', seconds: 35,
     async play(tour) {
-      await tour.toForest()
+      await tour.asNew()
       await tour.count('Automatica', 'running', 25, seconds => tour.mover.run(seconds).then(metres => `${metres} m`))
     },
   },
   {
     name: 'swinging', about: 'the same from vine to vine', seconds: 55,
     async play(tour) {
-      await tour.toForest()
+      await tour.asNew()
       await tour.mover.toVines()
       await tour.count('Automatica', 'swinging', 25, seconds => tour.mover.swing(seconds).then(vines => `${vines} vines`))
     },
@@ -65,7 +65,7 @@ export const STEPS = [
   {
     name: 'fighting', about: 'the same in a fight', seconds: 50,
     async play(tour) {
-      await tour.toForest()
+      await tour.asNew()
       await tour.mover.toEnemies()
       await tour.count('Automatica', 'fighting', 25, seconds => tour.mover.fight(seconds).then(enemies => `${enemies} defeated`),
         { halfway: 'fight', again: () => tour.mover.toEnemies() })
@@ -179,7 +179,7 @@ export const STEPS = [
   {
     name: 'on and on', about: 'plays on until the time is over: does heat make it slower?', seconds: 60, isExtra: true,
     async play(tour) {
-      await tour.setLevel('auto')
+      await tour.asNew()
       const part = Math.max(30, Math.min(60, (tour.left - 15) / 4))
       for (let i = 0; i < 4 && tour.left > part + 10; i++) {
         await tour.toForest()

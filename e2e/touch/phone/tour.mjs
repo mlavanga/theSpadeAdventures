@@ -165,7 +165,7 @@ export class Tour {
   async finish() {
     this.hand.end = Date.now() + 60_000 * Math.min(2, this.patience)
     try {
-      await this.setLevel('auto')
+      await this.asNew()
       const { places } = this.hand.state
       if (places && !this.keeper.isKept) {
         await this.mover.rest()
@@ -393,7 +393,7 @@ export class Tour {
       seconds: 60,
       meanwhile: async state => {
         if (!isTime(state) || state.screen !== 'CharacterSelect') return
-        const button = hand.find(state, 'difficolta-facile') ?? state.texts.find(({ text }) => ['Scegli', 'Conferma'].includes(text))
+        const button = ['difficolta-facile', 'aiuto-scegli', 'aiuto-conferma'].map(name => hand.find(state, name)).find(Boolean)
         if (button) await hand.tap(button.at)
       },
     })
@@ -439,16 +439,30 @@ export class Tour {
     }, { seconds: 15 })
   }
 
-  /** Changes the quality in the options, with a finger, as a player does. */
-  async setLevel(level) {
+  /** Touches a row of the options for the picture until it is right, with a finger, as a player does. */
+  async setOption(row, what, isRight) {
     const { hand } = this
-    if (hand.state.settings.quality === level) return
+    if (isRight(hand.state.settings)) return
     await this.toForest()
     await hand.back('the pause', isIn('InGame', 'Paused'))
     await hand.choose('menu-opzioni', 'the options', state => hand.find(state, 'opzioni-immagine'))
-    await hand.choose('opzioni-immagine', 'the options of the picture', state => hand.find(state, 'opzione-qualita'))
-    await hand.choose('opzione-qualita', `the quality ${level}`, state => state.settings.quality === level)
+    await hand.choose('opzioni-immagine', 'the options of the picture', state => hand.find(state, row))
+    await hand.choose(row, what, state => isRight(state.settings))
     await this.toForest()
+  }
+
+  setLevel(level) {
+    return this.setOption('opzione-qualita', `the quality ${level}`, ({ quality }) => quality === level)
+  }
+
+  /**
+   * Into the forest, with the options for the picture as a new player finds them: they decide what the numbers mean. What the owner had chosen comes
+   * back at the end, together with his saved game.
+   */
+  async asNew() {
+    await this.toForest()
+    await this.setLevel('auto')
+    await this.setOption('opzione-ritmo', '60 pictures a second', ({ is_smooth }) => is_smooth)
   }
 
   /**

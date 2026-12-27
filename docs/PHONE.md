@@ -90,6 +90,8 @@ in git. Without the two names in front, the command takes the key for trials. Th
 
 **You prepare:** the battery at 60 % or more, power saving off, the steps *Once, on the phone* of part 1 (Auto Blocker off, then USB debugging on), and the cable.
 Your own games, pictures and messages are not touched: of the log only what concerns this game is kept, and there is no picture of anything else.
+The language and the options of your game do not matter: the script reads all three languages, measures with the options of a new player, and yours come back with
+your saved game.
 
 | Minute | What the phone does |
 |---|---|

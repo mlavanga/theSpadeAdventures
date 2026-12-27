@@ -22,8 +22,11 @@ const PAUSE = { Attack: 110, Cast: 170 }
 const PICTURES = 6
 /** Seconds after which nothing is left of the first power. Otherwise it would hide the second one. */
 const FADING = 6
-/** Frames after which a new game is seen in full light. */
-const CURTAIN = 90
+/**
+ * Frames after which a new game is seen in full light. If the one before has ended far away, the forest has to be built again: the curtain waits up to
+ * 2.5 seconds for that and opens in half a second (crates/ui/src/curtain.rs).
+ */
+const CURTAIN = 200
 /** So many places around an enemy are tried, until one of them has a free view. */
 const SIDES = 12
 

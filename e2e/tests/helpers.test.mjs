@@ -1,12 +1,31 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { deflateSync } from 'node:zlib'
 import {
-  angleOf, brief, checksum, complaintsOf, dearest, flatDistance, heading, lostBetween, nearestOnHisLevel, nextVine, readTexts, summary, turnBetween, turned, viewAngle,
+  angleOf, brief, checksum, complaintsOf, dearest, flatDistance, heading, isOfOneColour, lostBetween, nearestOnHisLevel, nextVine, readTexts, summary, turnBetween, turned,
+  viewAngle,
 } from '../play/helpers.mjs'
 import { Player } from '../play/player.mjs'
 
 const near = (actual, expected) => actual.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-6, `${actual} is not ${expected}`))
+
+test('a black picture is noticed at any size, and a page with a few words is not taken for one', () => {
+  // The beginning of a PNG with its width and height, and the packed pixels: that is nearly all that such a file is made of.
+  const png = (width, height, colourOf) => {
+    const pixels = Buffer.alloc((width * 3 + 1) * height)
+    for (let i = 0; i < pixels.length; i++) pixels[i] = colourOf(i)
+    const head = Buffer.alloc(33)
+    head.writeUInt32BE(width, 16)
+    head.writeUInt32BE(height, 20)
+    return Buffer.concat([head, deflateSync(pixels)])
+  }
+  for (const [width, height] of [[720, 412], [1280, 720], [2340, 1080]]) {
+    assert.ok(isOfOneColour(png(width, height, () => 0)), `${width} x ${height}, black`)
+    // One pixel in a hundred belongs to a letter.
+    assert.ok(!isOfOneColour(png(width, height, i => (i * 7919) % 100 < 1 ? i % 251 : 0)), `${width} x ${height}, with words`)
+  }
+})
 
 test('directions lie on the map and turn to the left', () => {
   near(heading([1, 5, 1], [1, 9, 4]), [0, 0, 1])

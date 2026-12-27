@@ -97,8 +97,9 @@ the game. You'll find the same list in the game, under **Controls**.
 | Buttons around the big one | Your two superpowers, the dodge, the other weapon, and the Sap |
 | Buttons at the top right | The hero sheet, the map, and the pause menu |
 
-The Back button opens the pause menu. If you leave the game, it pauses and saves on its own. The Android app also does this when the phone rings or
-when you answer a call. In the browser, though, the game goes on while the phone is ringing: tap the pause button first.
+The Back button opens the pause menu. If you leave the game, it pauses and saves on its own. The Android app also does this when you answer a call,
+and even while the phone is still ringing if its ringer is on. In the browser, though, the game goes on while the phone is ringing: tap the pause
+button first.
 
 ## Journeys
 
@@ -198,7 +199,8 @@ If this is your first game of this kind, or if you play with your fingers, start
 - Defeating enemies and finding seeds gives you experience. With every level you grow stronger.
 - Against Robots, pick Zeno: his EMP Pulse shuts them down and doubles the damage they take.
 - If the game stutters, go to Options, set **Priority** to Smoothness, and lower the **Graphics Quality**. On a laptop without a graphics
-  card of its own, Chrome and Brave run more smoothly than Firefox.
+  card of its own, Chrome and Brave run more smoothly than Firefox. If your screen has more than 60 Hz and movement looks uneven, set it to
+  60 Hz in the display settings.
 - Does the touchpad stop when you press a key? That's the system: it switches the touchpad off while you type. In KDE, open System
   Settings, Touchpad, and clear “Disable while typing”. On Windows, open Settings, Bluetooth & devices, Touchpad, and choose the highest
   sensitivity.

@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { readTexts } from '../../play/helpers.mjs'
+import { textsIn } from '../../play/language.mjs'
 import { Phone } from './adb.mjs'
 import { chooseDevice, installFault, lockFault, phoneOnCable, roomFault } from './faults.mjs'
 import { Game } from './game.mjs'
@@ -196,7 +196,12 @@ test('the report begins with the worst and fits on two pages', () => {
     assert.ok(lines.every(line => line.length <= 200), lines.find(line => line.length > 200))
   }
   assert.ok(reportOf(FOUND).indexOf('WHAT IS WRONG') < reportOf(FOUND).indexOf('PICTURES PER SECOND'))
-  assert.match(reportOf({ started: 'now' }), /NOTHING IS WRONG/)
+  const played = [{ step: 'new game', result: 'done', seconds: 20 }]
+  assert.match(reportOf({ started: 'now', steps: played }), /NOTHING IS WRONG/)
+  // Stopped because the phone refused the app, for example: that is no good news.
+  const none = reportOf({ started: 'now', steps: [], after: ['Nothing was installed.'] })
+  assert.match(none, /NOTHING WAS PLAYED/)
+  assert.doesNotMatch(none, /NOTHING IS WRONG/)
 })
 
 /** An adb that answers `devices` with one list after the other, and everything else with nothing. */
@@ -274,7 +279,7 @@ test('questions to the game are answered in order, and end when the game ends', 
   server.close()
 })
 
-const TEXTS = readTexts(...['gioco', 'ui', 'hud'].map(name => readFileSync(new URL(`../../../assets/i18n/it/${name}.ftl`, import.meta.url), 'utf8')))
+const TEXTS = textsIn('it')
 
 /** The files in the folders with copies that the script has made: `{ folder: { file: bytes } }`. */
 const copiesIn = folder => Object.fromEntries(readdirSync(folder).filter(name => statSync(join(folder, name)).isDirectory()).map(name =>
@@ -319,6 +324,18 @@ test('the whole hour on a phone without faults: every step, every level, and eve
   assert.deepEqual(phone.settings, { stay_on_while_plugged_in: '0' })
   assert.deepEqual(phone.saved.place, [0, 0.5, 100], 'the owner begins where the forest begins')
   assert.ok(found.pictures.length >= 8 && found.pictures.at(-1).includes('app-for-players'), found.pictures.join())
+})
+
+test('an owner who plays in another language and with other options costs nothing: the words are found, and a new player is measured', async () => {
+  for (const language of ['en', 'es']) {
+    const { phone, found } = await hour({
+      prepare: phone => Object.assign(phone, { texts: textsIn(language), language, isSmooth: false, quality: 'alto' }),
+    })
+    assert.deepEqual(found.failed, [], language)
+    assert.deepEqual(found.steps.filter(({ result }) => result !== 'done'), [], language)
+    assert.deepEqual(new Set(phone.counts.slice(0, 5)), new Set(['auto smooth']), 'the four at Automatica, one of them in two halves')
+    assert.deepEqual(new Set(phone.counts.slice(5)), new Set(['basso smooth', 'medio smooth', 'alto smooth']))
+  }
 })
 
 test('a game that ends in the middle is started again, and the hour goes on', async () => {

@@ -14,7 +14,7 @@ const BUTTONS = {
   CharacterSelect: ['eroe-ambra', 'eroe-zeno'],
   Trial: ['prova-titolo', 'difficolta-facile'],
   Paused: ['pausa-titolo', 'pausa-riprendi', 'pausa-salva', 'pausa-scheda', 'pausa-mappa', 'menu-opzioni', 'menu-comandi'],
-  Map: ['mappa-titolo'], Sheet: ['scheda-titolo'], Controls: ['comandi-titolo'], Options: ['opzioni-titolo', 'opzioni-immagine', 'opzione-qualita'],
+  Map: ['mappa-titolo'], Sheet: ['scheda-titolo'], Controls: ['comandi-titolo'], Options: ['opzioni-titolo', 'opzioni-immagine', 'opzione-qualita', 'opzione-ritmo'],
 }
 const LEVELS = ['auto', 'basso', 'medio', 'alto']
 
@@ -28,10 +28,13 @@ const BYTES = Buffer.from([0, 13, 10, 255, 128, 10])
 export const databaseOf = game => Buffer.concat([BYTES, Buffer.from(JSON.stringify(game))])
 
 export class PretendPhone {
+  /** `texts`: in the language of its owner, who may have chosen another one than Italian: `language`. */
   constructor(texts) {
     Object.assign(this, {
       texts, serial: 'pretend', isEmulator: false, sockets: new Set(), asked: [], settings: { stay_on_while_plugged_in: '0' },
-      quality: 'auto', installed: [], isRunning: false, answers: {}, page: 'Title', back: [], counting: null, exit: '',
+      quality: 'auto', isSmooth: true, language: null, installed: [], isRunning: false, answers: {}, page: 'Title', back: [], exit: '',
+      /** The options with which pictures were counted, one entry for each time. */
+      counts: [],
       /** What lies in the folder of the app: every file with its bytes, and the folders in it. */
       disk: new Map(), folders: [],
       /** What `adb install` says about an app that the phone does not take. */
@@ -196,6 +199,7 @@ export class PretendPhone {
     else if (button === 'difficolta-facile') { this.id = this.chosen; go('Running'); this.save() } else if (button === 'pausa-riprendi') go('Running')
     else if (button === 'pausa-salva') this.save()
     else if (button === 'opzione-qualita') this.quality = LEVELS[(LEVELS.indexOf(this.quality) + 1) % LEVELS.length]
+    else if (button === 'opzione-ritmo') this.isSmooth = !this.isSmooth
     else if (this.page === 'Paused' && button) go({ 'pausa-mappa': 'Map', 'pausa-scheda': 'Sheet', 'menu-opzioni': 'Options', 'menu-comandi': 'Controls' }[button] ?? 'Paused')
   }
 
@@ -209,20 +213,21 @@ export class PretendPhone {
     const texts = (BUTTONS[this.page] ?? []).map((name, i) => ({ text: this.texts[name], at: [400, 20 + i * 30], size: [200, 28] }))
     // The page beside the list names the one that is chosen once more.
     if (this.page === 'CharacterSelect') {
-      texts.push({ text: this.texts[`eroe-${this.chosen}`], at: [700, 20], size: [200, 28] }, { text: 'Scegli', at: [400, 200], size: [200, 28] })
+      texts.push({ text: this.texts[`eroe-${this.chosen}`], at: [700, 20], size: [200, 28] }, { text: this.texts['aiuto-scegli'], at: [400, 200], size: [200, 28] })
     }
     return {
       is_ready: true, failure: null, frame: this.drawn, screen: { Question: 'MainMenu', Trial: 'CharacterSelect' }[this.page] ?? (isInGame ? 'InGame' : this.page),
       phase: isInGame ? (this.page === 'Running' ? 'Running' : 'Paused') : null, loading: 1, size: [800, 400], action: 'Attack', enemies: [], vines: [],
       hero: isInGame ? { id: this.id, at: this.hero, way: 'Free', is_on_ground: true, velocity: [0, 0, 0], life: [100, 100], height: 0 } : null,
       places: isInGame ? { start: [0, 0, 100], seeds: [[50, 0, 0]], altars: [], heart: [0, 0, 0] } : null,
-      game: { seeds_found: 0, enemies_defeated: 0 }, saved: this.saved, saving: 'Idle', settings: { quality: this.quality }, reach: 1, pixels: [1600, 800], texts,
+      game: { seeds_found: 0, enemies_defeated: 0 }, saved: this.saved, saving: 'Idle', settings: { quality: this.quality, is_smooth: this.isSmooth, language: this.language }, reach: 1, pixels: [1600, 800], texts,
     }
   }
 
   obey(order) {
     if (order.state) return { state: this.state() }
     if (order.teleport) this.hero = [...order.teleport]
+    if (order.frames) this.counts.push(`${this.quality} ${this.isSmooth ? 'smooth' : 'sharp'}`)
     if (order.frames !== undefined) return { frames: Array(100).fill(16.7) }
     return {}
   }

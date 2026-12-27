@@ -34,7 +34,7 @@ judged by independent agents, repaired, measured, packed for every system, tagge
 8. **Repair** blockers and majors, at most two rounds. Everything else goes to `docs/BACKLOG.md`.
 9. **Speed**, alone on the real screen, on mains power and a cooled laptop (15 minutes without a build): `cargo xtask bench`. Limits: Chrome ≥ 55 pictures a second, 95 % ≤ 22 ms,
    99 % ≤ 33 ms, title ≤ 20 s with an empty cache and ≤ 8 s with a full one. Compare with `artifacts/full/S1/noon.json` and `artifacts/full/S1/speed-cool`. Measure a flood, a fight against a lord and
-   the ranks III of Pioggia and EMP as well, and `sent` (350 kB a picture in `graphics.ron`), which nobody has timed yet. Firefox once more.
+   the ranks III of Pioggia and EMP as well (`artifacts/full/app/heavy.mjs`), all places and a journey (`artifacts/full/evidence/quiet-places.mjs`), Firefox and Brave: `artifacts/full/evidence/measure.sh` does all of it.
 10. **Final packages from one commit:** Android, Linux with server and website, Windows (`cargo xtask dist --archive --target x86_64-pc-windows-gnu`; the one in `dist/` is still
     the base game), `cargo xtask platforms` for the rest. Try each, then `deliver.sh`.
 11. **Papers:** `docs/SPEC_COMPLIANCE.md` (P6, S1 and S6 wait for steps 6 and 9), `docs/FINAL_REPORT.md` from `artifacts/full/evidence/FINAL_REPORT.draft.md` (fill in every `[[…]]`), the

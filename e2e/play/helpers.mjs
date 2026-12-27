@@ -148,6 +148,9 @@ export function landmark(world, name) {
  */
 export const failureOf = state => state?.failure ?? state?.boot?.failure ?? null
 
+/** Whether nothing but one colour can be seen on a PNG: that packs into 0.004 bytes a pixel, while the emptiest page of the game needs 0.03. */
+export const isOfOneColour = png => png.length < 0.01 * png.readUInt32BE(16) * png.readUInt32BE(20)
+
 /** Errors in the log that say nothing about the game. */
 const EXCUSED = [
   // The test hooks move the pointer of the desktop program, and Wayland does not allow it.

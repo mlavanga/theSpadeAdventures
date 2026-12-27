@@ -10,7 +10,7 @@ import { networkInterfaces } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { brief, complaintsOf, failureOf, landmark } from './play/helpers.mjs'
+import { brief, complaintsOf, failureOf, isOfOneColour, landmark } from './play/helpers.mjs'
 import { playInBrowser, playOnDesktop, startServer } from './play/drivers.mjs'
 import { LOCALES, textsIn } from './play/language.mjs'
 import { Player } from './play/player.mjs'
@@ -175,7 +175,21 @@ async function play(name) {
         await player.until('the curtain to open', now => now.frame > frame + CURTAIN_FRAMES).catch(error => entry.notes.push(error.message))
       }
       writeFileSync(`${file}.json`, JSON.stringify(player.state, null, 1))
-      await driver.picture(`${file}.png`).catch(error => entry.notes.push(`no picture: ${error.message}`))
+      try {
+        await driver.picture(`${file}.png`)
+        if (isOfOneColour(readFileSync(`${file}.png`))) {
+          // Perhaps a moment too early. A game that stays black is broken, whatever it says about itself.
+          entry.notes.push('the picture had only one colour, and was taken again')
+          await player.frames(CURTAIN_FRAMES, 10)
+          await driver.picture(`${file}.png`)
+          if (isOfOneColour(readFileSync(`${file}.png`))) {
+            entry.result = 'failed'
+            entry.reason ??= 'the picture has only one colour'
+          }
+        }
+      } catch (error) {
+        entry.notes.push(`no picture: ${error.message}`)
+      }
       const notes = entry.notes.length ? ` (${[...new Set(entry.notes)].join('; ')})` : ''
       console.log(`  ${entry.result === 'passed' ? 'ok' : 'NO'} ${step.name.padEnd(9)} ${entry.seconds} s${entry.reason ? `. ${entry.reason}` : ''}${notes}`)
       if (step.name === options.until) break
