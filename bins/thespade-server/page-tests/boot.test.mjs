@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import {
-  chooseBundle, clearUp, download, fallbackAddress, fullLength, isSoftwareRenderer, limitVisibleTime, probeWebAssembly, probeWebGl2, probeWebGpu,
+  chooseBundle, clearUp, download, fallbackAddress, fullLength, isSoftwareRenderer, limitVisibleTime, makeRoom, probeWebAssembly, probeWebGl2, probeWebGpu,
   readRequest, readState, wakeSound,
 } from '../../../web/boot.js'
 
@@ -194,6 +194,26 @@ test('clearing up asks for more than any browser gives, and goes on whatever the
   assert.equal(asked.length, 2)
   // Firefox ends at 16 GB. From 32 GB on Chrome refuses at once, without having cleared up.
   for (const size of asked) assert.ok(size > 16 * 2 ** 30 && size < 32 * 2 ** 30, `${size}`)
+})
+
+test('after a reload the old game gets several chances to go before anything is downloaded, and the first visit waits for nothing', async () => {
+  const visit = async type => {
+    const asked = []
+    const window = {
+      ArrayBuffer: class { constructor() { asked.push(waited) } },
+      performance: { getEntriesByType: name => (name === 'navigation' && type ? [{ type }] : []) },
+      setTimeout: (done, time) => { waited += time; queueMicrotask(done) },
+    }
+    let waited = 0
+    await makeRoom(window)
+    return { asked, waited }
+  }
+  const again = await visit('reload')
+  // Measured: the browser lets go of the old game up to half a second later. Whoever waits must not notice it.
+  assert.ok(again.asked.length >= 4 && again.asked[0] === 0, `${again.asked}`)
+  assert.ok(again.waited >= 500 && again.waited <= 700, `${again.waited} ms`)
+  // Safari below 15 knows no such entry
+  for (const type of ['navigate', 'back_forward', null]) assert.deepEqual(await visit(type), { asked: [0], waited: 0 }, type)
 })
 
 test('sound waits for a key or a click, and Safari gets it back after an interruption', async () => {

@@ -24,6 +24,8 @@ const LONGEST_REASON = 200
 const TOO_MUCH = 24 * 2 ** 30
 /** Milliseconds */
 const CLEAR_UP_AGAIN = 300
+/** So often, and with so many milliseconds in between, before a page that was loaded again downloads anything */
+const ROOM = { times: 6, pause: 100 }
 
 export const isSoftwareRenderer = name => SOFTWARE.test(name)
 
@@ -267,6 +269,19 @@ export function clearUp(window) {
   }
 }
 
+/**
+ * Makes room for the game. When the page was loaded again, something in the browser may hold the old game for up to half a second more. Whoever
+ * downloads and compiles the new one meanwhile has both in the memory: 1.7 GB instead of 1.
+ */
+export async function makeRoom(window) {
+  clearUp(window)
+  if (window.performance.getEntriesByType?.('navigation')[0]?.type !== 'reload') return
+  for (let time = 0; time < ROOM.times; time++) {
+    await new Promise(done => window.setTimeout(done, ROOM.pause))
+    clearUp(window)
+  }
+}
+
 async function boot(window) {
   const { document, location, performance } = window
   const element = id => document.getElementById(id)
@@ -351,13 +366,14 @@ async function boot(window) {
   window.addEventListener('unhandledrejection', event => notice(event.reason))
   wakeSound(window)
   fillScreen(window)
-  // At first something in the browser may still hold the old game. It has to be gone before the new one starts.
-  clearUp(window)
+  const room = makeRoom(window)
+  // Whoever comes back to this address in another way than by loading it again
   setTimeout(() => clearUp(window), CLEAR_UP_AGAIN)
 
   try {
     record.probe = await probeBrowser(window, config)
     mark('probed')
+    await room
     record.choice = chooseBundle(record.probe, record.request)
     const { messages } = record.choice
     bundle = record.choice.bundle
