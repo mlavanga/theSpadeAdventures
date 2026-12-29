@@ -70,7 +70,7 @@ jobs:
           if-no-files-found: error
           # It is packed already.
           compression-level: 0
-      - run: cargo xtask mac-store --number ${{ github.run_number }}
+      - run: cargo xtask mac-store --package dist/TheSpade-macos --number ${{ github.run_number }}
       # What the script says comes to the page of the run as well.
       - name: Start it and play a little
         env:
@@ -147,4 +147,4 @@ jobs:
       - env:
           APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
           APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
-        run: cargo xtask mac-store --number ${{ github.run_number }} --profile "$RUNNER_TEMP/store.provisionprofile" --send
+        run: cargo xtask mac-store --package dist/TheSpade-macos --number ${{ github.run_number }} --profile "$RUNNER_TEMP/store.provisionprofile" --send
