@@ -16,8 +16,11 @@ import { Game } from './phone/game.mjs'
 const PROGRAM = 'TheSpade'
 /** Somebody has to be in front when the game is not: the settings of the device. */
 const ANOTHER_APP = 'com.apple.Preferences'
-/** Seconds for an app to come to the front: the first time, also one of Apple's own takes more than a minute on a free Mac of GitHub (run 52576793201) */
-const OPEN_S = 180
+/**
+ * Seconds for an app to come to the front. The first time, also one of Apple's own takes more than a minute on a free Mac of GitHub (run 52576793201), and once the whole
+ * simulator of an iPad stood still for four minutes, while the game in it went on (run 52599294759).
+ */
+const OPEN_S = 420
 /** Seconds until the game answers after its start. A Mac that has never drawn it prepares all its shaders first. */
 const START_S = 300
 

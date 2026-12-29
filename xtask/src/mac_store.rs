@@ -14,6 +14,8 @@ use crate::native::GAME;
 use crate::{files, macos, proc};
 
 const SIGNED: &str = "TheSpade-macos.pkg";
+/// Does the same as this command, for a developer who has a Mac and neither Rust nor the repository.
+const SCRIPT: &str = include_str!("../package/mac-store/sign.sh");
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -52,16 +54,21 @@ pub fn run(args: &Args) -> Result<()> {
     let rights = stage.join("rights.plist");
     files::write(&rights, rights_of(signer.as_ref().map(|signer| signer.team.as_str())))?;
 
-    let Some(signer) = signer else {
+    if let Some(signer) = &signer {
+        files::copy(&signer.profile, &app.join("Contents").join("embedded.provisionprofile"))?;
+    }
+    proc::capture(&mut unmark(&app))?;
+
+    let Some(Signer {
+        app: of_app, installer, ..
+    }) = &signer
+    else {
         proc::capture(&mut apple::sign(&app, &rights, "-"))?;
         proc::capture(&mut verify(&app))?;
+        files::write(&stage.join("sign.sh"), SCRIPT)?;
         println!("ready to be tried, no store takes it yet: {}", app.display());
         return Ok(());
     };
-    files::copy(&signer.profile, &app.join("Contents").join("embedded.provisionprofile"))?;
-    let Signer {
-        app: of_app, installer, ..
-    } = &signer;
     of_app.run(&mut apple::sign(&app, &rights, of_app.number()))?;
     of_app.run(&mut verify(&app))?;
     let package = dist.join(SIGNED);
@@ -150,6 +157,14 @@ fn check(app: &Path) -> Command {
     plutil.arg("-lint").arg(app.join("Contents").join("Info.plist"));
     plutil.arg(app.join("Contents").join("Resources").join("PrivacyInfo.xcprivacy"));
     plutil
+}
+
+/// Files from the internet carry a mark on a Mac, and their copies do as well. Apple sends back a package in which any file has it, the profile for
+/// example (ITMS-91109, <https://developer.apple.com/forums/thread/770778>).
+fn unmark(app: &Path) -> Command {
+    let mut xattr = Command::new("xattr");
+    xattr.arg("-cr").arg(app);
+    xattr
 }
 
 fn verify(app: &Path) -> Command {
@@ -261,6 +276,81 @@ mod tests {
             words(&call),
             "productbuild --sign 4444 --component stage/game.app /Applications dist/game.pkg"
         );
+    }
+
+    /// The script calls the same tools with the same words. They are stand-ins here that only write down how they were called.
+    #[cfg(unix)]
+    #[test]
+    fn the_script_for_the_developer_does_the_same() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let (tools, stage) = (root.path().join("tools"), root.path().join("stage"));
+        files::create_folder(&tools).unwrap();
+        files::create_folder(&stage.join(APP).join("Contents")).unwrap();
+        files::write(&stage.join("sign.sh"), SCRIPT).unwrap();
+        let tool = |name: &str, answer: &str| {
+            let tool = tools.join(name);
+            files::write(&tool, format!("#!/bin/sh\n{answer}\n")).unwrap();
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // `security` prints the profile as it is, and two certificates of each kind.
+        tool(
+            "security",
+            "[ \"$1\" = cms ] && exec cat \"$4\"\ncat <<END\n  1) 1111 \"Apple Distribution: Another (ZZZZZ99999)\"\n  \
+             2) 3333 \"Apple Distribution: Somebody & Co. (ABCDE12345)\"\n  3) 4444 \"3rd Party Mac Developer Installer: Somebody & Co. (ABCDE12345)\"\n\
+             \x20    3 valid identities found\nEND",
+        );
+        for name in ["xattr", "codesign", "productbuild"] {
+            tool(name, &format!("echo \"{name} $*\" >> \"$CALLS\""));
+        }
+        let (profile, calls) = (root.path().join("my store.provisionprofile"), root.path().join("calls"));
+        let sign = |content: &str| {
+            files::write(&profile, content).unwrap();
+            let path = std::env::join_paths(
+                std::iter::once(tools.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+            );
+            let mut bash = Command::new("bash");
+            bash.arg(stage.join("sign.sh")).arg(&profile);
+            bash.env("PATH", path.unwrap()).env("CALLS", &calls).output().unwrap()
+        };
+
+        let good = rights_of(Some("ABCDE12345"));
+        let done = sign(&good);
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        let (app, rights) = (stage.join(APP), stage.join("rights.plist"));
+        let wanted = [
+            unmark(&app),
+            apple::sign(&app, &rights, "3333"),
+            verify(&app),
+            pack(&app, "4444", &stage.join(SIGNED)),
+        ];
+        let called = std::fs::read_to_string(&calls).unwrap();
+        assert_eq!(called.lines().collect::<Vec<_>>(), wanted.each_ref().map(words));
+        assert_eq!(std::fs::read_to_string(&rights).unwrap(), good);
+        assert_eq!(
+            std::fs::read_to_string(app.join("Contents/embedded.provisionprofile")).unwrap(),
+            good
+        );
+
+        // Whatever does not fit is said before anything is touched.
+        std::fs::remove_file(&calls).unwrap();
+        let devices = "<key>ProvisionedDevices</key>\n<array/>\n</dict>";
+        for (wrong, word) in [
+            (
+                good.replace("ABCDE12345.thespade.adventures", "ABCDE12345.com.somebody.other"),
+                "com.somebody.other",
+            ),
+            (good.replace("</dict>", devices), "not for the store"),
+            (rights_of(Some("ZZZZZ99999")), "Mac Installer Distribution"),
+            (rights_of(Some("QQQQQ00000")), "Apple Distribution"),
+            ("no profile at all".to_owned(), "no app"),
+        ] {
+            let refused = sign(&wrong);
+            let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+            assert!(!refused.status.success() && error.contains(word), "{word}: {error}");
+        }
+        assert!(!calls.exists());
     }
 
     #[cfg(not(target_os = "macos"))]
