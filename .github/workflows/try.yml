@@ -99,6 +99,10 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: brew install --cask safari-technology-preview
+      # Otherwise this Mac asks whether to open a program from the internet, and nobody is there to answer (run 52577652133). Apple has checked it, and the Mac is thrown away afterwards.
+      - name: Let Chrome start without a question
+        if: steps.package.outputs.is_there && matrix.system == 'macos' && contains(inputs.witness, 'chrome')
+        run: xattr -dr com.apple.quarantine '/Applications/Google Chrome.app'
       # What the script says comes to the page of the run as well.
       - name: Start the server, the game and the browser of the system
         if: steps.package.outputs.is_there
