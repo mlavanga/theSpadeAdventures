@@ -89,12 +89,16 @@ test('it looks at words and plain canvases, goes the way of the game by keys, an
   let shown = 'first'
   const [helped, pressed, itself] = [[], [], []]
   const keys = []
+  let hasClicked = false
+  let onItsWay = null
   // Two pixels, the lower one first: blue below red
   const pixels = Buffer.from([0, 0, 255, 255, 255, 0, 0, 255]).toString('base64')
   pageAt(witness.address, (name, page, word) => {
     shown = page
     if (name === 'help') helped.push(word)
     if (name === 'press') { itself.push(word); keys.push(`${word.key} by itself`) }
+    // The browser is slow: a key is in the page only when it is asked for the second time.
+    if (name === 'state' && onItsWay && onItsWay.looks-- === 0) { keys.push(onItsWay.key); onItsWay = null }
     if (name === 'state') return { value: isPlain(page) ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: { failure: keys.length > 1 ? 'no memory' : null }, keys, presents: 5, unfinished: 1, memoryMb: 400 } }
     return { value: { presents: 5, canvas: [1, 2], colours: [[1, 0, 0, 1]], pixels } }
   })
@@ -106,9 +110,8 @@ test('it looks at words and plain canvases, goes the way of the game by keys, an
   const said = []
   // The first key goes to the address of the browser, because nobody has clicked into the page.
   const way = [{ name: 'title', after: 1, key: 'Enter' }, { name: 'menu', after: 1, hasClick: true, key: 'Enter' }, { name: 'forest', after: 1 }]
-  let hasClicked = false
   const unseen = await lookInto({
-    name: 'test', open: () => {}, picture, press: key => async () => { pressed.push(key); if (hasClicked) keys.push(key) }, click: () => async () => { hasClicked = true }, way, witness, results, patience: 0.001, say: text => said.push(text),
+    name: 'test', open: () => {}, picture, press: key => async () => { pressed.push(key); if (hasClicked) onItsWay = { key, looks: 1 } }, click: () => async () => { hasClicked = true }, way, witness, results, patience: 0.001, say: text => said.push(text),
   })
   assert.deepEqual(unseen, ['game'], said.join('\n'))
   assert.deepEqual([helped, pressed, itself], [['lifted', 'alone', 'copied'], ['Enter', 'Enter'], [{ key: 'Enter', hold: 0.09 }]])

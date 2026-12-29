@@ -168,13 +168,18 @@ export async function lookInto({ name: browser, open, picture, press, click, way
     writeFileSync(file, toPng(width, height, Buffer.concat(Array.from({ length: height }, (_, y) => rows.subarray((height - 1 - y) * line, (height - y) * line)))))
     return seen
   }
-  /** Presses a key from outside, and once more in the page if it has not arrived there. */
+  /** Presses a key from outside, and once more in the page if it has not arrived there. A busy browser takes its time: a key that came twice would open the pause and close it again. */
   const pressSurely = (key, hold) => async () => {
     const state = () => order('state', null, atMost(20_000))
     const { keys: before = [] } = await state()
     if (press) await press(key, hold)()
-    const { keys = [], hasFocus, active } = await state()
-    if (keys.length > before.length) return
+    let now = await state()
+    for (let looks = 1; looks < 8 && !(now.keys?.length > before.length); looks++) {
+      await sleep(500 * patience)
+      now = await state()
+    }
+    if (now.keys?.length > before.length) return
+    const { hasFocus, active } = now
     say(`  ${key} does not reach the page (${hasFocus ? 'it has' : 'it does not have'} the focus, in it ${active || 'nothing'}): the page presses it itself`)
     await order('press', { key, hold }, atMost(60_000))
   }
