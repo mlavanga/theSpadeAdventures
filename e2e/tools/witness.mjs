@@ -152,6 +152,8 @@ export async function playOn({ order, minutes, say, now = Date.now }) {
  * page and `press` presses a key as the hands of try-package.mjs do. If the key does not reach the page, or without `press`, the script in the page presses it.
  */
 export async function lookInto({ name: browser, open, picture, press, click, way = WAY_ON, witness: { address, order }, results, patience, play = 0, say }) {
+  // Impatience shortens the waiting. An answer always gets its time, because the computer may be busy.
+  const atMost = ms => Math.max(ms * patience, 5000)
   const keep = (name, data) => writeFileSync(join(results, `${browser}-${name}.json`), JSON.stringify(data, null, 1))
   const photograph = async name => {
     const file = join(results, `${browser}-${name}-screen.png`)
@@ -160,7 +162,7 @@ export async function lookInto({ name: browser, open, picture, press, click, way
   }
   /** What the game has drawn, whatever the screen shows. A canvas gives its lowest row first. */
   const see = async file => {
-    const { pixels, ...seen } = await order('see', null, 60_000 * patience)
+    const { pixels, ...seen } = await order('see', null, atMost(60_000))
     const [width, height] = seen.canvas
     const [rows, line] = [Buffer.from(pixels, 'base64'), width * 4]
     writeFileSync(file, toPng(width, height, Buffer.concat(Array.from({ length: height }, (_, y) => rows.subarray((height - 1 - y) * line, (height - y) * line)))))
@@ -168,18 +170,18 @@ export async function lookInto({ name: browser, open, picture, press, click, way
   }
   /** Presses a key from outside, and once more in the page if it has not arrived there. */
   const pressSurely = (key, hold) => async () => {
-    const state = () => order('state', null, 20_000 * patience)
+    const state = () => order('state', null, atMost(20_000))
     const { keys: before = [] } = await state()
     if (press) await press(key, hold)()
     const { keys = [], hasFocus, active } = await state()
     if (keys.length > before.length) return
     say(`  ${key} does not reach the page (${hasFocus ? 'it has' : 'it does not have'} the focus, in it ${active || 'nothing'}): the page presses it itself`)
-    await order('press', { key, hold }, 60_000 * patience)
+    await order('press', { key, hold }, atMost(60_000))
   }
   /** Beside every picture of the way: how much waits to be drawn, how much memory the program has, and whether it has given up. */
   const seeSurely = file => async () => {
     try { await see(file) } finally {
-      const { presents, unfinished, memoryMb, boot } = await order('state', null, 20_000 * patience)
+      const { presents, unfinished, memoryMb, boot } = await order('state', null, atMost(20_000))
       say(`  ${presents} pictures, ${unfinished} batches unfinished, the program has ${memoryMb} MB${boot?.failure ? `, and it has ended: ${boot.failure}` : ''}`)
     }
   }
@@ -189,7 +191,7 @@ export async function lookInto({ name: browser, open, picture, press, click, way
     const page = `/plain?only=${encodeURIComponent(only)}`
     if (plain) await order('go', page)
     else await open(`${address}${page}`)
-    plain = await waitFor(order, state => state.plain?.count > 3, 60_000 * patience)
+    plain = await waitFor(order, state => state.plain?.count > 3, atMost(60_000))
     await sleep(4000 * patience)
     await photograph(name)
   }
@@ -198,7 +200,7 @@ export async function lookInto({ name: browser, open, picture, press, click, way
   for (const { name, canvas } of VARIANTS) {
     const from = Date.now()
     await order('go', `/${canvas ? `?canvas=${encodeURIComponent(JSON.stringify(canvas))}` : ''}`)
-    const state = await waitFor(order, ({ hasCanvas, ready, boot }) => hasCanvas && (ready || boot?.failure), 240_000 * patience).catch(error => ({ late: error.message }))
+    const state = await waitFor(order, ({ hasCanvas, ready, boot }) => hasCanvas && (ready || boot?.failure), atMost(240_000)).catch(error => ({ late: error.message }))
     say(`${browser}: ${name} ${state.late ?? (state.boot.failure ? `fails: ${state.boot.failure}` : `ready after ${Math.round((Date.now() - from) / 1000)} s`)}`)
     await sleep(8000 * patience)
     const isSeen = await photograph(name)
@@ -207,7 +209,7 @@ export async function lookInto({ name: browser, open, picture, press, click, way
       keep(name, seen)
       say(`${browser}: ${name} has drawn ${seen.presents} pictures on ${seen.canvas}, the last one with the colours ${JSON.stringify(seen.colours)}; the screen shows ${isSeen ? 'something' : 'nothing'}`)
       if (name === VARIANTS[0].name) {
-        await order('trace', null, 60_000 * patience)
+        await order('trace', null, atMost(60_000))
         // The next picture ends it, and every call of it is asked for its error.
         await sleep(15_000 * patience)
         const hands = { picture: seeSurely, press: pressSurely, click }

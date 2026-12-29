@@ -45,6 +45,10 @@ pub struct Args {
     /// The bundle for Google Play as well: dist/TheSpade-android.aab. The variable BUNDLETOOL names Google's tool for it
     #[arg(long, conflicts_with_all = ["test", "emulator"])]
     bundle: bool,
+    /// The bundle under another package name, because Google Play never gives a name that was used once to another app.
+    /// Such an app lies on a phone beside the one from GitHub, with saved games of its own
+    #[arg(long, requires = "bundle")]
+    bundle_name: Option<String>,
     /// Without the optimisation of the game as a whole, which takes half an hour of work each time: for trials, because the game runs slower.
     /// The first time everything is compiled for it once more
     #[arg(long)]
@@ -91,6 +95,7 @@ pub fn run_if_possible(out: &Path, fast: bool) -> Result<()> {
         test: false,
         emulator: false,
         bundle: false,
+        bundle_name: None,
         fast,
         build: native::CROSS.into(),
         jobs: None,
@@ -143,15 +148,17 @@ fn make(tools: &Tools, args: &Args, out: &Path) -> Result<()> {
     );
     if let Some(bundletool) = bundletool {
         let bundle = out.join("TheSpade-android.aab");
-        tools.bundle(&root, &stage, &key, &bundletool, &bundle)?;
+        let name = args.bundle_name.as_deref();
+        tools.bundle(&root, &stage, name, &key, &bundletool, &bundle)?;
         let signed = match key.password_file {
             Some(_) => format!("signed with {}", key.name()),
             None => format!("without a signature, and Google wants one: {KEY} names the key"),
         };
         println!(
-            "for Google Play: {} ({:.0} MB), {signed}",
+            "for Google Play: {} ({:.0} MB){}, {signed}",
             bundle.display(),
-            megabytes(&bundle)?
+            megabytes(&bundle)?,
+            name.map(|name| format!(" as {name}")).unwrap_or_default()
         );
     }
     files::remove_folder(&stage)
@@ -364,11 +371,27 @@ impl Tools {
         vec![compile, link, add, align, sign, verify, check]
     }
 
-    /// The bundle for Google Play out of the same folder, once the app is packed. The tool of Google wants the description in a format of its own
-    /// and says whether the bundle is whole.
-    fn bundle(&self, root: &Path, stage: &Path, key: &Key, bundletool: &Path, bundle: &Path) -> Result<()> {
+    /// The bundle for Google Play out of the same folder, once the app is packed, if need be under another package `name`. The tool of Google wants
+    /// the description in a format of its own and says whether the bundle is whole.
+    fn bundle(
+        &self,
+        root: &Path,
+        stage: &Path,
+        name: Option<&str>,
+        key: &Key,
+        bundletool: &Path,
+        bundle: &Path,
+    ) -> Result<()> {
         let [described, description] = ["described.zip", "AndroidManifest.xml"];
-        proc::capture(self.link(root, stage, &stage.join(described)).arg("--proto-format"))?;
+        let mut describe = self.link(root, stage, &stage.join(described));
+        describe.arg("--proto-format");
+        if let Some(name) = name {
+            // Pictures and names of the app belong to its package as well.
+            for part in ["manifest", "resources"] {
+                describe.arg(format!("--rename-{part}-package")).arg(name);
+            }
+        }
+        proc::capture(&mut describe)?;
         proc::capture(
             java_program("sun.tools.jar.Main")
                 .args(["-xf", described])
@@ -660,6 +683,7 @@ mod tests {
             test: false,
             emulator: false,
             bundle: false,
+            bundle_name: None,
             fast: false,
             build: "elsewhere".into(),
             jobs: None,
@@ -893,7 +917,10 @@ mod tests {
             Err(missing) => return eprintln!("NO BUNDLE, {missing:#}"),
         };
         let bundle = folder.path().join("game.aab");
-        tools.bundle(&proc::root(), &stage, &key, &bundletool, &bundle).unwrap();
+        let name = "thespade.adventures.elsewhere";
+        tools
+            .bundle(&proc::root(), &stage, Some(name), &key, &bundletool, &bundle)
+            .unwrap();
         let look = |what: &[&str]| {
             let mut dump = Command::new("java");
             dump.arg("-jar").arg(&bundletool).arg("dump").args(what);
@@ -902,6 +929,9 @@ mod tests {
         };
         let number = look(&["manifest", "--xpath=/manifest/@android:versionCode"]);
         assert_eq!(number.trim(), code(env!("CARGO_PKG_VERSION")));
+        assert_eq!(look(&["manifest", "--xpath=/manifest/@package"]).trim(), name);
+        let activity = look(&["manifest", "--xpath=/manifest/application/activity/@android:name"]);
+        assert_eq!(activity.trim(), "android.app.NativeActivity");
         let settings = look(&["config"]);
         for word in ["PAGE_ALIGNMENT_16K", "LANGUAGE"] {
             assert!(settings.contains(word), "{word}: {settings}");

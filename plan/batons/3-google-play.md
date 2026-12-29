@@ -3,7 +3,7 @@
 **Goal.** The owner can hand the game to the developer whose account publishes it on Google Play: a bundle that Google accepts, and all texts, pictures and answers for the store page. And whoever
 visits the public repository finds the `.apk` as a release. The agent uploads nothing to a store and opens no account.
 
-**Decided:** free of charge, package name `thespade.adventures`, publication through the existing account of another developer. If that account belongs to a company or was opened before 13 November 2023, the
+**Decided:** free of charge, package name `thespade.adventures` (on Google Play a new one, see *29 December* below), publication through the existing account of another developer. If that account belongs to a company or was opened before 13 November 2023, the
 test with 12 people for 14 days falls away.
 
 **Read first:** `plan/batons/README.md`, `/home/mea/Documents/amazing_game/dist/BUILD_AND_PUBLISH.md` (what the owner was told, with sources), `xtask/src/android.rs`,
@@ -19,19 +19,32 @@ manifest with the word about the back key (part A, steps 1 and 2), the texts of 
 
 **27 December:** versions 1.0.0 (afternoon) and 1.0.1 (evening) are releases on GitHub, with the packages for Linux and Windows. The `.aab` of 1.0.1 for the store lies in `dist/` of the main folder (`versionCode` 10001).
 
-**27 December: version 1.0.1 is published on Google Play.** Sent at 22:25; at 22:48 the console called it *Published*, active in 178 countries. The owner had left the Play Console open in Chrome and said "publish the android app via chrome dev tools or playwright cli" (16:05), then agreed to all
+**27 December: version 1.0.1 was released in the Play Console**, but only for one organisation (see *29 December*). Sent at 22:25; at 22:48 the console called it *Published*, active in 178 countries. The owner had left the Play Console open in Chrome and said "publish the android app via chrome dev tools or playwright cli" (16:05), then agreed to all
 declarations, to a key made by Google, and to "public automatically" after the review (21:30). The account belongs to an organisation, so the test with 12 people falls away. Every answer that was given stands in
-`store/ANSWERS.md`. The page of the game, <https://play.google.com/store/apps/details?id=thespade.adventures>, still gave *not found* at 22:53: a new one needs some hours.
+`store/ANSWERS.md`.
+
+**29 December: nobody else can see it, and nobody ever will.** The public page still gave *not found* after two days. *Test and release → Advanced settings → Managed Google Play* says "Only these organisations can access your app", and the one tick there
+cannot be taken away; the console's own data call the app *permanently private*. It was so from the moment it was created. A second entry, made on 29 December in the same way (`thespade.adventures.game`, nothing uploaded), is private too. Google never
+makes such an app public, and never gives a package name again: **both names are used up**. `thespade.adventures.app` and `com.thespade.adventures` were free on 29 December.
+
+Why these entries begin as private ones is not proven. The account has other apps that are public, and the access with which both entries were made does not see those apps. So the next steps are:
+
+1. **The owner of the developer account creates the entry**, signed in as the owner: *Create app*, `TheSpade Adventures`, the new package name, Italian, game, free.
+2. **Before anything is uploaded** look at *Managed Google Play*: a public app says "Your app is publicly available on Google Play". If it names an organisation instead, stop and ask Google (*Help* in the console).
+3. The bundle under the new name: `cargo xtask android --bundle --bundle-name <name>`. It differs from the published one only in its description, its list of resources and its signature. The `.apk` on GitHub keeps `thespade.adventures`, so a phone can have both,
+   each with its own saved games.
+4. All answers, texts and pictures once more as on 27 December (`store/ANSWERS.md`), send it for review, and **open the public page without an account** before anybody calls it published.
+5. Then unpublish the private entry (*Advanced settings → App availability*), and put the address of the public page into `README.md`.
 
 **How the console was used** (tools in `artifacts/full/store/console`, not in git): the owner ticks *Allow remote debugging for this browser instance* in `chrome://inspect/#remote-debugging`, then `playwright-cli attach
 --cdp=remote-debugging://chrome --session=play`, and the owner clicks *Allow*. Only the tab of the console, nothing else. What it taught:
 
-- The check marks of the console say nothing: open every page and look.
+- The check marks of the console say nothing: open every page and look. Not even *Published* and *178 countries* mean that anybody can see the app.
 - Pictures for tablets have to be 16:9 there (2560 x 1440), and the store shows pictures in the order in which they were attached, not by name.
 - A file of 47 MB takes the tool longer than its 30 seconds. It arrives all the same: look at the page before sending it again.
 - New questions since the papers were written: sign-in details, trader status, pictures made with AI (the icon is marked). Google opts every game in to *Google Play Games on PC*; that is switched off, because nobody has tried it.
 
-**Left over:** look whether the page can be opened, then put its address into `README.md`. The answer about the trader (*yes*, by the owner) went for a review of its own at 22:52. A look at Android 9.
+**Left over:** the steps of 29 December above. The answer about the trader (*yes*, by the owner) went for a review of its own at 22:52. A look at Android 9.
 
 Known since 26 December:
 

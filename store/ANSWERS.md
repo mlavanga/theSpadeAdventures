@@ -11,7 +11,8 @@ as contact changes that file.
 
 | Question | Answer |
 |---|---|
-| Name of the package | `thespade.adventures`, for ever |
+| Name of the package | A new one: `thespade.adventures` and `thespade.adventures.game` are used up by entries that are private for ever (`plan/batons/3-google-play.md`, *29 December*) |
+| Who can see it | Everybody. *Advanced settings → Managed Google Play* has to say "Your app is publicly available on Google Play" before anything is uploaded |
 | App or game, free or paid | Game, free. A free app can never be made a paid one |
 | Category | Adventure |
 | Sign-in details | No: nothing in the app is restricted |
@@ -24,7 +25,7 @@ as contact changes that file.
 | Google Play Games on PC | Opted out: nobody has tried the app there, and there is a package for Windows. Google opts every game in by itself |
 | Trader (law of the European Union) | Yes: the owner says that the game is published as part of a business (27 December 2026) |
 | Purchases | None |
-| Signing | Google makes a key of its own (decision of the owner, 27 December 2026). The key of the game only signs what is uploaded. So the app from Google Play cannot replace the one from GitHub: whoever has that has to remove it first, and its saved game goes with it |
+| Signing | Google makes a key of its own (decision of the owner, 27 December 2026). The key of the game only signs what is uploaded. So the app from Google Play cannot replace the one from GitHub. With a package name of its own it lies beside it, with saved games of its own |
 
 **Rating of the content (IARC), category "Game":**
 

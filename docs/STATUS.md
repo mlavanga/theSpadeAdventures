@@ -2,7 +2,7 @@
 
 Single source of truth for the project's state (plan §8.7). A fresh session resumes from here.
 
-**Now (27 December 2026):** the full game is finished, in Italian, English and Spanish: version **1.0.0**, tag `v1.0.0-rc1`, and since the same evening **1.0.1** with what the trials on other systems had shown.
+**Now (29 December 2026):** the full game is finished, in Italian, English and Spanish: version **1.0.0**, tag `v1.0.0-rc1`, and since the evening of 27 December **1.0.1** with what the trials on other systems had shown.
 It has passed the gates, two groups of judges and the trials of its packages. `docs/FINAL_REPORT.md` says how to start it, what was measured, what nobody has tried and what is known. `main` lies at
 `git@github.com:mlavanga/theSpadeAdventures.git` (**public**; only `main` goes there, and releases with the finished packages).
 
@@ -11,8 +11,8 @@ It has passed the gates, two groups of judges and the trials of its packages. `d
 | What | State | How it goes on |
 |---|---|---|
 | The app for iPhone and iPad on a real device, then the App Store | The app is made and plays in Apple's simulator, on an iPhone and an iPad; its file for real devices waits in `dist/` for the signature of a registered developer, whose keys the owner enters at GitHub as secrets. **The owner said yes to GitHub's Macs on 27 December, 16:05, as long as they are free.** For a public repository the standard ones are (never use a label with `-large` or `-xlarge`) | baton 4, `.github/workflows/ios.yml` |
-| Google Play | **Version 1.0.1 is published since 27 December**, sent from the owner's own browser at 22:25. Its page needs some hours until everybody can open it; then its address belongs into `README.md` | baton 3, `store/ANSWERS.md` |
-| Safari | the game ends there on the way into the forest. **Left for later by the owner** | `docs/BACKLOG.md`, last row |
+| Google Play | **Not public yet.** Version 1.0.1 was released on 27 December, but Google had made its entry (`thespade.adventures`) private for one organisation, for ever, when it was created. A second entry of 29 December (`thespade.adventures.game`, nothing uploaded) is private as well, and both names are used up. The bundle for a third name is ready (`--bundle-name`). **Waits until the owner of the developer account creates the entry** | baton 3, `store/ANSWERS.md` |
+| Safari | plays since 29 December on a Mac at GitHub, by a script, from the title to the pause and the saved game. Waits for a person at a Mac, an iPhone or an iPad | `docs/BACKLOG.md`, last row |
 | The same packages on the Ubuntu laptop | waits for the laptop: out of the network since 26 December, 11:52 | baton 5, `artifacts/full/node/final/deliver.sh there` |
 | A real tablet, a hand on the trackpad, an ear for the sound | waits for people | `docs/PHONE.md`, `docs/BACKLOG.md` |
 
@@ -25,7 +25,7 @@ The plan is `docs/design/README.md` with its designs (the plan of the base game:
 |---|---|
 | How the apps are built, why Rust, how to publish: a document that is not in git | `dist/BUILD_AND_PUBLISH.md` of the main folder |
 | Italian, English and Spanish, to be chosen in the menu | built for all platforms: *Opzioni → Lingua*, at the first start the language of the device (`docs/adr/ADR-003-three-languages.md`) |
-| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | version 1.0.1 is published since 27 December; `store/ANSWERS.md` has every answer that was given. The pictures for both stores are in `dist/store/` of the main folder, made by `store/pictures.mjs`. Baton 3 |
+| Google Play: free of charge, `thespade.adventures`, with the account of a developer who has one | not public yet: that name is used up by a private entry, and a new entry under another name is needed (see above). `store/ANSWERS.md` has every answer that was given. The pictures for both stores are in `dist/store/` of the main folder, made by `store/pictures.mjs`. Baton 3 |
 | Releases on GitHub: the `.apk`, since 27 December, 16:09, also the packages for Linux and Windows | version 1.0.1 and 1.0.0 with all three, 0.9.0 before them. The app is signed with the key of the game (`artifacts/keys` of the main folder: **never delete, never publish**). `artifacts/full/releases/publish.sh` makes a release, `add-packages.sh` adds the packages |
 | An app for iPhone and iPad | written and joined: the whole game compiles for both, and `cargo xtask ios` packs it on a Mac. Nobody here has a Mac; GitHub's may be used since 27 December, 16:05. There the app was made and played by touch in the simulator, sixteen steps each on an iPhone and an iPad, all passed. Nobody has signed it yet, so no real device has started it. Baton 4 |
 | Batons for whoever goes on | `plan/batons/` |
@@ -58,7 +58,7 @@ four work at the same moment. On 26 December in the morning the owner set this o
 | App | installs over version 1.0.0 and keeps the saved game: same hero, place, level, difficulty and forest. The trials by touch on a phone, a small phone and a tablet were made with 1.0.0; the app differs from it only by a rule for devices that draw without a graphics chip |
 | Linux | unpacked into an empty folder and played there with keys, in its own window (755 MB) and in Chrome (60 pictures a second in the forest); server: 14 616 answers in 31 s without a failure; nothing above glibc 2.34 |
 | Windows | the file from the release, on three computers of GitHub: started, played by a few real keys, saved and closed, in its window and in Edge, and every picture looks right. They have neither a graphics card nor sound |
-| macOS | started on a Mac at GitHub (macOS 26, Apple processor) in its own window: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, exit code 0, and every picture looks right (run 52161303120). By the owner's decision not in the public release. **Safari does not work yet:** the program ends there on the way into the forest (`docs/BACKLOG.md`, last row) |
+| macOS | started on a Mac at GitHub (macOS 26, Apple processor) in its own window: title, menu, hero, difficulty, forest, running, pause, saving and closing by a few real keys, exit code 0, and every picture looks right (run 52161303120). By the owner's decision not in the public release. Safari 27.2 there: the same way, twice on 29 December, without a fault (runs 52525049508, 52529525448); the pictures were read from the canvas, because the screen of that Mac shows no page |
 | iPhone, iPad | version 1.0.0, made at GitHub, sixteen steps by touch on each in Apple's simulator; no signature yet |
 
 **Left for later** (their assignments stay in `round-2.json` to `round-4.json`): bodies of their own for the three lords (E11 to E13), Troll di Pietra, Pianta

@@ -11,10 +11,10 @@ ignores.
 | Where | How |
 |---|---|
 | Linux, window of its own | `dist/TheSpade-linux/thespade`, or a double click on it |
-| Every computer, tablet and phone at home, in the browser | `dist/TheSpade-linux/thespade-server`, then `http://localhost:8080` on the same computer and the address that it prints on all others. Not in Safari, and so not on an iPhone or iPad: see below |
+| Every computer, tablet and phone at home, in the browser | `dist/TheSpade-linux/thespade-server`, then `http://localhost:8080` on the same computer and the address that it prints on all others. Safari was tried only by a script, an iPhone or iPad not at all: see below |
 | Another Linux computer | download or copy `TheSpade-linux.tar.gz`, unpack, start as above. It needs a system from 2022 or later (glibc 2.34: Ubuntu 22.04, Debian 12, Fedora 35) and no build tools |
 | Windows 10 or 11 | download or copy `TheSpade-windows.zip`, *Extract All*, double click on `thespade` or `thespade-server` |
-| Phone or tablet with Android 9 or newer and Vulkan | open <https://github.com/mlavanga/theSpadeAdventures/releases/latest> on it and tap the `.apk`; with a cable `adb install -r dist/TheSpade-android.apk`. All ways: `docs/PHONE.md`. On Google Play since 27 December (a new page there needs some hours until everybody can open it): <https://play.google.com/store/apps/details?id=thespade.adventures> |
+| Phone or tablet with Android 9 or newer and Vulkan | open <https://github.com/mlavanga/theSpadeAdventures/releases/latest> on it and tap the `.apk`; with a cable `adb install -r dist/TheSpade-android.apk`. All ways: `docs/PHONE.md`. Not on Google Play yet: see the end of this page |
 | Mac with an Apple processor | `dist/TheSpade-macos.tar.gz`, made and tried on a Mac at GitHub: unpack, double click on *TheSpade Adventures*, then *System Settings, Privacy & Security, Open Anyway*. It is not in the public release, by the owner's decision |
 | iPhone, iPad | `dist/TheSpade-ios-unsigned.ipa`, made on a Mac at GitHub. A registered developer has to sign it before a device starts it: `plan/batons/4-app-store.md` |
 | From the source, on every system | `README.md`, *Build it yourself* |
@@ -72,7 +72,7 @@ ThinkPad with an Intel UHD 620 (no graphics card of its own), mains power, coole
 | | State |
 |---|---|
 | Windows | The package of version 1.0.1, as everybody downloads it, was started by a script on three Windows computers at GitHub (Windows Server 2025), in its own window and in Edge: from the title through menu, hero and difficulty into the forest, the hero runs, the pause opens, the game saves and closes. They have neither a graphics card nor sound, so speed and sound on Windows are unknown, and no person has played there. Version 1.0.0 failed on the slower of these computers: its pictures piled up until the memory was full, which is repaired |
-| macOS | The package was made on a Mac at GitHub (macOS 26, Apple processor) and started there by the same script: server, title, menu, hero, difficulty, forest, running, pause, saving and closing. That Mac is a virtual one, so speed and sound are unknown, and no person has played there. **The game ends in Safari on the way into the forest** (Safari 27.2 on that Mac, cause not known yet, left for later by the owner: last row of `docs/BACKLOG.md`). GNOME's WebKit, the same engine on Linux, plays it. |
+| macOS | The package was made on a Mac at GitHub (macOS 26, Apple processor) and started there by the same script: server, title, menu, hero, difficulty, forest, running, pause, saving and closing. That Mac is a virtual one, so speed and sound are unknown, and no person has played there. In Safari 27.2 on that Mac a script went the same way twice on 29 December, without a fault; on 27 December the game had ended there, most likely because of the trial itself (last row of `docs/BACKLOG.md`). GNOME's WebKit, the same engine on Linux, plays it too. |
 | iPhone, iPad | Made and played on a Mac at GitHub, by touch in the simulator: an iPhone 17 Pro and an iPad Pro 13" with iOS 26.5, sixteen steps each from the title to *Continua*, without a fault. The file for real devices was made as well, but no real device has started it yet: that needs the signature of a developer. Speed, sound and heat are unknown, and fights and quests were not played there |
 | WebGPU | Not part of this version: the game uses WebGL2 everywhere. The higher marks that the plan wants for strong computers with WebGPU were therefore not judged |
 | A second Linux computer | An earlier package ran there for a few minutes on 26 December. Versions 1.0.0 and 1.0.1 have not been there: the computer has been out of the network since |
@@ -99,5 +99,6 @@ By the owner's decision of 23, 24 and 26 December, with their assignments ready 
 three more enemies (Troll di Pietra, Pianta Carnivora, Torretta Laser), things worth finding, Mirta's own body, hair and cloth that move, music for every place, better light
 through WebGPU for strong computers, https.
 
-Google Play has published version 1.0.1 on 27 December (`plan/batons/3-google-play.md`). Next, in this order: the App Store, as soon as the keys of a registered developer lie at GitHub (`plan/batons/4-app-store.md`), the fault in Safari (`docs/BACKLOG.md`, last row), somebody who
+**Google Play:** version 1.0.1 was released there on 27 December, but only for the members of one organisation: Google had made the entry private for ever when it was created, which was noticed on 29 December. It needs a new entry under a new
+package name (`plan/batons/3-google-play.md`). After that, in this order: the App Store, as soon as the keys of a registered developer lie at GitHub (`plan/batons/4-app-store.md`), somebody who plays in Safari and
 listens to the sound, a Windows computer with a graphics card, and a week of play by real people.
