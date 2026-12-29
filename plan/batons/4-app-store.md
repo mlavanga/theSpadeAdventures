@@ -145,7 +145,7 @@ Without `--send` nothing leaves the Mac; Apple's app *Transporter* (Mac App Stor
 ### The Mac App Store
 
 `cargo xtask mac-store` turns the finished package for macOS (`dist/TheSpade-macos/`) into the app for the store: the same program that somebody has tried, without the server and the website, with the licences inside. It has to live in Apple's
-sandbox: there it sees only its own folder and game controllers. Without a profile the command signs in nobody's name, so that the app can be tried on that Mac; with one it makes `dist/TheSpade-macos.pkg`, and `--send` hands that to Apple.
+sandbox: there it sees only its own folder. Without a profile the command signs in nobody's name, so that the app can be tried on that Mac; with one it makes `dist/TheSpade-macos.pkg`, and `--send` hands that to Apple.
 
 `gh workflow run mac-store.yml --ref main -f run=<a run of ci.yml>` does it on a Mac of GitHub and plays a little in the sandbox; `-f send=true` signs and sends as well. The unsigned app with its rights (`rights.plist`) lies at the run as
 *TheSpade-macos-store-unsigned*, for somebody who signs on a Mac of their own.
@@ -154,7 +154,7 @@ sandbox: there it sees only its own folder and game controllers. Without a profi
 |---|---|
 | No names of functions that macOS keeps for itself. The library for the window (`winit` 0.30.13) names two, for blurred windows, and in December 2026 Apple sent back other programs for them ([one](https://github.com/Zanttux/text3/issues/849), [another](https://github.com/alexiusacademia/tessel/issues/20)) | the game brings both names itself (`bins/thespade/src/blur.rs`), and `cargo xtask dist` refuses a program that still asks the system for one (`xtask/src/macos.rs`) |
 | The oldest system: 14.2, because the library for the sound names a function of that version. For an app without an Intel part Apple wants 12 or newer | `OLDEST` in `xtask/src/macos.rs`, `xtask/package/Info.plist` |
-| The sandbox, and nothing in it that the game does not need: USB and Bluetooth, for controllers | `rights_of` in `xtask/src/mac_store.rs` |
+| The sandbox, and nothing in it that the game does not need. It needs nothing: no internet, no files of the player, and no USB or Bluetooth, because it reads no game controllers | `rights_of` in `xtask/src/mac_store.rs` |
 | Two certificates instead of one: *Apple Distribution* for the app, *Mac Installer Distribution* for the package around it. A profile *Mac App Store Connect* for `thespade.adventures` | secrets of the environment `store`: `IOS_CERTIFICATE` and `IOS_CERTIFICATE_PASSWORD` (the first one is the same as for iPhone and iPad), `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD`, `MAC_PROFILE`; besides `APPLE_KEY`, `APPLE_KEY_ID` and `APPLE_ISSUER_ID` |
 | Pictures of 2880 × 1800 in each language | `store/pictures.mjs`, device `mac` |
 

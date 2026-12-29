@@ -1,6 +1,6 @@
 # Pictures for Google Play and the App Store
 
-`store/pictures.mjs` makes them all out of the running game: eight scenes in Italian, English and Spanish, in the four sizes that the stores want,
+`store/pictures.mjs` makes them all out of the running game: eight scenes in Italian, English and Spanish, in the five sizes that the stores want,
 besides icon and banner for Google. Fingers play each scene in a hidden Chrome, the time of the forest stands still at the right moment, and that
 moment is photographed in every size. Nothing is painted over.
 
@@ -25,6 +25,7 @@ node store/pictures.mjs --web dist/e2e --server target/release/thespade-server -
 | `google/banner.png` | 1024 × 500 | *Feature graphic*, the same one for all languages |
 | `apple/<language>/iphone/` | 2868 × 1320 | *iPhone*, the largest display (6.9") |
 | `apple/<language>/ipad/` | 2752 × 2064 | *iPad*, 13" |
+| `apple/<language>/mac/` | 2880 × 1800 | *Mac*, in the version for macOS. The display shows keys there, not buttons for the thumbs |
 
 The number at the beginning of a name is the order in the store. People see the first two or three.
 

@@ -129,14 +129,11 @@ fn numbered(info: &str, number: u32) -> Option<String> {
     ))
 }
 
-/// What the game may do in its sandbox: draw, play sounds and write into its own folder is allowed to all, game controllers come over USB or Bluetooth.
-/// It asks for nothing else, neither the internet nor the files of the player. With a team it says to whom the app belongs, as the profile does.
+/// What the game may do in its sandbox. To draw, to play sounds and to write into its own folder is allowed to all, and it needs nothing else: neither
+/// the internet nor the files of the player, nor USB or Bluetooth for game controllers, because it reads none (`ts_input`). Apple asks what every
+/// further right is for. With a team it says to whom the app belongs, as the profile does.
 fn rights_of(team: Option<&str>) -> String {
-    let mut rights = vec![
-        ("com.apple.security.app-sandbox", Right::Yes),
-        ("com.apple.security.device.usb", Right::Yes),
-        ("com.apple.security.device.bluetooth", Right::Yes),
-    ];
+    let mut rights = vec![("com.apple.security.app-sandbox", Right::Yes)];
     if let Some(team) = team {
         rights.push((
             "com.apple.application-identifier",
@@ -241,12 +238,10 @@ mod tests {
     }
 
     #[test]
-    fn the_sandbox_lets_controllers_in_and_nothing_else() {
+    fn the_game_asks_its_sandbox_for_nothing() {
         let trial = rights_of(None);
-        for right in ["app-sandbox", "device.usb", "device.bluetooth"] {
-            assert_eq!(value(&trial, &format!("com.apple.security.{right}")), "<true/>");
-        }
-        assert_eq!(trial.matches("<key>").count(), 3, "{trial}");
+        assert_eq!(value(&trial, "com.apple.security.app-sandbox"), "<true/>");
+        assert_eq!(trial.matches("<key>").count(), 1, "{trial}");
         let store = rights_of(Some("ABCDE12345"));
         assert_eq!(
             value(&store, "com.apple.application-identifier"),

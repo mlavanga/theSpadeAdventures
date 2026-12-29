@@ -23,7 +23,10 @@ const ROOT = resolve(import.meta.dirname, '..')
 // What is made
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 
-/** The screens: width and height in points, which decide how large buttons and words are, and pixels per point. `scenes`: in this order. */
+/**
+ * The screens: width and height in points, which decide how large buttons and words are, and pixels per point. `scenes`: in this order. `hasMouse`: this one is not
+ * touched, so the display shows keys instead of buttons for the thumbs.
+ */
 const DEVICES = {
   phone: {
     store: 'google', points: [768, 432], density: 2.5, // 1920 x 1080
@@ -40,6 +43,11 @@ const DEVICES = {
   ipad: {
     store: 'apple', points: [1376, 1032], density: 2, // 2752 x 2064
     scenes: ['swing', 'mapinguari', 'heroes', 'water'],
+  },
+  // The last one, because the display stays with the keys until the next finger.
+  mac: {
+    store: 'apple', points: [1440, 900], density: 2, hasMouse: true, // 2880 x 1800
+    scenes: ['swing', 'mapinguari', 'heroes', 'water', 'colosso', 'village', 'map', 'ceiba'],
   },
 }
 
@@ -194,7 +202,8 @@ async function openGame({ web, program, parent, language = 'it' }) {
       clock = Math.max(clock + 0.001, Date.now() / 1000)
       await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: phase === 'cancel' ? [] : [{ id, x, y }], timestamp: clock })
     },
-    key: nobody('keyboard'), pointer: nobody('mouse'), button: nobody('mouse'), wheel: nobody('mouse'),
+    pointer: (x, y) => cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
+    key: nobody('keyboard'), button: nobody('mouse'), wheel: nobody('mouse'),
     async picture(file, { quality = null } = {}) {
       const { data } = await cdp.send('Page.captureScreenshot', quality ? { format: 'jpeg', quality } : { format: 'png' })
       writeFileSync(file, Buffer.from(data, 'base64'))
@@ -595,6 +604,8 @@ async function pose(player, screen, look) {
     await lookAt(player, { yaw: look.yaw ?? angleOf(heading(hero.at, enemies[0].at)) + look.beside, down: look.down })
   }
   await change(player, screen)
+  // Whatever the player used last decides what the display shows. The mouse rests at the edge, where nothing lights up below it.
+  if (screen.hasMouse) for (const y of [0.6, 0.62]) await player.driver.pointer(screen.points[0] - 2, screen.points[1] * y)
   await isQuiet(player)
   // The words have every pixel of the screen, and the forest as many as the game draws at most.
   const [width, height] = screen.points.map(length => length * screen.density)
