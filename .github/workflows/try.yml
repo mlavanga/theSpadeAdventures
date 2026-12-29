@@ -5,9 +5,9 @@
 # Starts only by hand (Actions, Try, "Run workflow") and takes about ten minutes. It costs nothing as long as the repository is public, and the Macs to choose from
 # are only those that cost nothing: never add one whose name ends in `-large` or `-xlarge`.
 #
-# On these Macs Safari shows nothing but the colour behind a page, not even plain words (https://github.com/actions/runner-images/issues/15474), so a trial in Safari itself always
-# fails there, whatever the game does. The usual trial takes the next Safari instead, Safari Technology Preview, which shows pages, takes a minute to install and is quit in the
-# same way.
+# On these Macs Safari does not show what a page draws, whatever the game does, so a trial in Safari itself always fails there: on `macos-26` not even plain words
+# (https://github.com/actions/runner-images/issues/15474), on `macos-15` the words but no canvas, not even one that is only green (run 52577647810). The usual trial takes the next
+# Safari instead, Safari Technology Preview, which takes a minute to install and is quit in the same way.
 name: Try
 
 on:

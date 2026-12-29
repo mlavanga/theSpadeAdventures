@@ -584,7 +584,9 @@ async function mash(player, { seed, minutes, picture, log }) {
   await back(player)
   if ((await driver.view()).isFullscreen) {
     player.note('the mashing had filled the whole screen')
+    // Whoever ends it without the key of the game finds the game paused, in the middle of whatever the hero does. The page hears of it a moment later.
     await driver.leaveFullscreen()
+    await player.until('the pause after the full screen', isPaused, { seconds: 5 })
   }
   const { game, settings, hero } = await back(player)
   const { deeds: all, keys, clicks, drags, wheel } = counts
