@@ -23,8 +23,8 @@ manifest with the word about the back key (part A, steps 1 and 2), the texts of 
 declarations, to a key made by Google, and to "public automatically" after the review (21:30). The account belongs to an organisation, so the test with 12 people falls away. Every answer that was given stands in
 `store/ANSWERS.md`.
 
-**29 December, 21:50: a new, public app is with Google, "Changes in review".** `thespade.adventures.app`, version 1.0.1, 178 countries, free, all answers, texts and pictures of 27 December. After the review it becomes public by itself; Google says that this takes up to seven
-days, sometimes longer. Then it stands at <https://play.google.com/store/apps/details?id=thespade.adventures.app>. **Open that page without an account before anybody calls it published**: the first time nobody did, and the app was only for one organisation.
+**29 December, 22:47: the game is public on Google Play.** <https://play.google.com/store/apps/details?id=thespade.adventures.app>, version 1.0.1, 178 countries, free, with all answers, texts and pictures of 27 December. It was sent at 21:50; the page was asked for without an account and shows name,
+pictures and *Install* in all three languages. That is the only proof that counts: the first time nobody had opened that page, and the app was only for one organisation.
 
 **Why a new one was needed.** The entry of 27 December (`thespade.adventures`) and a second one (`thespade.adventures.game`) were *permanently private*, from the moment they were created: the login with which they were made was called an admin, but Google did not
 give it the rights of one, and then it can only make apps for one organisation. The form shows it: it leaves out the questions *App or game* and *Free or paid*. **If they are missing, stop**: no right turns a private app into a public one, and the name is lost. The new app was made with
@@ -46,7 +46,7 @@ each with its own saved games.
   switched on by themselves as well: both change the app after it was tried, so they are off.
 - Google calls a bundle with a key of its own *enhanced*. That is only a word: its finished `.apk` was compared with ours, and program and assets are the same byte by byte.
 
-**Left over:** the page of the new app without an account, then its address into `README.md`; the deletion of the unpublished entry, by the holder of the account. A look at Android 9.
+**Left over:** the deletion of the unpublished entry, by the holder of the account. A look at Android 9.
 
 Known since 26 December:
 

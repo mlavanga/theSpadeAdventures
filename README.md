@@ -9,7 +9,7 @@ How to play is in [GUIDE.md](GUIDE.md), in Italian in [GUIDA.md](GUIDA.md), in S
 
 | You want to | Go to |
 |---|---|
-| play on a phone or tablet with Android | [Download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. Free, no advertising, no account. |
+| play on a phone or tablet with Android | **[Install it from Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app)**. Free, no advertising, no account. Without Google Play: [download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. |
 | play on a computer with Windows or Linux, without building anything | [Just play](#just-play-download-a-package): download one file and unpack it |
 | build the game yourself | [Build it](#build-it-yourself): what to install, and three commands |
 
@@ -23,11 +23,11 @@ A package holds the whole game. The computer on which you play needs **neither R
    |---|---|
    | Windows 10 or 11 | `TheSpade-windows.zip` |
    | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
-   | a phone or tablet with Android | `TheSpade-android.apk` |
+   | a phone or tablet with Android | nothing: install it from [Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app). Without Google Play: `TheSpade-android.apk` |
    | macOS | There is no file yet. Make the [package for macOS](#packages-for-players) on a Mac, or play in its browser while another computer at home runs the server |
-   | iPhone, iPad | No app yet: it is made, but nobody has signed it. The browser version has not been tried on a real iPhone or iPad |
+   | iPhone, iPad | No app yet: it waits for Apple's review since 29 December 2026. The browser version has not been tried on a real iPhone or iPad |
 
-   On the phone or tablet tap the file, allow the browser to install apps, install. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by cable with
+   On the phone or tablet tap the file, allow the browser to install apps, install. This app and the one from Google Play are two: they lie side by side, each with its own saved games. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by cable with
    `adb`. The rest of this list is for computers.
 
 2. A computer without internet gets the file with a USB stick or over the network at home. It has about 95 MB.
