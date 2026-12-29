@@ -1,6 +1,9 @@
 //! `ts_net` (engine): keeps the saved game and the options. In the browser the server does it (`bins/thespade-server`), the desktop program
 //! writes into the data folder of the system, the apps for phones and tablets into the folder that nobody but the app may open.
 //!
+//! The running game is stored when somebody asks for it (`SaveNow`), when the page or the program says that it ends, and in between by itself,
+//! because not every end is announced.
+//!
 //! - `desk`: the rules, without engine and network: what is sent when, and what the player hears about it.
 //! - `browser` and `desktop`: carry the requests and stay on watch for the end of the page or the program.
 //!
@@ -18,8 +21,8 @@ mod carrier;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use ts_contracts::{AppState, Game, Loading, Options, Overwrite, SaveNow, SaveTrouble, SavedGame, Saving};
-use ts_core::Settings;
+use ts_contracts::{AppState, Game, Loading, Options, Overwrite, Phase, SaveNow, SaveTrouble, SavedGame, Saving};
+use ts_core::{Progress, Settings};
 
 use line::Line;
 
@@ -92,6 +95,7 @@ fn data_folder() -> Option<std::path::PathBuf> {
 #[derive(SystemParam)]
 struct Talk<'w, 's> {
     state: Res<'w, State<AppState>>,
+    phase: Option<Res<'w, State<Phase>>>,
     game: Option<Res<'w, Game>>,
     saved: ResMut<'w, SavedGame>,
     trouble: ResMut<'w, SaveTrouble>,
@@ -149,6 +153,9 @@ impl Talk<'_, '_> {
                 desk.overwrite(game.clone());
             }
         }
+        // Many a player opens the pause before he leaves.
+        let is_paused = self.phase.as_ref().is_some_and(|phase| *phase.get() == Phase::Paused);
+        desk.keep_up(is_paused, has_happened);
         // In the next frame the menu may be there already. It draws itself anew when this changes.
         if let Some(news) = desk.news()
             && self.saved.0 != news
@@ -202,6 +209,15 @@ impl Talk<'_, '_> {
                 }
             }
         }
+    }
+}
+
+/// Whether anything has happened to the hero. That time goes by is nothing: a game that somebody has left running would otherwise come between
+/// him and the device on which he goes on.
+fn has_happened(before: &Progress, now: &Progress) -> bool {
+    *now != Progress {
+        seconds_played: now.seconds_played,
+        ..before.clone()
     }
 }
 

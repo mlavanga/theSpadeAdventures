@@ -13,10 +13,10 @@ pub struct Game(pub Progress);
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Options(pub Settings);
 
-/// What *Continua* would load. Written by `ts_net`: read at the start, and from every [`Keep`] on the state that is to be
-/// stored, whether it is still on its way, stored, or could not be stored ([`Saving::Failed`]). Only during a
-/// [`Saving::Conflict`] it is the game of the other device. It can change while the menu is open, because `ts_net` reads it
-/// again when the player comes back to the page.
+/// What *Continua* would load. Written by `ts_net`: read at the start, and then the state that is to be stored, whether it is still
+/// on its way, stored, or could not be stored ([`Saving::Failed`]). A [`Keep`] asks for that, and `ts_net` stores the running game every
+/// few seconds and at the beginning of a pause without being asked. Only during a [`Saving::Conflict`] it is the game of the other
+/// device. It can change while the menu is open, because `ts_net` reads it again when the player comes back to the page.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SavedGame(pub Option<Progress>);
 
@@ -35,7 +35,7 @@ pub enum SaveTrouble {
     TooNew,
 }
 
-/// How the last save went, for the indicator on the screen. Written by `ts_net`.
+/// How the last save went, for the indicator on the screen. Written by `ts_net`. What is stored without a [`Keep`] shows only if it goes wrong.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Saving {
     #[default]

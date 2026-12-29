@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
-use bevy::time::TimePlugin;
+use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use bevy::window::AppLifecycle;
-use ts_contracts::{AppState, Cause, ContractsPlugin, Game, Options, Overwrite, SaveNow, SavedGame, Saving};
+use ts_contracts::{AppState, Cause, ContractsPlugin, Game, Options, Overwrite, Phase, SaveNow, SavedGame, Saving};
 use ts_core::{Difficulty, HeroId, Progress, Settings};
 use ts_net::NetPlugin;
 use ts_save::{Backend, SAVE, Slot, Store};
@@ -66,6 +66,11 @@ impl Program {
 
     fn go(&mut self, state: AppState) {
         self.0.world_mut().resource_mut::<NextState<AppState>>().set(state);
+        self.0.update();
+    }
+
+    fn pause(&mut self) {
+        self.0.world_mut().resource_mut::<NextState<Phase>>().set(Phase::Paused);
         self.0.update();
     }
 
@@ -139,6 +144,53 @@ fn a_game_survives_a_program_that_the_system_ends() {
     program.0.update();
     program.0.world_mut().clear_all();
     assert_eq!(stored(&folder), Some(game(4)));
+}
+
+/// Safari tells its page nothing when somebody quits it, and a battery that is empty tells nobody anything. Nor does anybody here.
+#[test]
+fn a_game_survives_an_end_that_nobody_announces() {
+    let folder = folder("unannounced");
+    let mut program = Program::start(Some(&folder));
+    program
+        .0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+    let is_level = |level| {
+        let folder = folder.clone();
+        move |world: &World| {
+            assert_eq!(*world.resource::<Saving>(), Saving::Idle, "nobody has asked for it");
+            stored(&folder) == Some(game(level))
+        }
+    };
+    program.play(game(3));
+    program.until("the running game in the folder", is_level(3));
+    assert_eq!(program.get::<SavedGame>().0, Some(game(3)));
+
+    // Whoever is about to leave often opens the pause first.
+    program.0.world_mut().resource_mut::<Game>().0.level = 4;
+    program.pause();
+    let start = program.get::<Time<Real>>().elapsed();
+    program.until("the paused game in the folder", is_level(4));
+    let waited = program.get::<Time<Real>>().elapsed() - start;
+    assert!(waited < Duration::from_secs(5), "it took {waited:?}");
+}
+
+/// A game that somebody has left running on one device must not ask questions on the other one, where he goes on.
+#[test]
+fn a_game_with_nobody_in_front_of_it_leaves_the_folder_alone() {
+    let folder = folder("alone");
+    let mut program = Program::start(Some(&folder));
+    program
+        .0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+    program.play(game(3));
+    program.save();
+    program.until_saving_is(Saving::Idle);
+    for _ in 0..600 {
+        program.0.world_mut().resource_mut::<Game>().0.seconds_played += 0.1;
+        program.0.update();
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(stored(&folder), Some(game(3)));
 }
 
 /// Nobody tells an app in the background that it is about to be ended: whatever is to survive lies in the folder when its last frame is over.

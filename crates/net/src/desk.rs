@@ -11,6 +11,9 @@ use ts_save::{Document, Reading, Schema, Slot, Trouble, Unreadable, Written};
 
 /// Seconds between attempts: the first pause, which doubles each time, and the longest one.
 const PAUSES: (f32, f32) = (2.0, 30.0);
+/// So many seconds of a running game are lost at most if it ends and nobody has said so. Safari tells its page nothing when somebody quits it,
+/// and an empty battery tells nobody anything.
+const UNSTORED: f32 = 10.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Errand {
@@ -65,6 +68,8 @@ pub struct Desk<T: 'static> {
     /// Seconds until the next attempt, and how long the pause after that one will be.
     pause: f32,
     next_pause: f32,
+    /// Seconds for which nothing of the running game has been stored.
+    unstored: f32,
     /// A newer version of the game has written what is there. This one leaves it alone.
     is_closed: bool,
     has_news: bool,
@@ -98,6 +103,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             trouble: SaveTrouble::None,
             pause: 0.0,
             next_pause: PAUSES.0,
+            unstored: 0.0,
             is_closed: false,
             has_news: false,
             is_in_game: false,
@@ -188,6 +194,27 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
         }
     }
 
+    /// Stores the running game although nobody has asked for it: every [`UNSTORED`] seconds if what has changed `counts`, and at once when it
+    /// `stands_still`. The player hears of it only if it fails or if it meets the game of another device. Called in every frame after
+    /// [`Self::follow`].
+    pub fn keep_up(&mut self, stands_still: bool, counts: impl Fn(&T, &T) -> bool) {
+        let Some(now) = &self.now else {
+            self.unstored = 0.0;
+            return;
+        };
+        let is_due = stands_still || self.unstored >= UNSTORED;
+        if !is_due || self.underway.is_some() || self.is_closed || self.saving == Saving::Conflict {
+            return;
+        }
+        let is_new = |last: &T| if stands_still { last != now } else { counts(last, now) };
+        if self.newest().is_none_or(is_new) {
+            // While attempts fail, this one waits for the next of them.
+            self.waiting = Some(now.clone());
+            self.has_news = true;
+        }
+        self.unstored = 0.0;
+    }
+
     /// The program may end at any moment: stores the last state unless it is stored already.
     pub fn hurry(&mut self) {
         self.pause = 0.0;
@@ -216,6 +243,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
             Saving::Busy
         };
         self.pause = 0.0;
+        self.unstored = 0.0;
     }
 
     /// The player's answer to a conflict: this one instead of the other one.
@@ -229,6 +257,7 @@ impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Desk<T> {
 
     pub fn pass(&mut self, seconds: f32) {
         self.pause = (self.pause - seconds).max(0.0);
+        self.unstored += seconds;
     }
 
     /// What has to be sent now.
@@ -772,6 +801,136 @@ mod tests {
         assert_eq!(desk.next(), None);
         desk.follow(None);
         desk.hurry();
+        assert_eq!(desk.next(), None, "nobody plays");
+    }
+
+    /// What counts in these trials: another level. The experience stands for whatever changes without anybody doing anything.
+    fn has_risen(before: &Progress, now: &Progress) -> bool {
+        before.level != now.level
+    }
+
+    /// Lets so many seconds of the running game go by, in frames, and stops as soon as something is to be sent.
+    fn runs(desk: &mut Desk<Progress>, now: &Progress, seconds: f32) -> Option<(u32, Option<u64>)> {
+        for _ in 0..(seconds * 10.0) as usize {
+            desk.pass(0.1);
+            desk.follow(Some(now));
+            desk.keep_up(false, has_risen);
+            if let Some(sent) = sent(desk) {
+                return Some(sent);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_running_game_is_stored_every_few_seconds_without_a_word() {
+        let mut desk = playing(Some(1), 1);
+        assert_eq!(runs(&mut desk, &game(2), UNSTORED - 1.0), None, "not in every frame");
+        assert_eq!(runs(&mut desk, &game(2), 2.0), Some((2, Some(1))));
+        assert_eq!(desk.saving(), Saving::Idle, "the player has not asked for it");
+        assert_eq!(
+            desk.news(),
+            Some(Some(game(2))),
+            "this is what \"Continua\" would bring"
+        );
+        desk.answered(stored(2));
+        assert_eq!(desk.saving(), Saving::Idle);
+        assert_eq!(runs(&mut desk, &game(2), 3.0 * UNSTORED), None, "nothing has happened");
+        assert_eq!(runs(&mut desk, &game(3), 2.0 * UNSTORED), Some((3, Some(2))));
+    }
+
+    #[test]
+    fn a_game_with_nobody_in_front_of_it_is_left_alone() {
+        let mut desk = playing(Some(1), 1);
+        let later = Progress {
+            experience: 7,
+            ..game(1)
+        };
+        assert_eq!(runs(&mut desk, &later, 3.0 * UNSTORED), None);
+        desk.keep_up(true, has_risen);
+        assert_eq!(sent(&mut desk), Some((1, Some(1))), "whoever pauses may leave");
+    }
+
+    #[test]
+    fn a_game_that_is_paused_is_stored_at_once_and_only_once() {
+        let mut desk = playing(None, 0);
+        desk.follow(Some(&game(1)));
+        desk.keep_up(true, has_risen);
+        assert_eq!((sent(&mut desk), desk.saving()), (Some((1, Some(0))), Saving::Idle));
+        desk.follow(Some(&game(2)));
+        desk.keep_up(true, has_risen);
+        assert_eq!(desk.next(), None, "one request at a time");
+        desk.answered(stored(1));
+        desk.keep_up(true, has_risen);
+        assert_eq!(sent(&mut desk), Some((2, Some(1))));
+        desk.answered(stored(2));
+        desk.keep_up(true, has_risen);
+        assert_eq!(desk.next(), None);
+    }
+
+    #[test]
+    fn whoever_asks_for_it_hears_of_it_even_if_the_same_was_stored_just_now() {
+        let mut desk = playing(Some(1), 1);
+        desk.follow(Some(&game(2)));
+        desk.keep_up(true, has_risen);
+        assert_eq!(sent(&mut desk), Some((2, Some(1))));
+        desk.store(game(2));
+        assert_eq!(desk.saving(), Saving::Busy);
+        desk.answered(stored(2));
+        assert_eq!(desk.saving(), Saving::Busy, "his own is still to come");
+        assert_eq!(sent(&mut desk), Some((2, Some(2))));
+        desk.answered(stored(3));
+        assert_eq!(desk.saving(), Saving::Idle);
+    }
+
+    #[test]
+    fn what_cannot_be_stored_quietly_is_told_and_does_not_press_the_server() {
+        let mut desk = playing(Some(1), 1);
+        assert_eq!(runs(&mut desk, &game(2), 2.0 * UNSTORED), Some((2, Some(1))));
+        desk.answered(nothing());
+        assert_eq!(desk.saving(), Saving::Failed(Cause::Other));
+        let mut attempts = 0;
+        for level in 3..33 {
+            if runs(&mut desk, &game(level), UNSTORED).is_some() {
+                attempts += 1;
+                desk.answered(nothing());
+            }
+        }
+        assert!(
+            attempts <= 13,
+            "{attempts} attempts in 300 s, although the pauses grow to {} s",
+            PAUSES.1
+        );
+        assert_eq!(desk.saving(), Saving::Failed(Cause::Other));
+        let last = runs(&mut desk, &game(33), 2.0 * PAUSES.1);
+        assert!(
+            last.is_some_and(|(level, _)| level >= 32),
+            "the newest state goes: {last:?}"
+        );
+        desk.answered(stored(2));
+        assert_eq!(desk.saving(), Saving::Idle);
+    }
+
+    #[test]
+    fn a_quiet_save_never_replaces_the_game_of_another_device() {
+        let mut desk = playing(Some(1), 1);
+        assert_eq!(runs(&mut desk, &game(2), 2.0 * UNSTORED), Some((2, Some(1))));
+        desk.answered(stale(Some(9), 5));
+        assert_eq!((desk.saving(), desk.news()), (Saving::Conflict, Some(Some(game(9)))));
+        assert_eq!(
+            runs(&mut desk, &game(3), 3.0 * UNSTORED),
+            None,
+            "the player has not decided"
+        );
+        desk.keep_up(true, has_risen);
+        assert_eq!(desk.next(), None);
+        desk.overwrite(game(3));
+        assert_eq!(sent(&mut desk), Some((3, Some(5))));
+        desk.answered(stored(6));
+        leave(&mut desk);
+        desk.follow(None);
+        desk.pass(3.0 * UNSTORED);
+        desk.keep_up(true, has_risen);
         assert_eq!(desk.next(), None, "nobody plays");
     }
 

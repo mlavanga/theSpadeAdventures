@@ -33,6 +33,8 @@ const STANDS = 0.4
 /** So long the server stays away at least. The game tries again after 2, 4, 8, 16 and then every 30 seconds (PAUSES in crates/net/src/desk.rs). */
 const AWAY_MS = 15_000
 const LONGEST_PAUSE = 30
+/** So long it takes at most until a running game is stored without a word: twice UNSTORED in the same file. */
+const BY_ITSELF_MS = 20_000
 /** Megabytes that the tab may hold (row 24 of ADR-001), also while the page is loaded again and the browser still has the old game. */
 const TAB = 1200
 /** The four controls that make him walk, in the order in which `walk` tries them, and the same ones the other way round. */
@@ -162,6 +164,30 @@ export const STEPS = [
     },
   },
   {
+    name: 'by-itself', about: 'the running game reaches the server every few seconds, although nobody asks for it and nothing is said', screen: isInGame,
+    async play(player, { server }) {
+      await calm(player)
+      let before = await server.saved()
+      let start = Date.now()
+      for (let times = 0; ; times++) {
+        await walk(player, 4, times % 2 ? HERE : BACK)
+        const { state } = player
+        const now = await server.saved()
+        const seconds = ((Date.now() - start) / 1000).toFixed(1)
+        // An altar on the way stores the game as well, and says so.
+        if (state.saving !== 'Idle' || ['salvataggio-corso', 'salvataggio-fatto'].some(name => player.find(state, name))) {
+          before = now
+          start = Date.now()
+        } else if (isNewer(now, before)) {
+          player.note(`after ${seconds} s the server had a game that is ${(now.seconds_played - (before?.seconds_played ?? 0)).toFixed(0)} s newer`)
+          return
+        }
+        if (Date.now() - start > BY_ITSELF_MS * player.patience) throw new Error(`after ${seconds} s the server still has the old game`)
+        if (times > 60) throw new Error('altars on every way: this place proves nothing')
+      }
+    },
+  },
+  {
     name: 'server-away', about: 'the server stops: the game goes on, and says that it could not save', screen: isInGame,
     async play(player, { server, picture }) {
       await calm(player)
@@ -200,7 +226,8 @@ export const STEPS = [
       await picture('stored')
       const now = await server.saved()
       const lost = lostBetween(player.waiting, { id: now?.hero, at: now?.place }, now ?? {})
-      if (lost.length || now.seconds_played !== saved.seconds_played) {
+      // Meanwhile the game may have stored itself once more.
+      if (lost.length || now.seconds_played < saved.seconds_played) {
         throw new Error(`the server has another game: ${lost.join('; ') || `of second ${now.seconds_played} and not of ${saved.seconds_played}`}`)
       }
       const [older, newer] = [player.stored, now].map(({ seconds_played }) => seconds_played.toFixed(1))

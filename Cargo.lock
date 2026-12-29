@@ -5889,7 +5889,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s1-web"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
@@ -5904,7 +5904,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s2-forest"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
@@ -5919,7 +5919,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s3-input"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
@@ -5933,7 +5933,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s4-audio"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
@@ -5947,7 +5947,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s5-server"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -5964,7 +5964,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s7-character"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
@@ -5978,7 +5978,7 @@ dependencies = [
 
 [[package]]
 name = "spike-s9-collision"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "console_error_panic_hook",
  "glam",
@@ -6169,7 +6169,7 @@ dependencies = [
 
 [[package]]
 name = "thespade"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ts_animation",
@@ -6195,7 +6195,7 @@ dependencies = [
 
 [[package]]
 name = "thespade-android"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ts_animation",
@@ -6219,7 +6219,7 @@ dependencies = [
 
 [[package]]
 name = "thespade-ios"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ts_animation",
@@ -6243,7 +6243,7 @@ dependencies = [
 
 [[package]]
 name = "thespade-server"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -6659,7 +6659,7 @@ dependencies = [
 
 [[package]]
 name = "ts_ai"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "libm",
@@ -6674,7 +6674,7 @@ dependencies = [
 
 [[package]]
 name = "ts_animation"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -6688,7 +6688,7 @@ dependencies = [
 
 [[package]]
 name = "ts_app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "cpal",
@@ -6708,7 +6708,7 @@ dependencies = [
 
 [[package]]
 name = "ts_arsenal"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "libm",
@@ -6721,7 +6721,7 @@ dependencies = [
 
 [[package]]
 name = "ts_audio"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "glam",
@@ -6739,7 +6739,7 @@ dependencies = [
 
 [[package]]
 name = "ts_camera"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -6750,7 +6750,7 @@ dependencies = [
 
 [[package]]
 name = "ts_collision"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "parry3d",
@@ -6759,7 +6759,7 @@ dependencies = [
 
 [[package]]
 name = "ts_combat"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "libm",
@@ -6772,7 +6772,7 @@ dependencies = [
 
 [[package]]
 name = "ts_contracts"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "libm",
@@ -6784,7 +6784,7 @@ dependencies = [
 
 [[package]]
 name = "ts_core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "serde",
@@ -6793,7 +6793,7 @@ dependencies = [
 
 [[package]]
 name = "ts_enemies"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "libm",
@@ -6807,7 +6807,7 @@ dependencies = [
 
 [[package]]
 name = "ts_flora"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "libm",
@@ -6819,7 +6819,7 @@ dependencies = [
 
 [[package]]
 name = "ts_hud"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ts_ai",
@@ -6834,7 +6834,7 @@ dependencies = [
 
 [[package]]
 name = "ts_i18n"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -6844,7 +6844,7 @@ dependencies = [
 
 [[package]]
 name = "ts_input"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -6857,7 +6857,7 @@ dependencies = [
 
 [[package]]
 name = "ts_materials"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -6869,7 +6869,7 @@ dependencies = [
 
 [[package]]
 name = "ts_nav"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "ts_collision",
@@ -6878,7 +6878,7 @@ dependencies = [
 
 [[package]]
 name = "ts_net"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "js-sys",
@@ -6894,7 +6894,7 @@ dependencies = [
 
 [[package]]
 name = "ts_player"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -6910,7 +6910,7 @@ dependencies = [
 
 [[package]]
 name = "ts_powers"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "libm",
@@ -6923,7 +6923,7 @@ dependencies = [
 
 [[package]]
 name = "ts_quality"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "proptest",
  "ron",
@@ -6933,7 +6933,7 @@ dependencies = [
 
 [[package]]
 name = "ts_quests"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "ron",
  "serde",
@@ -6943,7 +6943,7 @@ dependencies = [
 
 [[package]]
 name = "ts_render"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -6959,7 +6959,7 @@ dependencies = [
 
 [[package]]
 name = "ts_routes"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "libm",
@@ -6972,7 +6972,7 @@ dependencies = [
 
 [[package]]
 name = "ts_rules"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "ron",
  "serde",
@@ -6981,7 +6981,7 @@ dependencies = [
 
 [[package]]
 name = "ts_save"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "proptest",
  "rusqlite",
@@ -6994,7 +6994,7 @@ dependencies = [
 
 [[package]]
 name = "ts_story"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -7010,7 +7010,7 @@ dependencies = [
 
 [[package]]
 name = "ts_traversal"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "libm",
@@ -7022,7 +7022,7 @@ dependencies = [
 
 [[package]]
 name = "ts_ui"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ron",
@@ -7039,7 +7039,7 @@ dependencies = [
 
 [[package]]
 name = "ts_unify"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
@@ -7067,7 +7067,7 @@ dependencies = [
 
 [[package]]
 name = "ts_world"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bevy",
  "ts_contracts",
@@ -7079,7 +7079,7 @@ dependencies = [
 
 [[package]]
 name = "ts_worldgen"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "glam",
  "libm",
@@ -8306,7 +8306,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "cargo_metadata",

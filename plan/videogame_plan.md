@@ -422,7 +422,8 @@ navigable by mouse and by keyboard. A **Prestazioni (60 fps) / Qualità (30 fps)
 ### 5.12 Saving (one slot)
 
 - Exactly one save slot per installation. *Nuova partita* asks *"Sovrascrivere il salvataggio esistente?"* when one exists.
-- Manual save from the pause menu; autosave at checkpoints and when the page is hidden or closed.
+- Manual save from the pause menu; autosave at checkpoints and when the page is hidden or closed. Since version 1.0.2 also every ten seconds in the
+  running game and at the beginning of a pause, without a word, because Safari tells a page nothing when somebody quits it.
 - Settings (graphics, audio, controls) are stored separately and survive a new game.
 - Two devices saving to the same server: a revision counter detects the conflict and the game asks before overwriting.
 

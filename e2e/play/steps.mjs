@@ -386,16 +386,20 @@ export const STEPS = [
     name: 'ripresa', about: 'the graphics card is taken away; soon the hero stands at the same place again', screen: isRunning, needs: 'loseGraphics',
     async play(player, { picture }) {
       const { driver } = player
-      // The game has just been stored here. Only far away one sees that the page stores it once more before it goes.
-      const isAway = ({ hero, saved }) => flatDistance(hero.at, saved.place) > BACK.away
-      for (const way of [[30, 0, 0], [-30, 0, 0], [0, 0, 30], [0, 0, -30]]) {
-        if (isAway(player.state)) break
+      // The game stores itself every ten seconds. Only far away from the place that was stored last one sees that the page stores it once more
+      // before it goes, so he runs until that is so.
+      const isAway = ({ hero, saved }) => Boolean(saved?.place) && flatDistance(hero.at, saved.place) > BACK.away
+      const ways = [[30, 0, 0], [-30, 0, 0], [0, 0, 30], [0, 0, -30]]
+      let before = null
+      for (const way of [...ways, ...ways, ...ways]) {
         await player.runTo(plus(player.state.hero.at, way), { near: 3, seconds: 20 }).catch(() => {})
+        await player.until('the hero to stand', ({ hero }) => hero.is_on_ground && Math.hypot(...hero.velocity) < 0.1)
+        // The game notes twice a second where he stands on firm ground.
+        await sleep(700)
+        before = await player.look()
+        if (isAway(before)) break
       }
-      if (!isAway(player.state)) throw new Error(`no way leads ${BACK.away} m away from the place where the game was stored`)
-      // The game notes once a second where he stands on firm ground.
-      const before = await player.until('the hero to stand', ({ hero }) => hero.is_on_ground && Math.hypot(...hero.velocity) < 0.1)
-      await sleep(1500)
+      if (!isAway(before)) throw new Error(`no way leads ${BACK.away} m away from the place where the game was stored`)
       await driver.loseGraphics()
       const began = Date.now()
       const seconds = () => (Date.now() - began) / 1000

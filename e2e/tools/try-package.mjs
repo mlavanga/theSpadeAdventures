@@ -47,7 +47,8 @@ export const WAY_IN_A_BROWSER = [{ name: 'page', after: 15, key: 'Tab' }, { name
 
 /**
  * Safari gives its first keys to the address: *Enter* opens the page again there, until somebody has clicked into it. As Safari is delivered, Tab does not lead to buttons, so
- * nobody presses it here: the trial that did has saved nothing (run 52531491118). The Macs of GitHub have a graphics chip, so the page has nothing to ask.
+ * nobody presses it here. The Macs of GitHub have a graphics chip, so the page has nothing to ask. At the end Cmd+Q quits Safari, which tells the page nothing: the server
+ * only has the game if that has stored itself before.
  */
 export const WAY_IN_SAFARI = [{ name: 'page', after: 15, hasClick: true }, ...WAY.slice(1)]
 
