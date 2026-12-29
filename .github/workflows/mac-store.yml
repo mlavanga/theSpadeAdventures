@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: 'The number of a run of CI. Its package for macOS becomes the app'
+        description: 'The number of a run of CI whose package for macOS becomes the app. Empty: the package is made here first'
         type: string
-        required: true
+        default: ''
       patience:
         description: 'How much longer to wait everywhere than on a computer with a graphics card'
         type: string
@@ -45,28 +45,39 @@ jobs:
   app:
     name: Tried in its sandbox
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The version and its parts are in rust-toolchain.toml.
+      - run: rustup toolchain install
       - name: Fetch the package
+        if: inputs.run
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
-        run: |
-          gh run download "$RUN" --name TheSpade-macos --dir package
-          tar -xf package/TheSpade-macos.tar.gz -C package
-      # The version and its parts are in rust-toolchain.toml.
-      - run: rustup toolchain install
-      - run: cargo xtask mac-store --package package/TheSpade-macos --number ${{ github.run_number }}
+        run: gh run download "$RUN" --name TheSpade-macos --dir dist && tar -xf dist/TheSpade-macos.tar.gz -C dist
+      # Whoever has no package yet waits for one free Mac instead of two.
+      - name: Make the package
+        if: ${{ !inputs.run }}
+        run: cargo xtask dist --archive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.run }}
+        with:
+          name: TheSpade-macos
+          path: dist/TheSpade-macos.tar.gz
+          if-no-files-found: error
+          # It is packed already.
+          compression-level: 0
+      - run: cargo xtask mac-store --number ${{ github.run_number }}
       # What the script says comes to the page of the run as well.
       - name: Start it and play a little
         env:
           PATIENCE: ${{ inputs.patience }}
         run: |
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          node e2e/tools/try-package.mjs package/TheSpade-macos artifacts/try --app "dist/mac-store/TheSpade Adventures.app" --patience "$PATIENCE" | tee -a "$GITHUB_STEP_SUMMARY"
+          node e2e/tools/try-package.mjs dist/TheSpade-macos artifacts/try --app "dist/mac-store/TheSpade Adventures.app" --patience "$PATIENCE" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -97,10 +108,8 @@ jobs:
       - name: Fetch the package
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.run }}
-        run: |
-          gh run download "$RUN" --name TheSpade-macos --dir package
-          tar -xf package/TheSpade-macos.tar.gz -C package
+          RUN: ${{ inputs.run || github.run_id }}
+        run: gh run download "$RUN" --name TheSpade-macos --dir dist && tar -xf dist/TheSpade-macos.tar.gz -C dist
       # Before the keys come, because it compiles the libraries of strangers.
       - run: rustup toolchain install && cargo build --package xtask
       - name: Put the keys where Apple's tools look for them
@@ -138,4 +147,4 @@ jobs:
       - env:
           APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
           APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
-        run: cargo xtask mac-store --package package/TheSpade-macos --number ${{ github.run_number }} --profile "$RUNNER_TEMP/store.provisionprofile" --send
+        run: cargo xtask mac-store --number ${{ github.run_number }} --profile "$RUNNER_TEMP/store.provisionprofile" --send

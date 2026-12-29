@@ -147,7 +147,7 @@ Without `--send` nothing leaves the Mac; Apple's app *Transporter* (Mac App Stor
 `cargo xtask mac-store` turns the finished package for macOS (`dist/TheSpade-macos/`) into the app for the store: the same program that somebody has tried, without the server and the website, with the licences inside. It has to live in Apple's
 sandbox: there it sees only its own folder. Without a profile the command signs in nobody's name, so that the app can be tried on that Mac; with one it makes `dist/TheSpade-macos.pkg`, and `--send` hands that to Apple.
 
-`gh workflow run mac-store.yml --ref main -f run=<a run of ci.yml>` does it on a Mac of GitHub and plays a little in the sandbox; `-f send=true` signs and sends as well. The unsigned app with its rights (`rights.plist`) lies at the run as
+`gh workflow run mac-store.yml --ref main -f run=<a run of ci.yml>` does it on a Mac of GitHub and plays a little in the sandbox (without `run` it makes the package itself, half an hour longer, but only one wait for a free Mac); `-f send=true` signs and sends as well. The unsigned app with its rights (`rights.plist`) lies at the run as
 *TheSpade-macos-store-unsigned*, for somebody who signs on a Mac of their own.
 
 | What the store wants | Where it is |
