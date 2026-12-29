@@ -16,6 +16,8 @@ import { Game } from './phone/game.mjs'
 const PROGRAM = 'TheSpade'
 /** Somebody has to be in front when the game is not: the settings of the device. */
 const ANOTHER_APP = 'com.apple.Preferences'
+/** Seconds for an app to come to the front: the first time, also one of Apple's own takes more than a minute on a free Mac of GitHub (run 52576793201) */
+const OPEN_S = 180
 /** Seconds until the game answers after its start. A Mac that has never drawn it prepares all its shaders first. */
 const START_S = 300
 
@@ -95,7 +97,7 @@ export async function playInSimulator({ app, device, folder, say = () => {}, con
   /** Brings the app to the front, and starts it if it is not there: with the same port each time. */
   const open = async (...options) => {
     const env = { SIMCTL_CHILD_THESPADE_PORT: String(game.port) }
-    const answer = await control.run(['launch', ...options, udid, APP], { seconds: 180, env })
+    const answer = await control.run(['launch', ...options, udid, APP], { seconds: OPEN_S, env })
     pid = Number(/\badventures: (\d+)/.exec(answer)?.[1]) || null
     if (!game.isOpen) await game.reach(START_S, isAlive)
   }
@@ -159,7 +161,7 @@ export async function playInSimulator({ app, device, folder, say = () => {}, con
       const failed = (await Promise.allSettled([ofGame(), ofDevice()])).filter(({ reason }) => reason)
       if (failed.length) throw new Error(failed.map(({ reason }) => reason.message).join('; '))
     },
-    home: () => control.run(['launch', udid, ANOTHER_APP]),
+    home: () => control.run(['launch', udid, ANOTHER_APP], { seconds: OPEN_S }),
     isAlive,
     /** Only then it draws. */
     async isInFront() {
