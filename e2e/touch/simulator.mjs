@@ -21,6 +21,8 @@ const ANOTHER_APP = 'com.apple.Preferences'
  * simulator of an iPad stood still for four minutes, while the game in it went on (run 52599294759).
  */
 const OPEN_S = 420
+/** Seconds for a picture of the device. On such a Mac it takes up to 20, or the simulator never gives one. */
+const PICTURE_S = 30
 /** Seconds until the game answers after its start. A Mac that has never drawn it prepares all its shaders first. */
 const START_S = 300
 
@@ -138,6 +140,8 @@ export async function playInSimulator({ app, device, folder, say = () => {}, con
   try {
     await control.run(['uninstall', udid, APP]).catch(() => {})
     await control.run(['install', udid, app], { seconds: 300 })
+    // Its first time takes longest, so it comes while no game is drawing. Whether it works, the step with the home key tells.
+    await control.run(['launch', udid, ANOTHER_APP], { seconds: OPEN_S }).catch(error => say(`${ANOTHER_APP} has not opened yet: ${error.message}`))
     await start()
   } catch (error) {
     await giveBack()
@@ -160,7 +164,7 @@ export async function playInSimulator({ app, device, folder, say = () => {}, con
     async picture(file) {
       rmSync(file, { force: true })
       const ofGame = async () => { await order({ picture: file }); await isWritten(file) }
-      const ofDevice = () => control.run(['io', udid, 'screenshot', '--type=png', file.replace(/\.png$/, '-screen.png')])
+      const ofDevice = () => control.run(['io', udid, 'screenshot', '--type=png', file.replace(/\.png$/, '-screen.png')], { seconds: PICTURE_S })
       const failed = (await Promise.allSettled([ofGame(), ofDevice()])).filter(({ reason }) => reason)
       if (failed.length) throw new Error(failed.map(({ reason }) => reason.message).join('; '))
     },

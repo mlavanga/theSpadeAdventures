@@ -31,7 +31,7 @@ class PretendSimulator {
     if (what === 'io') writeFileSync(words.at(-1), 'the whole screen')
     if (what === 'terminate') { this.phone?.close(); this.phone = null }
     if (what !== 'launch') return ''
-    if (words.at(-1) !== 'thespade.adventures') { this.phone.isDrawing = false; return 'com.apple.Preferences: 1\n' }
+    if (words.at(-1) !== 'thespade.adventures') { if (this.phone) this.phone.isDrawing = false; return 'com.apple.Preferences: 1\n' }
     if (!this.phone) {
       this.phone = new PretendPhone({ titolo: 'T', 'titolo-tocca': 'Tocca' })
       const { phone } = this
@@ -69,6 +69,8 @@ test('the app is played without a Mac, goes to the back and comes again, and not
     const driver = await playInSimulator({ app: folder, device: 'iPad', folder, control })
     assert.match(driver.version, /iPad Pro 13-inch \(M5\) with iOS 26\.10/)
     assert.ok(has('bootstatus C -b') && has(`install C ${folder}`) && has('process == "TheSpade"') && has(`launch --stderr=${folder}/program-1.txt C`))
+    const [another, game] = ['launch C com.apple.Preferences', 'launch --stderr'].map(start => control.asked.findIndex(line => line.startsWith(start)))
+    assert.ok(another >= 0 && another < game, 'the other app has its slow first time before the game')
     assert.equal((await driver.state()).screen, 'Title')
     await driver.touch(1, 'start', 10, 20)
     await assert.rejects(driver.key('Enter', true), /nobody has a keyboard/)
