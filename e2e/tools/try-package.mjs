@@ -43,8 +43,13 @@ export const WAY = [
  * In a browser the page itself asks whether to go on without a graphics card, and there Enter means *Try again*: Tab leads to *Play anyway*. Where the page
  * has nothing to ask, Tab does nothing, and Enter leaves the title a little earlier.
  */
-/** Safari gives its first keys to the address: *Enter* opens the page again there, until somebody has clicked into it. */
-export const WAY_IN_A_BROWSER = [{ name: 'page', after: 15, hasClick: true, key: 'Tab' }, { name: 'answer', after: 1, key: 'Enter' }, ...WAY.slice(1)]
+export const WAY_IN_A_BROWSER = [{ name: 'page', after: 15, key: 'Tab' }, { name: 'answer', after: 1, key: 'Enter' }, ...WAY.slice(1)]
+
+/**
+ * Safari gives its first keys to the address: *Enter* opens the page again there, until somebody has clicked into it. As Safari is delivered, Tab does not lead to buttons, so
+ * nobody presses it here: the trial that did has saved nothing (run 52531491118). The Macs of GitHub have a graphics chip, so the page has nothing to ask.
+ */
+export const WAY_IN_SAFARI = [{ name: 'page', after: 15, hasClick: true }, ...WAY.slice(1)]
 
 /** What to press on Windows (number of the key, place on the keyboard) and on a Mac. */
 const KEYS = { Enter: { windows: [0x0d, 0x1c], mac: 36 }, Tab: { windows: [0x09, 0x0f], mac: 48 }, Escape: { windows: [0x1b, 0x01], mac: 53 }, KeyW: { windows: [0x57, 0x11], mac: 13 } }
@@ -90,6 +95,7 @@ export function handsOf(platform, folder) {
       click: id => ['osascript', '-l', 'JavaScript', '-e', clickOnAMac(id)],
       close: id => ['osascript', ...front(id), ...event('keystroke "q" using command down')],
       browse: url => ['open', '-a', 'Safari', url],
+      wayInABrowser: WAY_IN_SAFARI,
       // `open` only passes the wish on.
       browser: ['pgrep', '-x', 'Safari'],
       signatures: ['TheSpade Adventures.app', 'thespade-server'].map(name => ['codesign', '--verify', '--strict', '--verbose=2', join(folder, name)]),
@@ -221,7 +227,7 @@ export async function tryGame({ hands, results, patience, say, way = WAY, port =
 }
 
 /** Opens the page of the server in the browser of the system and goes the same way there. */
-export async function tryBrowser({ hands, results, patience, say, way = WAY_IN_A_BROWSER, port = PORT }) {
+export async function tryBrowser({ hands, results, patience, say, way = hands.wayInABrowser ?? WAY_IN_A_BROWSER, port = PORT }) {
   const saved = empty(join(results, 'browser-data'))
   const { failure, stop } = await startServer({ program: hands.server, results, data: saved, say, port })
   // Nobody wants to keep the hundreds of files that a browser makes for itself.

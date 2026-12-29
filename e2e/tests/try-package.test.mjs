@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { WAY, WAY_IN_A_BROWSER, handsOf, tryBrowser, tryGame, trySignatures } from '../tools/try-package.mjs'
+import { WAY, WAY_IN_A_BROWSER, WAY_IN_SAFARI, handsOf, tryBrowser, tryGame, trySignatures } from '../tools/try-package.mjs'
 
 const skip = process.platform === 'win32'
 
@@ -107,7 +107,7 @@ test('whatever goes wrong with a package is named', { skip }, async () => {
 })
 
 /** A server and a browser that behave as told. The page saves through the server when it is closed. */
-async function trialInTheBrowser({ savesNothing = false, isPassedOn = false, serves = true, isThere = true, isBlack = false }) {
+async function trialInTheBrowser({ savesNothing = false, isPassedOn = false, serves = true, isThere = true, isBlack = false, hasWayOfItsOwn = false }) {
   const way = [{ name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: 0, key: 'Enter' }, { name: 'forest', after: 0 }]
   const folder = mkdtempSync(join(tmpdir(), 'try-browser-'))
   const server = serverIn(folder, serves)
@@ -127,11 +127,12 @@ writeFileSync(${JSON.stringify(folder)} + '/listens', '')
     server,
     browse: url => isPassedOn ? ['sh', '-c', '"$1" "$2" & echo $! > "$3"', 'sh', browser, url, join(folder, 'number')] : [isThere ? browser : join(folder, 'nowhere'), url],
     ...isPassedOn ? { browser: ['cat', join(folder, 'number')] } : {},
+    ...hasWayOfItsOwn ? { wayInABrowser: [{ name: 'mine', after: 0, key: 'Enter' }] } : {},
   }
   try {
     const said = []
     // Whoever waits for a game that never comes waits half a minute, so there the clock runs faster.
-    const wrong = await tryBrowser({ hands, results: folder, patience: savesNothing ? 0.05 : 1, say: line => said.push(line), way, port: await freePort() })
+    const wrong = await tryBrowser({ hands, results: folder, patience: savesNothing ? 0.05 : 1, say: line => said.push(line), way: hasWayOfItsOwn ? undefined : way, port: await freePort() })
     return { wrong, said, pictures: picturesIn(folder, 'browser', way) }
   } finally {
     rmSync(folder, { recursive: true, force: true })
@@ -170,10 +171,22 @@ test('a package that has changed after it was signed is named', { skip }, () => 
   assert.equal(handsOf('darwin', 'package').signatures.length, 2)
 })
 
+test('in Safari somebody clicks into the page before the first key, and nobody presses Tab, which does not lead to buttons there', async () => {
+  const { wayInABrowser, click } = handsOf('darwin', 'package')
+  assert.equal(wayInABrowser, WAY_IN_SAFARI)
+  assert.ok(click(42).join(' ').includes('42'))
+  const keys = way => way.filter(({ key }) => key).map(({ key }) => key)
+  assert.ok(wayInABrowser.findIndex(({ hasClick }) => hasClick) < wayInABrowser.findIndex(({ key }) => key))
+  assert.deepEqual([keys(wayInABrowser), keys(WAY_IN_A_BROWSER).slice(0, 2)], [keys(WAY), ['Tab', 'Enter']])
+  // Whoever has a way of their own in a browser goes it.
+  const { said } = await trialInTheBrowser({ hasWayOfItsOwn: true })
+  assert.deepEqual(said.filter(line => line.startsWith('browser: ')).map(line => line.split(' ')[1]), ['mine', 'closed,'])
+})
+
 test('Windows and macOS have hands for every key of the way, and Linux says what it has instead', () => {
   for (const platform of ['win32', 'darwin']) {
-    const { press, picture, close, browse } = handsOf(platform, 'package')
-    for (const { key, hold = 0.09 } of [...WAY, ...WAY_IN_A_BROWSER].filter(({ key }) => key)) assert.ok(press(key, hold, 42).join(' ').includes('42'), `${platform}: ${key}`)
+    const { press, picture, close, browse, wayInABrowser = WAY_IN_A_BROWSER } = handsOf(platform, 'package')
+    for (const { key, hold = 0.09 } of [...WAY, ...wayInABrowser].filter(({ key }) => key)) assert.ok(press(key, hold, 42).join(' ').includes('42'), `${platform}: ${key}`)
     assert.ok(picture('a.png').includes('a.png') && close(42).join(' ').includes('42'))
     assert.equal(browse('http://127.0.0.1:1/', 'profile').at(-1), 'http://127.0.0.1:1/')
   }

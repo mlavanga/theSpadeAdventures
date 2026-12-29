@@ -2,7 +2,11 @@
 # and the game, goes into the forest with a few keys and keeps pictures of the screen. All work is done by e2e/tools/try-package.mjs, and by e2e/tools/witness.mjs
 # if a browser shows nothing.
 #
-# Starts only by hand (Actions, Try, "Run workflow") and takes about ten minutes. It costs nothing as long as the repository is public.
+# Starts only by hand (Actions, Try, "Run workflow") and takes about ten minutes. It costs nothing as long as the repository is public, and the Macs to choose from
+# are only those that cost nothing: never add one whose name ends in `-large` or `-xlarge`.
+#
+# The usual Mac is `macos-15`, because its Safari 27.2 shows pages. On `macos-26` and `xcode-27` Safari shows nothing but the colour behind a page, not even plain words
+# (https://github.com/actions/runner-images/issues/15474), so there a trial in Safari always fails, whatever the game does. The game in its own window can be tried on all.
 name: Try
 
 on:
@@ -21,6 +25,11 @@ on:
         type: choice
         options: [both, windows, macos]
         default: both
+      mac:
+        description: 'Which Mac. Safari shows no page at all on macos-26 and xcode-27'
+        type: choice
+        options: [macos-15, macos-26, xcode-27]
+        default: macos-15
       patience:
         description: 'How much longer to wait everywhere than on a computer with a graphics card'
         type: string
@@ -46,7 +55,7 @@ jobs:
       fail-fast: false
       matrix:
         system: ${{ fromJSON(inputs.system == 'both' && '["windows", "macos"]' || format('["{0}"]', inputs.system)) }}
-    runs-on: ${{ matrix.system }}-latest
+    runs-on: ${{ matrix.system == 'macos' && inputs.mac || 'windows-latest' }}
     timeout-minutes: 60
     defaults:
       run:
