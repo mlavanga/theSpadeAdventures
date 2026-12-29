@@ -14,9 +14,9 @@ ignores.
 | Every computer, tablet and phone at home, in the browser | `dist/TheSpade-linux/thespade-server`, then `http://localhost:8080` on the same computer and the address that it prints on all others. Safari was tried only by a script, an iPhone or iPad not at all: see below |
 | Another Linux computer | download or copy `TheSpade-linux.tar.gz`, unpack, start as above. It needs a system from 2022 or later (glibc 2.34: Ubuntu 22.04, Debian 12, Fedora 35) and no build tools |
 | Windows 10 or 11 | download or copy `TheSpade-windows.zip`, *Extract All*, double click on `thespade` or `thespade-server` |
-| Phone or tablet with Android 9 or newer and Vulkan | open <https://github.com/mlavanga/theSpadeAdventures/releases/latest> on it and tap the `.apk`; with a cable `adb install -r dist/TheSpade-android.apk`. All ways: `docs/PHONE.md`. Not on Google Play yet: see the end of this page |
+| Phone or tablet with Android 9 or newer and Vulkan | since 29 December from [Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app). Without it: open <https://github.com/mlavanga/theSpadeAdventures/releases/latest> on the device and tap the `.apk`, or with a cable `adb install -r dist/TheSpade-android.apk`. All ways: `docs/PHONE.md` |
 | Mac with an Apple processor | `dist/TheSpade-macos.tar.gz`, made and tried on a Mac at GitHub: unpack, double click on *TheSpade Adventures*, then *System Settings, Privacy & Security, Open Anyway*. It is not in the public release, by the owner's decision |
-| iPhone, iPad | `dist/TheSpade-ios-unsigned.ipa`, made on a Mac at GitHub. A registered developer has to sign it before a device starts it: `plan/batons/4-app-store.md` |
+| iPhone, iPad | with Apple for review since 29 December, and in the App Store by itself after that. The file is made on a Mac at GitHub (`dist/TheSpade-ios-unsigned.ipa`), and a registered developer signs it: `plan/batons/4-app-store.md` |
 | From the source, on every system | `README.md`, *Build it yourself* |
 
 ## What the game is
@@ -99,6 +99,5 @@ By the owner's decision of 23, 24 and 26 December, with their assignments ready 
 three more enemies (Troll di Pietra, Pianta Carnivora, Torretta Laser), things worth finding, Mirta's own body, hair and cloth that move, music for every place, better light
 through WebGPU for strong computers, https.
 
-**Google Play:** version 1.0.1 was released there on 27 December, but only for the members of one organisation: Google had made the entry private for ever when it was created, which was noticed on 29 December. It needs a new entry under a new
-package name (`plan/batons/3-google-play.md`). After that, in this order: the App Store, as soon as the keys of a registered developer lie at GitHub (`plan/batons/4-app-store.md`), somebody who plays in Safari and
-listens to the sound, a Windows computer with a graphics card, and a week of play by real people.
+**The stores, 29 December:** the game is public on [Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app) (the first entry, of 27 December, could only be seen by one organisation). The app for iPhone and iPad waits for Apple's review, the one for the Mac for its signature
+(`plan/batons/4-app-store.md`). What would come next: somebody who plays in Safari and listens to the sound, a Windows computer with a graphics card, and a week of play by real people.
