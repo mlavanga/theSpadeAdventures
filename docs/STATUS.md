@@ -11,7 +11,7 @@ It has passed the gates, two groups of judges and the trials of its packages. `d
 | What | State | How it goes on |
 |---|---|---|
 | App Store, iPhone and iPad | **With Apple for review since 29 December, 22:17** (version 1.0.1, *Waiting for Review*). It becomes public by itself after the approval, at <https://apps.apple.com/app/id6853794463>. Played in Apple's simulator on an iPhone and an iPad, by nobody of us on a real device | baton 4 |
-| App Store, Mac | Prepared, not sent: `cargo xtask mac-store` makes the app for it. It waits for its trial in the sandbox, and for two certificates and a profile of the developer account | baton 4, *The Mac App Store* |
+| App Store, Mac | Prepared, not sent: its page is filled in with texts and pictures in three languages, and `cargo xtask mac-store` makes the app for it. It waits for its trial in the sandbox, and for two certificates and a profile of the developer account | baton 4, *The Mac App Store* |
 | Google Play | **Public since 29 December 2026** (sent 21:50, the page opened for everybody at 22:47): <https://play.google.com/store/apps/details?id=thespade.adventures.app>, version 1.0.1, 178 countries, three languages. The entry of 27 December could be seen by one organisation only, for ever, and is unpublished; only the holder of the account can delete it for good | baton 3, `store/ANSWERS.md` |
 | Safari | plays since 29 December on a Mac at GitHub, by a script, from the title to the pause and the saved game. Waits for a person at a Mac, an iPhone or an iPad | `docs/BACKLOG.md`, last row |
 | The same packages on the Ubuntu laptop | waits for the laptop: out of the network since 26 December, 11:52 | baton 5, `artifacts/full/node/final/deliver.sh there` |

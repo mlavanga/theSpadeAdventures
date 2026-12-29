@@ -16,8 +16,9 @@ What that evening taught:
 - **The rights of a login.** *Admin* in App Store Connect is not enough to make certificates: with the account of a company that takes the tick *Access to Certificates, Identifiers & Profiles* in *Users and Access*. A key for the whole team can only be made by
   the holder or an admin after the holder has asked for access once.
 - **Swords are weapons** for the age rating.
+- **Pictures of the first language stand in for all others.** The page then shows them there as well and counts "0 of 10": every language wants its own upload, and only that number tells whether it has had it.
 
-**29 December: the Mac App Store is prepared, and nothing has been sent.** See [below](#the-mac-app-store).
+**29 December: the Mac App Store is prepared, and nothing has been sent.** The page of the version for macOS (1.0.2) is filled in: texts and eight pictures in each language, contact, release by itself. Only the app is missing. See [below](#the-mac-app-store).
 
 **27 December: the app exists, and it plays in the simulator.** Everything that can be done on Linux is done (part A below) and joined with the three languages. The owner said yes to GitHub's Macs at 16:05, as long as they are
 free. Run [52127578840](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840), from commit `d17017b`:
