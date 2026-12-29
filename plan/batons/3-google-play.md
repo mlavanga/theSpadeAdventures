@@ -27,7 +27,7 @@ declarations, to a key made by Google, and to "public automatically" after the r
 cannot be taken away; the console's own data call the app *permanently private*. It was so from the moment it was created. A second entry, made on 29 December in the same way (`thespade.adventures.game`, nothing uploaded), is private too. Google never
 makes such an app public, and never gives a package name again: **both names are used up**. `thespade.adventures.app` and `com.thespade.adventures` were free on 29 December.
 
-Why these entries begin as private ones is not proven. The account has other apps that are public, and the access with which both entries were made does not see those apps. So the next steps are:
+Why both were private from the start is not proven. The account has other apps that are public, and the access with which both entries were made does not see those apps. So the next steps are:
 
 1. **The owner of the developer account creates the entry**, signed in as the owner: *Create app*, `TheSpade Adventures`, the new package name, Italian, game, free.
 2. **Before anything is uploaded** look at *Managed Google Play*: a public app says "Your app is publicly available on Google Play". If it names an organisation instead, stop and ask Google (*Help* in the console).
