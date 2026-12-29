@@ -29,6 +29,10 @@ on:
         description: 'Not the usual trial, but why the game cannot be seen in these browsers: safari,chrome,iphone (Mac only)'
         type: string
         default: ''
+      play:
+        description: 'For how many minutes the witness plays on in the forest'
+        type: string
+        default: '0'
 
 permissions:
   contents: read
@@ -81,9 +85,10 @@ jobs:
         env:
           PATIENCE: ${{ inputs.patience }}
           WITNESS: ${{ inputs.witness }}
+          PLAY: ${{ inputs.play }}
         run: |
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$WITNESS" ]; then how=(e2e/tools/witness.mjs --in "$WITNESS"); else how=(e2e/tools/try-package.mjs); fi
+          if [ -n "$WITNESS" ]; then how=(e2e/tools/witness.mjs --in "$WITNESS" --play "$PLAY"); else how=(e2e/tools/try-package.mjs); fi
           node "${how[@]}" "package/TheSpade-${{ matrix.system }}" artifacts/try --patience "$PATIENCE" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.package.outputs.is_there }}

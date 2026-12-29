@@ -1,7 +1,7 @@
 // Looks into browsers of a computer that nobody here has, after a trial there (try-package.mjs) has shown that the game cannot be seen: what does the game draw,
 // what does the browser show, and what does it complain about?
 //
-//   node e2e/tools/witness.mjs <folder of the package> <folder for the results> [--in safari,chrome,iphone] [--patience N]
+//   node e2e/tools/witness.mjs <folder of the package> <folder for the results> [--in safari,chrome,iphone] [--patience N] [--play MINUTES]
 //
 // It stands between the browser and the server of the package and puts a script into the page (witness/page.js), so the browser needs no preparation. First comes a page
 // with a few words, then one with a canvas and one with canvases of every kind (witness/plain.html): if they cannot be seen, it is not the game. Then comes the game: every call
@@ -122,11 +122,36 @@ async function waitFor(order, isThere, limitMs) {
   throw new Error(`not there after ${limitMs / 1000} s: ${JSON.stringify(state)?.slice(0, 300)}`)
 }
 
+/** A walk with some fighting: keys, and for how many seconds each is held. */
+const WALK = [['KeyW', 3], ['KeyD', 0.6], ['KeyW', 2], ['Enter', 0.2], ['Space', 0.2], ['Enter', 0.2], ['KeyA', 0.4], ['KeyW', 3], ['Tab', 0.2], ['KeyS', 1], ['ShiftLeft', 0.2]]
+
+/** Plays on for some minutes with keys that the page presses itself. Gives what is wrong, or nothing. */
+export async function playOn({ order, minutes, say, now = Date.now }) {
+  const begin = now()
+  let [from, last] = [begin, await order('state')]
+  // The way ends on the page of the pause.
+  await order('press', { key: 'Escape', hold: 0.1 })
+  for (let n = 0; ; n++) {
+    const [key, hold] = WALK[n % WALK.length]
+    await order('press', { key, hold })
+    const at = now()
+    const isOver = at - begin >= minutes * 60_000
+    if (at - from < 30_000 && !isOver) continue
+    const state = await order('state')
+    const played = `${((at - begin) / 60_000).toFixed(1)} min of play`
+    if (state.boot?.failure) return `the game has ended within ${played}: ${state.boot.failure}`
+    if (state.presents === last.presents) return `no picture for half a minute after ${played}`
+    say(`  after ${played}: ${Math.round((state.presents - last.presents) / (at - from) * 1000)} pictures a second, ${state.unfinished} batches unfinished, the program has ${state.memoryMb} MB`)
+    if (isOver) return ''
+    ;[from, last] = [at, state]
+  }
+}
+
 /**
  * Opens a browser and looks at the plain pages and at the game. Says what can be seen, and gives the names of what cannot. `picture` photographs the screen, `click` clicks into the
  * page and `press` presses a key as the hands of try-package.mjs do. If the key does not reach the page, or without `press`, the script in the page presses it.
  */
-export async function lookInto({ name: browser, open, picture, press, click, way = WAY_ON, witness: { address, order }, results, patience, say }) {
+export async function lookInto({ name: browser, open, picture, press, click, way = WAY_ON, witness: { address, order }, results, patience, play = 0, say }) {
   const keep = (name, data) => writeFileSync(join(results, `${browser}-${name}.json`), JSON.stringify(data, null, 1))
   const photograph = async name => {
     const file = join(results, `${browser}-${name}-screen.png`)
@@ -189,6 +214,9 @@ export async function lookInto({ name: browser, open, picture, press, click, way
         for (const fault of await follow({ way, name: `${browser}-way`, hands, results, patience, say })) say(`${browser}: ${fault}`)
         const { keys } = await order('state')
         say(`${browser}: keys in the page: ${keys}`)
+        const fault = play && await playOn({ order, minutes: play, say })
+        if (play) say(`${browser}: ${fault || `played on for ${play} min without a fault`}`)
+        if (fault) unseen.push('play')
       }
     } catch (error) {
       say(`${browser}: ${name} ${error.message}`)
@@ -256,9 +284,9 @@ const BROWSERS = {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { in: { type: 'string', default: 'safari' }, patience: { type: 'string', default: '1' } } })
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { in: { type: 'string', default: 'safari' }, patience: { type: 'string', default: '1' }, play: { type: 'string', default: '0' } } })
   const browsers = values.in.split(',')
-  if (positionals.length !== 2 || browsers.some(name => !BROWSERS[name])) throw new Error(`Usage: node e2e/tools/witness.mjs <package> <results> [--in ${Object.keys(BROWSERS)}] [--patience N]`)
+  if (positionals.length !== 2 || browsers.some(name => !BROWSERS[name])) throw new Error(`Usage: node e2e/tools/witness.mjs <package> <results> [--in ${Object.keys(BROWSERS)}] [--patience N] [--play MINUTES]`)
   const [folder, results] = positionals.map(path => resolve(path))
   mkdirSync(results, { recursive: true })
   const begin = Date.now()
@@ -274,7 +302,7 @@ async function main() {
     const witness = await startWitness({ onward: `http://127.0.0.1:${port}`, results })
     try {
       if (failure) throw new Error(`the server: ${failure}`)
-      const unseen = await lookInto({ name, ...BROWSERS[name](hands, join(data, name)), witness, results, patience: Number(values.patience), say })
+      const unseen = await lookInto({ name, ...BROWSERS[name](hands, join(data, name)), witness, results, patience: Number(values.patience), play: Number(values.play), say })
       say(unseen.length ? `${name}: CANNOT BE SEEN: ${unseen}` : `${name}: the game can be seen`)
       if (unseen.length) process.exitCode = 1
     } catch (error) {

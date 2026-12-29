@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
-import { lookInto, startWitness } from '../tools/witness.mjs'
+import { lookInto, playOn, startWitness } from '../tools/witness.mjs'
 
 /** A server with a page and one file, and a witness in front of it. */
 async function between(use) {
@@ -59,6 +59,29 @@ test('a page answers orders, and one that is on its way out is not asked any mor
   assert.equal(await order('state'), 'state on second')
   await assert.rejects(order('fails'), /not here/)
 }))
+
+test('it plays on for some minutes, tells every half a minute how fast and how big the game is, and why it has ended', async () => {
+  const play = async (minutes, { lasts = Infinity, draws = 60 } = {}) => {
+    const [said, keys] = [[], []]
+    let [at, presents] = [0, 1000]
+    const order = async (name, word) => {
+      if (name === 'state') return { presents, unfinished: 2, memoryMb: 480, boot: { failure: at > lasts ? 'no memory' : null } }
+      keys.push(word.key)
+      at += word.hold * 1000 + 100
+      presents += (word.hold + 0.1) * draws
+    }
+    return { fault: await playOn({ order, minutes, say: text => said.push(text), now: () => at }), said, keys, at }
+  }
+  const whole = await play(2)
+  assert.equal(whole.fault, '')
+  assert.equal(whole.keys[0], 'Escape', 'the way ends on the page of the pause')
+  assert.ok(['KeyW', 'KeyA', 'KeyD', 'Enter', 'Space', 'Tab'].every(key => whole.keys.includes(key)), `${whole.keys}`)
+  assert.ok(whole.at >= 120_000 && whole.at < 130_000, `${whole.at} ms`)
+  assert.equal(whole.said.length, 4)
+  assert.match(whole.said[0], /^ {2}after 0\.5 min of play: 60 pictures a second, 2 batches unfinished, the program has 480 MB$/)
+  assert.match((await play(2, { lasts: 40_000 })).fault, /^the game has ended within 1\.\d min of play: no memory$/)
+  assert.match((await play(2, { draws: 0 })).fault, /^no picture for half a minute after 0\.5 min of play$/)
+})
 
 test('it looks at words and plain canvases, goes the way of the game by keys, and tries other canvases as long as the game cannot be seen', () => between(async ({ witness, results }) => {
   const isOpaque = page => decodeURIComponent(page).includes('"alpha":false')
