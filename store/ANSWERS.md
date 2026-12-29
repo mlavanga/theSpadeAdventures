@@ -11,7 +11,7 @@ as contact changes that file.
 
 | Question | Answer |
 |---|---|
-| Name of the package | A new one: `thespade.adventures` and `thespade.adventures.game` are used up by entries that are private for ever (`plan/batons/3-google-play.md`, *29 December*) |
+| Name of the package | `thespade.adventures.app`. The names `thespade.adventures` and `thespade.adventures.game` are used up by entries that are private for ever (`plan/batons/3-google-play.md`, *29 December*) |
 | Who can see it | Everybody. *Advanced settings → Managed Google Play* has to say "Your app is publicly available on Google Play" before anything is uploaded |
 | App or game, free or paid | Game, free. A free app can never be made a paid one |
 | Category | Adventure |

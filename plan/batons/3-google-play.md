@@ -25,7 +25,7 @@ declarations, to a key made by Google, and to "public automatically" after the r
 
 **29 December: nobody else can see it, and nobody ever will.** The public page still gave *not found* after two days. *Test and release → Advanced settings → Managed Google Play* says "Only these organisations can access your app", and the one tick there
 cannot be taken away; the console's own data call the app *permanently private*. It was so from the moment it was created. A second entry, made on 29 December in the same way (`thespade.adventures.game`, nothing uploaded), is private too. Google never
-makes such an app public, and never gives a package name again: **both names are used up**. `thespade.adventures.app` and `com.thespade.adventures` were free on 29 December.
+makes such an app public, and never gives a package name again: **both names are used up**. The third name, chosen by the owner on 29 December: **`thespade.adventures.app`**.
 
 Why both were private from the start is not proven. The account has other apps that are public, and the access with which both entries were made does not see those apps. So the next steps are:
 
