@@ -34,7 +34,9 @@ makes such an app public, and never gives a package name again: **both names are
 **No right turns a private app into a public one.** Google's help: "If you want your app to be publicly available, you will need to publish a new app with a different package name." In the console the lock hangs on a mark of the app
 (`permanentlyPrivateApp`), not on the login. So the next steps are:
 
-1. **The owner of the developer account makes this login an admin** (*Users and permissions* → the login → *Make this user an account admin*); asked on 29 December. Then open *Create app*, and go on **only if it asks *App or game* and *Free or paid***:
+1. **The rights of an admin have to arrive.** The owner has given them: Google's list of users shows `CAN_MANAGE_PERMISSIONS_GLOBAL` for this login, access granted, no end date. But the console does not apply them, and names no reason. In this order: the owner
+   switches *Make this user an account admin* off, saves, switches it on, saves; or the owner creates the app and gives this login the admin right for that one app (rights for single apps do work); or Google's support (*Help* in the console).
+   Then open *Create app*, and go on **only if it asks *App or game* and *Free or paid***:
    `TheSpade Adventures`, `thespade.adventures.app`, Italian, game, free. If the two questions are missing, stop: the name would be lost.
 2. **Before anything is uploaded** look at *Managed Google Play*: a public app says "Your app is publicly available on Google Play". If it names an organisation instead, stop and ask Google (*Help* in the console).
 3. The bundle under the new name: `cargo xtask android --bundle --bundle-name <name>`. It differs from the published one only in its description, its list of resources and its signature. The `.apk` on GitHub keeps `thespade.adventures`, so a phone can have both,
