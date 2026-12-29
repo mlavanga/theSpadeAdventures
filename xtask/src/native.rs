@@ -6,7 +6,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::{linux, proc};
+use crate::{linux, macos, proc};
 
 /// The desktop program. It is a program with a window, the server one with a console.
 pub const GAME: &str = "thespade";
@@ -115,6 +115,7 @@ impl Target {
         if self.system == System::Macos {
             // The names of all functions have to go before the linker signs the program, see `shrink` in dist.rs.
             cargo.args(["--config", r#"profile.release.strip="symbols""#]);
+            cargo.env("MACOSX_DEPLOYMENT_TARGET", macos::OLDEST);
         }
         let action = if doors.is_some() { "rustc" } else { "build" };
         cargo.args([action, "--release", "-p", package]);

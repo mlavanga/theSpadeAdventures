@@ -159,8 +159,17 @@ export async function lookInto({ name: browser, open, picture, press, click, way
   const keep = (name, data) => writeFileSync(join(results, `${browser}-${name}.json`), JSON.stringify(data, null, 1))
   const photograph = async name => {
     const file = join(results, `${browser}-${name}-screen.png`)
-    await picture(file)
-    return isRich(file)
+    // Now and then a Mac without a real screen has no picture to give ("could not create image from display"), and a moment later it has.
+    for (let left = 2; ; left--) {
+      try {
+        await picture(file)
+        return isRich(file)
+      } catch (error) {
+        if (!left) throw error
+        say(`${browser}: ${name} once more: ${error.message}`)
+        await sleep(3000 * patience)
+      }
+    }
   }
   /** What the game has drawn, whatever the screen shows. A canvas gives its lowest row first. */
   const see = async file => {

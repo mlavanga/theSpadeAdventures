@@ -49,6 +49,7 @@ THE FIRST TIME
 [windows] - If Windows asks whether thespade-server may use the network, allow it for private networks:
 [windows]   it is only needed to play from the other computers at home.
 [windows] - The first start can take a minute, because the antivirus checks the program.
+[macos] - The game needs a Mac with an Apple processor (M1 or newer) and macOS 14.2 or newer.
 [macos] - macOS blocks programs that do not come from a registered developer. Close the message, open
 [macos]   System Settings, then Privacy & Security, and at the bottom of the page choose "Open Anyway".
 [macos]   This goes for the game and for the server.

@@ -62,10 +62,11 @@ async function trial(behaviour) {
   // A game that ends by itself is waited for, but no longer than it takes.
   const way = [{ name: 'start', after: 0 }, { name: 'title', after: 0, key: 'Enter' }, { name: 'menu', after: behaviour.endsAtFirstKey ? 60 : 0, key: 'Enter' }, { name: 'forest', after: 0 }]
   const folder = mkdtempSync(join(tmpdir(), 'try-package-'))
-  const game = programIn(folder, 'game', `const { writeFileSync } = require('node:fs')
+  const game = programIn(folder, 'game', `const { mkdirSync, writeFileSync } = require('node:fs')
 let keys = 0
 process.on('SIGUSR2', () => {
-  if (++keys === 2 && ${!behaviour.savesNothing}) writeFileSync(process.env.THESPADE_STORAGE_FOLDER + '/thespade.db', 'game')
+  const saved = process.env.THESPADE_STORAGE_FOLDER ?? ${JSON.stringify(join(folder, 'home/Library/Application Support/TheSpade Adventures'))}
+  if (++keys === 2 && ${!behaviour.savesNothing}) mkdirSync(saved, { recursive: true }), writeFileSync(saved + '/thespade.db', 'game')
   writeFileSync(${JSON.stringify(folder)} + '/heard-' + keys, '')
   if (${Boolean(behaviour.endsAtFirstKey)}) process.exit(3)
 })
@@ -75,7 +76,7 @@ setInterval(() => {}, 1000)
 writeFileSync(${JSON.stringify(folder)} + '/listens', '')
 `)
   const said = []
-  const hands = { ...handsIn(folder, behaviour.isBlack), game, server: serverIn(folder) }
+  const hands = { ...handsIn(folder, behaviour.isBlack), game, server: serverIn(folder), ...behaviour.isInSandbox ? { home: join(folder, 'home') } : {} }
   try {
     // Whoever waits for a window that never closes waits half a minute, so there the clock runs faster.
     const wrong = await tryGame({ hands, results: folder, patience: behaviour.staysOpen ? 0.05 : 1, say: line => said.push(line), way, port: await freePort() })
@@ -89,6 +90,18 @@ test('a package that starts, saves and closes passes, and the busy sound card is
   const says = '\u001b[2m2026-12-27T15:42:22Z\u001b[0m \u001b[31mERROR\u001b[0m \u001b[2mrodio::stream\u001b[0m: audio stream error: Buffer underrun'
   const { wrong, said, pictures } = await trial({ says })
   assert.deepEqual([wrong, pictures], [[], 4], said.join('\n'))
+})
+
+test('an app in a sandbox has to find its own place for the saved game, and is looked for there', { skip }, async () => {
+  assert.deepEqual((await trial({ isInSandbox: true })).wrong, [])
+  const { wrong, said } = await trial({ isInSandbox: true, savesNothing: true })
+  assert.match(wrong.join(), /^the game has saved nothing/)
+  assert.ok(said.some(line => line.includes('looking into the sandbox failed')), said.join('\n'))
+  const [usual, store] = [{}, { app: '/stage/TheSpade Adventures.app' }].map(options => handsOf('darwin', '/package', options))
+  assert.deepEqual([usual.home, usual.game], [undefined, '/package/TheSpade Adventures.app/Contents/MacOS/thespade'])
+  assert.ok(store.home.endsWith('/Library/Containers/thespade.adventures/Data'))
+  assert.equal(store.game, '/stage/TheSpade Adventures.app/Contents/MacOS/thespade')
+  assert.deepEqual(store.signatures.map(words => words.at(-1)), ['/stage/TheSpade Adventures.app', '/package/thespade-server'])
 })
 
 test('whatever goes wrong with a package is named', { skip }, async () => {

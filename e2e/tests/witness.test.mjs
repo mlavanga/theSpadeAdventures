@@ -102,7 +102,13 @@ test('it looks at words and plain canvases, goes the way of the game by keys, an
     if (name === 'state') return { value: isPlain(page) ? { plain: { count: 9, kinds: [{ name: 'red', pixel: [255, 0, 0, 255] }] } } : { hasCanvas: true, ready: true, boot: { failure: keys.length > 1 ? 'no memory' : null }, keys, presents: 5, unfinished: 1, memoryMb: 400 } }
     return { value: { presents: 5, canvas: [1, 2], colours: [[1, 0, 0, 1]], pixels } }
   })
+  // The first time the screen has nothing to give, as it happens on a Mac that nobody sits at.
+  let isReady = false
   const picture = file => {
+    if (!isReady) {
+      isReady = true
+      throw new Error('could not create image from display')
+    }
     const data = Buffer.alloc(isOpaque(shown) ? 9000 : 900)
     for (const at of [16, 20]) data.writeUInt32BE(100, at)
     writeFileSync(file, data)
@@ -114,6 +120,7 @@ test('it looks at words and plain canvases, goes the way of the game by keys, an
     name: 'test', open: () => {}, picture, press: key => async () => { pressed.push(key); if (hasClicked) onItsWay = { key, looks: 1 } }, click: () => async () => { hasClicked = true }, way, witness, results, patience: 0.001, say: text => said.push(text),
   })
   assert.deepEqual(unseen, ['game'], said.join('\n'))
+  assert.deepEqual(said.filter(text => text.includes('once more')), ['test: words once more: could not create image from display'])
   assert.deepEqual([helped, pressed, itself], [['lifted', 'alone', 'copied'], ['Enter', 'Enter'], [{ key: 'Enter', hold: 0.09 }]])
   assert.ok(said.includes('test: keys in the page: Enter by itself,Enter'), said.join('\n'))
   const pulse = '  5 pictures, 1 batches unfinished, the program has 400 MB'

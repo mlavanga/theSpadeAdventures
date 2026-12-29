@@ -1,26 +1,68 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What macOS knows about the game. `cargo xtask dist` fills in whatever stands in braces. The app for the Mac App Store has the same description, only
+     with a number of its own (`cargo xtask mac-store`). -->
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key>
-  <string>TheSpade Adventures</string>
   <key>CFBundleIdentifier</key>
   <string>thespade.adventures</string>
+  <key>CFBundleName</key>
+  <string>TheSpade Adventures</string>
+  <key>CFBundleDisplayName</key>
+  <string>TheSpade Adventures</string>
   <key>CFBundleExecutable</key>
   <string>thespade</string>
   <key>CFBundleIconFile</key>
   <string>icon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
   <key>CFBundleShortVersionString</key>
   <string>{version}</string>
   <key>CFBundleVersion</key>
   <string>{version}</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>it</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>it</string>
+    <string>en</string>
+    <string>es</string>
+  </array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.adventure-games</string>
+  <!-- An older Mac tells the player so. Without this entry the game would not start there, and nobody would know why (xtask/src/macos.rs). -->
+  <key>LSMinimumSystemVersion</key>
+  <string>{oldest}</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <!-- The game keeps no secrets and talks to nobody. -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
+
+  <!-- With what the app was made. Xcode writes this into every app, and the store reads it. -->
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
+  <key>BuildMachineOSBuild</key>
+  <string>{mac}</string>
+  <key>DTCompiler</key>
+  <string>com.apple.compilers.llvm.clang.1_0</string>
+  <key>DTPlatformName</key>
+  <string>macosx</string>
+  <key>DTPlatformVersion</key>
+  <string>{sdk-version}</string>
+  <key>DTPlatformBuild</key>
+  <string>{sdk-build}</string>
+  <key>DTSDKName</key>
+  <string>macosx{sdk-version}</string>
+  <key>DTSDKBuild</key>
+  <string>{sdk-build}</string>
+  <key>DTXcode</key>
+  <string>{xcode}</string>
+  <key>DTXcodeBuild</key>
+  <string>{xcode-build}</string>
 </dict>
 </plist>

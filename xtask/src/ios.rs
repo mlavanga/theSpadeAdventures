@@ -7,6 +7,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 
+use crate::apple::{PRIVACY, Xcode};
 use crate::{anonymous, files, licences, native, proc, site};
 
 /// What the app is made for: the names that Rust, Xcode and the description of the app have for it.
@@ -38,9 +39,8 @@ const OLDEST: &str = "16.0";
 /// 0.30) knows none.
 const NEWEST_XCODE: u32 = 26;
 
-/// The description of the app, and what it says about the player.
+/// The description of the app.
 const INFO: &str = include_str!("../package/ios/Info.plist");
-const PRIVACY: &str = include_str!("../package/ios/PrivacyInfo.xcprivacy");
 
 /// Functions of the system for which Apple wants a reason, by the name that it has for them. The store refuses an app that uses one and does not
 /// say so in `PrivacyInfo.xcprivacy`.
@@ -114,7 +114,7 @@ impl Args {
 pub fn run(args: &Args) -> Result<()> {
     let kind = args.kind();
     // Whoever asks before the build does not wait half an hour for the answer.
-    let xcode = Xcode::find(kind)?;
+    let xcode = xcode_for(kind)?;
     native::require_installed(&[kind.triple])?;
     let end = match args.profile() {
         "release" => ". At the end the game is optimised as a whole: for minutes nothing seems to happen",
@@ -190,38 +190,16 @@ fn warn(text: &str) {
     println!("{mark}{text}");
 }
 
-/// What Xcode says about itself and about this Mac.
-#[derive(Debug, Default, PartialEq)]
-struct Xcode {
-    /// Version and build of the libraries: `26.5` and `23F73`.
-    sdk: [String; 2],
-    /// The same for Xcode, as it writes them itself: `2660` and `17G5`.
-    xcode: [String; 2],
-    mac: String,
-}
-
-impl Xcode {
-    fn find(kind: &Kind) -> Result<Self> {
-        let needed = format!(
-            "this computer cannot make the app for iPhone and iPad: that takes a Mac with Xcode {NEWEST_XCODE} \
-             (https://developer.apple.com/xcode), or the workflow .github/workflows/ios.yml on GitHub"
-        );
-        ensure!(cfg!(target_os = "macos"), needed);
-        let ask = |program: &str, words: &[&str]| -> Result<String> {
-            let answer = proc::capture(Command::new(program).args(words))?;
-            Ok(String::from_utf8_lossy(&answer.stdout).trim().to_owned())
-        };
-        let version = ask("xcrun", &["--sdk", kind.sdk, "--show-sdk-version"]).context(needed)?;
-        refuse_what_is_too_new(&version)?;
-        // These only stand in the description of the app.
-        let build = ask("xcrun", &["--sdk", kind.sdk, "--show-sdk-build-version"]).unwrap_or_default();
-        let itself = ask("xcodebuild", &["-version"]).unwrap_or_default();
-        Ok(Self {
-            sdk: [version, build],
-            xcode: numbers_of(&itself).unwrap_or_default(),
-            mac: ask("sw_vers", &["-buildVersion"]).unwrap_or_default(),
-        })
-    }
+/// Refuses to go on where there is no Xcode, or one whose apps would not start.
+fn xcode_for(kind: &Kind) -> Result<Xcode> {
+    let needed = format!(
+        "this computer cannot make the app for iPhone and iPad: that takes a Mac with Xcode {NEWEST_XCODE} \
+         (https://developer.apple.com/xcode), or the workflow .github/workflows/ios.yml on GitHub"
+    );
+    ensure!(cfg!(target_os = "macos"), needed);
+    let xcode = Xcode::ask(kind.sdk).context(needed)?;
+    refuse_what_is_too_new(&xcode.sdk[0])?;
+    Ok(xcode)
 }
 
 fn refuse_what_is_too_new(sdk: &str) -> Result<()> {
@@ -234,33 +212,17 @@ fn refuse_what_is_too_new(sdk: &str) -> Result<()> {
     Ok(())
 }
 
-/// The answer to `xcodebuild -version` are two lines, `Xcode 26.6` and `Build version 17G5`. An app calls them `2660` and `17G5`.
-fn numbers_of(answer: &str) -> Option<[String; 2]> {
-    let (version, build) = answer.split_once('\n')?;
-    let mut numbers = version.strip_prefix("Xcode ")?.trim().split('.');
-    let mut next = || numbers.next().unwrap_or("0");
-    let version = format!("{:0>2}{}{}", next(), next(), next());
-    Some([version, build.trim().strip_prefix("Build version ")?.to_owned()])
-}
-
 /// The description of the app without anything left open.
 fn info(kind: &Kind, number: Option<u32>, made_with: &Xcode) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let number = number.map_or_else(|| version.to_owned(), |number| number.to_string());
-    let [sdk_version, sdk_build] = &made_with.sdk;
-    let [xcode, xcode_build] = &made_with.xcode;
-    let mut info = INFO.to_owned();
+    let mut info = made_with.describe(INFO);
     for (name, value) in [
         ("{version}", version),
         ("{number}", &number),
         ("{oldest}", OLDEST),
         ("{platform}", kind.platform),
         ("{sdk}", kind.sdk),
-        ("{sdk-version}", sdk_version),
-        ("{sdk-build}", sdk_build),
-        ("{xcode}", xcode),
-        ("{xcode-build}", xcode_build),
-        ("{mac}", &made_with.mac),
     ] {
         info = info.replace(name, value);
     }
@@ -365,14 +327,7 @@ fn zip(stage: &Path, ipa: &Path) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// With the strokes that a Mac puts between folders: these tests also run on Windows, the commands never do.
-    fn words(command: &Command) -> String {
-        let program = command.get_program().to_string_lossy().into_owned();
-        let words = command.get_args().map(|word| word.to_string_lossy().into_owned());
-        let words = std::iter::once(program).chain(words).collect::<Vec<_>>().join(" ");
-        words.replace(std::path::MAIN_SEPARATOR, "/")
-    }
+    use crate::apple::tests::{value, words, xcode};
 
     fn args() -> Args {
         Args {
@@ -381,30 +336,6 @@ mod tests {
             number: None,
             build: "elsewhere".into(),
             jobs: None,
-        }
-    }
-
-    fn xcode() -> Xcode {
-        Xcode {
-            sdk: ["26.5", "23F73"].map(String::from),
-            xcode: ["2660", "17G5"].map(String::from),
-            mac: "25G80".into(),
-        }
-    }
-
-    /// What stands behind a key in one of Apple's files.
-    fn value<'a>(file: &'a str, key: &str) -> &'a str {
-        let (_, after) = file.split_once(&format!("<key>{key}</key>")).expect(key);
-        let after = after.trim_start();
-        let end = match after.split(['>', ' ']).next().unwrap() {
-            "<array" => "</array>",
-            "<dict" => "</dict>",
-            tag if tag.ends_with('/') => return &after[..=tag.len()],
-            tag => &after[..after.find(&tag.replace('<', "</")).unwrap()],
-        };
-        match after.find(end) {
-            Some(at) if at > 0 => &after[..at + end.len()],
-            _ => end.split_once('>').unwrap().1,
         }
     }
 
@@ -454,18 +385,6 @@ mod tests {
         }
         let error = refuse_what_is_too_new("27.0").unwrap_err().to_string();
         assert!(error.contains("DEVELOPER_DIR="), "{error}");
-    }
-
-    #[test]
-    fn xcode_is_described_as_it_describes_itself() {
-        for (answer, numbers) in [
-            ("Xcode 26.6\nBuild version 17G5\n", ["2660", "17G5"]),
-            ("Xcode 26.0.1\nBuild version 17A400", ["2601", "17A400"]),
-            ("Xcode 9.4.1\nBuild version 9F2000", ["0941", "9F2000"]),
-        ] {
-            assert_eq!(numbers_of(answer).unwrap(), numbers, "{answer}");
-        }
-        assert_eq!(numbers_of("xcode-select: error: no developer tools"), None);
     }
 
     #[test]

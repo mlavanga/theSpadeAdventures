@@ -3,14 +3,16 @@
 // (Edge, Safari) has to come as far with the page of the server. Nothing in the package is made for tests, so the script cannot ask how far the game is: it
 // goes by the clock, and pictures of the whole screen show what there was to see.
 //
-//   node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N]
+//   node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N] [--app <app for the Mac App Store>]
+//
+// With `--app` only that app is started, which lives in a sandbox (`cargo xtask mac-store`). The package gives the server that looks into the saved game.
 //
 // It presses keys and photographs the whole screen: never start it where somebody works. `.github/workflows/try.yml` starts it on the Windows computers
 // and the Macs of GitHub. They have no graphics card, so everything is slow there, and Windows shows the warning about that.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -67,9 +69,10 @@ const clickOnAMac = id => `
 
 /**
  * What each system calls the programs, and how it is asked for a picture, a key and the end of a program. Every answer is a command with its words.
- * `safari` is the browser of a Mac: its own, or the next one, *Safari Technology Preview*. Linux has a trial of its own: `cargo xtask dist`.
+ * `safari` is the browser of a Mac: its own, or the next one, *Safari Technology Preview*. `app` is the app for the Mac App Store, which gets a home of its own from macOS. Linux
+ * has a trial of its own: `cargo xtask dist`.
  */
-export function handsOf(platform, folder, { safari = 'Safari' } = {}) {
+export function handsOf(platform, folder, { safari = 'Safari', app } = {}) {
   if (platform === 'win32') {
     const windows = (...words) => ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(HERE, 'windows.ps1'), ...words.map(String)]
     return {
@@ -86,8 +89,10 @@ export function handsOf(platform, folder, { safari = 'Safari' } = {}) {
   if (platform === 'darwin') {
     const front = id => ['-e', `tell application "System Events" to set frontmost of (first process whose unix id is ${id}) to true`]
     const event = words => ['-e', `tell application "System Events" to ${words}`]
+    const bundle = app ?? join(folder, 'TheSpade Adventures.app')
     return {
-      game: join(folder, 'TheSpade Adventures.app/Contents/MacOS/thespade'),
+      game: join(bundle, 'Contents/MacOS/thespade'),
+      home: app && join(homedir(), 'Library/Containers/thespade.adventures/Data'),
       server: join(folder, 'thespade-server'),
       picture: file => ['screencapture', '-x', file],
       press: (key, hold, id) => hold > 0.1
@@ -99,7 +104,7 @@ export function handsOf(platform, folder, { safari = 'Safari' } = {}) {
       wayInABrowser: WAY_IN_SAFARI,
       // `open` only passes the wish on.
       browser: ['pgrep', '-f', `/${safari}.app/Contents/MacOS/${safari}`],
-      signatures: ['TheSpade Adventures.app', 'thespade-server'].map(name => ['codesign', '--verify', '--strict', '--verbose=2', join(folder, name)]),
+      signatures: [bundle, join(folder, 'thespade-server')].map(program => ['codesign', '--verify', '--strict', '--verbose=2', program]),
     }
   }
   throw new Error('This is for Windows and macOS. On Linux `cargo xtask dist` tries the package.')
@@ -196,12 +201,13 @@ function empty(folder) {
 
 const NOTHING_SAVED = 'has saved nothing: it did not get as far as the forest, or the keys did not reach it'
 
-/** Starts the game in its window and goes its way. Gives everything that went wrong. */
+/** Starts the game in its window and goes its way. Gives everything that went wrong. In a sandbox nobody tells it where to save: whether it finds a place there is what counts. */
 export async function tryGame({ hands, results, patience, say, way = WAY, port = PORT }) {
   const saved = empty(join(results, 'saved'))
   const log = openSync(join(results, 'game.txt'), 'w')
   const begin = Date.now()
-  const game = spawn(hands.game, [], { cwd: dirname(hands.game), stdio: ['ignore', log, log], env: { ...process.env, THESPADE_STORAGE_FOLDER: saved, THESPADE_SETTINGS_VOLUME: '0.0' } })
+  const env = { ...process.env, ...hands.home ? {} : { THESPADE_STORAGE_FOLDER: saved }, THESPADE_SETTINGS_VOLUME: '0.0' }
+  const game = spawn(hands.game, [], { cwd: dirname(hands.game), stdio: ['ignore', log, log], env })
   let end = null
   game.on('exit', (code, signal) => { end ??= { code, signal, after: Math.round((Date.now() - begin) / 1000) } })
   game.on('error', error => { end ??= { code: null, signal: error.message, after: 0 } })
@@ -217,6 +223,8 @@ export async function tryGame({ hands, results, patience, say, way = WAY, port =
     say(`game: closed, it ended ${told(end)}`)
     if (end.code !== 0) wrong.push(`the game ended ${told(end)} when its window was closed`)
   }
+  // A Mac may ask before it shows the home of one app to another, and nobody is there to answer.
+  if (hands.home) await act(['cp', '-R', `${join(hands.home, 'Library/Application Support/TheSpade Adventures')}/.`, saved], 'looking into the sandbox', say)
   // The server can read what the game in its window has written.
   const { failure, stop } = await startServer({ program: hands.server, results, data: saved, say: () => {}, port })
   if (failure) wrong.push(`the server with the folder of the game: ${failure}`)
@@ -265,24 +273,24 @@ export async function tryBrowser({ hands, results, patience, say, way = hands.wa
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { patience: { type: 'string', default: '1' }, safari: { type: 'string' } } })
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { patience: { type: 'string', default: '1' }, safari: { type: 'string' }, app: { type: 'string' } } })
   if (positionals.length !== 2 || !(Number(values.patience) > 0)) {
-    throw new Error('Usage: node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N] [--safari "Safari Technology Preview"]')
+    throw new Error('Usage: node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N] [--safari "Safari Technology Preview"] [--app <app for the Mac App Store>]')
   }
   const [folder, results] = positionals.map(path => resolve(path))
   mkdirSync(results, { recursive: true })
   rmSync(join(results, 'server.txt'), { force: true })
   const begin = Date.now()
   const say = text => console.log(`[${String(Math.round((Date.now() - begin) / 1000)).padStart(4)} s] ${text}`)
-  const hands = handsOf(process.platform, folder, { safari: values.safari })
+  const hands = handsOf(process.platform, folder, { safari: values.safari, app: values.app && resolve(values.app) })
   const damaged = trySignatures({ hands, say })
   const { failure, stop } = await startServer({ program: hands.server, results, data: empty(join(results, 'data')), say })
   await stop()
   const trial = { hands, results, patience: Number(values.patience), say }
-  const wrong = [...damaged, ...failure ? [`the server: ${failure}`] : [], ...await tryGame(trial), ...failure ? [] : await tryBrowser(trial)]
+  const wrong = [...damaged, ...failure ? [`the server: ${failure}`] : [], ...await tryGame(trial), ...failure || values.app ? [] : await tryBrowser(trial)]
   for (const file of ['server.txt', 'game.txt']) console.log(`\n-- ${file}\n${readFileSync(join(results, file), 'utf8').slice(-3000)}`)
   writeFileSync(join(results, 'report.json'), JSON.stringify({ system: process.platform, wrong }, null, 2))
-  console.log(wrong.length ? `\nWRONG:\n  ${wrong.join('\n  ')}` : '\nThe package works on this computer.')
+  console.log(wrong.length ? `\nWRONG:\n  ${wrong.join('\n  ')}` : `\nThe ${values.app ? 'app' : 'package'} works on this computer.`)
   process.exitCode = wrong.length ? 1 : 0
 }
 

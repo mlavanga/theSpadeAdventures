@@ -23,26 +23,18 @@ manifest with the word about the back key (part A, steps 1 and 2), the texts of 
 declarations, to a key made by Google, and to "public automatically" after the review (21:30). The account belongs to an organisation, so the test with 12 people falls away. Every answer that was given stands in
 `store/ANSWERS.md`.
 
-**29 December: nobody else can see it, and nobody ever will.** The public page still gave *not found* after two days. *Test and release → Advanced settings → Managed Google Play* says "Only these organisations can access your app", and the one tick there
-cannot be taken away; the console's own data call the app *permanently private*. It was so from the moment it was created. A second entry, made on 29 December in the same way (`thespade.adventures.game`, nothing uploaded), is private too. Google never
-makes such an app public, and never gives a package name again: **both names are used up**. The third name, chosen by the owner on 29 December: **`thespade.adventures.app`**.
+**29 December, 21:50: a new, public app is with Google, "Changes in review".** `thespade.adventures.app`, version 1.0.1, 178 countries, free, all answers, texts and pictures of 27 December. After the review it becomes public by itself; Google says that this takes up to seven
+days, sometimes longer. Then it stands at <https://play.google.com/store/apps/details?id=thespade.adventures.app>. **Open that page without an account before anybody calls it published**: the first time nobody did, and the app was only for one organisation.
 
-**The cause:** the login with which both were made is called an admin on the page *Users and permissions*, but Google does not give it the rights of one. The program of the form *Create app* holds the rule: a login with `CAN_CREATE_DASHER_APPS`
-(apps for one organisation) and without `CAN_MANAGE_DRAFT_APPS_GLOBAL` gets a private app, and the form then leaves out the questions *App or game* and *Free or paid*. This login has the first right and lacks the second.
-`artifacts/full/store/console/rights-now.js` reads its rights again.
+**Why a new one was needed.** The entry of 27 December (`thespade.adventures`) and a second one (`thespade.adventures.game`) were *permanently private*, from the moment they were created: the login with which they were made was called an admin, but Google did not
+give it the rights of one, and then it can only make apps for one organisation. The form shows it: it leaves out the questions *App or game* and *Free or paid*. **If they are missing, stop**: no right turns a private app into a public one, and the name is lost. The new app was made with
+a login that has all rights. *Advanced settings → Managed Google Play* has to say "Your app is publicly available on Google Play" before anything is uploaded.
 
-**No right turns a private app into a public one.** Google's help: "If you want your app to be publicly available, you will need to publish a new app with a different package name." In the console the lock hangs on a mark of the app
-(`permanentlyPrivateApp`), not on the login. So the next steps are:
+**What became of the two others.** `thespade.adventures.game` was empty and is deleted. `thespade.adventures` is unpublished, so nobody can load it any more. To delete it for good Google asks for the *transaction ID of the registration of the developer account*, which only the
+holder of the account finds in their mail ("Developer registration fee"): *Advanced settings → App availability → Delete app*.
 
-1. **The rights of an admin have to arrive.** The owner has given them: Google's list of users shows `CAN_MANAGE_PERMISSIONS_GLOBAL` for this login, access granted, no end date. But the console does not apply them, and names no reason. In this order: the owner
-   switches *Make this user an account admin* off, saves, switches it on, saves; or the owner creates the app and gives this login the admin right for that one app (rights for single apps do work); or Google's support (*Help* in the console).
-   Then open *Create app*, and go on **only if it asks *App or game* and *Free or paid***:
-   `TheSpade Adventures`, `thespade.adventures.app`, Italian, game, free. If the two questions are missing, stop: the name would be lost.
-2. **Before anything is uploaded** look at *Managed Google Play*: a public app says "Your app is publicly available on Google Play". If it names an organisation instead, stop and ask Google (*Help* in the console).
-3. The bundle under the new name: `cargo xtask android --bundle --bundle-name <name>`. It differs from the published one only in its description, its list of resources and its signature. The `.apk` on GitHub keeps `thespade.adventures`, so a phone can have both,
-   each with its own saved games.
-4. All answers, texts and pictures once more as on 27 December (`store/ANSWERS.md`), send it for review, and **open the public page without an account** before anybody calls it published.
-5. Then unpublish the private entry (*Advanced settings → App availability*; "Some apps can be deleted once they're unpublished": deleting needs a yes of the owner), and put the address of the public page into `README.md`.
+**The bundle under the new name:** `cargo xtask android --bundle --bundle-name thespade.adventures.app`. It differs from the published one only in its description, its list of resources and its signature. The `.apk` on GitHub keeps `thespade.adventures`, so a phone can have both,
+each with its own saved games.
 
 **How the console was used** (tools in `artifacts/full/store/console`, not in git): the owner ticks *Allow remote debugging for this browser instance* in `chrome://inspect/#remote-debugging`, then `playwright-cli attach
 --cdp=remote-debugging://chrome --session=play`, and the owner clicks *Allow*. Only the tab of the console, nothing else. What it taught:
@@ -50,9 +42,11 @@ makes such an app public, and never gives a package name again: **both names are
 - The check marks of the console say nothing: open every page and look. Not even *Published* and *178 countries* mean that anybody can see the app.
 - Pictures for tablets have to be 16:9 there (2560 x 1440), and the store shows pictures in the order in which they were attached, not by name.
 - A file of 47 MB takes the tool longer than its 30 seconds. It arrives all the same: look at the page before sending it again.
-- New questions since the papers were written: sign-in details, trader status, pictures made with AI (the icon is marked). Google opts every game in to *Google Play Games on PC*; that is switched off, because nobody has tried it.
+- New questions since the papers were written: sign-in details, trader status, pictures made with AI (the icon is marked). Google opts every game in to *Google Play Games on PC*; that is switched off, because nobody has tried it. In a new app *automatic protection* and *App optimization* are
+  switched on by themselves as well: both change the app after it was tried, so they are off.
+- Google calls a bundle with a key of its own *enhanced*. That is only a word: its finished `.apk` was compared with ours, and program and assets are the same byte by byte.
 
-**Left over:** the steps of 29 December above. The answer about the trader (*yes*, by the owner) went for a review of its own at 22:52. A look at Android 9.
+**Left over:** the page of the new app without an account, then its address into `README.md`; the deletion of the unpublished entry, by the holder of the account. A look at Android 9.
 
 Known since 26 December:
 

@@ -6,6 +6,7 @@
 
 mod android;
 mod anonymous;
+mod apple;
 mod archive;
 mod ci;
 mod denylist;
@@ -18,6 +19,8 @@ mod ios;
 mod ios_sign;
 mod licences;
 mod linux;
+mod mac_store;
+mod macos;
 mod native;
 mod notices;
 mod platforms;
@@ -55,6 +58,8 @@ enum Command {
     Ios(ios::Args),
     /// Sign that app for the App Store and send it there, only on a Mac: dist/TheSpade-ios.ipa
     IosSign(ios_sign::Args),
+    /// Make the app for the Mac App Store out of dist/TheSpade-macos/, only on a Mac: signed as dist/TheSpade-macos.pkg, or to try it
+    MacStore(mac_store::Args),
     /// Run the quality gates G1 to G5 of plan section 7.1
     Ci(ci::Args),
     /// Check that the game compiles for Windows, macOS and iOS, and the server for the first two (G11)
@@ -79,6 +84,7 @@ fn main() -> Result<()> {
         Command::Android(args) => android::run(&args),
         Command::Ios(args) => ios::run(&args),
         Command::IosSign(args) => ios_sign::run(&args),
+        Command::MacStore(args) => mac_store::run(&args),
         Command::Ci(args) => ci::run(&args),
         Command::Platforms => platforms::run(),
         Command::E2e(args) => e2e::run(&args),

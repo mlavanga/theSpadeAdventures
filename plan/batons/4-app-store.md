@@ -1,4 +1,4 @@
-# Baton 4: iPhone and iPad, the App Store
+# Baton 4: iPhone, iPad and Mac, the App Store
 
 **Goal.** The same game as an app for iPhone and iPad, tried in the simulator and on a real device, ready to be uploaded by the owner. No Objective-C and no Swift: the program is Rust.
 
@@ -6,6 +6,18 @@
 `docs/design/touch-and-android.md`, `xtask/src/platforms.rs`. Baton 3 is the model for everything around the store.
 
 ## State
+
+**29 December, 22:17: the app for iPhone and iPad is with Apple, "Waiting for Review".** After the approval it becomes public by itself, free of charge, in 174 countries. Then it stands at <https://apps.apple.com/app/id6853794463>; until that page
+opens for everybody, nobody calls it published. It is version 1.0.1. The holder of the developer account had signed our app and uploaded it with a key of their own on the same evening; the owner's login filled in the rest in App Store Connect.
+
+What that evening taught:
+
+- **Whoever fills in the entry with a key does not get to the end.** A key cannot answer *App Privacy*, and there are three new questions about the age. Without them there is no *Add for Review*, and the page does not say why. In the browser both take a minute (`store/ANSWERS.md`).
+- **The rights of a login.** *Admin* in App Store Connect is not enough to make certificates: with the account of a company that takes the tick *Access to Certificates, Identifiers & Profiles* in *Users and Access*. A key for the whole team can only be made by
+  the holder or an admin after the holder has asked for access once.
+- **Swords are weapons** for the age rating.
+
+**29 December: the Mac App Store is prepared, and nothing has been sent.** See [below](#the-mac-app-store).
 
 **27 December: the app exists, and it plays in the simulator.** Everything that can be done on Linux is done (part A below) and joined with the three languages. The owner said yes to GitHub's Macs at 16:05, as long as they are
 free. Run [52127578840](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840), from commit `d17017b`:
@@ -51,7 +63,8 @@ Apps built with the iOS **27** SDK do not start at all unless they use the *UISc
 | Description of the app, icon, start picture, privacy | `xtask/package/ios`; `tools/icons.py` draws the pictures again |
 | Building and packing, `cargo xtask ios [--simulator] [--fast] [--number N]` | `xtask/src/ios.rs` |
 | Playing by touch in the simulator, `node e2e/touch/play.mjs --app dist/ios-simulator/TheSpade.app` | `e2e/touch/simulator.mjs` |
-| Signing it for the store and sending it there, `cargo xtask ios-sign` | `xtask/src/ios_sign.rs` |
+| Signing it for the store and sending it there, `cargo xtask ios-sign` | `xtask/src/ios_sign.rs`, and what it shares with the Mac: `apple.rs` |
+| The app for the Mac App Store, `cargo xtask mac-store` | `xtask/src/mac_store.rs`, `.github/workflows/mac-store.yml` |
 | All of it on GitHub, started by hand | `.github/workflows/ios.yml` |
 
 Decided, with the reasons in the comments there:
@@ -125,9 +138,27 @@ APPLE_KEY_ID=… APPLE_ISSUER_ID=… cargo xtask ios-sign --profile TheSpade.mob
 
 Without `--send` nothing leaves the Mac; Apple's app *Transporter* (Mac App Store) can send the file as well. After some minutes the build appears in App Store Connect under *TestFlight*, and testers of the team get it at once.
 
-- **To check at the first run:** the job *Played in the simulator* prints `xcrun altool --help`. Apple calls `--upload-app`, which the command uses, older than `--upload-package`. If it is gone, `send` in `xtask/src/ios_sign.rs` is the place.
+- `altool` of Xcode 26.6 (read on 29 December): `--upload-package <file> --api-key <id> --api-issuer <id>`, the same for both apps (`Key::send` in `xtask/src/apple.rs`).
 - Every upload needs a higher number than the one before: the workflow takes the number of its run, by hand it is `cargo xtask ios --number`.
 - For a device on a cable: a certificate *Apple Development*, a profile *iOS App Development* that lists the device, and `get-task-allow` true. The command refuses such a profile, because the store does.
+
+### The Mac App Store
+
+`cargo xtask mac-store` turns the finished package for macOS (`dist/TheSpade-macos/`) into the app for the store: the same program that somebody has tried, without the server and the website, with the licences inside. It has to live in Apple's
+sandbox: there it sees only its own folder and game controllers. Without a profile the command signs in nobody's name, so that the app can be tried on that Mac; with one it makes `dist/TheSpade-macos.pkg`, and `--send` hands that to Apple.
+
+`gh workflow run mac-store.yml --ref main -f run=<a run of ci.yml>` does it on a Mac of GitHub and plays a little in the sandbox; `-f send=true` signs and sends as well. The unsigned app with its rights (`rights.plist`) lies at the run as
+*TheSpade-macos-store-unsigned*, for somebody who signs on a Mac of their own.
+
+| What the store wants | Where it is |
+|---|---|
+| No names of functions that macOS keeps for itself. The library for the window (`winit` 0.30.13) names two, for blurred windows, and in December 2026 Apple sent back other programs for them ([one](https://github.com/Zanttux/text3/issues/849), [another](https://github.com/alexiusacademia/tessel/issues/20)) | the game brings both names itself (`bins/thespade/src/blur.rs`), and `cargo xtask dist` refuses a program that still asks the system for one (`xtask/src/macos.rs`) |
+| The oldest system: 14.2, because the library for the sound names a function of that version. For an app without an Intel part Apple wants 12 or newer | `OLDEST` in `xtask/src/macos.rs`, `xtask/package/Info.plist` |
+| The sandbox, and nothing in it that the game does not need: USB and Bluetooth, for controllers | `rights_of` in `xtask/src/mac_store.rs` |
+| Two certificates instead of one: *Apple Distribution* for the app, *Mac Installer Distribution* for the package around it. A profile *Mac App Store Connect* for `thespade.adventures` | secrets of the environment `store`: `IOS_CERTIFICATE` and `IOS_CERTIFICATE_PASSWORD` (the first one is the same as for iPhone and iPad), `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD`, `MAC_PROFILE`; besides `APPLE_KEY`, `APPLE_KEY_ID` and `APPLE_ISSUER_ID` |
+| Pictures of 2880 × 1800 in each language | `store/pictures.mjs`, device `mac` |
+
+A certificate *Mac Installer Distribution* without a Mac: the same three commands as above, with the other kind at *Certificates*.
 
 ### B. With a Mac or the runner
 
@@ -138,7 +169,7 @@ Without `--send` nothing leaves the Mac; Apple's app *Transporter* (Mac App Stor
 ### C. The store page
 
 Written: `store/apple/{it,en-US,es-ES}/` holds name (30), subtitle (30), description (4 000), keywords (100) and what is new, and `python3 -I store/check.py` counts the letters. `store/ANSWERS.md` has the answers for
-age rating, privacy (*no data collected*), encryption (none) and the notes for the reviewer; trader in the EU: yes, the owner publishes the game as part of a business (27 December). The page about privacy is `store/PRIVACY.md`.
+age rating, privacy (*no data collected*), encryption (none) and the notes for the reviewer; trader in the EU: yes, the owner publishes the game as part of a business (27 December). **All of it stands in App Store Connect since 29 December.** The page about privacy is `store/PRIVACY.md`.
 
 Pictures: six for the iPhone (2868 × 1320, the largest display) and four for the iPad (2752 × 2064) in each language, no transparency. They are made and lie in `dist/store/apple/` of the main folder; `store/README.md`
 says how `store/pictures.mjs` makes them again.

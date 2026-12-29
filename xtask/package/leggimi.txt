@@ -49,6 +49,7 @@ LA PRIMA VOLTA
 [windows] - Se Windows chiede se thespade-server può comunicare in rete, consentilo per le reti private:
 [windows]   serve solo per giocare dagli altri computer di casa.
 [windows] - La prima volta può volerci un minuto, perché l'antivirus controlla il programma.
+[macos] - Il gioco vuole un Mac con processore Apple (M1 o più recente) e macOS 14.2 o più recente.
 [macos] - macOS blocca i programmi che non arrivano da uno sviluppatore registrato. Chiudi l'avviso, apri
 [macos]   Impostazioni di Sistema, poi Privacy e sicurezza, e in fondo alla pagina scegli "Apri comunque".
 [macos]   Vale sia per il gioco sia per il server.

@@ -1,0 +1,141 @@
+# The app for the Mac App Store: made out of the finished package for macOS, tried in the sandbox in which the store wants it to live, and, if somebody asks for it, signed and sent
+# to Apple. All work is done by `cargo xtask mac-store` and by e2e/tools/try-package.mjs, so whatever happens here can be repeated on any Mac with the same commands.
+#
+# Starts only by hand (Actions, Mac App Store, "Run workflow"). The Macs of GitHub cost nothing as long as the repository is public, except those whose name ends in `-large` or
+# `-xlarge`: never use them.
+#
+# Only the last job needs keys and certificates, and only if somebody asks for it: it sends the app to Apple in the name of the developer whose keys lie in the environment `store`
+# of this repository (plan/batons/4-app-store.md says which ones and how to get them).
+name: Mac App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'The number of a run of CI. Its package for macOS becomes the app'
+        type: string
+        required: true
+      patience:
+        description: 'How much longer to wait everywhere than on a computer with a graphics card'
+        type: string
+        default: '2'
+      send:
+        description: 'Sign the app and send it to App Store Connect. Needs the keys of a developer (plan/batons/4-app-store.md)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  # For the package of another run.
+  actions: read
+
+concurrency:
+  group: mac-store-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    # With this word a command also fails if it stands before a `|`.
+    shell: bash
+
+jobs:
+  app:
+    name: Tried in its sandbox
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          gh run download "$RUN" --name TheSpade-macos --dir package
+          tar -xf package/TheSpade-macos.tar.gz -C package
+      # The version and its parts are in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - run: cargo xtask mac-store --package package/TheSpade-macos --number ${{ github.run_number }}
+      # What the script says comes to the page of the run as well.
+      - name: Start it and play a little
+        env:
+          PATIENCE: ${{ inputs.patience }}
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          node e2e/tools/try-package.mjs package/TheSpade-macos artifacts/try --app "dist/mac-store/TheSpade Adventures.app" --patience "$PATIENCE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Pictures of the sandbox
+          path: artifacts/try
+      # For whoever signs it on a Mac of their own. The archive remembers which file is the program; the upload alone would forget it.
+      - run: tar -czf dist/TheSpade-macos-store-unsigned.tar.gz -C dist/mac-store .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TheSpade-macos-store-unsigned
+          path: dist/TheSpade-macos-store-unsigned.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  # Apart from the other one, so that the keys are never on a Mac that has started the game.
+  store:
+    name: Signed and sent to Apple
+    if: ${{ inputs.send }}
+    needs: app
+    runs-on: macos-26
+    timeout-minutes: 40
+    # Settings, Environments, store: the keys lie there, and whoever stands under "Required reviewers" is asked before every use.
+    environment: store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          gh run download "$RUN" --name TheSpade-macos --dir package
+          tar -xf package/TheSpade-macos.tar.gz -C package
+      # Before the keys come, because it compiles the libraries of strangers.
+      - run: rustup toolchain install && cargo build --package xtask
+      - name: Put the keys where Apple's tools look for them
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          MAC_PROFILE: ${{ secrets.MAC_PROFILE }}
+          APPLE_KEY: ${{ secrets.APPLE_KEY }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+        run: |
+          for name in IOS_CERTIFICATE IOS_CERTIFICATE_PASSWORD MAC_CERTIFICATE MAC_CERTIFICATE_PASSWORD MAC_PROFILE APPLE_KEY APPLE_KEY_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is missing in the environment store (plan/batons/4-app-store.md)"; exit 1; }
+          done
+          umask 077
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$APPLE_KEY" > ~/.appstoreconnect/private_keys/"AuthKey_$APPLE_KEY_ID.p8"
+          base64 --decode <<< "$MAC_PROFILE" > "$RUNNER_TEMP/store.provisionprofile"
+          # A keychain for this run alone. The whole Mac is gone after it.
+          keychain=$RUNNER_TEMP/store.keychain-db
+          lock=$(openssl rand -hex 24)
+          security create-keychain -p "$lock" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$lock" "$keychain"
+          # "Apple Distribution" signs the app, the same one as for iPhone and iPad, and "Mac Installer Distribution" the package around it.
+          for name in IOS_CERTIFICATE MAC_CERTIFICATE; do
+            password=${name}_PASSWORD
+            base64 --decode <<< "${!name}" > "$RUNNER_TEMP/certificate.p12"
+            security import "$RUNNER_TEMP/certificate.p12" -P "${!password}" -A -t cert -f pkcs12 -k "$keychain"
+            rm "$RUNNER_TEMP/certificate.p12"
+          done
+          security set-key-partition-list -S apple-tool:,apple: -k "$lock" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+      - env:
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+        run: cargo xtask mac-store --package package/TheSpade-macos --number ${{ github.run_number }} --profile "$RUNNER_TEMP/store.provisionprofile" --send

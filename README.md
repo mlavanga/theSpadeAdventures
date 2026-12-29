@@ -109,6 +109,7 @@ Without an SSH key at GitHub: `git clone https://github.com/mlavanga/theSpadeAdv
 | **A file to copy to another computer** | `cargo xtask dist --archive` | Makes the file of [Just play](#just-play-download-a-package) in `dist/` |
 | **The app for Android** | `cargo xtask android` | Makes `dist/TheSpade-android.apk`. It needs [a few tools of Android](#the-app-for-android) first |
 | **The app for iPhone and iPad** | `cargo xtask ios` | Makes `dist/TheSpade-ios-unsigned.ipa`, [only on a Mac](#the-app-for-iphone-and-ipad). Somebody registered with Apple has to sign it |
+| **The app for the Mac App Store** | `cargo xtask mac-store` | Only on a Mac: turns `dist/TheSpade-macos/` into the app that Apple wants, which lives in a sandbox. Somebody registered with Apple has to sign it ([how](plan/batons/4-app-store.md#the-mac-app-store)) |
 
 The first build fetches the right version of Rust by itself and compiles the whole engine: from ten minutes to more than half an hour. After that only what
 has changed is built again.
@@ -266,7 +267,8 @@ find nothing but what the package brings along. The server has to give out the g
 seconds as well, on a screen that nobody sees. If one of them ends too early or reports an error, the command fails.
 
 For Windows on Linux you need `rustup target add x86_64-pc-windows-gnu`, MinGW and `zip` (Fedora: `sudo dnf install mingw64-gcc zip`, Ubuntu:
-`sudo apt install gcc-mingw-w64-x86-64 zip`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac.
+`sudo apt install gcc-mingw-w64-x86-64 zip`). A package for macOS can only be made on a Mac, and it is for the processor of that Mac and
+for macOS 14.2 or newer.
 
 No registered developer has signed the programs. Windows and macOS warn at the first start; `README.txt` says where to click. A Windows with *Smart
 App Control* does not start them at all: play in the browser there, with the server on another computer. A package for Linux (x86-64) starts on
@@ -293,8 +295,8 @@ screen: the exact words help most. Then the table can say *played* instead of *n
 
 **macOS**
 
-Make the package on a Mac with `cargo xtask dist --archive`, or let the [workflow](.github/workflows/ci.yml) make it, for Macs with an Apple processor. Without a package go
-on with the browser.
+Make the package on a Mac with `cargo xtask dist --archive`, or let the [workflow](.github/workflows/ci.yml) make it, for Macs with an Apple processor and macOS 14.2 or
+newer. Without a package go on with the browser.
 
 1. Double-click `TheSpade-macos.tar.gz` and open the folder that appears.
 2. Double-click *TheSpade Adventures*. macOS blocks it. Close the message, open *System Settings*, *Privacy & Security* and choose *Open Anyway* at

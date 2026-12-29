@@ -5,6 +5,8 @@
 
 use bevy::app::AppExit;
 
+#[cfg(target_os = "macos")]
+mod blur;
 mod parts;
 
 fn main() -> AppExit {

@@ -7,7 +7,9 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::native::{GAME, SERVER, System, Target};
-use crate::{android, anonymous, archive, files, guide, licences, linux, proc, site, trial, web, windows};
+use crate::{
+    android, anonymous, apple, archive, files, guide, licences, linux, macos, proc, site, trial, web, windows,
+};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -56,7 +58,11 @@ pub fn run(args: &Args) -> Result<()> {
         let needs = match target.system {
             System::Windows => windows::check(program, is_server)?,
             System::Linux if target.triple() == linux::TRIPLE => linux::check(program)?,
-            System::Linux | System::Macos => continue,
+            System::Linux => continue,
+            System::Macos => {
+                macos::check(program)?;
+                continue;
+            }
         };
         println!("needs only what every {} has: {needs}", target.system.name());
     }
@@ -102,9 +108,9 @@ pub fn run(args: &Args) -> Result<()> {
     Ok(())
 }
 
-const LICENCES: &str = "licenze";
+pub const LICENCES: &str = "licenze";
 /// On macOS a program with a window is a folder of its own.
-const APP: &str = "TheSpade Adventures.app";
+pub const APP: &str = "TheSpade Adventures.app";
 /// Bundle for WebGPU, which only the gate G5 builds so far: the page does not know it yet.
 const UNUSED: [&str; 1] = ["gpu"];
 /// How to start, in each language of the game. Lines for one system only begin with its name.
@@ -163,8 +169,9 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     anonymous::hide_account(&program)?;
     site::copy_assets(root, &assets)?;
     if system == System::Macos {
-        let info = INFO.replace("{version}", env!("CARGO_PKG_VERSION"));
-        files::write(&game.with_file_name("Info.plist"), info)?;
+        // Where there is no Xcode the game starts all the same: only the store asks with what it was made.
+        let made_with = apple::Xcode::ask("macosx").unwrap_or_default();
+        files::write(&game.with_file_name("Info.plist"), info(&made_with))?;
         files::write(&assets.with_file_name(ICON.0), ICON.1)?;
     }
 
@@ -197,6 +204,13 @@ fn pack(root: &Path, built: &Built, system: System, folder: &Path) -> Result<()>
     files::create_folder(&licences)?;
     files::copy(&root.join("LICENSE-NOTICE.md"), &licences.join("thespade.md"))?;
     files::copy(&root.join("assets").join("LICENSES.md"), &licences.join("risorse.md"))
+}
+
+/// The description of the app without anything left open.
+fn info(made_with: &apple::Xcode) -> String {
+    let info = made_with.describe(INFO);
+    info.replace("{version}", env!("CARGO_PKG_VERSION"))
+        .replace("{oldest}", macos::OLDEST)
 }
 
 /// Takes the names of all functions out of the programs: a third of the game, and no player needs them. For macOS the compiler leaves them out,

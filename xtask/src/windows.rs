@@ -141,11 +141,11 @@ fn has_icon(bytes: &[u8], resources: usize) -> Option<bool> {
     Some((0..kinds).any(|kind| u32(bytes, resources + 16 + 8 * kind) == Some(ICON)))
 }
 
-fn u16(bytes: &[u8], at: usize) -> Option<usize> {
+pub fn u16(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?).into())
 }
 
-fn u32(bytes: &[u8], at: usize) -> Option<usize> {
+pub fn u32(bytes: &[u8], at: usize) -> Option<usize> {
     u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?)
         .try_into()
         .ok()
