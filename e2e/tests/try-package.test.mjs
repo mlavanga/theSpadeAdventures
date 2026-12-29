@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -181,6 +183,22 @@ test('in Safari somebody clicks into the page before the first key, and nobody p
   // Whoever has a way of their own in a browser goes it.
   const { said } = await trialInTheBrowser({ hasWayOfItsOwn: true })
   assert.deepEqual(said.filter(line => line.startsWith('browser: ')).map(line => line.split(' ')[1]), ['mine', 'closed,'])
+})
+
+test('a Mac can take the next Safari instead of its own, and finds the right one of the two', { skip }, async () => {
+  const [usual, next] = [undefined, { safari: 'Safari Technology Preview' }].map(options => handsOf('darwin', 'package', options))
+  assert.deepEqual(usual.browse('http://127.0.0.1:1/'), ['open', '-a', 'Safari', 'http://127.0.0.1:1/'])
+  assert.deepEqual(next.browse('http://127.0.0.1:1/'), ['open', '-a', 'Safari Technology Preview', 'http://127.0.0.1:1/'])
+  // A Mac cuts the name of a program after 16 letters, so only its path is sure. Two programs called like that stand for the two browsers.
+  const started = ['Safari', 'Safari Technology Preview'].map(name =>
+    spawn(process.execPath, ['-e', 'console.log("here"); setTimeout(() => {}, 60_000)'], { argv0: `/Applications/${name}.app/Contents/MacOS/${name}`, stdio: ['ignore', 'pipe', 'ignore'] }))
+  try {
+    await Promise.all(started.map(({ stdout }) => once(stdout, 'data')))
+    const find = ({ browser: [program, ...words] }) => spawnSync(program, words, { encoding: 'utf8' }).stdout.trim().split('\n').map(Number)
+    assert.deepEqual([usual, next].map(hands => find(hands).filter(id => started.some(({ pid }) => pid === id))), started.map(({ pid }) => [pid]))
+  } finally {
+    for (const program of started) program.kill()
+  }
 })
 
 test('Windows and macOS have hands for every key of the way, and Linux says what it has instead', () => {

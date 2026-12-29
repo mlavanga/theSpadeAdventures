@@ -67,9 +67,9 @@ const clickOnAMac = id => `
 
 /**
  * What each system calls the programs, and how it is asked for a picture, a key and the end of a program. Every answer is a command with its words.
- * Linux has a trial of its own: `cargo xtask dist`.
+ * `safari` is the browser of a Mac: its own, or the next one, *Safari Technology Preview*. Linux has a trial of its own: `cargo xtask dist`.
  */
-export function handsOf(platform, folder) {
+export function handsOf(platform, folder, { safari = 'Safari' } = {}) {
   if (platform === 'win32') {
     const windows = (...words) => ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(HERE, 'windows.ps1'), ...words.map(String)]
     return {
@@ -95,10 +95,10 @@ export function handsOf(platform, folder) {
         : ['osascript', ...front(id), ...event(`key code ${KEYS[key].mac}`)],
       click: id => ['osascript', '-l', 'JavaScript', '-e', clickOnAMac(id)],
       close: id => ['osascript', ...front(id), ...event('keystroke "q" using command down')],
-      browse: url => ['open', '-a', 'Safari', url],
+      browse: url => ['open', '-a', safari, url],
       wayInABrowser: WAY_IN_SAFARI,
       // `open` only passes the wish on.
-      browser: ['pgrep', '-x', 'Safari'],
+      browser: ['pgrep', '-f', `/${safari}.app/Contents/MacOS/${safari}`],
       signatures: ['TheSpade Adventures.app', 'thespade-server'].map(name => ['codesign', '--verify', '--strict', '--verbose=2', join(folder, name)]),
     }
   }
@@ -265,14 +265,16 @@ export async function tryBrowser({ hands, results, patience, say, way = hands.wa
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { patience: { type: 'string', default: '1' } } })
-  if (positionals.length !== 2 || !(Number(values.patience) > 0)) throw new Error('Usage: node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N]')
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { patience: { type: 'string', default: '1' }, safari: { type: 'string' } } })
+  if (positionals.length !== 2 || !(Number(values.patience) > 0)) {
+    throw new Error('Usage: node e2e/tools/try-package.mjs <folder of the package> <folder for the results> [--patience N] [--safari "Safari Technology Preview"]')
+  }
   const [folder, results] = positionals.map(path => resolve(path))
   mkdirSync(results, { recursive: true })
   rmSync(join(results, 'server.txt'), { force: true })
   const begin = Date.now()
   const say = text => console.log(`[${String(Math.round((Date.now() - begin) / 1000)).padStart(4)} s] ${text}`)
-  const hands = handsOf(process.platform, folder)
+  const hands = handsOf(process.platform, folder, { safari: values.safari })
   const damaged = trySignatures({ hands, say })
   const { failure, stop } = await startServer({ program: hands.server, results, data: empty(join(results, 'data')), say })
   await stop()

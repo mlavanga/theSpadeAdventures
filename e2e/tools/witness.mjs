@@ -1,7 +1,9 @@
 // Looks into browsers of a computer that nobody here has, after a trial there (try-package.mjs) has shown that the game cannot be seen: what does the game draw,
 // what does the browser show, and what does it complain about?
 //
-//   node e2e/tools/witness.mjs <folder of the package> <folder for the results> [--in safari,chrome,iphone] [--patience N] [--play MINUTES]
+//   node e2e/tools/witness.mjs <folder of the package> <folder for the results> [--in safari,preview,chrome,iphone] [--patience N] [--play MINUTES]
+//
+// `preview` is Safari Technology Preview, the next Safari. It has to be there already: `brew install --cask safari-technology-preview`.
 //
 // It stands between the browser and the server of the package and puts a script into the page (witness/page.js), so the browser needs no preparation. First comes a page
 // with a few words, then one with a canvas and one with canvases of every kind (witness/plain.html): if they cannot be seen, it is not the game. Then comes the game: every call
@@ -250,19 +252,22 @@ function run([program, ...words], timeout = 60_000) {
   return stdout
 }
 
-const processOf = name => Number(run(['pgrep', '-x', name]).split('\n')[0])
+const firstOf = words => Number(run(words).split('\n')[0])
+const processOf = name => firstOf(['pgrep', '-x', name])
 
 /** What `hands` names, a command with its words, as something that can be done. */
 const doing = words => async () => { run(words) }
 
+/** Safari or the next one, whichever the hands of a Mac know. */
+const inSafari = hands => ({
+  open: url => run(hands.browse(url)), picture: file => run(hands.picture(file)),
+  press: (key, hold) => doing(hands.press(key, hold, firstOf(hands.browser))), click: () => hands.click(firstOf(hands.browser)),
+})
+
 /** How each browser is opened, photographed and played. */
 const BROWSERS = {
-  safari(hands) {
-    return {
-      open: url => run(hands.browse(url)), picture: file => run(hands.picture(file)),
-      press: (key, hold) => doing(hands.press(key, hold, processOf('Safari'))), click: () => hands.click(processOf('Safari')),
-    }
-  },
+  safari: inSafari,
+  preview: (hands, profile, folder) => inSafari(handsOf('darwin', folder, { safari: 'Safari Technology Preview' })),
   chrome(hands, profile) {
     const program = process.platform === 'darwin' ? ['open', '-na', 'Google Chrome', '--args'] : ['google-chrome']
     // Without the pretended keychain it asks for the password of the real one before it opens any page.
@@ -309,7 +314,7 @@ async function main() {
     const witness = await startWitness({ onward: `http://127.0.0.1:${port}`, results })
     try {
       if (failure) throw new Error(`the server: ${failure}`)
-      const unseen = await lookInto({ name, ...BROWSERS[name](hands, join(data, name)), witness, results, patience: Number(values.patience), play: Number(values.play), say })
+      const unseen = await lookInto({ name, ...BROWSERS[name](hands, join(data, name), folder), witness, results, patience: Number(values.patience), play: Number(values.play), say })
       say(unseen.length ? `${name}: CANNOT BE SEEN: ${unseen}` : `${name}: the game can be seen`)
       if (unseen.length) process.exitCode = 1
     } catch (error) {
