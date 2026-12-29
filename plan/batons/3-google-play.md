@@ -27,16 +27,20 @@ declarations, to a key made by Google, and to "public automatically" after the r
 cannot be taken away; the console's own data call the app *permanently private*. It was so from the moment it was created. A second entry, made on 29 December in the same way (`thespade.adventures.game`, nothing uploaded), is private too. Google never
 makes such an app public, and never gives a package name again: **both names are used up**. The third name, chosen by the owner on 29 December: **`thespade.adventures.app`**.
 
-**The cause:** the login with which both were made counts as an admin on the page *Users and permissions*, but the console does not give it the rights of one. The page that starts the console carries a list of rights for the whole account; there it has
-`CAN_CREATE_DASHER_APPS` (private apps of an organisation), and it lacks `CAN_ACT_AS_ADMIN`, `CAN_SEE_ALL_APPS` and `CAN_MANAGE_DRAFT_APPS_GLOBAL`. Google does not document that this makes new apps private; it fits everything that was seen.
-`artifacts/full/store/console/rights-now.js` reads the list again. So the next steps are:
+**The cause:** the login with which both were made is called an admin on the page *Users and permissions*, but Google does not give it the rights of one. The program of the form *Create app* holds the rule: a login with `CAN_CREATE_DASHER_APPS`
+(apps for one organisation) and without `CAN_MANAGE_DRAFT_APPS_GLOBAL` gets a private app, and the form then leaves out the questions *App or game* and *Free or paid*. This login has the first right and lacks the second.
+`artifacts/full/store/console/rights-now.js` reads its rights again.
 
-1. **The owner of the developer account makes this login an admin** (*Users and permissions* → the login → *Account permissions*). When `rights-now.js` shows it, create the app: `TheSpade Adventures`, `thespade.adventures.app`, Italian, game, free.
+**No right turns a private app into a public one.** Google's help: "If you want your app to be publicly available, you will need to publish a new app with a different package name." In the console the lock hangs on a mark of the app
+(`permanentlyPrivateApp`), not on the login. So the next steps are:
+
+1. **The owner of the developer account makes this login an admin** (*Users and permissions* → the login → *Make this user an account admin*); asked on 29 December. Then open *Create app*, and go on **only if it asks *App or game* and *Free or paid***:
+   `TheSpade Adventures`, `thespade.adventures.app`, Italian, game, free. If the two questions are missing, stop: the name would be lost.
 2. **Before anything is uploaded** look at *Managed Google Play*: a public app says "Your app is publicly available on Google Play". If it names an organisation instead, stop and ask Google (*Help* in the console).
 3. The bundle under the new name: `cargo xtask android --bundle --bundle-name <name>`. It differs from the published one only in its description, its list of resources and its signature. The `.apk` on GitHub keeps `thespade.adventures`, so a phone can have both,
    each with its own saved games.
 4. All answers, texts and pictures once more as on 27 December (`store/ANSWERS.md`), send it for review, and **open the public page without an account** before anybody calls it published.
-5. Then unpublish the private entry (*Advanced settings → App availability*), and put the address of the public page into `README.md`.
+5. Then unpublish the private entry (*Advanced settings → App availability*; "Some apps can be deleted once they're unpublished": deleting needs a yes of the owner), and put the address of the public page into `README.md`.
 
 **How the console was used** (tools in `artifacts/full/store/console`, not in git): the owner ticks *Allow remote debugging for this browser instance* in `chrome://inspect/#remote-debugging`, then `playwright-cli attach
 --cdp=remote-debugging://chrome --session=play`, and the owner clicks *Allow*. Only the tab of the console, nothing else. What it taught:
