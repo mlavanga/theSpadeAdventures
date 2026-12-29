@@ -27,9 +27,11 @@ declarations, to a key made by Google, and to "public automatically" after the r
 cannot be taken away; the console's own data call the app *permanently private*. It was so from the moment it was created. A second entry, made on 29 December in the same way (`thespade.adventures.game`, nothing uploaded), is private too. Google never
 makes such an app public, and never gives a package name again: **both names are used up**. The third name, chosen by the owner on 29 December: **`thespade.adventures.app`**.
 
-Why both were private from the start is not proven. The account has other apps that are public, and the access with which both entries were made does not see those apps. So the next steps are:
+**The cause:** the login with which both were made counts as an admin on the page *Users and permissions*, but the console does not give it the rights of one. The page that starts the console carries a list of rights for the whole account; there it has
+`CAN_CREATE_DASHER_APPS` (private apps of an organisation), and it lacks `CAN_ACT_AS_ADMIN`, `CAN_SEE_ALL_APPS` and `CAN_MANAGE_DRAFT_APPS_GLOBAL`. Google does not document that this makes new apps private; it fits everything that was seen.
+`artifacts/full/store/console/rights-now.js` reads the list again. So the next steps are:
 
-1. **The owner of the developer account creates the entry**, signed in as the owner: *Create app*, `TheSpade Adventures`, the new package name, Italian, game, free.
+1. **The owner of the developer account makes this login an admin** (*Users and permissions* → the login → *Account permissions*). When `rights-now.js` shows it, create the app: `TheSpade Adventures`, `thespade.adventures.app`, Italian, game, free.
 2. **Before anything is uploaded** look at *Managed Google Play*: a public app says "Your app is publicly available on Google Play". If it names an organisation instead, stop and ask Google (*Help* in the console).
 3. The bundle under the new name: `cargo xtask android --bundle --bundle-name <name>`. It differs from the published one only in its description, its list of resources and its signature. The `.apk` on GitHub keeps `thespade.adventures`, so a phone can have both,
    each with its own saved games.
