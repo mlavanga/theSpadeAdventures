@@ -16,7 +16,7 @@ ignores.
 | Windows 10 or 11 | download or copy `TheSpade-windows.zip`, *Extract All*, double click on `thespade` or `thespade-server` |
 | Phone or tablet with Android 9 or newer and Vulkan | since 29 December from [Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app). Without it: open <https://github.com/mlavanga/theSpadeAdventures/releases/latest> on the device and tap the `.apk`, or with a cable `adb install -r dist/TheSpade-android.apk`. All ways: `docs/PHONE.md` |
 | Mac with an Apple processor | `dist/TheSpade-macos.tar.gz`, made and tried on a Mac at GitHub: unpack, double click on *TheSpade Adventures*, then *System Settings, Privacy & Security, Open Anyway*. It is not in the public release, by the owner's decision |
-| iPhone, iPad | with Apple for review since 29 December, and in the App Store by itself after that. The file is made on a Mac at GitHub (`dist/TheSpade-ios-unsigned.ipa`), and a registered developer signs it: `plan/batons/4-app-store.md` |
+| iPhone, iPad | with Apple for review since 29 December (sent again on the 30th with the recording and the answers that Apple wanted), and in the App Store by itself after that. The file is made on a Mac at GitHub (`dist/TheSpade-ios-unsigned.ipa`), and a registered developer signs it: `plan/batons/4-app-store.md` |
 | From the source, on every system | `README.md`, *Build it yourself* |
 
 ## What the game is

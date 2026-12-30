@@ -7,7 +7,19 @@
 
 ## State
 
-**29 December, 22:17: the app for iPhone and iPad is with Apple, "Waiting for Review".** After the approval it becomes public by itself, free of charge, in 174 countries. Then it stands at <https://apps.apple.com/app/id6853794463>; until that page
+**30 December, 11:25: the app for iPhone and iPad is with Apple again, "Waiting for Review".** The first answer came at 5:16, seven hours after sending: *Guideline 2.1, Information Needed, New App Submission*. It names no fault. Apple asks this
+of new apps, so expect it for the Mac as well:
+
+- **Seven answers**, as a reply and in the notes for the reviewer. They are in `store/apple/review.txt` and `review-mac.txt`; the second one is already in the page of the Mac version.
+- **A recording of the screen of a real device with the newest system, which begins with the start of the app and shows how one plays.** A simulator does not count, and nobody passes one off as a device. What Apple has is 34 seconds
+  from a tester's iPhone 16 Pro Max. Its weak points, all but the last one told to Apple: iOS 27.2.1 while 27.3.1 was the newest, the game had been running before, so there is no title and no choice of a hero, and there is neither a vine nor a fight
+  in it. **If Apple asks again**, record anew: update the device, close the game, start the recording, then title, *New Game*, hero, *Easy*, a vine ladder, a vine, a fight, the map. Send the file as a document, because messengers shrink videos
+  (this one arrived with 288 × 640 pixels). It must not show anybody's messages.
+- After changes: *Update Review* on the page of the version, and only then does *Resubmit to App Review* wake up in the submission.
+- **The page of a version has a new first tab, *Header and Search Results***, which was empty and made the whole page look as if it had no pictures. Header, search picture and the medium iPhone are filled now in all three languages
+  (`store/README.md`). Look at the corners of such a picture in full size: the first one had a scrap of the display in it.
+
+**29 December, 22:17: the app for iPhone and iPad was with Apple for the first time.** After the approval it becomes public by itself, free of charge, in 174 countries. Then it stands at <https://apps.apple.com/app/id6853794463>; until that page
 opens for everybody, nobody calls it published. It is version 1.0.1. The holder of the developer account had signed our app and uploaded it with a key of their own on the same evening; the owner's login filled in the rest in App Store Connect.
 
 What that evening taught:
@@ -18,7 +30,10 @@ What that evening taught:
 - **Swords are weapons** for the age rating.
 - **Pictures of the first language stand in for all others.** The page then shows them there as well and counts "0 of 10": every language wants its own upload, and only that number tells whether it has had it.
 
-**29 December: the Mac App Store is prepared, and nothing has been sent.** The page of the version for macOS (1.0.2) is filled in: texts and eight pictures in each language, contact, release by itself. Only the app is missing. See [below](#the-mac-app-store).
+**The Mac App Store is prepared, and nothing has been sent.** The page of the version for macOS (1.0.2) is filled in: texts and eight pictures in each language, contact, release by itself. The app passed its trial in the sandbox on 29 December
+(run [52621620659](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52621620659): it plays, saves, closes, and asks for no permission). **Only the signature is missing.** The owner's login is *Admin*, and App Store Connect shows the tick for
+certificates; developer.apple.com still answers "You currently don't have access to this membership resource. Contact your team's Account Holder" (last asked on 30 December, 11:25, also after a new sign-in). So either the holder takes the right away and gives
+it again, or whoever signed the app for iPhone signs this one: *On a Mac of the developer*, [below](#the-mac-app-store).
 
 **27 December: the app exists, and it plays in the simulator.** Everything that can be done on Linux is done (part A below) and joined with the three languages. The owner said yes to GitHub's Macs at 16:05, as long as they are
 free. Run [52127578840](https://github.com/mlavanga/theSpadeAdventures/actions/runs/52127578840), from commit `d17017b`:

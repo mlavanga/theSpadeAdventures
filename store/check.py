@@ -24,4 +24,14 @@ for store, limits in LIMITS.items():
             is_good = len(one) == len(other) and sum(a != b for a, b in zip(one, other)) == 1
             wrong += not is_good
             print(f'{"ok   " if is_good else "WRONG"} {store}/{folder.name}: both descriptions differ in the line about the controls only')
+# What Apple asks about a new app. The same text goes into the notes for the reviewer and, with a greeting, into an answer; both hold 4000 letters.
+one, other = [(here / 'apple' / f'{name}.txt').read_text().strip().split('\n\n') for name in ('review', 'review-mac')]
+for name, parts in (('review', one), ('review-mac', other)):
+    length = len('\n\n'.join(parts))
+    is_good = [part.split('.')[0] for part in parts] == [str(n + 1) for n in range(7)] and length <= 3700
+    wrong += not is_good
+    print(f'{"ok   " if is_good else "WRONG"} apple/{name}: {length} of 3700, {len(parts)} answers')
+is_good = [n + 1 for n, (a, b) in enumerate(zip(one, other)) if a != b] == [1, 3]
+wrong += not is_good
+print(f'{"ok   " if is_good else "WRONG"} apple: both answers to the reviewer differ in the recording and the controls only')
 sys.exit(1 if wrong else 0)

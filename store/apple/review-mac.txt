@@ -1,0 +1,28 @@
+1. SCREEN RECORDING
+The app can be tried at once, without any account. There is no account registration or login, no user-generated content and no paid content, so nothing of that kind can be shown.
+
+2. PURPOSE AND AUDIENCE
+TheSpade Adventures is a single-player third-person adventure with role-playing elements. The player chooses one of four heroes, swings from vine to vine through a giant forest, helps the people of a hanging village, fights spiders, trolls and machines, and looks for three Ancient Seeds that wake the Heart of the Forest again. It is entertainment for teenagers and adults who like action adventures (rated 13+). Its value: a complete adventure that is free and plays offline, without ads, purchases, account or data collection. Three difficulty levels, larger texts and a calm camera help beginners and players who get motion sick.
+
+3. HOW TO USE IT
+No setup, no login, no sample files.
+- Press Enter to start, New Game, choose a hero, Easy.
+- The game speaks the language of the Mac: English, Italian or Spanish. Options > Language changes it.
+- Click on the ground to run there, on an enemy to attack it, on a person to talk. Turn the camera with a right-click and drag, or hold Alt and drag on a trackpad.
+- Enter attacks, grabs a vine, lets go and talks. The keys for dodging, superpowers and healing stand on the screen beside their symbols, and Options > Keys changes them.
+- Vines: click a vine ladder to climb it, click a flowering vine to grab it, and let go when it swings forward.
+- Click the golden marker on the compass at the top: the hero runs to the next goal alone. The first fight comes after about one minute.
+- M opens the map, Esc pauses. The game is saved on the Mac by itself.
+The app runs in the sandbox without any further entitlement.
+
+4. EXTERNAL SERVICES
+None. The app does not use the network: no servers, data providers, authentication, payment processors, analytics, advertising or AI services.
+
+5. REGIONAL DIFFERENCES
+None. Features and content are the same in all regions. Only the language differs, and the player can choose it.
+
+6. REGULATED INDUSTRY, THIRD-PARTY MATERIAL
+The app does not belong to a regulated industry and contains no protected third-party material. Story, world, creatures, sounds and music were made for this game. Material by others is free to use: base bodies and movements of the human figures (Quaternius, CC0 1.0), photographs of surfaces and plants (Poly Haven, CC0 1.0) and the font Cantarell (SIL Open Font License 1.1). Sources and licences: https://github.com/mlavanga/theSpadeAdventures/blob/main/assets/LICENSES.md
+
+7. IN-APP PURCHASES
+None. The app is free, and nothing in it has to be bought.

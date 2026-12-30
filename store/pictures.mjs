@@ -40,6 +40,11 @@ const DEVICES = {
     store: 'apple', points: [956, 440], density: 3, // 2868 x 1320
     scenes: ['swing', 'mapinguari', 'heroes', 'water', 'colosso', 'village'],
   },
+  // The iPhones of most people. Without pictures of its own App Store Connect shows those of the large one there, pale and as "0 of 10".
+  'iphone-medium': {
+    store: 'apple', points: [874, 402], density: 3, // 2622 x 1206
+    scenes: ['swing', 'mapinguari', 'heroes', 'water', 'colosso', 'village'],
+  },
   ipad: {
     store: 'apple', points: [1376, 1032], density: 2, // 2752 x 2064
     scenes: ['swing', 'mapinguari', 'heroes', 'water'],
@@ -64,7 +69,7 @@ const LANGUAGES = {
  *   game     what differs from `gameOf` in the saved game with which it begins; without it the scene is in the main menu
  *   play     leads to the moment and stops the time there
  *   look     where the camera looks then: `yaw` in degrees (0 south, 90 east, 180 north, -90 west) or `beside` the way to the enemy (to the left),
- *            and `down`. `looks`: what is different on one of the screens
+ *            and `down`. `looks`: what is different on one kind of screens: `iphone` counts for both of them
  *   open     opens the page that is shown. If it returns a function, that one waits for the best moment of the picture on a screen
  *
  * Angles and places are those of assets/data/world.ron: x runs to the east and z to the south, in metres. The light comes from the north-west.
@@ -90,7 +95,7 @@ const SCENES = [
       await player.choose('menu-nuova', 'the four heroes', isIn('CharacterSelect'))
       const opened = Date.now()
       // The second weapon looks better in her hands. On the iPhone its row is at the edge of the list, half faded out, so there it is the first one.
-      return device => untilFace(opened, device === 'iphone' ? 1 : 2)
+      return device => untilFace(opened, kindOf(device) === 'iphone' ? 1 : 2)
     },
   },
   {
@@ -124,16 +129,35 @@ const SCENES = [
   },
 ]
 
+/** Two devices are of one kind if their names begin alike. */
+const kindOf = device => device.split('-')[0]
+
 /**
- * The banner of Google Play, without words: a scene as above, but the camera stands farther away. It is a part of the picture of a very large screen, on
- * which the display keeps to the edges. `cut`: left, top and width of that part. Google may cut the edges off and lay a button over the middle, so the
- * heroine is in the left third.
+ * The wide pictures without words, the same for all languages: scenes as above, but the camera stands farther away. Each is a part of the picture of a
+ * very large screen, on which the display keeps to the edges. `cut`: left, top and width of that part.
+ *
+ * Google may cut the edges off its banner and lay a button over the middle, so the heroine is in the left third. Apple cuts the sides off, more or less
+ * of them on every device, so the heroine is in the middle: 1646 x 661 pixels of the header and 1084 x 515 of the other one are always seen.
  */
-const BANNER = {
-  game: { hero: 'iara' },
-  play: player => swing(player, { vine: [-53, 250], towards: -150, far: 4.2 }),
-  look: { yaw: -60, down: 14 },
-  points: [2560, 1440], density: 1, cut: [516, 172, 2040], size: [1024, 500],
+const WIDE = {
+  'google/banner.png': {
+    game: { hero: 'iara' },
+    play: player => swing(player, { vine: [-53, 250], towards: -150, far: 4.2 }),
+    look: { yaw: -60, down: 14 },
+    points: [2560, 1440], density: 1, cut: [516, 172, 2040], size: [1024, 500],
+  },
+  'apple/header.png': {
+    game: { hero: 'iara' },
+    play: player => swing(player, { vine: [-53, 250], towards: -150, far: 4.2 }),
+    look: { yaw: -60, down: 14 },
+    points: [3840, 2160], density: 1, cut: [0, 250, 3840], size: [3840, 1646],
+  },
+  'apple/search.png': {
+    game: { hero: 'iara' },
+    play: player => swing(player, { vine: [-53, 250], towards: -150, far: 3.7 }),
+    look: { yaw: -60, down: 14 },
+    points: [2880, 1620], density: 1, cut: [480, 190, 1920], size: [1920, 1280],
+  },
 }
 
 /** The icon for Google Play: the drawings of the app, and this square of their 108 units, as for the icon of the App Store. */
@@ -625,7 +649,7 @@ async function shoot(game, scene, language, wanted) {
   await scene.play?.(player)
   const best = await scene.open?.(player)
   for (const { device, file } of wanted) {
-    await pose(player, DEVICES[device], scene.look && { ...scene.look, ...scene.looks?.[device] })
+    await pose(player, DEVICES[device], scene.look && { ...scene.look, ...scene.looks?.[kindOf(device)] })
     mkdirSync(dirname(file), { recursive: true })
     await best?.(device)
     await driver.picture(file)
@@ -633,16 +657,16 @@ async function shoot(game, scene, language, wanted) {
   await freeze(player, false)
 }
 
-/** Plays the scene of the banner and cuts it out of a very large picture. */
-async function drawBanner(game, file, banner = BANNER) {
+/** Plays the scene of a wide picture and cuts that out of the picture of a very large screen. */
+async function drawWide(game, file, wide) {
   const { player, driver, page } = game
   await driver.show(PLAY)
-  await begin(game, gameOf(banner.game))
-  await banner.play(player)
-  await pose(player, banner, banner.look)
+  await begin(game, gameOf(wide.game))
+  await wide.play(player)
+  await pose(player, wide, wide.look)
   mkdirSync(dirname(file), { recursive: true })
   await driver.picture(file)
-  await cutOut(page, file, banner)
+  await cutOut(page, file, wide)
   await freeze(player, false)
 }
 
@@ -738,7 +762,8 @@ const USAGE = `Usage: node store/pictures.mjs [options]
   --web FOLDER       website with the test hooks (default: dist/e2e, which cargo xtask e2e builds)
   --server PROGRAM   thespade-server (default: target/release/thespade-server)
   --out FOLDER       default: dist/store
-  --only PATH,PATH   only what has a path that begins like this: google, google/en-US/phone, apple/it, google/icon, google/banner
+  --only PATH,PATH   only what has a path that begins like this: google, google/en-US/phone, apple/it, google/icon, google/banner,
+                     apple/header, apple/search
   --scene NAME       only this scene, by name or number: ${SCENES.map(({ name }, i) => `${i + 1} ${name}`).join(', ')}
   --visible          show the window instead of hiding it`
 
@@ -751,7 +776,7 @@ const PICTURES = [
       most: store === 'google' ? 8 * MEGABYTE : Infinity,
     })))),
   { path: 'google/icon.png', size: [ICON.size, ICON.size], hasAlpha: true, most: MEGABYTE },
-  { path: 'google/banner.png', size: BANNER.size, most: 8 * MEGABYTE },
+  ...Object.entries(WIDE).map(([path, { size }]) => ({ path, size, most: path.startsWith('google') ? 8 * MEGABYTE : Infinity })),
 ]
 
 /** What a picture is, and what is wrong with it: what the store would not like, or that it is older than this run because its scene has failed now. */
@@ -807,7 +832,7 @@ async function main() {
       }
     }
     const find = path => wanted.find(picture => picture.path === path)
-    if (find('google/banner.png')) await make('banner', () => drawBanner(game, find('google/banner.png').file))
+    for (const [path, wide] of Object.entries(WIDE)) if (find(path)) await make(path, () => drawWide(game, find(path).file, wide))
     if (find('google/icon.png')) await make('icon', () => drawIcon(game.page, find('google/icon.png').file))
     const sheetOf = ({ path }) => path.split('/').slice(0, 2).join('-')
     for (const name of new Set(wanted.filter(({ scene }) => scene).map(sheetOf))) {

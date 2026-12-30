@@ -1,7 +1,7 @@
 # Pictures for Google Play and the App Store
 
-`store/pictures.mjs` makes them all out of the running game: eight scenes in Italian, English and Spanish, in the five sizes that the stores want,
-besides icon and banner for Google. Fingers play each scene in a hidden Chrome, the time of the forest stands still at the right moment, and that
+`store/pictures.mjs` makes them all out of the running game: eight scenes in Italian, English and Spanish, in the six sizes that the stores want,
+besides three wide pictures without words, and the icon for Google. Fingers play each scene in a hidden Chrome, the time of the forest stands still at the right moment, and that
 moment is photographed in every size. Nothing is painted over.
 
 ```sh
@@ -24,8 +24,11 @@ node store/pictures.mjs --web dist/e2e --server target/release/thespade-server -
 | `google/icon.png` | 512 × 512, 32 bits | *App icon* |
 | `google/banner.png` | 1024 × 500 | *Feature graphic*, the same one for all languages |
 | `apple/<language>/iphone/` | 2868 × 1320 | *iPhone*, the largest display (6.9") |
+| `apple/<language>/iphone-medium/` | 2622 × 1206 | *iPhone*, the medium display (6.1" and 6.3"). Without them the page shows those of the large one there, pale and as "0 of 10" |
 | `apple/<language>/ipad/` | 2752 × 2064 | *iPad*, 13" |
 | `apple/<language>/mac/` | 2880 × 1800 | *Mac*, in the version for macOS. The display shows keys there, not buttons for the thumbs |
+| `apple/header.png` | 3840 × 1646 | Tab *Header and Search Results*, *Header*: above the page of the app since iOS 27. The same one for all languages, but every language wants it uploaded |
+| `apple/search.png` | 1920 × 1280 | The same tab, *Search Results*. That slot takes other sizes than the header: open it first |
 
 The number at the beginning of a name is the order in the store. People see the first two or three.
 

@@ -56,9 +56,11 @@ What came out: 12 in Europe (PEGI, USK), in Brazil, South Korea and the rest of 
 | Where | Everywhere but in China mainland, which wants papers of its own |
 | *iPhone and iPad Apps on Apple Silicon Macs*, *Apple Vision Pro* | Both off: nobody has tried the app there, and the Mac gets an app of its own |
 | Release | By itself after the review (decision of the owner, 29 December 2026) |
-| Pictures | Real ones for each screen and each language. Pictures of an iPhone with black bars around them are refused for the iPad |
+| Pictures | Real ones for each screen and each language, the same scenes as in Google Play. Pictures of an iPhone with black bars around them are refused for the iPad. No video: there is none in Google Play either |
+| Header and search results | `header.png` and `search.png`, in every language (`README.md` beside this file) |
 | Sign-in for the reviewer | Not needed |
-| Notes for the reviewer | "The game starts without an account. Tap to start, New Game, choose a hero, Easy. The first fight: follow the golden marker on the compass, about one minute." On the Mac: "The game starts without an account. Press Enter to start, New Game, choose a hero, Easy. Click on the ground to run there. The first fight: follow the golden marker on the compass, about one minute. The app runs in its sandbox without any further entitlement." |
+| Notes for the reviewer | `apple/review.txt` for iPhone and iPad, `apple/review-mac.txt` for the Mac: the seven answers that Apple wants of every new app |
+| Attachment for the reviewer | A recording from a real device: plan/batons/4-app-store.md, *State*. It is not in git |
 
 The version for macOS is a page of its own in the same entry. Name, subtitle, category, price, privacy and age count for both; its description is `description-mac.txt`, because nobody plays with the
 fingers there, and everything else is the same text.
