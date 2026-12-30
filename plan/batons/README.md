@@ -28,10 +28,11 @@ that somebody needs who has seen nothing of it before. Whoever finishes somethin
 and Apple, and the public repository offers the `.apk` as a release.
 27 December, 16:05: **GitHub's computers may be used "only if they are free"** (for a public repository the standard ones are; labels with `-large` or `-xlarge` cost money), and **the app for Android is to be published in the
 Play Console that is open in the owner's own browser**. 16:09: the packages for **Linux and Windows go into the releases** as well. 21:30: the owner agrees to Google's declarations, **Google makes a key of its own**, the app becomes public by itself after the review, and
-the package for the **Mac does not go into the releases**. 22:50 and later: the game is published as part of a **business**; Safari is left for later; the **keys of Apple come to GitHub as secrets**
+the package for the Mac does not go into the releases (changed on 30 December, see below). 22:50 and later: the game is published as part of a **business**; Safari is left for later; the **keys of Apple come to GitHub as secrets**
 (baton 4, *Signing and TestFlight*). Whether there will be an iPhone is open.
 29 December: Google Play gets **a new entry under a new package name**, and once that is with Google, the private one is **unpublished**; the trials on **GitHub's Macs go on**, and Safari with them (`docs/BACKLOG.md`, last row). 21:15: the owner
 **agrees to submit the app for iPhone and iPad and the one for the Mac to Apple** in App Store Connect; each becomes public by itself after the review.
+30 December: **the package for macOS and the app for iPhone and iPad go into the releases on GitHub as well**, the latter unsigned (`TheSpade-ios-unsigned.ipa`). So a release has five files.
 
 **After a change of the game** the way is always the same: gates on the frozen copy → a play-through in the browser and one by touch → a higher version in `Cargo.toml` → packages from that one
 commit → their trials → `main` to GitHub → release (`artifacts/full/releases/publish.sh`) → `deliver.sh`. Google and Apple want a higher number with every upload; it comes from the version.

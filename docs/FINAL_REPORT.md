@@ -5,7 +5,7 @@ sentence of them in `docs/SPEC_COMPLIANCE.md`.
 
 ## How to start it
 
-The finished packages for Linux, Windows and Android are on GitHub: <https://github.com/mlavanga/theSpadeAdventures/releases/latest>. The same files lie in `dist/` of the owner's folder, which git
+The finished packages for Linux, Windows, macOS and Android are on GitHub, and the unsigned app for iPhone and iPad: <https://github.com/mlavanga/theSpadeAdventures/releases/latest>. The same files lie in `dist/` of the owner's folder, which git
 ignores.
 
 | Where | How |
@@ -15,7 +15,7 @@ ignores.
 | Another Linux computer | download or copy `TheSpade-linux.tar.gz`, unpack, start as above. It needs a system from 2022 or later (glibc 2.34: Ubuntu 22.04, Debian 12, Fedora 35) and no build tools |
 | Windows 10 or 11 | download or copy `TheSpade-windows.zip`, *Extract All*, double click on `thespade` or `thespade-server` |
 | Phone or tablet with Android 9 or newer and Vulkan | since 29 December from [Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app). Without it: open <https://github.com/mlavanga/theSpadeAdventures/releases/latest> on the device and tap the `.apk`, or with a cable `adb install -r dist/TheSpade-android.apk`. All ways: `docs/PHONE.md` |
-| Mac with an Apple processor | `dist/TheSpade-macos.tar.gz`, made and tried on a Mac at GitHub: unpack, double click on *TheSpade Adventures*, then *System Settings, Privacy & Security, Open Anyway*. It is not in the public release, by the owner's decision |
+| Mac with an Apple processor and macOS 14.2 or newer | `TheSpade-macos.tar.gz` from the release, made and tried on a Mac at GitHub: unpack, double click on *TheSpade Adventures*, then *System Settings, Privacy & Security, Open Anyway* |
 | iPhone, iPad | with Apple for review since 29 December (sent again on the 30th with the recording and the answers that Apple wanted), and in the App Store by itself after that. The file is made on a Mac at GitHub (`dist/TheSpade-ios-unsigned.ipa`), and a registered developer signs it: `plan/batons/4-app-store.md` |
 | From the source, on every system | `README.md`, *Build it yourself* |
 

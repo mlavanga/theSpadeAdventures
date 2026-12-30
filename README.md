@@ -10,7 +10,7 @@ How to play is in [GUIDE.md](GUIDE.md), in Italian in [GUIDA.md](GUIDA.md), in S
 | You want to | Go to |
 |---|---|
 | play on a phone or tablet with Android | **[Install it from Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app)**. Free, no advertising, no account. Without Google Play: [download the app](https://github.com/mlavanga/theSpadeAdventures/releases/latest), open the file, install. |
-| play on a computer with Windows or Linux, without building anything | [Just play](#just-play-download-a-package): download one file and unpack it |
+| play on a computer with Windows, Linux or macOS, without building anything | [Just play](#just-play-download-a-package): download one file and unpack it |
 | build the game yourself | [Build it](#build-it-yourself): what to install, and three commands |
 
 ## Just play: download a package
@@ -24,8 +24,8 @@ A package holds the whole game. The computer on which you play needs **neither R
    | Windows 10 or 11 | `TheSpade-windows.zip` |
    | Linux (Intel or AMD) | `TheSpade-linux.tar.gz` |
    | a phone or tablet with Android | nothing: install it from [Google Play](https://play.google.com/store/apps/details?id=thespade.adventures.app). Without Google Play: `TheSpade-android.apk` |
-   | macOS | There is no file yet. Make the [package for macOS](#packages-for-players) on a Mac, or play in its browser while another computer at home runs the server |
-   | iPhone, iPad | No app yet: it waits for Apple's review since 29 December 2026. The browser version has not been tried on a real iPhone or iPad |
+   | a Mac with an Apple processor (M1 or newer) and macOS 14.2 or newer | `TheSpade-macos.tar.gz`. On an older Mac play in the browser while another computer at home runs the server |
+   | iPhone, iPad | nothing yet: the app waits for Apple's review and will then be in the App Store. `TheSpade-ios-unsigned.ipa` is for developers: no device installs it before somebody registered with Apple has signed it. The browser version has not been tried on a real iPhone or iPad |
 
    On the phone or tablet tap the file, allow the browser to install apps, install. This app and the one from Google Play are two: they lie side by side, each with its own saved games. [docs/PHONE.md](docs/PHONE.md) says more, also how to do it by cable with
    `adb`. The rest of this list is for computers.
